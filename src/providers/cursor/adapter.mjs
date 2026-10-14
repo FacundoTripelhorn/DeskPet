@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import { AcpConnection } from "./connection.mjs";
 import { capabilitiesFromAgent, mapSessionUpdate } from "./events.mjs";
-import { decidePermission } from "./permissions.mjs";
+import { decidePermission, rememberToolCall } from "./permissions.mjs";
+
+const MAX_BUFFERED_EVENTS = 200;
 
 const CLIENT_INFO = {
   name: "deskpet-cursor-adapter",
@@ -18,18 +20,24 @@ export class CursorAdapter {
       cwd: this.cwd,
       spawnImpl: options.spawnImpl,
       timeoutMs: this.timeoutMs,
+      onUnexpectedExit: (error) => this.onUnexpectedExit(error),
     });
     this.capabilities = capabilitiesFromAgent(null);
     this.auth = { authenticated: false, method: null };
     this.sessionId = "";
+    this.recoverableSessionId = "";
     this.busy = false;
     this.cancelRequested = false;
     this.gitStatusUsed = false;
     this.phase = "idle";
     this.ready = null;
+    this.generation = 0;
+    this.disconnected = false;
     this.listeners = new Set();
     this.eventBuffer = [];
+    this.bufferStart = 0;
     this.eventWaiters = [];
+    this.observedTools = new Map();
     this.disposed = false;
     this.events = {
       [Symbol.asyncIterator]: () => this.iterateEvents(),
@@ -44,20 +52,34 @@ export class CursorAdapter {
 
   emit(event) {
     this.eventBuffer.push(event);
-    for (const listener of this.listeners) listener(event);
+    const overflow = this.eventBuffer.length - MAX_BUFFERED_EVENTS;
+    if (overflow > 0) {
+      this.eventBuffer.splice(0, overflow);
+      this.bufferStart += overflow;
+    }
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch {
+        // Listener failures must not skip a permission response or a protocol write.
+      }
+    }
     const waiters = this.eventWaiters;
     this.eventWaiters = [];
     for (const waiter of waiters) waiter();
   }
 
   async *iterateEvents() {
-    let index = 0;
-    while (!this.disposed || index < this.eventBuffer.length) {
+    let cursor = this.bufferStart;
+    while (!this.disposed || cursor < this.bufferStart + this.eventBuffer.length) {
+      if (cursor < this.bufferStart) cursor = this.bufferStart;
+      const index = cursor - this.bufferStart;
       if (index < this.eventBuffer.length) {
         yield this.eventBuffer[index];
-        index += 1;
+        cursor += 1;
         continue;
       }
+      if (this.disposed) return;
       await new Promise((resolveWait) => this.eventWaiters.push(resolveWait));
     }
   }
@@ -73,24 +95,33 @@ export class CursorAdapter {
   }
 
   async createSession({ cwd } = {}) {
+    this.assertUsable();
     if (this.sessionId) {
       throw new Error("A write-capable Cursor session is already open for this adapter.");
     }
+    const generation = this.generation;
     this.bindCwd(cwd);
     await this.ensureReady();
+    this.assertGeneration(generation, "session creation");
     const result = await this.connection.request("session/new", { cwd: this.cwd, mcpServers: [] });
+    this.assertGeneration(generation, "session creation");
     if (!result?.sessionId) throw new Error("session/new did not return a sessionId");
+    this.observedTools.clear();
     this.sessionId = result.sessionId;
+    this.recoverableSessionId = result.sessionId;
     return { sessionId: this.sessionId };
   }
 
   async resumeSession({ cwd, sessionId } = {}) {
+    this.assertUsable();
     if (this.sessionId) {
       throw new Error("A write-capable Cursor session is already open for this adapter.");
     }
     if (!sessionId) throw new Error("resumeSession requires a sessionId");
+    const generation = this.generation;
     this.bindCwd(cwd);
     await this.ensureReady();
+    this.assertGeneration(generation, "session resume");
     if (this.capabilities.resume !== true) {
       throw new Error("session/load is not advertised. Refusing to fake resume.");
     }
@@ -101,19 +132,25 @@ export class CursorAdapter {
         mcpServers: [],
         sessionId,
       });
+      this.assertGeneration(generation, "session resume");
+      this.observedTools.clear();
       this.sessionId = sessionId;
+      this.recoverableSessionId = sessionId;
     } finally {
-      this.phase = "idle";
+      if (this.generation === generation) this.phase = "idle";
     }
     return { sessionId };
   }
 
   async send({ sessionId, text }) {
+    this.assertUsable();
     if (!text?.trim()) throw new Error("send requires text");
+    if (this.disconnected || this.connection.dead) throw new Error("Cursor ACP process is not running");
     if (sessionId !== this.sessionId) throw new Error("send sessionId does not match the open Cursor session");
     if (this.busy) {
       throw new Error("Cursor steering is not verified. Queue the instruction instead of sending it mid-turn.");
     }
+    const generation = this.generation;
     this.busy = true;
     this.cancelRequested = false;
     this.phase = "prompt";
@@ -123,6 +160,7 @@ export class CursorAdapter {
         sessionId,
         prompt: [{ type: "text", text }],
       });
+      this.assertGeneration(generation, "prompt");
       const stopReason = result?.stopReason ?? "";
       if (stopReason === "cancelled") {
         this.emit({ type: "run_cancelled", sessionId, stopReason });
@@ -134,43 +172,74 @@ export class CursorAdapter {
       return { stopReason };
     } catch (error) {
       this.emit({ type: "run_failed", sessionId, message: error.message });
+      error.reported = true;
       throw error;
     } finally {
-      this.busy = false;
-      this.phase = "idle";
+      if (this.generation === generation) {
+        this.busy = false;
+        this.phase = "idle";
+      }
     }
   }
 
   cancel(sessionId) {
+    this.assertUsable();
+    if (this.disconnected || this.connection.dead) throw new Error("Cursor ACP process is not running");
     if (sessionId !== this.sessionId) throw new Error("cancel sessionId does not match the open Cursor session");
     this.cancelRequested = true;
     this.connection.notify("session/cancel", { sessionId });
   }
 
   async dispose() {
+    if (this.disposed) return;
     this.disposed = true;
+    this.generation += 1;
+    this.ready = null;
+    const sessionId = this.sessionId;
     await this.connection.dispose();
-    this.emit({ type: "provider_disconnected", sessionId: this.sessionId });
-    const waiters = this.eventWaiters;
-    this.eventWaiters = [];
-    for (const waiter of waiters) waiter();
+    this.busy = false;
+    this.phase = "idle";
+    this.sessionId = "";
+    this.observedTools.clear();
+    this.emit({ type: "provider_disconnected", sessionId });
+    this.wakeIterators();
   }
 
   bindCwd(cwd) {
     const next = resolve(cwd ?? this.cwd);
-    if (this.connection.child && resolve(this.connection.cwd) !== next) {
+    if (this.connection.running && resolve(this.connection.cwd) !== next) {
       throw new Error("Cursor ACP process is already bound to a different working directory.");
     }
     this.cwd = next;
     this.connection.cwd = next;
   }
 
+  assertUsable() {
+    if (this.disposed) throw new Error("Cursor adapter is disposed");
+  }
+
+  assertGeneration(generation, action) {
+    if (this.generation !== generation) {
+      throw new Error(`Cursor ACP process ended during ${action}`);
+    }
+  }
+
   async ensureReady() {
+    this.assertUsable();
+    if (this.connection.dead) this.connection.reset();
     if (!this.ready) {
-      this.ready = this.handshake().catch((error) => {
-        this.ready = null;
-        throw error;
-      });
+      const generation = this.generation;
+      const pending = this.handshake().then(
+        () => {
+          this.assertGeneration(generation, "initialization");
+          this.disconnected = false;
+        },
+        (error) => {
+          if (this.generation === generation && this.ready === pending) this.ready = null;
+          throw error;
+        },
+      );
+      this.ready = pending;
     }
     await this.ready;
   }
@@ -205,8 +274,26 @@ export class CursorAdapter {
     }
   }
 
+  onUnexpectedExit(error) {
+    if (this.disposed) return;
+    const sessionId = this.sessionId;
+    this.generation += 1;
+    this.ready = null;
+    this.busy = false;
+    this.phase = "idle";
+    this.disconnected = true;
+    this.sessionId = "";
+    this.observedTools.clear();
+    this.emit({
+      type: "provider_disconnected",
+      sessionId,
+      message: error?.message ?? "agent acp exited",
+    });
+  }
+
   onAgentMessage(message) {
     if (message.method === "session/update") {
+      rememberToolCall(this.observedTools, message.params?.update);
       this.emit(mapSessionUpdate(message.params ?? {}, this.phase));
       return;
     }
@@ -226,7 +313,10 @@ export class CursorAdapter {
       });
       return;
     }
-    if (message.method === "cursor/update_todos" || message.method === "cursor/task" || message.method === "cursor/generate_image") {
+    if (
+      (message.method === "cursor/update_todos" || message.method === "cursor/task" || message.method === "cursor/generate_image")
+      && message.id == null
+    ) {
       return;
     }
     if (message.id != null) {
@@ -235,26 +325,47 @@ export class CursorAdapter {
   }
 
   onPermission(message) {
+    if (message.id == null) return;
     const params = message.params ?? {};
+    const toolCallId = params.toolCall?.toolCallId;
+    const observed = typeof toolCallId === "string" ? this.observedTools.get(toolCallId) : undefined;
     const decision = decidePermission(params, {
       allowGitStatusOnce: this.allowGitStatusOnce,
       gitStatusUsed: this.gitStatusUsed,
       cancelRequested: this.cancelRequested,
-    });
+    }, observed);
     if (decision.decision === "allow-once") this.gitStatusUsed = true;
+    const sessionId = params.sessionId ?? this.sessionId;
+    try {
+      this.connection.respond(message.id, { outcome: decision.outcome });
+    } catch (error) {
+      this.emit({ type: "run_failed", sessionId, message: error.message });
+      return;
+    }
     this.emit({
       type: "permission_requested",
-      sessionId: params.sessionId ?? this.sessionId,
+      sessionId,
       decision: decision.decision,
       title: params.toolCall?.title ?? "",
       kind: params.toolCall?.kind ?? "",
     });
-    this.connection.respond(message.id, { outcome: decision.outcome });
     this.emit({
       type: "permission_decided",
-      sessionId: params.sessionId ?? this.sessionId,
+      sessionId,
       decision: decision.decision,
     });
-    if (decision.alsoCancel) this.cancel(this.sessionId);
+    if (decision.alsoCancel && this.sessionId) {
+      try {
+        this.cancel(this.sessionId);
+      } catch {
+        // The permission was already cancelled. A dead process cannot be cancelled again.
+      }
+    }
+  }
+
+  wakeIterators() {
+    const waiters = this.eventWaiters;
+    this.eventWaiters = [];
+    for (const waiter of waiters) waiter();
   }
 }

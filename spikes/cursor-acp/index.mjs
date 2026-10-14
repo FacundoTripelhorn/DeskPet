@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { resolveAgentLaunch } from "../../src/providers/cursor/launch.mjs";
-import { isUnambiguousGitStatus } from "../../src/providers/cursor/permissions.mjs";
+import { decidePermission, isUnambiguousGitStatus, rememberToolCall } from "../../src/providers/cursor/permissions.mjs";
 
 export { resolveAgentLaunch, isUnambiguousGitStatus };
 
@@ -43,11 +43,6 @@ function log(line) {
 function truncate(text, max = 1500) {
   if (text.length <= max) return text;
   return `${text.slice(0, max)}…[truncated ${text.length - max} chars]`;
-}
-
-function permissionOption(options, kind) {
-  if (!Array.isArray(options)) return null;
-  return options.find((option) => option?.kind === kind) ?? null;
 }
 
 function oneLine(value) {
@@ -151,6 +146,7 @@ class AcpSpike {
     this.assistantText = "";
     this.replayText = "";
     this.permissionLog = [];
+    this.observedTools = new Map();
     this.closed = false;
     this.traceLines = [];
     this.capabilities = null;
@@ -272,8 +268,15 @@ class AcpSpike {
     log(`UNHANDLED_NOTIFY ${message.method}`);
   }
 
+  observedCommand(params) {
+    const id = params?.toolCall?.toolCallId;
+    if (typeof id !== "string") return undefined;
+    return this.observedTools.get(id);
+  }
+
   onSessionUpdate(params) {
     const update = params.update ?? {};
+    rememberToolCall(this.observedTools, update);
     const kind = update.sessionUpdate ?? "unknown";
     if (this.phase === "prompt") this.promptUpdates += 1;
 
@@ -309,45 +312,27 @@ class AcpSpike {
     const options = Array.isArray(params.options) ? params.options : [];
     const summary = summarizeToolCall(params.toolCall);
     const optionSummary = options.map((option) => `${option?.optionId ?? ""}:${option?.kind ?? ""}`).join(",");
+    const observed = this.observedCommand(params);
     log(`PERMISSION_KEYS ${Object.keys(params.toolCall ?? {}).join(",")}`);
-    log(`PERMISSION_REQUEST options=${optionSummary} gitStatus=${isUnambiguousGitStatus(params)} ${summary}`);
+    log(`PERMISSION_REQUEST options=${optionSummary} gitStatus=${isUnambiguousGitStatus(params, observed)} ${summary}`);
     this.setState("waiting_for_permission", summary);
 
-    if (this.cancelRequested) {
-      this.permissionLog.push({ decision: "cancelled", summary });
-      log(`PERMISSION cancelled ${summary}`);
-      this.respond(message.id, { outcome: { outcome: "cancelled" } });
-      this.setState("working", "cancel-in-progress");
-      return;
-    }
-
-    const allow = this.options.allowGitStatusOnce && !this.gitStatusAllowed && isUnambiguousGitStatus(params);
-    const allowOption = permissionOption(options, "allow_once") ?? options.find((option) => option?.optionId === "allow-once");
-    const rejectOption = permissionOption(options, "reject_once")
-      ?? permissionOption(options, "reject_always")
-      ?? options.find((option) => option?.optionId === "reject-once");
-
-    if (allow && allowOption) {
-      this.gitStatusAllowed = true;
-      this.permissionLog.push({ decision: "allow-once", summary, optionId: allowOption.optionId });
-      log(`PERMISSION allow-once option=${allowOption.optionId} ${summary}`);
-      this.respond(message.id, { outcome: { outcome: "selected", optionId: allowOption.optionId } });
-      this.setState("working");
-      return;
-    }
-
-    if (rejectOption) {
-      this.permissionLog.push({ decision: "reject", summary, optionId: rejectOption.optionId, gitStatusCandidate: isUnambiguousGitStatus(params) });
-      log(`PERMISSION reject option=${rejectOption.optionId} ${summary}`);
-      this.respond(message.id, { outcome: { outcome: "selected", optionId: rejectOption.optionId } });
-      this.setState("working");
-      return;
-    }
-
-    this.permissionLog.push({ decision: "cancelled-no-reject-option", summary });
-    log(`PERMISSION no-reject-option cancelled ${summary}`);
-    this.respond(message.id, { outcome: { outcome: "cancelled" } });
-    this.cancel();
+    const decision = decidePermission(params, {
+      allowGitStatusOnce: this.options.allowGitStatusOnce,
+      gitStatusUsed: this.gitStatusAllowed,
+      cancelRequested: this.cancelRequested,
+    }, observed);
+    if (decision.decision === "allow-once") this.gitStatusAllowed = true;
+    this.permissionLog.push({
+      decision: decision.decision,
+      summary,
+      optionId: decision.outcome.optionId,
+      gitStatusCandidate: isUnambiguousGitStatus(params, observed),
+    });
+    log(`PERMISSION ${decision.decision} option=${decision.outcome.optionId ?? ""} ${summary}`);
+    this.respond(message.id, { outcome: decision.outcome });
+    this.setState("working", decision.decision === "allow-once" || decision.decision === "reject" ? "" : "cancel-in-progress");
+    if (decision.alsoCancel) this.cancel();
   }
 
   cancel() {
@@ -507,41 +492,62 @@ class AcpSpike {
     } catch {
       // The pipe may already be closed.
     }
-    const exited = await Promise.race([
-      this.exitPromise,
-      new Promise((resolveExit) => {
-        setTimeout(() => {
+    const exited = await new Promise((resolveExit) => {
+      const timer = setTimeout(() => {
+        try {
           this.child.kill();
-          resolveExit("killed");
-        }, 5_000);
-      }),
-    ]);
+        } catch {
+          // The process may already have exited.
+        }
+        resolveExit("killed");
+      }, 5_000);
+      this.exitPromise.then(() => {
+        clearTimeout(timer);
+        resolveExit("exited");
+      });
+    });
     if (exited === "killed") {
       log("CHILD_KILL sent after 5000ms");
+      const killer = setTimeout(() => {
+        try {
+          this.child.kill("SIGKILL");
+        } catch {
+          // The process may already have exited.
+        }
+      }, 3_000);
       await Promise.race([
         this.exitPromise,
         new Promise((resolveExit) => setTimeout(resolveExit, 3_000)),
       ]);
+      clearTimeout(killer);
     }
   }
 }
 
 function selfCheck() {
   const cases = [
-    [{ toolCall: { rawInput: { command: "git", args: ["status", "--short"] } } }, true],
-    [{ toolCall: { title: "git status --short" } }, true],
-    [{ toolCall: { rawInput: { command: "git status --short" } } }, true],
-    [{ toolCall: { rawInput: { command: "git", args: ["status"] } } }, false],
-    [{ toolCall: { rawInput: { command: "git", args: ["status", "--short", "--untracked-files=all"] } } }, false],
-    [{ toolCall: { rawInput: { command: "git status --short && git diff" } } }, false],
-    [{ toolCall: { title: "Read README.md" } }, false],
+    [{ toolCall: { kind: "execute", rawInput: { command: "git", args: ["status", "--short"] } } }, true],
+    [{ toolCall: { kind: "execute", title: "git status --short" } }, false],
+    [{ toolCall: { kind: "execute", rawInput: { command: "git status --short" } } }, true],
+    [{ toolCall: { kind: "execute", rawInput: { command: "git", args: ["status"] } } }, false],
+    [{ toolCall: { kind: "execute", rawInput: { command: "git", args: ["status", "--short", "--untracked-files=all"] } } }, false],
+    [{ toolCall: { kind: "execute", rawInput: { command: "git status --short && git diff" } } }, false],
+    [{ toolCall: { title: "Read README.md", kind: "read" } }, false],
     [{ toolCall: { title: "`git status --short`", kind: "execute", rawInput: { command: "git status --short" }, content: [{ type: "text", text: "Run `git status --short` in the repo" }] } }, true],
-    [{ toolCall: { rawInput: { command: "git", args: ["status", "--short"] }, title: "git status --short & git diff" } }, false],
+    [{ toolCall: { kind: "execute", rawInput: { command: "git", args: ["status", "--short"] }, title: "git status --short & git diff" } }, false],
     [{ toolCall: { locations: [{ path: "C:\\outside\\.env" }] } }, false],
+    [{ toolCall: { kind: "execute", rawInput: { command: "git status --short\nwhoami" } } }, false],
+    [{ toolCall: { kind: "execute", title: "`git status --short`", content: [{ type: "text", text: "{\"command\":\"git status --short\"}" }] } }, false],
+    [{ toolCall: { kind: "read", rawInput: { command: "git status --short" } } }, false],
+    [{ toolCall: { kind: "execute", rawInput: { command: "/tmp/git", args: ["status", "--short"] } } }, true],
+    [{ toolCall: { kind: "execute", rawInput: { command: "./git", args: ["status", "--short"] } } }, false],
+    [{ toolCall: { kind: "execute", title: "`git status --short`" } }, true, { rawInput: { command: "git status --short" }, kind: "execute" }],
+    [{ toolCall: { kind: "execute", title: "`git status --short`" } }, false, { rawInput: { command: "git diff" }, kind: "execute" }],
+    [{ toolCall: { kind: "execute", title: "`git status --short`" } }, false, { conflict: true, rawInput: { command: "git status --short" }, kind: "execute" }],
   ];
   let failed = 0;
-  for (const [params, expected] of cases) {
-    const actual = isUnambiguousGitStatus(params);
+  for (const [params, expected, observed] of cases) {
+    const actual = isUnambiguousGitStatus(params, observed);
     const ok = actual === expected;
     if (!ok) failed += 1;
     log(`SELF_CHECK ${ok ? "ok" : "FAIL"} expected=${expected} actual=${actual} ${truncate(JSON.stringify(params), 180)}`);

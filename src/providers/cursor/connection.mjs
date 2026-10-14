@@ -12,30 +12,126 @@ export function redact(value) {
 }
 
 export class AcpConnection {
-  constructor({ cwd, spawnImpl = spawnCursorAgent, timeoutMs = 180_000 } = {}) {
+  constructor({ cwd, spawnImpl = spawnCursorAgent, timeoutMs = 180_000, onUnexpectedExit = null } = {}) {
     this.cwd = cwd;
     this.spawnImpl = spawnImpl;
     this.timeoutMs = timeoutMs;
+    this.onUnexpectedExit = onUnexpectedExit;
     this.child = null;
+    this.lines = null;
     this.nextId = 1;
     this.pending = new Map();
     this.handlers = new Set();
     this.exitPromise = null;
     this.closed = false;
+    this.dead = false;
+    this.expectingExit = false;
+    this.lossNotified = false;
+    this.exitSettled = false;
+    this.killTimer = null;
+  }
+
+  get running() {
+    return Boolean(this.child) && !this.dead && !this.closed && !this.exitSettled;
   }
 
   start() {
+    if (this.closed) throw new Error("Cursor ACP connection is closed");
+    if (this.dead) throw new Error("Cursor ACP process is not running");
     if (this.child) return;
     this.child = this.spawnImpl(this.cwd);
-    this.child.on("error", (error) => this.failPending(error));
+    this.exitSettled = false;
+    this.lossNotified = false;
+    this.wireChild(this.child);
+  }
+
+  /**
+   * Drop a dead child so the next request can start a new process.
+   * Never called from the exit path; the caller decides when to recover.
+   */
+  reset() {
+    if (this.closed) throw new Error("Cursor ACP connection is closed");
+    if (this.child && !this.dead && !this.exitSettled) {
+      throw new Error("Cursor ACP process is still running");
+    }
+    this.clearKillTimer();
+    this.detachIo();
+    if (this.child && !this.exitSettled) {
+      try {
+        this.child.kill("SIGKILL");
+      } catch {
+        // The process is already gone.
+      }
+    }
+    this.child = null;
+    this.dead = false;
+    this.lossNotified = false;
+    this.exitSettled = false;
+    this.expectingExit = false;
+    this.exitPromise = null;
+    this.nextId = 1;
+    this.pending.clear();
+  }
+
+  wireChild(child) {
+    child.on("error", (error) => {
+      this.notifyLoss(error);
+      if (!this.exitSettled) {
+        try {
+          child.kill();
+        } catch {
+          // Spawn failures may not have a live process.
+        }
+      }
+    });
+
+    child.stdin?.on("error", () => {
+      // EPIPE after exit must not crash the host.
+    });
+    child.stderr?.on("error", () => {});
+    child.stderr?.on("data", () => {
+      // Drain stderr so a chatty agent cannot fill the pipe and stall.
+    });
+    child.stdout?.on("error", (error) => this.notifyLoss(error));
+
     this.exitPromise = new Promise((resolveExit) => {
-      this.child.once("exit", (code, signal) => {
-        this.failPending(new Error(`agent acp exited code=${code ?? ""} signal=${signal ?? ""}`));
+      child.once("exit", (code, signal) => {
+        this.exitSettled = true;
+        this.detachIo();
         resolveExit({ code, signal });
+        this.notifyLoss(new Error(`agent acp exited code=${code ?? ""} signal=${signal ?? ""}`));
       });
     });
-    const lines = createInterface({ input: this.child.stdout });
-    lines.on("line", (line) => this.onLine(line));
+
+    if (child.stdout) {
+      this.lines = createInterface({ input: child.stdout });
+      this.lines.on("line", (line) => this.onLine(line));
+    }
+  }
+
+  notifyLoss(error) {
+    this.dead = true;
+    this.failPending(error);
+    if (this.expectingExit || this.lossNotified) return;
+    this.lossNotified = true;
+    this.onUnexpectedExit?.(error);
+  }
+
+  detachIo() {
+    if (!this.lines) return;
+    this.lines.removeAllListeners();
+    try {
+      this.lines.close();
+    } catch {
+      // The reader may already be closed.
+    }
+    this.lines = null;
+  }
+
+  clearKillTimer() {
+    if (!this.killTimer) return;
+    clearTimeout(this.killTimer);
+    this.killTimer = null;
   }
 
   on(handler) {
@@ -53,7 +149,18 @@ export class AcpConnection {
     }
 
     if (message.method) {
-      for (const handler of this.handlers) handler(message);
+      for (const handler of this.handlers) {
+        try {
+          handler(message);
+        } catch {
+          if (message.id == null) continue;
+          try {
+            this.respondError(message.id, -32603, "Cursor adapter failed to handle the request");
+          } catch {
+            // The process is already gone, so the request cannot be answered.
+          }
+        }
+      }
       return;
     }
 
@@ -67,70 +174,134 @@ export class AcpConnection {
   }
 
   request(method, params, timeoutMs = this.timeoutMs) {
-    this.start();
+    if (this.closed || this.dead) {
+      return Promise.reject(new Error("Cursor ACP process is not running"));
+    }
+    let child;
+    try {
+      this.start();
+      child = this.child;
+    } catch (error) {
+      return Promise.reject(error);
+    }
+
     const id = this.nextId++;
     const message = { jsonrpc: "2.0", id, method, params };
     return new Promise((resolveResult, rejectResult) => {
+      let settled = false;
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        callback(value);
+      };
       const timer = setTimeout(() => {
+        if (!this.pending.has(id)) return;
         this.pending.delete(id);
-        rejectResult(new Error(`Timeout waiting for ${method} after ${timeoutMs}ms`));
+        finish(rejectResult, new Error(`Timeout waiting for ${method} after ${timeoutMs}ms`));
+        if (!this.dead && !this.closed) {
+          try {
+            child.kill();
+          } catch {
+            // The process may already have exited.
+          }
+        }
       }, timeoutMs);
       this.pending.set(id, {
-        resolve: (result) => {
-          clearTimeout(timer);
-          resolveResult(result);
-        },
+        resolve: (result) => finish(resolveResult, result),
         reject: (error) => {
-          clearTimeout(timer);
           const messageText = error?.message || JSON.stringify(error);
-          rejectResult(new Error(redact(messageText)));
+          finish(rejectResult, new Error(redact(messageText)));
         },
       });
-      this.child.stdin.write(`${JSON.stringify(message)}\n`);
+      try {
+        this.writeLine(child, message);
+      } catch (error) {
+        this.pending.delete(id);
+        finish(rejectResult, error);
+      }
     });
   }
 
   notify(method, params) {
-    this.start();
-    this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+    this.writeLine(this.requireChild(), { jsonrpc: "2.0", method, params });
   }
 
   respond(id, result) {
-    this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
+    this.writeLine(this.requireChild(), { jsonrpc: "2.0", id, result });
   }
 
   respondError(id, code, message) {
-    this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } })}\n`);
+    this.writeLine(this.requireChild(), { jsonrpc: "2.0", id, error: { code, message } });
+  }
+
+  requireChild() {
+    if (!this.child || this.dead || this.closed || this.exitSettled || !this.child.stdin?.writable) {
+      throw new Error("Cursor ACP process is not running");
+    }
+    return this.child;
+  }
+
+  writeLine(child, message) {
+    const stdin = child?.stdin;
+    if (!stdin || stdin.destroyed || stdin.writable === false) {
+      throw new Error("Cursor ACP process is not running");
+    }
+    stdin.write(`${JSON.stringify(message)}\n`);
   }
 
   failPending(error) {
-    for (const waiter of this.pending.values()) waiter.reject(error);
+    const waiters = [...this.pending.values()];
     this.pending.clear();
+    for (const waiter of waiters) waiter.reject(error);
   }
 
   async dispose() {
-    if (this.closed) return;
+    if (this.closed && !this.child) return;
+    this.expectingExit = true;
     this.closed = true;
-    if (!this.child) return;
+    this.failPending(new Error("Cursor ACP connection disposed"));
+    const child = this.child;
+    if (!child) return;
     try {
-      this.child.stdin.end();
+      child.stdin?.end();
     } catch {
       // The pipe may already be closed.
     }
-    const exited = await Promise.race([
-      this.exitPromise,
-      new Promise((resolveExit) => {
-        setTimeout(() => {
-          this.child.kill();
-          resolveExit("killed");
-        }, 5_000);
-      }),
-    ]);
+    const exited = await new Promise((resolveExit) => {
+      const timer = setTimeout(() => {
+        this.killTimer = null;
+        try {
+          child.kill();
+        } catch {
+          // The process may already have exited.
+        }
+        resolveExit("killed");
+      }, 5_000);
+      this.killTimer = timer;
+      const finished = this.exitPromise ?? Promise.resolve({ code: null, signal: null });
+      finished.then(() => {
+        this.clearKillTimer();
+        resolveExit("exited");
+      });
+    });
     if (exited === "killed") {
+      const killer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // The process may already have exited.
+        }
+      }, 3_000);
       await Promise.race([
-        this.exitPromise,
-        new Promise((resolveExit) => setTimeout(resolveExit, 3_000)),
+        this.exitPromise ?? Promise.resolve(),
+        new Promise((resolveExit) => {
+          setTimeout(resolveExit, 3_000);
+        }),
       ]);
+      clearTimeout(killer);
     }
+    this.detachIo();
+    this.dead = true;
   }
 }

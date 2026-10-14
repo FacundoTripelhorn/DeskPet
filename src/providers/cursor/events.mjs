@@ -69,6 +69,8 @@ export function applyEvent(state, event) {
       return "disconnected";
     case "instruction_queued":
       return state === "idle" ? "queued" : state;
+    case "instruction_discarded":
+      return state;
     case "assistant_delta":
     case "tool_started":
     case "tool_updated":

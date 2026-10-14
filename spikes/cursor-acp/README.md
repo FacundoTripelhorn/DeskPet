@@ -46,7 +46,7 @@ node .\spikes\cursor-acp\index.mjs prompt --text-file .\prompt.txt --cancel-afte
 
 La política por defecto responde `reject-once` a `session/request_permission`.
 
-`--allow-git-status-once` autoriza una sola vez, con la opción `allow_once`, únicamente si el pedido es de forma inequívoca `git status --short`. No selecciona `allow-always`. Un título que parezca otro comando, argumentos extra u operadores de shell se rechazan.
+`--allow-git-status-once` autoriza una sola vez, con la opción `allow_once`, únicamente si un campo de comando explícito es exactamente `git status --short`. Ese campo tiene que venir en el permiso (`rawInput`, `command` o `args`) o en el `tool_call` previo con el mismo id. Un título, por sí solo, no autoriza. Si el comando real no se puede verificar, el pedido se rechaza. No selecciona `allow-always`. Argumentos extra u operadores de shell se rechazan.
 
 Las lecturas y búsquedas de archivos observadas en este spike no pasaron por `session/request_permission`. Rechazar permisos no las bloquea. Ver el informe.
 
