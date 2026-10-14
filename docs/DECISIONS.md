@@ -8,7 +8,7 @@ These decisions capture current intent; anything marked *proposed* must be valid
 
 ## D-002 — Cursor is provider #1
 
-**Accepted as priority; technical feasibility pending spike.**
+**Accepted.** The 2026-10-14 spike confirmed `agent acp` on this machine: sessions, streaming, shell permission requests, cancellation, and `session/load`. Mid-turn steering was not verified. `session/resume` is not advertised.
 
 Use Cursor Agent CLI via the official ACP endpoint (`agent acp`) to investigate a direct DeskPet ↔ Cursor connection.
 
@@ -34,7 +34,7 @@ Using Cursor Agent to **develop** DeskPet is not the same thing as integrating i
 
 **Accepted as boundary, not implementation scope.** Codex app-server is a second-provider candidate; Claude Code and Grok Build may follow. Remote agents/Grok Bot are future runtime options.
 
-Do not build a universal abstraction before observing the first real adapter.
+Do not build a universal abstraction before observing the first real adapter. That adapter is `src/providers/cursor/`.
 
 ## D-008 — Future application stack
 
@@ -47,3 +47,7 @@ Do not build a universal abstraction before observing the first real adapter.
 ## D-010 — Pet identity
 
 **Accepted as direction.** A small original pixel-art companion is the product's primary surface. Character details are in `docs/DINOSAURIO.md`; animation is driven by real events, without additional model calls.
+
+## D-011 — Cursor adapter bounds
+
+**Accepted.** `CursorAdapter` is the only provider implementation. It emits normalized events and does not expose raw ACP to a future UI. `steering` stays false until a mid-turn send is tested, so `TurnQueue` holds the next instruction. Resume calls `session/load` only when the agent advertises it. A tool update that never sent `session/request_permission` is not an approval. One adapter instance keeps a single write-capable session. No application shell in this step.

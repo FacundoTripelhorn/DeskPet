@@ -11,8 +11,8 @@ Read `docs/DINOSAURIO.md` only for character/visual tasks.
 - DeskPet is a personal, local-first desktop pet for **real coding-agent sessions**.
 - The **first provider integration is Cursor Agent CLI using ACP (`agent acp`)**.
 - Using Cursor Agent to write DeskPet and integrating Cursor as a provider are distinct things.
-- Current milestone: **Cursor ACP technical spike only**. Do not build desktop UI or other providers until specifically requested.
-- Do not introduce Electron, Tauri, React, a database, a monorepo, backend services, or paid API integrations during the spike.
+- Current milestone: **Cursor adapter over the verified ACP spike**. Do not build desktop UI, sprites, or other providers until specifically requested.
+- Do not introduce Electron, Tauri, React, a database, a monorepo, backend services, or paid API integrations until a later milestone asks for them.
 - Prefer official documented interfaces, existing provider authentication and as few dependencies as possible.
 - Never request, extract, copy, log or commit authentication tokens, SSH keys or secrets.
 - Do not automatically approve arbitrary shell commands, filesystem writes, network operations, or access outside the workspace.

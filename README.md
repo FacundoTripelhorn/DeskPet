@@ -6,7 +6,7 @@ The pet lives in a draggable transparent desktop window. A compact floating pane
 
 **First provider integration:** Cursor Agent CLI via **ACP** (`agent acp`). Cursor is also the development environment, but these are separate roles.
 
-**First milestone:** prove external control of Cursor ACP in a small technical spike. No UI, sprites, Electron, React, database, or multi-provider framework until this spike is evaluated.
+**First milestone:** Cursor ACP is verified on this machine. The provider code is `src/providers/cursor/`. No UI, sprites, Electron, React, database, or second provider yet.
 
 ## Project context
 
@@ -29,8 +29,8 @@ The pet lives in a draggable transparent desktop window. A compact floating pane
 2. Open the repository in Cursor.
 3. Run the separate `CURSOR_ACP_SPIKE_PROMPT.md` in Cursor Agent.
 4. Review `docs/TECHNICAL_SPIKE.md` and the resulting `spikes/cursor-acp/` implementation.
-5. Design the application shell only after the integration has been tested.
+5. Use `src/providers/cursor/` for session control. Design the application shell only when that adapter is the integration path you want to build on.
 
 ## Status
 
-Planning / first-provider feasibility validation. Cursor ACP support is **proposed, not yet verified on the target machine**.
+Cursor ACP was verified on Windows on 2026-10-14. See [the spike report](docs/TECHNICAL_SPIKE.md). `CursorAdapter` speaks ACP and emits normalized events. Steering is not available, so a second instruction waits in `TurnQueue`. File reads that never ask for permission are not treated as approvals.

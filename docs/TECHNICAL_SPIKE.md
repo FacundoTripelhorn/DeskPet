@@ -1,0 +1,283 @@
+# DeskPet — spike técnico Cursor ACP
+
+Fecha de consulta y ejecución: **2026-10-14**.
+
+Cursor ACP es viable como primera integración de DeskPet. En esta máquina Windows, un proceso externo autenticado con el login oficial de Cursor CLI creó sesiones, recibió texto incremental, aprobó una sola vez un `git status --short`, canceló un turno y recuperó la misma sesión con `session/load` después de matar el proceso.
+
+## Entorno
+
+| Dato | Valor |
+| --- | --- |
+| OS | Microsoft Windows NT 10.0.26200.0 |
+| Arquitectura | AMD64 |
+| Node.js | v22.23.1 |
+| Cursor CLI | `agent` 2026.09.15-d2fe57e |
+| Binario ACP resuelto | `%LOCALAPPDATA%\cursor-agent\versions\2026.09.15-d2fe57e\node.exe` + `index.js` |
+| Claude Code | 2.1.206, solo inventario, no se usó |
+| Codex CLI | no instalado |
+| Grok CLI | no instalado |
+
+`agent status` informó una cuenta de Cursor ya autenticada. El correo no se copia en este informe. No se usó `CURSOR_API_KEY`, `--api-key` ni `--force`.
+
+`git status --short` antes de crear archivos del spike: árbol limpio. Después de las pruebas, el único cambio del repositorio fue el directorio no rastreado `spikes/` y, al cerrar el informe, este archivo. Ningún archivo ya rastreado fue modificado.
+
+## Documentación oficial consultada
+
+- [Cursor CLI ACP](https://cursor.com/docs/cli/acp) — 2026-10-14
+- [Instalación de Cursor CLI](https://cursor.com/docs/cli/installation) — 2026-10-14
+- [Autenticación](https://cursor.com/docs/cli/reference/authentication) — 2026-10-14
+- [Parámetros del CLI](https://cursor.com/docs/cli/reference/parameters) — 2026-10-14
+- [Uso del agente en CLI](https://cursor.com/docs/cli/using) — 2026-10-14
+- [ACP v1 overview](https://agentclientprotocol.com/protocol/v1/overview) — 2026-10-14
+- [Initialization](https://agentclientprotocol.com/protocol/v1/initialization) — 2026-10-14
+- [Authentication](https://agentclientprotocol.com/protocol/v1/authentication) — 2026-10-14
+- [Session setup](https://agentclientprotocol.com/protocol/v1/session-setup) — 2026-10-14
+- [Prompt turn](https://agentclientprotocol.com/protocol/v1/prompt-turn) — 2026-10-14
+- [Cancellation](https://agentclientprotocol.com/protocol/v1/cancellation) — 2026-10-14
+- [Tool calls](https://agentclientprotocol.com/protocol/v1/tool-calls) — 2026-10-14
+- [Schema v1](https://agentclientprotocol.com/protocol/v1/schema) — 2026-10-14
+
+El ejemplo oficial de Cursor usa `protocolVersion: 1`. Esta instalación respondió `1`. No se probó ACP v2.
+
+## Cómo reproducir
+
+Desde la raíz del repositorio, con la cuenta ya autenticada:
+
+```powershell
+node .\spikes\cursor-acp\index.mjs discover
+node .\spikes\cursor-acp\index.mjs prompt --text-file <prompt.txt>
+node .\spikes\cursor-acp\index.mjs prompt --text-file <prompt.txt> --allow-git-status-once
+node .\spikes\cursor-acp\index.mjs load --session-id <SESSION_ID> --text-file <prompt.txt>
+node .\spikes\cursor-acp\index.mjs prompt --text-file <prompt.txt> --cancel-after-updates 3
+```
+
+El cliente no tiene dependencias externas. Los prompts de prueba se escribieron fuera del repositorio, en el directorio temporal del usuario.
+
+## Transporte y proceso hijo
+
+**CONFIRMED BY EXECUTION.** `agent acp` habla JSON-RPC 2.0 delimitado por saltos de línea. El cliente escribe en stdin y lee stdout. En estas corridas stderr no emitió líneas.
+
+En Windows el lanzamiento fue sin shell:
+
+```text
+node.exe <version>\index.js acp
+```
+
+Eso equivale al wrapper oficial `agent.cmd` / `agent.ps1`, que también termina invocando ese par. `spawn("agent.cmd")` con `shell: false` no es viable: Node no ejecuta `.cmd` sin shell.
+
+El proceso no salió al cerrar stdin. En todas las corridas el cliente esperó 5 segundos y envió `SIGTERM`. El turno ya había respondido antes de esa espera. Cerrar DeskPet tiene que matar el hijo de forma explícita; no alcanza con cerrar el pipe.
+
+Se fijó `CURSOR_INVOKED_AS=agent` solo si no estaba definido, igual que el wrapper, y `NODE_COMPILE_CACHE` en Windows si faltaba. No se modificó la autenticación guardada por Cursor.
+
+## Capacidades
+
+### Inicialización — CONFIRMED BY EXECUTION
+
+`initialize` con `protocolVersion: 1`, filesystem del cliente desactivado y terminal del cliente desactivado. Respuesta estable:
+
+```json
+{
+  "protocolVersion": 1,
+  "agentInfo": {},
+  "agentCapabilities": {
+    "loadSession": true,
+    "mcpCapabilities": { "http": true, "sse": true },
+    "promptCapabilities": { "audio": false, "embeddedContext": false, "image": true },
+    "sessionCapabilities": { "list": {} }
+  },
+  "authMethods": [
+    {
+      "id": "cursor_login",
+      "name": "Cursor Login",
+      "description": "Authenticate using existing Cursor login credentials. Run 'agent login' first if not logged in."
+    }
+  ]
+}
+```
+
+`agentInfo` llegó vacío. No aparecieron `sessionCapabilities.resume` ni `sessionCapabilities.close`.
+
+### Autenticación — CONFIRMED BY EXECUTION para la sesión ya iniciada
+
+`authenticate` con `{ "methodId": "cursor_login" }` devolvió `{}`. El método anunciado no era de tipo `terminal`, así que el flujo por protocolo corresponde.
+
+**NOT VERIFIED:** login con navegador, cuenta deslogueada, `--api-key` y `logout`. No se leyeron ni almacenaron tokens.
+
+### `session/new` — CONFIRMED BY EXECUTION
+
+Parámetros enviados: `cwd` absoluto del repositorio y `mcpServers: []`. La respuesta incluyó `sessionId`, modo actual `agent` y modos disponibles `agent`, `plan` y `ask`, más un catálogo de modelos con `currentModelId` `default[]`. El catálogo completo no se reproduce aquí.
+
+Ejemplos de id obtenidos: `83ff0d17-8197-4894-9d7f-6f4192ea82bd`, `332814b3-374c-459f-b607-adb4ba439980`, `1a698525-4b4e-431a-a725-a5ebc0ab2498`, `7a50fe5e-05b4-401d-ba2c-23d21d37451c`.
+
+**NOT VERIFIED:** `session/set_mode`. Los modos se anuncian, pero este cliente no llamó al método.
+
+### Streaming — CONFIRMED BY EXECUTION
+
+Prompt:
+
+> Read README.md only. Do not modify any files. Briefly summarize what DeskPet is and finish with exactly DESKPET_CURSOR_STREAM_OK.
+
+Sesión `83ff0d17-8197-4894-9d7f-6f4192ea82bd`.
+
+- 113 `session/update` antes del resultado.
+- El primer `agent_message_chunk` llegó a los 5181 ms.
+- `session/prompt` respondió a los 22597 ms con `stopReason=end_turn`.
+- El texto final contenía el resumen de DeskPet y la línea `DESKPET_CURSOR_STREAM_OK`.
+- Hubo un `tool_call` `kind=read` de `README.md` que pasó `pending` → `in_progress` → `completed` sin `session/request_permission`.
+- `git status --short` después: solo `?? spikes/`.
+
+Los deltas llegaron como fragmentos (`"Desk"`, `"Pet"`, `"DES"`, `"K"`, `"PET"`, …) antes de `PROMPT_RESULT`.
+
+### Permisos — CONFIRMED BY EXECUTION para shell; lecturas sin pedido
+
+Prompt:
+
+> Run `git status --short` and tell me whether the repository is clean. Do not modify any files.
+
+El agente emitió `session/request_permission` para un tool call `kind=execute`, título `` `git status --short` ``. Opciones reales:
+
+| optionId | kind |
+| --- | --- |
+| `allow-once` | `allow_once` |
+| `allow-always` | `allow_always` |
+| `reject-once` | `reject_once` |
+
+El objeto del permiso trae `toolCallId`, `title`, `kind`, `status` y `content`. No trae `rawInput`. El comando exacto sí viene en el `tool_call` previo: `{"command":"git status --short"}`. El `toolCallId` observado concatena un id `call-...` y un id `fc_...` con un salto de línea en el medio.
+
+Dos corridas rechazaron con `reject-once` porque el cliente trataba los backticks de Markdown del título como un operador de shell. El agente informó que el comando no se ejecutó. Eso confirma el rechazo, no la aprobación.
+
+Tras ajustar el criterio al payload real, la corrida `332814b3-374c-459f-b607-adb4ba439980` respondió `allow-once` una sola vez. No se eligió `allow-always`. El agente reportó:
+
+```text
+?? spikes/
+```
+
+Eso coincidía con el árbol. `stopReason=end_turn`. No hubo una segunda aprobación.
+
+**Hallazgo de seguridad, CONFIRMED BY EXECUTION:** leer `README.md` y, en la prueba de cancelación, leer `C:\Users\FacundoTripelhorn\.claude\skills\graphify\SKILL.md` y buscar `**/*` no generaron `session/request_permission`. Esas herramientas corren del lado del agente. Anunciar `fs.readTextFile: false` en el cliente no las impide. Un adaptador de DeskPet no puede asumir que toda acción sensible llega como permiso.
+
+El `in_progress` del shell llegó antes que el request de permiso. El resultado útil del comando llegó después de `allow-once`. No se observó salida de `git status` antes de aprobar.
+
+### `session/load` — CONFIRMED BY EXECUTION
+
+`loadSession: true` en `initialize`. No se usó `session/resume` porque no está anunciado.
+
+Primer proceso, sesión `1a698525-4b4e-431a-a725-a5ebc0ab2498`:
+
+> Remember this marker for this session: DINOSAURIO-IS-ALL-BLOND. Reply only OK.
+
+Respuesta del agente: `OK`. `stopReason=end_turn`. El proceso se cerró con `SIGTERM`.
+
+Segundo proceso, `session/load` con el mismo id, `cwd` del repositorio y `mcpServers: []`. Antes de responder, el agente reemitió `user_message_chunk` y `agent_message_chunk` con `OK`. Después se envió:
+
+> What marker did I ask you to remember?
+
+Respuesta, en deltas y luego completa: `DINOSAURIO-IS-ALL-BLOND`. `stopReason=end_turn`. El cliente no inyectó el marcador en el segundo prompt.
+
+### `session/resume` — NOT SUPPORTED
+
+`agentCapabilities.sessionCapabilities` solo anunció `list`. La especificación prohíbe llamar `session/resume` si `sessionCapabilities.resume` no está. No se llamó y no se simuló.
+
+### `session/list` y `session/close` — list anunciado y no probado; close no anunciado
+
+- `session/list`: capacidad presente. **NOT VERIFIED** (no se llamó).
+- `session/close`: capacidad ausente. **NOT SUPPORTED** como método anunciado. No se llamó.
+
+### Cancelación — CONFIRMED BY EXECUTION
+
+Prompt:
+
+> Inspect the repository structure and prepare a detailed architecture analysis. Do not modify files.
+
+Sesión `7a50fe5e-05b4-401d-ba2c-23d21d37451c`. Tras 3 `session/update` (`session_info_update`, `available_commands_update`, `agent_thought_chunk`) el cliente envió la notificación:
+
+```json
+{ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": "7a50fe5e-05b4-401d-ba2c-23d21d37451c" } }
+```
+
+Después todavía llegaron deltas y tools. La especificación lo permite hasta la respuesta del prompt. `session/prompt` respondió `stopReason=cancelled` a los 4518 ms. El cliente pasó a estado `cancelled` y salió con código 0. `git status --short` siguió mostrando solo `?? spikes/`.
+
+No se envió otro prompt en el mismo proceso después de cancelar. Reutilizar el proceso tras una cancelación queda **NOT VERIFIED**. `$/cancel_request` no se usó: **NOT VERIFIED**.
+
+### Steering a mitad de turno — NOT VERIFIED
+
+No se envió un segundo `session/prompt` mientras otro seguía abierto. DeskPet no debe prometer steering. Hasta probarlo, las instrucciones nuevas se encolan.
+
+### MCP, imagen, audio — anunciados, no ejercitados
+
+- HTTP y SSE de MCP: anunciados. **NOT VERIFIED**. No se pasó ningún servidor. Este repositorio no tiene `.cursor/mcp.json`.
+- Imágenes en el prompt: anunciado `image: true`. **NOT VERIFIED**.
+- Audio y contexto embebido: anunciados en `false`. No se enviaron. Tratarlos como no disponibles hasta que una versión los anuncie.
+
+### Extensiones Cursor — CONFIRMED BY DOCS, NOT VERIFIED en ejecución
+
+La documentación de Cursor define `cursor/ask_question`, `cursor/create_plan`, `cursor/update_todos`, `cursor/task` y `cursor/generate_image`. El cliente responde a las dos bloqueantes con `skipped` y `rejected` respectivamente, para no colgarse. Ninguna apareció en estas pruebas.
+
+## Diferencias Windows / macOS / Linux
+
+**CONFIRMED BY DOCS** y, en Windows, **CONFIRMED BY EXECUTION**:
+
+- macOS, Linux y WSL se instalan con `curl https://cursor.com/install -fsS | bash`. El binario documentado queda en `~/.local/bin/agent`.
+- Windows nativo se instala con `irm 'https://cursor.com/install?win32=true' | iex`. En esta máquina el comando es `%LOCALAPPDATA%\cursor-agent\agent.cmd`.
+- El protocolo ACP documentado es el mismo: stdio y JSON-RPC. No hay una variante Windows del protocolo en la documentación consultada.
+- El cliente de macOS/Linux no se ejecutó aquí. Esa rama queda **NOT VERIFIED**.
+
+## Seguridad y cuenta
+
+- Autenticación delegada a Cursor CLI. Este repositorio no guarda tokens.
+- Sin `--force`, sin aprobación global y sin `allow-always`.
+- La única aprobación automática posible es `git status --short`, una vez, y solo con el flag explícito.
+- Lecturas y búsquedas del agente no pidieron permiso, e incluyeron una ruta fuera del repositorio durante la cancelación. El cwd de la sesión no fue una frontera efectiva para esas tools.
+- `.cursorignore` no se trató como límite de seguridad.
+- No se consultó cuota ni plan. Las llamadas consumen la cuenta de Cursor ya autenticada. No se puede afirmar que toda cuenta tenga ACP ilimitado o incluido.
+- El hijo sobrevive al EOF de stdin. Hay que terminarlo para no dejar agentes vivos.
+- No se probó el comportamiento con la cuenta deslogueada ni con límite de uso agotado.
+
+## Propuesta de `CursorAdapter`
+
+La interfaz de abajo es la que implementa `src/providers/cursor/adapter.mjs`. La UI futura no debe leer JSON-RPC de Cursor.
+
+```ts
+interface AgentAdapter {
+  discover(): Promise<AdapterCapabilities>;
+  getAuthStatus(): Promise<{ authenticated: boolean; method: "cursor_login" | null }>;
+  createSession(input: { cwd: string }): Promise<{ sessionId: string }>;
+  resumeSession(input: { cwd: string; sessionId: string }): Promise<void>;
+  send(input: { sessionId: string; text: string }): Promise<{ stopReason: string }>;
+  cancel(sessionId: string): Promise<void>;
+  events: AsyncIterable<NormalizedSessionEvent>;
+  dispose(): Promise<void>;
+}
+
+interface AdapterCapabilities {
+  streaming: boolean;
+  resume: boolean;
+  cancellation: boolean;
+  steering: boolean;
+  permissions: boolean;
+  toolEvents: boolean;
+}
+```
+
+Para el Cursor medido el 2026-10-14:
+
+| Flag | Valor para Cursor | Motivo |
+| --- | --- | --- |
+| `streaming` | `true` | Deltas de `agent_message_chunk` antes de `end_turn` |
+| `resume` | `true` | Solo `session/load`. No hay `session/resume` |
+| `cancellation` | `true` | `session/cancel` terminó en `stopReason=cancelled` |
+| `steering` | `false` | No verificado. Encolar |
+| `permissions` | `true` | Hay `session/request_permission`, hoy visto en shell. No cubre read/search |
+| `toolEvents` | `true` | `tool_call` y `tool_call_update` |
+
+`resumeSession` llama `session/load` y trata el replay como historial, no como un turno nuevo. `send` durante un turno activo se encola. `cancel` manda `session/cancel` y responde `cancelled` a permisos todavía abiertos. `dispose` cierra stdin y, si el proceso sigue vivo, lo termina.
+
+Eventos normalizados ya usados por el spike, a mapear más adelante a la mascota: `working`, `waiting_for_permission`, `done`, `cancelled`, `error`. Los `tool_call` de lectura pueden ocurrir en `working` sin pasar por `waiting_for_permission`.
+
+No hace falta otro adaptador para dar este paso.
+
+## Siguiente paso
+
+El adaptador medido quedó en `src/providers/cursor/adapter.mjs`, con la cola en `src/session/turn-queue.mjs`. `discover` real del 2026-10-14 devolvió `resume: true`, `steering: false` y autenticación `cursor_login`. Los tests de protocolo simulado están en `src/providers/cursor/adapter.test.mjs` y no sustituyen las pruebas de ejecución de este informe.
+
+Sigue sin haber Electron, mascota ni otro proveedor. El commit de este trabajo puede incluir el spike y el adaptador juntos.
