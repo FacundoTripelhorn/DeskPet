@@ -1,0 +1,27 @@
+---
+description: DeskPet project architecture, scope, agent safety and first Cursor ACP milestone
+alwaysApply: true
+---
+
+# DeskPet — Project Rules
+
+Read `docs/PROJECT_BRIEF.md` and `docs/DECISIONS.md` before making design or implementation decisions.
+Read `docs/DINOSAURIO.md` only for character/visual tasks.
+
+- DeskPet is a personal, local-first desktop pet for **real coding-agent sessions**.
+- The **first provider integration is Cursor Agent CLI using ACP (`agent acp`)**.
+- Using Cursor Agent to write DeskPet and integrating Cursor as a provider are distinct things.
+- Current milestone: **Cursor ACP technical spike only**. Do not build desktop UI or other providers until specifically requested.
+- Do not introduce Electron, Tauri, React, a database, a monorepo, backend services, or paid API integrations during the spike.
+- Prefer official documented interfaces, existing provider authentication and as few dependencies as possible.
+- Never request, extract, copy, log or commit authentication tokens, SSH keys or secrets.
+- Do not automatically approve arbitrary shell commands, filesystem writes, network operations, or access outside the workspace.
+- Respect user-approved workspace boundaries and avoid destructive Git commands, push or PR creation without authorization.
+- When an integration capability is uncertain, consult official documentation and **verify by execution**; distinguish documented, tested, unverified and unsupported.
+- Desktop pet UI must never depend directly on Cursor/Claude/Codex/Grok event formats.
+- Agent adapters should emit normalized session events; the UI must consume the normalized state.
+- Separate the provider implementation from the local runtime; keep cloud runtime a future extension, not an MVP service.
+- Do not fake unsupported steering, resume, cancellation or approvals. Queue instructions if mid-run steering is unavailable.
+- Do not run multiple write-capable sessions against the same working directory in the initial MVP.
+- Animations must reflect real session state; never call an LLM solely to animate the pet.
+- Keep changes scoped and reviewable. Run relevant checks and report exactly which files changed.

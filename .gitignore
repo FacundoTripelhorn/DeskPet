@@ -1,0 +1,32 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+.ssh/
+
+# Runtime / dependencies
+node_modules/
+dist/
+build/
+coverage/
+*.log
+.tmp/
+tmp/
+
+# Local databases and app state
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/

@@ -1,0 +1,18 @@
+# Minimize accidental context exposure. This is NOT a security boundary.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.ssh/
+secrets/
+credentials/
+node_modules/
+dist/
+build/
+coverage/
+*.sqlite
+*.sqlite3
+*.db
