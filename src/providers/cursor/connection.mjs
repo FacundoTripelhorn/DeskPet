@@ -217,7 +217,19 @@ export class AcpConnection {
     }
   }
 
-  request(method, params, timeoutMs = this.timeoutMs) {
+  /**
+   * Real agent messages reset an idle session/prompt timer.
+   * Returns true when that timer had already reported a stall.
+   */
+  noteActivity() {
+    let resumed = false;
+    for (const waiter of this.pending.values()) {
+      if (waiter.noteActivity?.()) resumed = true;
+    }
+    return resumed;
+  }
+
+  request(method, params, timeoutMs = this.timeoutMs, options = {}) {
     if (this.closed || this.dead) {
       return Promise.reject(new Error("Cursor ACP process is not running"));
     }
@@ -231,27 +243,54 @@ export class AcpConnection {
 
     const id = this.nextId++;
     const message = { jsonrpc: "2.0", id, method, params };
+    const idle = options.idle === true;
     return new Promise((resolveResult, rejectResult) => {
       let settled = false;
+      let timer = null;
+      let idleNotified = false;
       const finish = (callback, value) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
         callback(value);
       };
-      const timer = setTimeout(() => {
-        if (!this.pending.has(id)) return;
-        this.pending.delete(id);
-        finish(rejectResult, new Error(`Timeout waiting for ${method} after ${timeoutMs}ms`));
-        if (!this.dead && !this.closed) {
-          try {
-            child.kill();
-          } catch {
-            // The process may already have exited.
+      const arm = () => {
+        if (timer) clearTimeout(timer);
+        if (!(timeoutMs > 0)) return;
+        timer = setTimeout(() => {
+          timer = null;
+          if (settled || !this.pending.has(id)) return;
+          if (idle) {
+            if (idleNotified) return;
+            idleNotified = true;
+            try {
+              options.onIdle?.();
+            } catch {
+              // A stall notice must not reject the turn or kill the agent.
+            }
+            return;
           }
-        }
-      }, timeoutMs);
+          this.pending.delete(id);
+          finish(rejectResult, new Error(`Timeout waiting for ${method} after ${timeoutMs}ms`));
+          if (!this.dead && !this.closed) {
+            try {
+              child.kill();
+            } catch {
+              // The process may already have exited.
+            }
+          }
+        }, timeoutMs);
+      };
+      const noteActivity = () => {
+        if (settled || !idle) return false;
+        const resumed = idleNotified;
+        idleNotified = false;
+        arm();
+        return resumed;
+      };
+      arm();
       this.pending.set(id, {
+        noteActivity,
         resolve: (result) => finish(resolveResult, result),
         reject: (error) => {
           const messageText = error?.message || JSON.stringify(error);

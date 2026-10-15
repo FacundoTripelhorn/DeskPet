@@ -498,6 +498,80 @@ test("a status check keeps an open session and its run error", async () => {
   }
 });
 
+test("streaming past the idle window finishes the turn without a disconnect", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent, { timeoutMs: 100 });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-live-"));
+  try {
+    await openSession(controller, agent, directory);
+    const running = controller.sendPrompt("What do we have in this folder?");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    const started = Date.now();
+    while (Date.now() - started < 280) {
+      agent.notify("session/update", {
+        sessionId: "sess-1",
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "." } },
+      });
+      await new Promise((resolveWait) => setTimeout(resolveWait, 35));
+    }
+    const mid = controller.snapshot();
+    assert.equal(mid.phase, "working");
+    assert.equal(mid.sessions[0].active, true);
+    assert.equal(mid.sessions[0].providerSessionId, "sess-1");
+    assert.equal(controller.adapter.disconnected, false);
+    assert.equal(agent.child.exited, false);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    assert.equal(done.phase, "completed");
+    assert.equal(done.error, null);
+    assert.equal(done.sessions[0].active, true);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a quiet prompt says the turn stalled and keeps the session open", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent, { timeoutMs: 70 });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-stall-"));
+  try {
+    await openSession(controller, agent, directory);
+    const running = controller.sendPrompt("What do we have in this folder?");
+    await waitFor(() => controller.snapshot().phase === "stalled");
+    const stalled = controller.snapshot();
+    assert.match(stalled.error, /stalled/i);
+    assert.match(stalled.error, /still open/i);
+    assert.equal(stalled.phase, "stalled");
+    assert.equal(stalled.pet, "error");
+    assert.equal(stalled.sessions[0].active, true);
+    assert.equal(stalled.sessions[0].providerSessionId, "sess-1");
+    assert.equal(controller.adapter.disconnected, false);
+    assert.equal(controller.adapter.sessionId, "sess-1");
+    assert.equal(agent.child.exited, false);
+    assert.equal(agent.spawnCount, 1);
+
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "A README" } },
+    });
+    await waitFor(() => controller.snapshot().phase === "working");
+    assert.equal(controller.snapshot().error, null);
+    assert.match(controller.snapshot().transcript, /A README/);
+
+    controller.cancel();
+    await waitFor(() => countMethod(agent, "session/cancel") === 1);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "cancelled" });
+    const cancelled = await running;
+    assert.equal(cancelled.phase, "cancelled");
+    assert.equal(cancelled.error, null);
+    assert.equal(cancelled.sessions[0].active, true);
+    assert.equal(controller.adapter.disconnected, false);
+    assert.equal(agent.child.exited, false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
 test("transcript deltas redact bearer tokens", async () => {
   const agent = createFakeAgent();
   const controller = controllerFor(agent);

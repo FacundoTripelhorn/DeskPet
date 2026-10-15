@@ -707,24 +707,68 @@ test("unexpected exit rejects the turn, drops queued work, and resumes only when
   }
 });
 
-test("prompt timeout rejects the turn and reports the process lost", async () => {
+test("a quiet prompt stalls without killing the agent, then still accepts the result", async () => {
   const agent = createFakeAgent();
   const adapter = new CursorAdapter({
     cwd: process.cwd(),
-    timeoutMs: 40,
+    timeoutMs: 60,
     spawnImpl: () => agent.spawn(),
   });
+  const events = [];
+  adapter.subscribe((event) => events.push(event));
   try {
     await openSession(adapter, agent, "sess-timeout");
     const sent = adapter.send({ sessionId: "sess-timeout", text: "hang" });
-    await assert.rejects(sent, /Timeout waiting for session\/prompt/);
-    assert.equal(adapter.disconnected, true);
-    assert.equal(adapter.sessionId, "");
-    assert.equal(adapter.busy, false);
-    await assert.rejects(
-      adapter.send({ sessionId: "sess-timeout", text: "again" }),
-      /not running/,
-    );
+    await waitFor(() => events.some((event) => event.type === "run_stalled"));
+    assert.match(events.find((event) => event.type === "run_stalled").message, /stalled/);
+    assert.equal(adapter.disconnected, false);
+    assert.equal(adapter.sessionId, "sess-timeout");
+    assert.equal(adapter.busy, true);
+    assert.equal(agent.child.exited, false);
+    assert.equal(events.some((event) => event.type === "provider_disconnected"), false);
+
+    agent.notify("session/update", {
+      sessionId: "sess-timeout",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "still here" } },
+    });
+    await waitFor(() => events.some((event) => event.type === "run_resumed"));
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    assert.deepEqual(await sent, { stopReason: "end_turn" });
+    assert.equal(adapter.disconnected, false);
+    assert.equal(adapter.sessionId, "sess-timeout");
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("session events reset the prompt idle timeout past the old 180s cap", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({
+    cwd: process.cwd(),
+    timeoutMs: 80,
+    spawnImpl: () => agent.spawn(),
+  });
+  const events = [];
+  adapter.subscribe((event) => events.push(event.type));
+  try {
+    await openSession(adapter, agent, "sess-live");
+    const sent = adapter.send({ sessionId: "sess-live", text: "What do we have in this folder?" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    const started = Date.now();
+    while (Date.now() - started < 240) {
+      agent.notify("session/update", {
+        sessionId: "sess-live",
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "." } },
+      });
+      await new Promise((resolveWait) => setTimeout(resolveWait, 30));
+    }
+    assert.equal(events.includes("run_stalled"), false);
+    assert.equal(events.includes("provider_disconnected"), false);
+    assert.equal(agent.child.exited, false);
+    assert.equal(adapter.sessionId, "sess-live");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    assert.deepEqual(await sent, { stopReason: "end_turn" });
+    assert.equal(adapter.disconnected, false);
   } finally {
     await adapter.dispose();
   }

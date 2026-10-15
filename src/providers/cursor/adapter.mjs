@@ -5,6 +5,9 @@ import { decidePermission, rememberToolCall } from "./permissions.mjs";
 
 const MAX_BUFFERED_EVENTS = 200;
 
+export const PROMPT_STALL_MESSAGE =
+  "The Cursor turn stalled. No new session events arrived. The session is still open. Cancel to stop the turn.";
+
 const CLIENT_INFO = {
   name: "deskpet-cursor-adapter",
   title: "DeskPet Cursor adapter",
@@ -193,6 +196,12 @@ export class CursorAdapter {
       const result = await this.connection.request("session/prompt", {
         sessionId,
         prompt: [{ type: "text", text }],
+      }, this.timeoutMs, {
+        idle: true,
+        onIdle: () => {
+          if (this.generation !== generation || !this.busy) return;
+          this.emit({ type: "run_stalled", sessionId, message: PROMPT_STALL_MESSAGE });
+        },
       });
       this.assertGeneration(generation, "prompt");
       const stopReason = result?.stopReason ?? "";
@@ -361,6 +370,9 @@ export class CursorAdapter {
   }
 
   onAgentMessage(message) {
+    if (this.busy && message?.method && this.connection.noteActivity()) {
+      this.emit({ type: "run_resumed", sessionId: this.sessionId });
+    }
     if (message.method === "session/update") {
       rememberToolCall(this.observedTools, message.params?.update);
       this.emit(mapSessionUpdate(message.params ?? {}, this.phase));

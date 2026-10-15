@@ -386,6 +386,15 @@ export class DeskPetController {
           ? "The queued prompt was discarded because the turn was cancelled."
           : "The queued prompt was discarded because the turn did not finish normally.";
         break;
+      case "run_stalled":
+        this.noteRunError(sanitizeUserText(event.message || "The Cursor turn stalled. The session is still open. Cancel to stop the turn."));
+        break;
+      case "run_resumed":
+      case "run_completed":
+      case "run_cancelled":
+        this.error = null;
+        this.statusError = false;
+        break;
       case "run_failed":
         this.noteRunError(sanitizeUserText(event.message || "The Cursor turn failed."));
         break;

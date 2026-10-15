@@ -14,6 +14,7 @@ const PHASE_LABEL: Record<PanelPhase, string> = {
   cancelled: "Cancelled",
   disconnected: "Disconnected",
   error: "Error",
+  stalled: "Stalled",
 };
 
 function loginLabel(snapshot: Snapshot): string {
@@ -71,7 +72,7 @@ function Panel() {
   const phase = snapshot.phase;
   const phaseLabel = phase === "idle" && active ? "Ready" : PHASE_LABEL[phase];
   const canSend = Boolean(active) && phase !== "disconnected" && text.trim().length > 0;
-  const sendLabel = phase === "working" ? "Queue" : "Send";
+  const sendLabel = phase === "working" || phase === "stalled" ? "Queue" : "Send";
 
   async function onCheck() {
     setChecking(true);
@@ -228,7 +229,7 @@ function Panel() {
           />
           <div className="row">
             <button type="submit" className="primary" disabled={!canSend}>{sendLabel}</button>
-            <button type="button" onClick={() => void onCancel()} disabled={phase !== "working"}>Cancel</button>
+            <button type="button" onClick={() => void onCancel()} disabled={phase !== "working" && phase !== "stalled"}>Cancel</button>
           </div>
           <p className="fine-print">
             Permissions are rejected automatically. Some reads still run without asking, including outside this folder.

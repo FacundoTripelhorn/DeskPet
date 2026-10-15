@@ -158,6 +158,7 @@ textarea {
 .phase-cancelled { background: #efe4d0; color: #5c4a2e; }
 .phase-error,
 .phase-disconnected { background: #f3d2cb; color: #7a2e24; }
+.phase-stalled { background: #efe4d0; color: #5c4a2e; }
 
 .panel-scroll {
   flex: 1 1 auto;

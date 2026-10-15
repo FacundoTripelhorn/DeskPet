@@ -21,6 +21,10 @@ export function petAnimationForEvent(current, event) {
       return "completed";
     case "run_cancelled":
       return "idle";
+    case "run_stalled":
+      return "error";
+    case "run_resumed":
+      return "working";
     case "run_failed":
     case "provider_disconnected":
       return "error";
@@ -42,6 +46,10 @@ export function panelPhaseForEvent(current, event) {
       return "completed";
     case "run_cancelled":
       return "cancelled";
+    case "run_stalled":
+      return current === "disconnected" ? "disconnected" : "stalled";
+    case "run_resumed":
+      return current === "disconnected" ? "disconnected" : "working";
     case "run_failed":
       return current === "disconnected" ? "disconnected" : "error";
     case "provider_disconnected":

@@ -23,6 +23,13 @@ test("run events map to pet animations and panel phases", () => {
   assert.equal(petAnimationForEvent("working", { type: "run_failed" }), "error");
   assert.equal(panelPhaseForEvent("working", { type: "run_failed" }), "error");
 
+  assert.equal(petAnimationForEvent("working", { type: "run_stalled" }), "error");
+  assert.equal(panelPhaseForEvent("working", { type: "run_stalled" }), "stalled");
+  assert.equal(panelPhaseForEvent("disconnected", { type: "run_stalled" }), "disconnected");
+  assert.equal(petAnimationForEvent("error", { type: "run_resumed" }), "working");
+  assert.equal(panelPhaseForEvent("stalled", { type: "run_resumed" }), "working");
+  assert.equal(panelPhaseForEvent("stalled", { type: "assistant_delta" }), "working");
+
   assert.equal(petAnimationForEvent("working", { type: "provider_disconnected" }), "error");
   assert.equal(panelPhaseForEvent("working", { type: "provider_disconnected" }), "disconnected");
 });

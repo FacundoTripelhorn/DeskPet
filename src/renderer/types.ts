@@ -1,5 +1,5 @@
 export type PetAnimation = "idle" | "working" | "waiting" | "completed" | "error";
-export type PanelPhase = "idle" | "working" | "completed" | "cancelled" | "disconnected" | "error";
+export type PanelPhase = "idle" | "working" | "completed" | "cancelled" | "disconnected" | "error" | "stalled";
 
 export interface SessionRecord {
   deskpetSessionId: string;

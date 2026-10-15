@@ -62,6 +62,7 @@ There is no installer in this milestone.
 
 - One in-memory Cursor session. Closing the panel does not end it. Quitting does. Nothing is restored after restart.
 - Check Cursor can see an external `agent login` only while no Cursor session is open. A second `authenticate` on the same `agent acp` process was not verified, so DeskPet does not stop a running turn to re-read login. After that session is gone, Check Cursor starts a new handshake in the same project folder.
+- A Cursor turn is not cut off after 3 minutes while session events are still arriving. Cancel is how you stop it. If nothing new arrives, the panel says the turn stalled and the session stays open.
 - Shell commands, writes, and other tool permissions are rejected. Interactive approval is not implemented. `allow-always` is never selected.
 - The selected folder is the session working directory. It is not a confinement boundary.
 - Codex, Claude, and Grok are not connected. There is no database, cloud service, or auto-update.
