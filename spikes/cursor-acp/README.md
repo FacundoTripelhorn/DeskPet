@@ -35,7 +35,6 @@ Ejecutar desde la raíz del repositorio.
 node .\spikes\cursor-acp\index.mjs self-check
 node .\spikes\cursor-acp\index.mjs discover
 node .\spikes\cursor-acp\index.mjs prompt --text-file .\prompt.txt
-node .\spikes\cursor-acp\index.mjs prompt --text-file .\prompt.txt --allow-git-status-once
 node .\spikes\cursor-acp\index.mjs load --session-id <SESSION_ID> --text-file .\prompt.txt
 node .\spikes\cursor-acp\index.mjs prompt --text-file .\prompt.txt --cancel-after-updates 3
 ```
@@ -44,9 +43,11 @@ node .\spikes\cursor-acp\index.mjs prompt --text-file .\prompt.txt --cancel-afte
 
 ## Permisos
 
-La política por defecto responde `reject-once` a `session/request_permission`.
+La política actual responde `reject-once` a `session/request_permission`. No hay aprobación automática de `git status --short`. Un nombre, una ruta absoluta o un binario del workspace no son confianza. No se selecciona `allow-always`.
 
-`--allow-git-status-once` ya no autoriza nada. El proceso del agente resuelve el ejecutable, y este cliente no puede demostrar que sea un Git de confianza: ni un nombre `git`, ni una ruta absoluta, ni un binario del workspace. Esos pedidos se rechazan. No se selecciona `allow-always`. La alternativa segura es una decisión humana explícita, fuera de esta aprobación automática.
+`--allow-git-status-once` se usó en la corrida histórica del 2026-10-14. El cliente actual no acepta ese argumento.
+
+La aprobación manual interactiva es una capacidad pendiente del MVP. Este cliente y `CursorAdapter` no la implementan.
 
 Las lecturas y búsquedas de archivos observadas en este spike no pasaron por `session/request_permission`. Rechazar permisos no las bloquea. Ver el informe.
 

@@ -45,8 +45,8 @@ function permissionOption(options, kind) {
 /**
  * Conservative decision for a real `session/request_permission`.
  * Never selects allow-always. Command text, titles, and paths are not trust.
- * `manualAllowOnce` is an explicit human choice for this request only.
- * The adapter does not set it from the tool payload.
+ * Interactive manual approval is not implemented. `CursorAdapter` does not set
+ * `manualAllowOnce`, and that key is not a user-facing approval flow.
  * A missing reject option cancels the turn.
  */
 export function decidePermission(params, policy = {}) {

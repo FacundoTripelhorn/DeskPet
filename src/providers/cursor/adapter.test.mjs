@@ -128,7 +128,7 @@ test("permission policy does not auto-approve git and never selects allow-always
     options: PERMISSION_OPTIONS,
     toolCall: { title: "`git status --short`", kind: "execute", rawInput: { command: "git status --short" } },
   };
-  const automatic = decidePermission(params, { allowGitStatusOnce: true, gitStatusUsed: false, cancelRequested: false });
+  const automatic = decidePermission(params, { cancelRequested: false });
   assert.equal(automatic.decision, "reject");
   assert.equal(automatic.outcome.optionId, "reject-once");
 
@@ -147,7 +147,7 @@ test("permission policy does not auto-approve git and never selects allow-always
 test("a file read is not an approval", () => {
   const decision = decidePermission(
     { options: [{ optionId: "allow-once", kind: "allow_once" }, { optionId: "reject-once", kind: "reject_once" }], toolCall: { title: "Read README.md", kind: "read" } },
-    { allowGitStatusOnce: true, gitStatusUsed: false, cancelRequested: false },
+    { cancelRequested: false },
   );
   assert.equal(decision.decision, "reject");
 });
@@ -170,7 +170,6 @@ test("adapter streams text, reports tools without permission, and rejects git st
   const agent = createFakeAgent();
   const adapter = new CursorAdapter({
     cwd: process.cwd(),
-    allowGitStatusOnce: true,
     spawnImpl: () => agent.spawn(),
   });
   const events = [];
@@ -379,7 +378,7 @@ test("turn queue does not start pending instructions after an unexpected stop", 
 });
 
 test("permission decisions fail closed without a verified command", () => {
-  const policy = { allowGitStatusOnce: true, gitStatusUsed: false, cancelRequested: false };
+  const policy = { cancelRequested: false };
   const titleOnly = decidePermission({
     options: PERMISSION_OPTIONS,
     toolCall: { kind: "execute", title: "`git status --short`" },
@@ -424,13 +423,13 @@ test("permission decisions fail closed without a verified command", () => {
   const deniedByDefault = decidePermission({
     options: PERMISSION_OPTIONS,
     toolCall: { kind: "execute", title: "git status --short", rawInput: { command: "git status --short" } },
-  }, { allowGitStatusOnce: false, gitStatusUsed: false, cancelRequested: false });
+  }, { cancelRequested: false });
   assert.equal(deniedByDefault.decision, "reject");
 
   const cancelled = decidePermission({
     options: PERMISSION_OPTIONS,
     toolCall: { kind: "execute", title: "git status --short", rawInput: { command: "git status --short" } },
-  }, { allowGitStatusOnce: true, gitStatusUsed: false, cancelRequested: true });
+  }, { cancelRequested: true });
   assert.equal(cancelled.decision, "cancelled");
   assert.equal(cancelled.outcome.optionId, undefined);
 
@@ -480,7 +479,7 @@ test("conflicting tool updates cannot authorize a later permission", () => {
   const decision = decidePermission({
     options: PERMISSION_OPTIONS,
     toolCall: { toolCallId: id, kind: "execute", title: "`git status --short`" },
-  }, { allowGitStatusOnce: true, gitStatusUsed: false, cancelRequested: false }, store.get(id));
+  }, { cancelRequested: false }, store.get(id));
   assert.equal(decision.decision, "reject");
 });
 
@@ -507,7 +506,6 @@ test("adapter rejects shell permissions even when the tool id matches", async ()
   const agent = createFakeAgent();
   const adapter = new CursorAdapter({
     cwd: process.cwd(),
-    allowGitStatusOnce: true,
     spawnImpl: () => agent.spawn(),
   });
   try {
@@ -745,7 +743,7 @@ test("dispose returns after the process exits without waiting out the kill timer
 });
 
 test("untrusted git executables are never auto-approved", () => {
-  const policy = { allowGitStatusOnce: true, gitStatusUsed: false, cancelRequested: false };
+  const policy = { cancelRequested: false };
   const workspace = process.cwd();
   const commands = [
     { command: "C:\\Windows\\System32\\git.exe", args: ["status", "--short"] },

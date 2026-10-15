@@ -67,7 +67,6 @@ function parseArgs(argv) {
     cwd: process.cwd(),
     timeoutMs: 180_000,
     cancelAfterUpdates: 0,
-    allowGitStatusOnce: false,
     expectIncludes: "",
     trace: "",
   };
@@ -98,9 +97,6 @@ function parseArgs(argv) {
         break;
       case "--cancel-after-updates":
         options.cancelAfterUpdates = Number(take());
-        break;
-      case "--allow-git-status-once":
-        options.allowGitStatusOnce = true;
         break;
       case "--expect-includes":
         options.expectIncludes = take();
@@ -142,7 +138,6 @@ class AcpSpike {
     this.firstPromptDeltaAt = 0;
     this.promptSentAt = 0;
     this.cancelRequested = false;
-    this.gitStatusAllowed = false;
     this.assistantText = "";
     this.replayText = "";
     this.permissionLog = [];
@@ -313,12 +308,10 @@ class AcpSpike {
     const decision = decidePermission(params, {
       cancelRequested: this.cancelRequested,
     });
-    if (decision.decision === "allow-once") this.gitStatusAllowed = true;
     this.permissionLog.push({
       decision: decision.decision,
       summary,
       optionId: decision.outcome.optionId,
-      gitStatusCandidate: false,
     });
     log(`PERMISSION ${decision.decision} option=${decision.outcome.optionId ?? ""} ${summary}`);
     this.respond(message.id, { outcome: decision.outcome });
@@ -528,7 +521,7 @@ function selfCheck() {
     { optionId: "allow-always", kind: "allow_always" },
     { optionId: "reject-once", kind: "reject_once" },
   ];
-  const policy = { allowGitStatusOnce: true, manualAllowOnce: false, cancelRequested: false };
+  const policy = { cancelRequested: false };
   const rejected = [
     { toolCall: { kind: "execute", rawInput: { command: "git", args: ["status", "--short"] } } },
     { toolCall: { kind: "execute", rawInput: { command: "git status --short" } } },
@@ -556,7 +549,7 @@ function selfCheck() {
   }, { manualAllowOnce: true });
   const manualOk = manual.decision === "allow-once" && manual.outcome.optionId === "allow-once";
   if (!manualOk) failed += 1;
-  log(`SELF_CHECK ${manualOk ? "ok" : "FAIL"} expected=manual-allow-once actual=${manual.decision}`);
+  log(`SELF_CHECK ${manualOk ? "ok" : "FAIL"} expected=allow-once-seam actual=${manual.decision}`);
   const alwaysOnly = decidePermission({
     options: [{ optionId: "allow-always", kind: "allow_always" }],
     toolCall: { kind: "execute", rawInput: { command: "git status --short" } },

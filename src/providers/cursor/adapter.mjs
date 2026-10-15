@@ -14,7 +14,6 @@ const CLIENT_INFO = {
 export class CursorAdapter {
   constructor(options = {}) {
     this.cwd = resolve(options.cwd ?? process.cwd());
-    this.allowGitStatusOnce = options.allowGitStatusOnce === true;
     this.timeoutMs = options.timeoutMs ?? 180_000;
     this.connection = new AcpConnection({
       cwd: this.cwd,
@@ -30,7 +29,6 @@ export class CursorAdapter {
     this.reservationSerial = 0;
     this.busy = false;
     this.cancelRequested = false;
-    this.gitStatusUsed = false;
     this.phase = "idle";
     this.ready = null;
     this.generation = 0;

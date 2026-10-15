@@ -2,7 +2,9 @@
 
 Fecha de consulta y ejecución: **2026-10-14**.
 
-Cursor ACP es viable como primera integración de DeskPet. En esta máquina Windows, un proceso externo autenticado con el login oficial de Cursor CLI creó sesiones, recibió texto incremental, aprobó una sola vez un `git status --short`, canceló un turno y recuperó la misma sesión con `session/load` después de matar el proceso.
+Cursor ACP es viable como primera integración de DeskPet. El registro de este archivo es histórico, del **2026-10-14**. En esta máquina Windows, un proceso externo autenticado con el login oficial de Cursor CLI creó sesiones, recibió texto incremental, aprobó una sola vez un `git status --short` con el flag de aquel cliente `--allow-git-status-once`, canceló un turno y recuperó la misma sesión con `session/load` después de matar el proceso.
+
+Esa aprobación automática ya no está habilitada. El cliente actual no acepta `--allow-git-status-once` y `CursorAdapter` rechaza los permisos de shell. La aprobación manual interactiva es una capacidad pendiente del MVP: el adaptador no la implementa.
 
 ## Entorno
 
@@ -41,7 +43,7 @@ El ejemplo oficial de Cursor usa `protocolVersion: 1`. Esta instalación respond
 
 ## Cómo reproducir
 
-Desde la raíz del repositorio, con la cuenta ya autenticada:
+Los comandos de este bloque son los de la corrida histórica del 2026-10-14, con la cuenta ya autenticada. `--allow-git-status-once` pertenecía a ese cliente. El cliente actual no acepta ese argumento.
 
 ```powershell
 node .\spikes\cursor-acp\index.mjs discover
@@ -129,6 +131,8 @@ Sesión `83ff0d17-8197-4894-9d7f-6f4192ea82bd`.
 Los deltas llegaron como fragmentos (`"Desk"`, `"Pet"`, `"DES"`, `"K"`, `"PET"`, …) antes de `PROMPT_RESULT`.
 
 ### Permisos — CONFIRMED BY EXECUTION para shell; lecturas sin pedido
+
+Registro histórico del 2026-10-14. El cliente de esa fecha respondió `allow-once` una vez. El adaptador actual no aprueba `git status --short` automáticamente.
 
 Prompt:
 
@@ -225,8 +229,8 @@ La documentación de Cursor define `cursor/ask_question`, `cursor/create_plan`, 
 ## Seguridad y cuenta
 
 - Autenticación delegada a Cursor CLI. Este repositorio no guarda tokens.
-- Sin `--force`, sin aprobación global y sin `allow-always`.
-- La única aprobación automática posible es `git status --short`, una vez, y solo con el flag explícito.
+- En la corrida del 2026-10-14: sin `--force`, sin aprobación global y sin `allow-always`. La única aprobación automática de aquel cliente era `git status --short`, una vez, y solo con `--allow-git-status-once`.
+- Comportamiento actual: ese flag se eliminó. No hay aprobación automática de `git status --short`. `CursorAdapter` rechaza el permiso de shell. La aprobación manual interactiva no está implementada; queda pendiente para el MVP.
 - Lecturas y búsquedas del agente no pidieron permiso, e incluyeron una ruta fuera del repositorio durante la cancelación. El cwd de la sesión no fue una frontera efectiva para esas tools.
 - `.cursorignore` no se trató como límite de seguridad.
 - No se consultó cuota ni plan. Las llamadas consumen la cuenta de Cursor ya autenticada. No se puede afirmar que toda cuenta tenga ACP ilimitado o incluido.
