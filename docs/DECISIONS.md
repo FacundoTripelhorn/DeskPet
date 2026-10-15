@@ -16,7 +16,7 @@ Using Cursor Agent to **develop** DeskPet is not the same thing as integrating i
 
 ## D-003 — Validate before selecting the UI shell
 
-**Accepted.** Build `spikes/cursor-acp/` first. Do not generate Electron, React, Tauri, database or sprite scaffolding as part of the spike.
+**Accepted, and the spike is done.** `spikes/cursor-acp/` was built before the shell. The desktop companion is a later milestone and is allowed to use Electron and React.
 
 ## D-004 — Provider-independent session events
 
@@ -36,9 +36,9 @@ Using Cursor Agent to **develop** DeskPet is not the same thing as integrating i
 
 Do not build a universal abstraction before observing the first real adapter. That adapter is `src/providers/cursor/`.
 
-## D-008 — Future application stack
+## D-008 — Application stack
 
-**Proposed, deferred.** Electron + TypeScript + React + local SQLite. Re-evaluate only after ACP validation; do not install these for the spike.
+**Accepted for the desktop slice: Electron + TypeScript + React.** SQLite stays deferred. No database, monorepo, or cloud service in this step. The Cursor adapter remains the plain JavaScript module under `src/providers/cursor/`.
 
 ## D-009 — Session safety
 
@@ -46,8 +46,12 @@ Do not build a universal abstraction before observing the first real adapter. Th
 
 ## D-010 — Pet identity
 
-**Accepted as direction.** A small original pixel-art companion is the product's primary surface. Character details are in `docs/DINOSAURIO.md`; animation is driven by real events, without additional model calls.
+**Accepted.** Dinosaurio is the primary surface. The desktop slice uses temporary original pixel art of a completely blond/golden cat with no white fur. It is not the final sprite; real reference photos come later. Animation is driven by real normalized events, without additional model calls.
 
 ## D-011 — Cursor adapter bounds
 
-**Accepted.** `CursorAdapter` is the only provider implementation. It emits normalized events and does not expose raw ACP to a future UI. `steering` stays false until a mid-turn send is tested, so `TurnQueue` holds the next instruction. A cancellation or a failed turn does not start instructions that were waiting. Resume calls `session/load` only when the agent advertises it. A tool update that never sent `session/request_permission` is not an approval. Automatic shell approval is off: DeskPet cannot prove which executable the agent will resolve, so a title, a bare `git` name, or a path is not authorization. `allow-always` is never selected. `--allow-git-status-once` is not accepted. Interactive manual approval is a pending MVP capability. `CursorAdapter` does not implement it, and `manualAllowOnce` is not a working interactive approval flow. `createSession` and `resumeSession` reserve the single write-capable slot synchronously before their first await. An unexpected `agent acp` exit rejects outstanding requests, reports `provider_disconnected`, and does not launch a replacement until the caller creates or resumes a session. One adapter instance keeps a single write-capable session. No application shell in this step.
+**Accepted.** `CursorAdapter` is the only provider implementation. It emits normalized events and does not expose raw ACP to a future UI. `steering` stays false until a mid-turn send is tested, so `TurnQueue` holds the next instruction. A cancellation or a failed turn does not start instructions that were waiting. Resume calls `session/load` only when the agent advertises it. A tool update that never sent `session/request_permission` is not an approval. Automatic shell approval is off: DeskPet cannot prove which executable the agent will resolve, so a title, a bare `git` name, or a path is not authorization. `allow-always` is never selected. `--allow-git-status-once` is not accepted. Interactive manual approval is a pending MVP capability. `CursorAdapter` does not implement it, and `manualAllowOnce` is not a working interactive approval flow. `createSession` and `resumeSession` reserve the single write-capable slot synchronously before their first await. An unexpected `agent acp` exit rejects outstanding requests, reports `provider_disconnected`, and does not launch a replacement until the caller creates or resumes a session. One adapter instance keeps a single write-capable session. The desktop shell consumes these normalized events and does not see raw ACP. `getAuthStatus` returns the cached handshake. A second `authenticate` on a live process was not verified. `recheckAuth` repeats the handshake only when no session is open and no turn is running, by stopping that idle process on purpose and starting another in the same directory. An open or busy session keeps its process and its cached auth. `session/prompt` waits for the agent's JSON-RPC result. Its 180s budget is an idle timeout: real session events reset it, and silence reports a stall without killing `agent acp` or ending the session. Cancel remains the way to stop the turn.
+
+## D-012 — Desktop companion bounds
+
+**Accepted for this slice.** `CursorAdapter` runs only in Electron's main process. The renderer has `contextIsolation`, no Node integration, and a sandboxed preload that exposes a fixed IPC surface. The page cannot spawn the CLI, choose an arbitrary shell command, or receive auth secrets. One write-capable session is open at a time; `sessions` is a list so switching can be added later, and this slice does not open a second one. Closing the panel hides that window and leaves the adapter running. Quitting disposes it. Tool permissions stay on the adapter's default reject path. The UI says when a permission was requested and rejected, and it does not claim the selected folder confines the agent. Placeholder pixel art is labeled as temporary. Check Cursor re-reads login after an external `agent login` only while no session is open, and it does not change the project folder or restart a running turn. The panel stores the session as structured messages: a user message is the instruction forwarded to Cursor, including line breaks and the full validated prompt. Assistant text is appended from normalized deltas onto one streaming message and redacted across chunk boundaries, so a secret split between deltas is not shown in the conversation or the desktop preview. Closing the panel keeps those messages. A desktop preview, when enabled, is a short wrapped excerpt of a completed assistant message and is not shown while the panel is open. The excerpt does not replace the stored message. The conversation wraps long lines and scrolls, so a bubble is not clipped in a way that drops text. Window transparency, dragging, and a real Cursor login still have to be checked on Windows.

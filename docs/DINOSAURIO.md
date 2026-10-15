@@ -24,6 +24,6 @@ Additional states can be added after real session events are supported.
 
 ## Scope boundary
 
-**Do not draw or implement Dinosaurio during the Cursor ACP spike.** The first task is to prove an external process can control real Cursor Agent sessions with streaming, resume, cancellation and permission handling.
+The Cursor ACP spike did not draw Dinosaurio. The desktop companion now shows **temporary original pixel art**: a completely blond/golden cat with no white fur, drawn as a pixelated SVG. It is a placeholder so the pet can be seen and animated. It is not the final sprite. Real reference photos come later, and the markings should be taken from those photos rather than invented as accurate.
 
-The character implementation comes later, with animations driven by verified normalized events.
+Idle, working, waiting for permission, completed, and error follow normalized session events. A slow idle motion is only the resting pose. It is not a claim that an agent is working.
