@@ -7,6 +7,8 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import { DeskPetController } from "./controller.mjs";
 import { PERMISSION_REJECTION_EXPLANATION } from "./controller.mjs";
+import { speechPreviewText } from "./messages.mjs";
+import { redactTranscript } from "./text.mjs";
 
 const INIT_RESULT = {
   protocolVersion: 1,
@@ -765,6 +767,120 @@ test("an open panel does not raise a desktop preview", async () => {
     assert.equal(done.panelOpen, true);
     assert.equal(done.speechPreview, null);
     assert.equal(assistantText(done), "Only notes.");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a multiline user prompt longer than 500 characters is stored as sent", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-user-text-"));
+  const prompt = `Line one stays.\n\n${"Keep this sentence intact. ".repeat(30)}\nLast line stays.`;
+  assert.ok(prompt.length > 500);
+  try {
+    await openSession(controller, agent, directory);
+    const running = controller.sendPrompt(prompt);
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    const sent = lastMessage(agent, "session/prompt").params.prompt[0].text;
+    const user = controller.snapshot().messages.find((message) => message.role === "user");
+    assert.equal(sent, prompt);
+    assert.equal(user.content, prompt);
+    assert.equal(user.content, sent);
+    assert.equal(user.content.includes("\n\n"), true);
+    assert.equal(user.content.length, prompt.length);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a secret split across assistant deltas stays out of the conversation and the preview", () => {
+  const samples = [
+    {
+      text: "Notes live here.\nBearer abcdef123456\nREADME stays.",
+      secret: "abcdef123456",
+      kept: ["Notes live here.", "README stays."],
+    },
+    {
+      text: "Use password: hunter2 today.",
+      secret: "hunter2",
+      kept: ["Use ", " today."],
+    },
+    {
+      text: "Ping person@example.com tomorrow.",
+      secret: "person@example.com",
+      kept: ["Ping ", " tomorrow."],
+    },
+    {
+      text: "Bearer abc\u0000def123456",
+      secret: "abcdef123456",
+      kept: ["Bearer [REDACTED]"],
+    },
+  ];
+
+  for (const sample of samples) {
+    const ways = [];
+    for (let index = 0; index <= sample.text.length; index += 1) {
+      ways.push([sample.text.slice(0, index), sample.text.slice(index)]);
+    }
+    ways.push([...sample.text]);
+    for (const chunks of ways) {
+      const controller = new DeskPetController({ previewMs: 60_000 });
+      controller.setPanelOpen(false);
+      try {
+        for (const chunk of chunks) {
+          controller.appendAssistantDelta(chunk);
+          const shown = assistantText(controller.snapshot());
+          assert.equal(shown.includes(sample.secret), false);
+        }
+        const finished = controller.finishAssistant("complete");
+        const expected = redactTranscript(sample.text);
+        assert.equal(finished.content, expected);
+        assert.equal(finished.content.includes(sample.secret), false);
+        for (const part of sample.kept) assert.equal(finished.content.includes(part), true);
+        controller.armSpeechPreview(finished);
+        const preview = controller.snapshot().speechPreview;
+        assert.equal(preview.text, speechPreviewText(finished.content));
+        assert.equal(preview.text.includes(sample.secret), false);
+        assert.notEqual(finished.content, sample.text);
+      } finally {
+        controller.clearSpeechPreview();
+      }
+    }
+  }
+});
+
+test("a bearer token split inside the secret is redacted before the desktop preview", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent, { previewMs: 60_000 });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-split-bearer-"));
+  const secret = "abcdef123456";
+  try {
+    await openSession(controller, agent, directory);
+    controller.setPanelOpen(false);
+    const running = controller.sendPrompt("Look around");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Notes.\nBearer abc" } },
+    });
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "def123456\nREADME stays." } },
+    });
+    await waitFor(() => assistantText(controller.snapshot()).includes("README stays."));
+    assert.equal(assistantText(controller.snapshot()).includes(secret), false);
+    assert.match(assistantText(controller.snapshot()), /Bearer \[REDACTED\]/);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    const assistant = done.messages.find((message) => message.role === "assistant");
+    assert.equal(assistant.content.includes(secret), false);
+    assert.equal(assistant.content.includes("Notes."), true);
+    assert.equal(assistant.content.includes("README stays."), true);
+    assert.equal(done.speechPreview.text.includes(secret), false);
+    assert.equal(done.speechPreview.text, speechPreviewText(assistant.content));
   } finally {
     await controller.shutdown();
   }

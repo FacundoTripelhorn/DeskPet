@@ -54,7 +54,7 @@ There is no installer in this milestone.
 
 - Dinosaurio is temporary original pixel art of a blond/golden cat. It is not the final sprite. Reference photos come later.
 - Idle, working, waiting for permission, completed, and error follow normalized session events. Nothing animates as if the agent were working unless a real event says so.
-- The panel is a conversation with Dinosaurio. Your message appears as soon as you send it. Cursor’s reply streams into Dinosaurio’s bubble and stays there. Closing the panel keeps that conversation.
+- The panel is a conversation with Dinosaurio. Your message appears as soon as you send it, with its line breaks and the full text that was sent to Cursor. Cursor’s reply streams into Dinosaurio’s bubble and stays there. Closing the panel keeps that conversation.
 - If the panel is closed when a reply finishes, Dinosaurio shows a short wrapped preview of that real reply, with an ellipsis when the reply is longer. The full reply stays in the conversation. Click him or the preview to open it. Desktop previews can be turned off under Session details. Check Cursor, Choose folder, and Create session are in that same section so the conversation can use the panel.
 - Project path, session id, and Cursor details stay collapsed. Tool output stays in Activity details, separate from the chat.
 - A second prompt during a turn is queued. Mid-turn steering was not verified.

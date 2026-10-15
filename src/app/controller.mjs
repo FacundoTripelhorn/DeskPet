@@ -6,7 +6,7 @@ import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { TurnQueue } from "../session/turn-queue.mjs";
 import { activityLabel, speechPreviewText } from "./messages.mjs";
 import { panelPhaseForEvent, petAnimationForEvent } from "./pet-state.mjs";
-import { redactTranscript, sanitizeUserText } from "./text.mjs";
+import { redactTranscript, sanitizeUserText, streamingAssistantText, userInstructionText } from "./text.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
 
 const MAX_MESSAGE = 100_000;
@@ -60,6 +60,7 @@ export class DeskPetController {
     this.phase = "idle";
     this.pet = "idle";
     this.messages = [];
+    this.assistantRaw = "";
     this.activity = null;
     this.speechPreview = null;
     this.desktopPreviews = options.desktopPreviews !== false;
@@ -251,6 +252,7 @@ export class DeskPetController {
         active: true,
       }];
       this.messages = [];
+      this.assistantRaw = "";
       this.activity = null;
       this.clearSpeechPreview();
       this.tools = [];
@@ -465,7 +467,7 @@ export class DeskPetController {
       id: randomUUID(),
       role: "user",
       createdAt: Date.now(),
-      content: sanitizeUserText(text),
+      content: userInstructionText(text),
       status: "complete",
     };
     this.messages.push(message);
@@ -484,6 +486,7 @@ export class DeskPetController {
   beginAssistant() {
     const existing = this.streamingAssistant();
     if (existing) return existing;
+    this.assistantRaw = "";
     const message = {
       id: randomUUID(),
       role: "assistant",
@@ -497,16 +500,27 @@ export class DeskPetController {
   }
 
   appendAssistantDelta(text) {
-    const clean = redactTranscript(text);
-    if (!clean) return;
+    const piece = String(text ?? "").replaceAll("\u0000", "");
+    if (!piece) return;
     const message = this.streamingAssistant() ?? this.beginAssistant();
-    const next = message.content + clean;
-    message.content = next.length > MAX_MESSAGE ? next.slice(next.length - MAX_MESSAGE) : next;
+    this.assistantRaw = `${this.assistantRaw}${piece}`;
+    if (this.assistantRaw.length > MAX_MESSAGE) {
+      this.assistantRaw = this.assistantRaw.slice(this.assistantRaw.length - MAX_MESSAGE);
+    }
+    message.content = streamingAssistantText(this.assistantRaw);
   }
 
   finishAssistant(status) {
     const message = this.streamingAssistant();
-    if (!message) return null;
+    if (!message) {
+      this.assistantRaw = "";
+      return null;
+    }
+    message.content = redactTranscript(this.assistantRaw);
+    if (message.content.length > MAX_MESSAGE) {
+      message.content = message.content.slice(message.content.length - MAX_MESSAGE);
+    }
+    this.assistantRaw = "";
     message.status = status;
     return message;
   }
