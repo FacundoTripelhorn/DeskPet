@@ -7,6 +7,8 @@ import type { Snapshot } from "../renderer/types";
 const DEV_URL = "http://127.0.0.1:5173/";
 const PET_WIDTH = 150;
 const PET_HEIGHT = 168;
+const PET_BUBBLE_WIDTH = 240;
+const PET_BUBBLE_HEIGHT = 264;
 const PANEL_WIDTH = 380;
 const PANEL_HEIGHT = 560;
 
@@ -68,11 +70,34 @@ function publicError(error: unknown): string {
   return message.replace(/\s+/g, " ").slice(0, 500);
 }
 
+function fitPetWindow(snapshot: Snapshot): boolean {
+  if (!petWindow || petWindow.isDestroyed()) return false;
+  const bubble = Boolean(snapshot.speechPreview?.text);
+  const width = bubble ? PET_BUBBLE_WIDTH : PET_WIDTH;
+  const height = bubble ? PET_BUBBLE_HEIGHT : PET_HEIGHT;
+  const bounds = petWindow.getBounds();
+  if (bounds.width === width && bounds.height === height) return false;
+  const right = bounds.x + bounds.width;
+  const bottom = bounds.y + bounds.height;
+  const next = {
+    x: Math.round(right - width),
+    y: Math.round(bottom - height),
+    width,
+    height,
+  };
+  petWindow.setBounds(next);
+  controller.notePetOrigin({ x: next.x, y: next.y });
+  if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) placePanel();
+  return true;
+}
+
 function broadcast(snapshot: Snapshot): void {
+  const adjusted = fitPetWindow(snapshot);
+  const outgoing = adjusted ? controller.snapshot() : snapshot;
   for (const win of [petWindow, panelWindow]) {
     if (!win || win.isDestroyed()) continue;
     try {
-      win.webContents.send("deskpet:snapshot", snapshot);
+      win.webContents.send("deskpet:snapshot", outgoing);
     } catch {
       // The page can still ask for a snapshot after it loads.
     }
@@ -285,6 +310,11 @@ function installHandlers(): void {
       after: (snapshot) => {
         if (!snapshot.panelOpen) panelWindow?.hide();
       },
+    },
+    {
+      channel: "deskpet:set-desktop-previews",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "set-desktop-previews", payload),
     },
     {
       channel: "deskpet:open-panel",

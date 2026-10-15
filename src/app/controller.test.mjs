@@ -113,6 +113,10 @@ function waitFor(predicate) {
   });
 }
 
+function assistantText(snapshot) {
+  return snapshot.messages.filter((message) => message.role === "assistant").map((message) => message.content).join("");
+}
+
 function controllerFor(agent, overrides = {}) {
   return new DeskPetController({
     timeoutMs: 1500,
@@ -177,7 +181,9 @@ test("create and cancel a Cursor turn through the app controller", async () => {
         rawInput: { path: "README.md" },
       },
     });
-    await waitFor(() => controller.snapshot().transcript === "Hello there");
+    await waitFor(() => assistantText(controller.snapshot()) === "Hello there");
+    assert.equal(controller.snapshot().messages.filter((message) => message.role === "assistant").length, 1);
+    assert.equal(controller.snapshot().activity, "Reading files");
     assert.equal(controller.snapshot().pet, "working");
     assert.equal(controller.snapshot().phase, "working");
     assert.equal(controller.snapshot().tools[0].title, "Read README.md");
@@ -323,11 +329,13 @@ test("closing the panel does not drop the in-memory session", async () => {
       sessionId: "sess-1",
       update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working" } },
     });
-    await waitFor(() => controller.snapshot().transcript === "Working");
+    await waitFor(() => assistantText(controller.snapshot()) === "Working");
+    const beforeClose = controller.snapshot().messages.map((message) => message.id);
     controller.setPanelOpen(false);
     const snapshot = controller.snapshot();
     assert.equal(snapshot.panelOpen, false);
-    assert.equal(snapshot.transcript, "Working");
+    assert.equal(assistantText(snapshot), "Working");
+    assert.deepEqual(snapshot.messages.map((message) => message.id), beforeClose);
     assert.equal(snapshot.sessions[0].active, true);
     assert.equal(snapshot.phase, "working");
     assert.equal(controller.adapter.disposed, false);
@@ -357,7 +365,7 @@ test("a disconnected renderer does not kill the Cursor session", async () => {
       sessionId: "sess-1",
       update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Still live" } },
     });
-    await waitFor(() => controller.snapshot().transcript === "Still live");
+    await waitFor(() => assistantText(controller.snapshot()) === "Still live");
     assert.equal(controller.adapter.disposed, false);
     assert.equal(controller.snapshot().sessions[0].active, true);
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
@@ -556,7 +564,7 @@ test("a quiet prompt says the turn stalled and keeps the session open", async ()
     });
     await waitFor(() => controller.snapshot().phase === "working");
     assert.equal(controller.snapshot().error, null);
-    assert.match(controller.snapshot().transcript, /A README/);
+    assert.match(assistantText(controller.snapshot()), /A README/);
 
     controller.cancel();
     await waitFor(() => countMethod(agent, "session/cancel") === 1);
@@ -567,6 +575,155 @@ test("a quiet prompt says the turn stalled and keeps the session open", async ()
     assert.equal(cancelled.sessions[0].active, true);
     assert.equal(controller.adapter.disconnected, false);
     assert.equal(agent.child.exited, false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a turn is stored as user and assistant messages without duplicate text", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-chat-"));
+  try {
+    await openSession(controller, agent, directory);
+    const running = controller.sendPrompt("What do we have in this folder?");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    const started = controller.snapshot();
+    const user = started.messages.filter((message) => message.role === "user");
+    const assistants = started.messages.filter((message) => message.role === "assistant");
+    assert.equal(user.length, 1);
+    assert.equal(user[0].content, "What do we have in this folder?");
+    assert.equal(user[0].status, "complete");
+    assert.equal(typeof user[0].id, "string");
+    assert.equal(user[0].id.length > 0, true);
+    assert.equal(typeof user[0].createdAt, "number");
+    assert.equal(assistants.length, 1);
+    assert.equal(assistants[0].status, "streaming");
+    assert.equal(assistants[0].content, "");
+    const assistantId = assistants[0].id;
+
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "The folder contains " } },
+    });
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "notes." } },
+    });
+    await waitFor(() => assistantText(controller.snapshot()) === "The folder contains notes.");
+    const streaming = controller.snapshot().messages.filter((message) => message.role === "assistant");
+    assert.equal(streaming.length, 1);
+    assert.equal(streaming[0].id, assistantId);
+    assert.equal(streaming[0].status, "streaming");
+    assert.equal(streaming[0].content, "The folder contains notes.");
+
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    const finished = done.messages.filter((message) => message.role === "assistant");
+    assert.equal(finished.length, 1);
+    assert.equal(finished[0].id, assistantId);
+    assert.equal(finished[0].status, "complete");
+    assert.equal(finished[0].content, "The folder contains notes.");
+    assert.equal(done.messages.filter((message) => message.role === "user").length, 1);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("closing and reopening the panel keeps the same conversation", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-history-"));
+  try {
+    await openSession(controller, agent, directory);
+    controller.setPanelOpen(true);
+    const running = controller.sendPrompt("Look around");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Two files." } },
+    });
+    await waitFor(() => assistantText(controller.snapshot()) === "Two files.");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
+    const openIds = controller.snapshot().messages.map((message) => ({ ...message }));
+    controller.setPanelOpen(false);
+    const closed = controller.snapshot();
+    assert.equal(closed.panelOpen, false);
+    assert.equal(closed.sessions[0].active, true);
+    assert.deepEqual(closed.messages, openIds);
+    controller.setPanelOpen(true);
+    const reopened = controller.snapshot();
+    assert.equal(reopened.panelOpen, true);
+    assert.deepEqual(reopened.messages, openIds);
+    assert.equal(reopened.sessions[0].providerSessionId, "sess-1");
+    assert.equal(controller.adapter.disposed, false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a closed panel previews only the real completed response", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent, { previewMs: 250 });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-preview-"));
+  try {
+    await openSession(controller, agent, directory);
+    controller.setPanelOpen(false);
+    const running = controller.sendPrompt("What do we have in this folder?");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    const response = "The folder contains notes and a README.";
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: response } },
+    });
+    await waitFor(() => assistantText(controller.snapshot()) === response);
+    assert.equal(controller.snapshot().speechPreview, null);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    assert.equal(done.phase, "completed");
+    assert.equal(done.panelOpen, false);
+    assert.equal(done.speechPreview.text, response);
+    assert.equal(done.speechPreview.messageId, done.messages.find((message) => message.role === "assistant").id);
+    assert.equal(done.speechPreview.text.includes("Dinosaurio"), false);
+    await waitFor(() => controller.snapshot().speechPreview == null);
+
+    controller.setDesktopPreviews(false);
+    const again = controller.sendPrompt("And now?");
+    await waitFor(() => countMethod(agent, "session/prompt") === 2);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Still notes." } },
+    });
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const quiet = await again;
+    assert.equal(quiet.speechPreview, null);
+    assert.equal(assistantText(quiet).includes("Still notes."), true);
+    assert.equal(quiet.messages.filter((message) => message.role === "user").length, 2);
+    assert.equal(quiet.messages.filter((message) => message.role === "assistant").length, 2);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("an open panel does not raise a desktop preview", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-no-preview-"));
+  try {
+    await openSession(controller, agent, directory);
+    controller.setPanelOpen(true);
+    const running = controller.sendPrompt("Say the folder contents");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Only notes." } },
+    });
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    assert.equal(done.panelOpen, true);
+    assert.equal(done.speechPreview, null);
+    assert.equal(assistantText(done), "Only notes.");
   } finally {
     await controller.shutdown();
   }
@@ -587,9 +744,9 @@ test("transcript deltas redact bearer tokens", async () => {
         content: { type: "text", text: "token Bearer abcdef123456" },
       },
     });
-    await waitFor(() => controller.snapshot().transcript.includes("token"));
-    assert.match(controller.snapshot().transcript, /Bearer \[REDACTED\]/);
-    assert.equal(controller.snapshot().transcript.includes("abcdef123456"), false);
+    await waitFor(() => assistantText(controller.snapshot()).includes("token"));
+    assert.match(assistantText(controller.snapshot()), /Bearer \[REDACTED\]/);
+    assert.equal(assistantText(controller.snapshot()).includes("abcdef123456"), false);
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
     await running;
   } finally {

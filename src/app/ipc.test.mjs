@@ -58,6 +58,12 @@ test("IPC movement and panel flags reject malformed input", async () => {
   const closed = await dispatchIpc(app, "set-panel-open", { open: false });
   assert.equal(closed.panelOpen, false);
   assert.equal(app.snapshot().sessions.length, 0);
+  await assert.rejects(() => dispatchIpc(app, "set-desktop-previews", { enabled: "no" }), /boolean/);
+  await assert.rejects(() => dispatchIpc(app, "set-desktop-previews", { enabled: false, leak: true }), /only accepts enabled/);
+  const hidden = await dispatchIpc(app, "set-desktop-previews", { enabled: false });
+  assert.equal(hidden.desktopPreviews, false);
+  const shown = await dispatchIpc(app, "set-desktop-previews", { enabled: true });
+  assert.equal(shown.desktopPreviews, true);
 });
 
 test("directory selection uses the dialog result and checks that it is a folder", async () => {

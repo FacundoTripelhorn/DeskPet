@@ -56,6 +56,8 @@ function PetWindow() {
     if (current && !current.moved) void api?.openPanel();
   }
 
+  const preview = snapshot?.speechPreview?.text ?? "";
+
   return (
     <div
       className={`pet-stage pet-${animation}`}
@@ -63,6 +65,19 @@ function PetWindow() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
+      {preview && (
+        <button
+          type="button"
+          className="speech-bubble"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            void api.openPanel();
+          }}
+        >
+          {preview}
+        </button>
+      )}
       <Dinosaurio animation={animation} />
     </div>
   );

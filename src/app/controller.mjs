@@ -4,11 +4,13 @@ import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { TurnQueue } from "../session/turn-queue.mjs";
+import { activityLabel, speechPreviewText } from "./messages.mjs";
 import { panelPhaseForEvent, petAnimationForEvent } from "./pet-state.mjs";
 import { redactTranscript, sanitizeUserText } from "./text.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
 
-const MAX_TRANSCRIPT = 100_000;
+const MAX_MESSAGE = 100_000;
+const MAX_MESSAGES = 80;
 const MAX_TOOLS = 40;
 const MAX_PERMISSIONS = 8;
 
@@ -57,7 +59,12 @@ export class DeskPetController {
     this.sessions = [];
     this.phase = "idle";
     this.pet = "idle";
-    this.transcript = "";
+    this.messages = [];
+    this.activity = null;
+    this.speechPreview = null;
+    this.desktopPreviews = options.desktopPreviews !== false;
+    this.previewMs = options.previewMs ?? 8_000;
+    this.previewTimer = null;
     this.tools = [];
     this.permissions = [];
     this.pendingPermission = null;
@@ -86,7 +93,10 @@ export class DeskPetController {
       activeSessionId: active?.deskpetSessionId ?? null,
       phase: this.phase,
       pet: this.pet,
-      transcript: this.transcript,
+      messages: this.messages.map((message) => ({ ...message })),
+      activity: this.activity,
+      speechPreview: this.speechPreview ? { ...this.speechPreview } : null,
+      desktopPreviews: this.desktopPreviews === true,
       tools: this.tools.map((tool) => ({ ...tool })),
       permissions: this.permissions.map((item) => ({ ...item })),
       queued: this.queued,
@@ -128,14 +138,30 @@ export class DeskPetController {
 
   setPanelOpen(open) {
     this.panelOpen = open === true;
+    if (this.panelOpen) this.clearSpeechPreview();
+    this.publish();
+    return this.snapshot();
+  }
+
+  setDesktopPreviews(enabled) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    this.desktopPreviews = enabled === true;
+    if (!this.desktopPreviews) this.clearSpeechPreview();
     this.publish();
     return this.snapshot();
   }
 
   movePet(position) {
-    this.petPosition = validateMove(position);
+    this.notePetOrigin(position);
     this.publish();
     return this.snapshot();
+  }
+
+  notePetOrigin(position) {
+    const next = validateMove(position);
+    const same = this.petPosition?.x === next.x && this.petPosition?.y === next.y;
+    this.petPosition = next;
+    return !same;
   }
 
   async setProjectDirectory(directory) {
@@ -224,7 +250,9 @@ export class DeskPetController {
         cwd: this.projectDirectory,
         active: true,
       }];
-      this.transcript = "";
+      this.messages = [];
+      this.activity = null;
+      this.clearSpeechPreview();
       this.tools = [];
       this.permissions = [];
       this.pendingPermission = null;
@@ -250,6 +278,9 @@ export class DeskPetController {
     const session = this.sessions.find((item) => item.active);
     if (!session || !this.adapter?.sessionId) throw new Error("Create a Cursor session first.");
     if (this.adapter.disconnected || this.adapter.connection.dead) throw new Error("Cursor is disconnected.");
+    this.pushUserMessage(text);
+    this.clearSpeechPreview();
+    this.publish();
     try {
       const result = await this.queue.submit(session.providerSessionId, text);
       if (result?.queued) this.queued = result.position;
@@ -274,6 +305,7 @@ export class DeskPetController {
   async shutdown() {
     if (this.closed) return this.snapshot();
     this.closed = true;
+    this.clearSpeechPreview();
     const adapter = this.adapter;
     if (adapter && !adapter.disposed) await adapter.dispose();
     for (const session of this.sessions) session.active = false;
@@ -341,16 +373,15 @@ export class DeskPetController {
     this.phase = panelPhaseForEvent(this.phase, event);
     switch (event?.type) {
       case "assistant_delta":
-        if (typeof event.text === "string" && event.text) {
-          const next = redactTranscript(this.transcript + event.text);
-          this.transcript = next.length > MAX_TRANSCRIPT ? next.slice(next.length - MAX_TRANSCRIPT) : next;
-        }
+        if (typeof event.text === "string" && event.text) this.appendAssistantDelta(event.text);
         break;
       case "tool_started":
       case "tool_updated":
         this.upsertTool(event);
+        this.activity = activityLabel(event);
         break;
       case "permission_requested":
+        this.activity = activityLabel(event);
         this.pendingPermission = {
           title: sanitizeUserText(event.title || "Tool"),
           kind: sanitizeUserText(event.kind || ""),
@@ -367,10 +398,13 @@ export class DeskPetController {
           explanation: permissionExplanation(event.decision || pending?.decision),
         });
         if (this.permissions.length > MAX_PERMISSIONS) this.permissions.shift();
+        this.activity = this.activityFromTools();
         break;
       }
       case "run_started":
         this.tools = [];
+        this.activity = null;
+        this.beginAssistant();
         this.queued = this.queue?.pending.length ?? 0;
         if (this.queued === 0) this.queueNote = null;
         this.error = null;
@@ -387,18 +421,35 @@ export class DeskPetController {
           : "The queued prompt was discarded because the turn did not finish normally.";
         break;
       case "run_stalled":
+        this.activity = null;
         this.noteRunError(sanitizeUserText(event.message || "The Cursor turn stalled. The session is still open. Cancel to stop the turn."));
         break;
       case "run_resumed":
-      case "run_completed":
+        this.error = null;
+        this.statusError = false;
+        break;
+      case "run_completed": {
+        const finished = this.finishAssistant("complete");
+        this.activity = null;
+        this.error = null;
+        this.statusError = false;
+        if (finished) this.armSpeechPreview(finished);
+        break;
+      }
       case "run_cancelled":
+        this.finishAssistant("cancelled");
+        this.activity = null;
         this.error = null;
         this.statusError = false;
         break;
       case "run_failed":
+        this.finishAssistant("error");
+        this.activity = null;
         this.noteRunError(sanitizeUserText(event.message || "The Cursor turn failed."));
         break;
       case "provider_disconnected":
+        this.finishAssistant("error");
+        this.activity = null;
         for (const session of this.sessions) session.active = false;
         this.noteRunError(sanitizeUserText(event.message || "Cursor disconnected."));
         this.queued = 0;
@@ -407,6 +458,92 @@ export class DeskPetController {
         break;
     }
     this.publish();
+  }
+
+  pushUserMessage(text) {
+    const message = {
+      id: randomUUID(),
+      role: "user",
+      createdAt: Date.now(),
+      content: sanitizeUserText(text),
+      status: "complete",
+    };
+    this.messages.push(message);
+    this.trimMessages();
+    return message;
+  }
+
+  streamingAssistant() {
+    for (let index = this.messages.length - 1; index >= 0; index -= 1) {
+      const message = this.messages[index];
+      if (message.role === "assistant" && message.status === "streaming") return message;
+    }
+    return null;
+  }
+
+  beginAssistant() {
+    const existing = this.streamingAssistant();
+    if (existing) return existing;
+    const message = {
+      id: randomUUID(),
+      role: "assistant",
+      createdAt: Date.now(),
+      content: "",
+      status: "streaming",
+    };
+    this.messages.push(message);
+    this.trimMessages();
+    return message;
+  }
+
+  appendAssistantDelta(text) {
+    const clean = redactTranscript(text);
+    if (!clean) return;
+    const message = this.streamingAssistant() ?? this.beginAssistant();
+    const next = message.content + clean;
+    message.content = next.length > MAX_MESSAGE ? next.slice(next.length - MAX_MESSAGE) : next;
+  }
+
+  finishAssistant(status) {
+    const message = this.streamingAssistant();
+    if (!message) return null;
+    message.status = status;
+    return message;
+  }
+
+  trimMessages() {
+    if (this.messages.length > MAX_MESSAGES) {
+      this.messages.splice(0, this.messages.length - MAX_MESSAGES);
+    }
+  }
+
+  activityFromTools() {
+    const tool = this.tools.at(-1);
+    if (!tool) return null;
+    return activityLabel({ type: "tool_started", kind: tool.kind, title: tool.title });
+  }
+
+  clearSpeechPreview() {
+    if (this.previewTimer) {
+      clearTimeout(this.previewTimer);
+      this.previewTimer = null;
+    }
+    this.speechPreview = null;
+  }
+
+  armSpeechPreview(message) {
+    this.clearSpeechPreview();
+    if (this.panelOpen || this.desktopPreviews !== true) return;
+    const text = speechPreviewText(message?.content);
+    if (!text) return;
+    this.speechPreview = { messageId: message.id, text };
+    if (!(this.previewMs > 0)) return;
+    this.previewTimer = setTimeout(() => {
+      this.previewTimer = null;
+      this.speechPreview = null;
+      if (!this.closed) this.publish();
+    }, this.previewMs);
+    this.previewTimer.unref?.();
   }
 
   sessionBusy() {

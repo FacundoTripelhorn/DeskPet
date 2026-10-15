@@ -14,5 +14,6 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
   sendPrompt: (payload: { text?: unknown }) => ipcRenderer.invoke("deskpet:send-prompt", { text: payload?.text }),
   cancel: () => ipcRenderer.invoke("deskpet:cancel"),
   closePanel: () => ipcRenderer.invoke("deskpet:close-panel", { open: false }),
+  setDesktopPreviews: (enabled: boolean) => ipcRenderer.invoke("deskpet:set-desktop-previews", { enabled }),
   quit: () => ipcRenderer.invoke("deskpet:quit"),
 });

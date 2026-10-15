@@ -142,8 +142,17 @@ textarea {
   line-height: 1.4;
 }
 
-.phase {
+.status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin: 8px 12px 0;
+  flex-shrink: 0;
+}
+
+.phase {
+  margin: 0;
   align-self: flex-start;
   border-radius: 999px;
   padding: 2px 8px;
@@ -169,8 +178,42 @@ textarea {
   padding: 8px 12px;
 }
 
-.facts {
+.activity {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: #5a3d08;
+}
+
+.session-details,
+.activity-details {
+  flex-shrink: 0;
   margin: 8px 12px 0;
+  font-size: 13px;
+}
+
+.activity-details {
+  margin: 8px 0 0;
+}
+
+.session-details summary,
+.activity-details summary {
+  cursor: pointer;
+  color: #6f624e;
+  font-size: 12px;
+}
+
+.preview-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: #5c4a2e;
+  font-size: 12px;
+}
+
+.facts {
+  margin: 8px 0 0;
   display: grid;
   gap: 6px;
 }
@@ -275,20 +318,73 @@ button.quit {
   margin: 4px 0 0;
 }
 
-.transcript {
-  margin: 0;
+.chat {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.chat-empty {
+  margin: 4px 0;
+}
+
+.bubble {
+  max-width: 92%;
+  border-radius: 14px;
+  padding: 8px 10px;
+  border: 1px solid #eadfcd;
+}
+
+.bubble p {
+  margin: 0;
   white-space: pre-wrap;
-  word-break: break-word;
-  background: #2c2416;
-  color: #f6f0e4;
-  border-radius: 12px;
-  padding: 10px;
-  font-family: "Cascadia Mono", "Segoe UI Mono", ui-monospace, monospace;
-  font-size: 12px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
   line-height: 1.45;
+}
+
+.bubble-user {
+  align-self: flex-end;
+  background: #e0ae3e;
+  border-color: #c4922a;
+  color: #2a1c08;
+}
+
+.bubble-assistant {
+  align-self: flex-start;
+  background: #fffaf3;
+  color: #2c2416;
+}
+
+.bubble-streaming {
+  box-shadow: inset 0 0 0 1px rgba(224, 174, 62, 0.45);
+}
+
+.copy {
+  margin-top: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.speech-bubble {
+  max-width: 220px;
+  margin: 0 8px 6px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: #fffaf3;
+  color: #2c2416;
+  box-shadow: 0 8px 20px rgba(48, 32, 8, 0.18);
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
 .note,

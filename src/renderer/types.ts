@@ -8,6 +8,19 @@ export interface SessionRecord {
   active: boolean;
 }
 
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  createdAt: number;
+  content: string;
+  status: "streaming" | "complete" | "cancelled" | "error";
+}
+
+export interface SpeechPreview {
+  messageId: string;
+  text: string;
+}
+
 export interface Snapshot {
   cli: { available: boolean; detail: string };
   auth: {
@@ -22,7 +35,10 @@ export interface Snapshot {
   activeSessionId: string | null;
   phase: PanelPhase;
   pet: PetAnimation;
-  transcript: string;
+  messages: ChatMessage[];
+  activity: string | null;
+  speechPreview: SpeechPreview | null;
+  desktopPreviews: boolean;
   tools: Array<{ id: string; title: string; kind: string; status: string }>;
   permissions: Array<{ title: string; kind: string; decision: string; explanation: string }>;
   queued: number;
@@ -54,5 +70,6 @@ export interface PanelBridge {
   sendPrompt(payload: { text: string }): Promise<IpcResult>;
   cancel(): Promise<IpcResult>;
   closePanel(): Promise<IpcResult>;
+  setDesktopPreviews(enabled: boolean): Promise<IpcResult>;
   quit(): Promise<IpcResult>;
 }

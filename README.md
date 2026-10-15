@@ -54,7 +54,9 @@ There is no installer in this milestone.
 
 - Dinosaurio is temporary original pixel art of a blond/golden cat. It is not the final sprite. Reference photos come later.
 - Idle, working, waiting for permission, completed, and error follow normalized session events. Nothing animates as if the agent were working unless a real event says so.
-- The panel shows Cursor CLI availability, login status, streamed assistant text, and tool activity.
+- The panel is a conversation with Dinosaurio. Your message appears as soon as you send it. Cursor’s reply streams into Dinosaurio’s bubble and stays there. Closing the panel keeps that conversation.
+- If the panel is closed when a reply finishes, a short preview of that real reply appears next to Dinosaurio. Click him or the preview to open the conversation. Desktop previews can be turned off under Session details.
+- Project path, session id, and Cursor details stay collapsed. Tool output stays in Activity details, separate from the chat.
 - A second prompt during a turn is queued. Mid-turn steering was not verified.
 - Permission requests are rejected, with an explanation. Some agent reads can still run without a prompt, including outside the selected folder.
 

@@ -1,4 +1,4 @@
-import { assertEmpty, validateMove, validateOpen, validatePrompt } from "./validate.mjs";
+import { assertEmpty, validateMove, validateOpen, validatePreviews, validatePrompt } from "./validate.mjs";
 
 /**
  * Narrow action list for the Electron bridge.
@@ -13,6 +13,7 @@ const ACTIONS = new Set([
   "send-prompt",
   "cancel",
   "set-panel-open",
+  "set-desktop-previews",
   "move-pet",
   "quit",
 ]);
@@ -52,6 +53,8 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case "set-panel-open":
       controller.setPanelOpen(validateOpen(payload));
       return controller.snapshot();
+    case "set-desktop-previews":
+      return controller.setDesktopPreviews(validatePreviews(payload));
     case "move-pet":
       controller.movePet(validateMove(payload));
       return controller.snapshot();

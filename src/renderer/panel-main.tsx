@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Dinosaurio } from "./Dinosaurio";
-import type { PanelPhase, Snapshot } from "./types";
+import type { ChatMessage, PanelPhase, Snapshot } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
@@ -24,20 +24,41 @@ function loginLabel(snapshot: Snapshot): string {
   return snapshot.auth.reason || "Cursor CLI is not logged in. Run agent login, then check again.";
 }
 
+function visibleMessages(snapshot: Snapshot): ChatMessage[] {
+  return snapshot.messages.filter((message) => message.role === "user" || message.content.length > 0);
+}
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch {
+    // The sandboxed page may not have clipboard permission.
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  document.body.appendChild(area);
+  area.select();
+  document.execCommand("copy");
+  area.remove();
+}
+
 function Panel() {
   const snapshot = useSnapshot(api);
   const [text, setText] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [checking, setChecking] = useState(false);
-  const transcriptRef = useRef<HTMLPreElement>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
   const checkedOnce = useRef(false);
 
   useEffect(() => {
-    const node = transcriptRef.current;
-    if (!node) return;
+    const node = chatRef.current;
+    if (!node || !stickToBottom.current) return;
     node.scrollTop = node.scrollHeight;
-  }, [snapshot?.transcript, snapshot?.tools.length]);
+  }, [snapshot?.messages, snapshot?.activity]);
 
   useEffect(() => {
     if (!api || !snapshot || checkedOnce.current || snapshot.auth.checked) return;
@@ -71,8 +92,16 @@ function Panel() {
   const latest = active ?? snapshot.sessions[0] ?? null;
   const phase = snapshot.phase;
   const phaseLabel = phase === "idle" && active ? "Ready" : PHASE_LABEL[phase];
-  const canSend = Boolean(active) && phase !== "disconnected" && text.trim().length > 0;
+  const canSend = text.trim().length > 0 && Boolean(active) && phase !== "disconnected";
   const sendLabel = phase === "working" || phase === "stalled" ? "Queue" : "Send";
+  const messages = visibleMessages(snapshot);
+  const hasDetails = snapshot.tools.length > 0 || snapshot.permissions.length > 0;
+
+  function onChatScroll() {
+    const node = chatRef.current;
+    if (!node) return;
+    stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+  }
 
   async function onCheck() {
     setChecking(true);
@@ -101,10 +130,11 @@ function Panel() {
     if (!outgoing.trim()) return;
     setText("");
     setActionError(null);
+    stickToBottom.current = true;
     const result = await api?.sendPrompt({ text: outgoing });
     if (result && !result.ok) {
       setText(outgoing);
-      setActionError(result.error ?? "Could not send the prompt.");
+      setActionError(result.error ?? "Could not send the message.");
     }
   }
 
@@ -112,6 +142,11 @@ function Panel() {
     setActionError(null);
     const result = await api?.cancel();
     if (result && !result.ok) setActionError(result.error ?? "Could not cancel the turn.");
+  }
+
+  async function onCopy(message: ChatMessage) {
+    await copyText(message.content);
+    setCopiedId(message.id);
   }
 
   return (
@@ -130,9 +165,14 @@ function Panel() {
           </button>
         </header>
 
-        <p className={`phase phase-${phase}`}>{phaseLabel}</p>
+        <div className="status-row">
+          <p className={`phase phase-${phase}`}>{phaseLabel}</p>
+          {snapshot.activity && <p className="activity">{snapshot.activity}</p>}
+        </div>
 
-        <dl className="facts">
+        <details className="session-details">
+          <summary>Session details</summary>
+          <dl className="facts">
             <div>
               <dt>Cursor CLI</dt>
               <dd>{snapshot.cli.detail}</dd>
@@ -154,37 +194,59 @@ function Panel() {
               </dd>
             </div>
           </dl>
+          <label className="preview-toggle">
+            <input
+              type="checkbox"
+              checked={snapshot.desktopPreviews}
+              onChange={(event) => void api?.setDesktopPreviews(event.target.checked)}
+            />
+            Desktop previews
+          </label>
+        </details>
 
         <div className="panel-scroll">
-          {snapshot.permissions.length > 0 && (
-            <ul className="notices">
-              {snapshot.permissions.map((notice, index) => (
-                <li key={`${notice.title}-${index}`}>
-                  <strong>{notice.decision === "reject" ? "Permission rejected" : "Permission not approved"}</strong>
-                  <span>{notice.kind ? `${notice.kind}: ` : ""}{notice.title}</span>
-                  <p>{notice.explanation}</p>
-                </li>
-              ))}
-            </ul>
-          )}
+          <div className="chat" ref={chatRef} onScroll={onChatScroll}>
+            {messages.length === 0 && (
+              <p className="muted chat-empty">Messages you send, and Cursor’s replies, stay in this conversation.</p>
+            )}
+            {messages.map((message) => (
+              <article key={message.id} className={`bubble bubble-${message.role} bubble-${message.status}`}>
+                <p>{message.content}</p>
+                {message.role === "assistant" && message.content && (
+                  <button type="button" className="copy" onClick={() => void onCopy(message)}>
+                    {copiedId === message.id ? "Copied" : "Copy"}
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
 
-          {snapshot.tools.length > 0 && (
-            <ul className="tools">
-              {snapshot.tools.map((tool) => (
-                <li key={tool.id}>
-                  <span>{tool.status || "tool"}</span>
-                  {tool.title}
-                </li>
-              ))}
-            </ul>
+          {hasDetails && (
+            <details className="activity-details">
+              <summary>Activity details</summary>
+              {snapshot.permissions.length > 0 && (
+                <ul className="notices">
+                  {snapshot.permissions.map((notice, index) => (
+                    <li key={`${notice.title}-${index}`}>
+                      <strong>{notice.decision === "reject" ? "Permission rejected" : "Permission not approved"}</strong>
+                      <span>{notice.kind ? `${notice.kind}: ` : ""}{notice.title}</span>
+                      <p>{notice.explanation}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {snapshot.tools.length > 0 && (
+                <ul className="tools">
+                  {snapshot.tools.map((tool) => (
+                    <li key={tool.id}>
+                      <span>{tool.status || "tool"}</span>
+                      {tool.title}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </details>
           )}
-
-          <pre ref={transcriptRef} className="transcript">
-            {snapshot.transcript
-              || (phase === "working"
-                ? "Cursor is working. Text will appear here as it arrives."
-                : "Responses from the real Cursor session appear here.")}
-          </pre>
           {snapshot.queueNote && <p className="note">{snapshot.queueNote}</p>}
           {(actionError || snapshot.error) && <p className="error-text">{actionError || snapshot.error}</p>}
         </div>
@@ -217,8 +279,7 @@ function Panel() {
         >
           <textarea
             value={text}
-            placeholder={active ? "Prompt for this Cursor session" : "Create a session to send a prompt"}
-            disabled={!active || phase === "disconnected"}
+            placeholder={active ? "Message Dinosaurio" : "Create a session, then message Dinosaurio"}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
