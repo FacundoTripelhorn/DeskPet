@@ -1,23 +1,88 @@
-import { FRAMES, PALETTE, PIXEL_WIDTH } from "./dinosaurio-pixels.mjs";
+import { useEffect, useRef, type RefObject } from "react";
+import { CLIPS, DESKTOP_SCALE, FRAME_SIZE } from "../pet/catalog.mjs";
+import { createPetPlayer } from "../pet/player.mjs";
 import type { PetAnimation } from "./types";
+import { SPRITE_URLS } from "./sprite-urls";
 
-const palette: Record<string, string> = PALETTE;
+const images = new Map<string, HTMLImageElement>();
 
-export function Dinosaurio({ animation }: { animation: PetAnimation }) {
-  const rows = (FRAMES[animation] ?? FRAMES.idle) as string[];
+function loadSprite(file: string): Promise<HTMLImageElement> {
+  const cached = images.get(file);
+  if (cached) return Promise.resolve(cached);
+  const src = SPRITE_URLS[file];
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      images.set(file, image);
+      resolve(image);
+    };
+    image.onerror = () => reject(new Error(`Missing Dinosaurio frame ${file}`));
+    image.src = src;
+  });
+}
+
+const frameFiles = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))];
+
+export function Dinosaurio({
+  animation,
+  scale = DESKTOP_SCALE,
+  canvasRef,
+}: {
+  animation: PetAnimation;
+  scale?: number;
+  canvasRef?: RefObject<HTMLCanvasElement | null>;
+}) {
+  const localRef = useRef<HTMLCanvasElement>(null);
+  const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
+
+  useEffect(() => {
+    const canvas = localRef.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return undefined;
+    context.imageSmoothingEnabled = false;
+    let alive = true;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const player = createPetPlayer({
+      initialAgent: animation,
+      reducedMotion,
+      schedule: (fn: () => void, ms: number) => window.setTimeout(fn, ms),
+      cancel: (id: number) => window.clearTimeout(id),
+    });
+    playerRef.current = player;
+    const draw = (file: string) => {
+      const image = images.get(file);
+      if (!image || !alive) return;
+      context.imageSmoothingEnabled = false;
+      context.clearRect(0, 0, FRAME_SIZE, FRAME_SIZE);
+      context.drawImage(image, 0, 0);
+    };
+    player.subscribe((frame: { file: string }) => draw(frame.file));
+    void Promise.all(frameFiles.map((file) => loadSprite(file))).then(() => {
+      if (alive) draw(player.getState().file);
+    });
+    return () => {
+      alive = false;
+      player.dispose();
+      if (playerRef.current === player) playerRef.current = null;
+    };
+  }, [animation]);
+
+  function setRefs(node: HTMLCanvasElement | null) {
+    localRef.current = node;
+    if (canvasRef) canvasRef.current = node;
+  }
+
+  const pixels = FRAME_SIZE * scale;
   return (
-    <svg
+    <canvas
+      ref={setRefs}
       className="dino"
+      width={FRAME_SIZE}
+      height={FRAME_SIZE}
+      style={{ width: pixels, height: pixels }}
       data-pet=""
-      viewBox={`0 0 ${PIXEL_WIDTH} ${rows.length}`}
       role="img"
-      aria-label="Dinosaurio, temporary pixel art of a golden cat"
-    >
-      {rows.flatMap((row: string, y: number) => [...row].flatMap((cell: string, x: number) => {
-        const fill = palette[cell];
-        if (cell === "." || !fill) return [];
-        return <rect key={`${animation}-${x}-${y}`} x={x} y={y} width={1} height={1} fill={fill} />;
-      }))}
-    </svg>
+      aria-label="Dinosaurio, a golden cat"
+    />
   );
 }

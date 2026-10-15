@@ -154,11 +154,11 @@ function Panel() {
       <section className="panel-card">
         <header className="panel-header">
           <div className="panel-mark" aria-hidden="true">
-            <Dinosaurio animation={snapshot.pet} />
+            <Dinosaurio animation={snapshot.pet} scale={1} />
           </div>
           <div className="panel-title">
             <h1>Dinosaurio</h1>
-            <p className="eyebrow">Temporary pixel art</p>
+            <p className="eyebrow">Golden cat</p>
           </div>
           <button type="button" className="quiet" onClick={() => void api?.closePanel()} title="Closes the panel. Dinosaurio stays.">
             Close

@@ -194,7 +194,9 @@ function createPetWindow(): BrowserWindow {
   win.setAlwaysOnTop(true, "floating");
   wireContents(win.webContents);
   win.once("ready-to-show", () => {
-    if (!win.isDestroyed()) win.showInactive();
+    if (win.isDestroyed()) return;
+    win.setIgnoreMouseEvents(true, { forward: true });
+    win.showInactive();
   });
   win.webContents.on("did-finish-load", () => {
     if (!win.isDestroyed()) win.webContents.send("deskpet:snapshot", controller.snapshot());
@@ -264,6 +266,18 @@ async function chooseDirectory(): Promise<string | null> {
     : await dialog.showOpenDialog(options);
   if (result.canceled || result.filePaths.length !== 1) return null;
   return result.filePaths[0] ?? null;
+}
+
+function installPassthrough(): void {
+  ipcMain.on("deskpet:set-passthrough", (event, passthrough: unknown) => {
+    try {
+      assertSender(event, [petWindow]);
+      if (typeof passthrough !== "boolean" || !petWindow || petWindow.isDestroyed()) return;
+      petWindow.setIgnoreMouseEvents(passthrough, { forward: true });
+    } catch {
+      // Untrusted senders are ignored. This does not touch the session.
+    }
+  });
 }
 
 function installHandlers(): void {
@@ -388,6 +402,7 @@ function installSessionPolicy(): void {
 async function start(): Promise<void> {
   if (process.platform === "win32") app.setAppUserModelId("com.deskpet.app");
   installSessionPolicy();
+  installPassthrough();
   installHandlers();
   petWindow = createPetWindow();
   panelWindow = createPanelWindow();

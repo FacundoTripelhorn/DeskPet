@@ -1,29 +1,40 @@
 # Dinosaurio — First DeskPet character
 
-Dinosaurio is the first planned DeskPet character, inspired by the creator's real cat.
+Dinosaurio is the first DeskPet character, an adult male golden/orange cat inspired by the creator's real cat.
 
 ## Visual direction
 
-- Completely blond/golden fur.
-- **No white fur anywhere**: no white chest, muzzle, paws or tail tip.
-- Original pixel-art character, with the charm and readability of classic virtual pets / creature-collecting games, **not a copy of a copyrighted character**.
-- A recognizable silhouette, expressive face and readable animation at small sizes.
-- It should feel alive and approachable, not like a generic window icon.
+- Completely golden/orange fur, with darker orange shading.
+- **No white fur anywhere**: no white chest, muzzle, paws, or tail tip.
+- Green eyes and a blue collar.
+- Original pixel art. It is not a copy of a copyrighted character.
+- Adult cat proportions: four legs, expressive ears, a natural tail, and feline postures.
+- A recognizable silhouette at the desktop size, drawn with a limited palette and hard pixels.
 
-Use real reference photos when visual work begins; do not invent supposedly accurate markings.
+The approved concept sheet is a pose and palette reference. It is not a sprite sheet. Frames are drawn in `scripts/render-dinosaurio.mjs` and saved as transparent 64×64 PNGs. Do not crop frames out of the concept sheet.
 
-## Future animation states
+## Sprites and playback
 
-- idle
-- working
-- waiting / awaiting approval
-- done
-- error
+Frames live in `src/pet/sprites/dinosaurio/`. Sequences, durations, and loop flags live in `src/pet/catalog.mjs`. The player in `src/pet/player.mjs` chooses a clip. React draws the current frame to a canvas and does not rerender on every frame.
 
-Additional states can be added after real session events are supported.
+Agent state stays `idle`, `working`, `waiting`, `completed`, or `error`. That mapping is still `src/app/pet-state.mjs`. Visual behavior is separate:
 
-## Scope boundary
+- Idle rests, breathes, blinks, flicks an ear, and moves the tail. Between idle loops the pet may walk, stretch, groom, or sleep.
+- Working shows the cat at a small computer. It plays only while the agent state is working.
+- Waiting sits attentive, ears up.
+- Completed plays once, then returns to idle visuals. The agent state stays completed until the next session event.
+- Error keeps a slow frustrated loop so the pose does not freeze.
 
-The Cursor ACP spike did not draw Dinosaurio. The desktop companion now shows **temporary original pixel art**: a completely blond/golden cat with no white fur, drawn as a pixelated SVG. It is a placeholder so the pet can be seen and animated. It is not the final sprite. Real reference photos come later, and the markings should be taken from those photos rather than invented as accurate.
+`prefers-reduced-motion: reduce` holds the first frame of the current clip.
 
-Idle, working, waiting for permission, completed, and error follow normalized session events. A slow idle motion is only the resting pose. It is not a claim that an agent is working.
+The desktop window shows each frame at 2× with nearest-neighbor scaling. The panel mark uses 1×. Frame changes do not resize the window.
+
+## How to add an animation
+
+1. Add or adjust a pose in `scripts/render-dinosaurio.mjs`. Keep the shared 64×64 canvas, the ground line, and the palette. No white fur, no text baked into the frame, and no extra empty margin beyond the shared anchor.
+2. Run `node scripts/render-dinosaurio.mjs`. It writes the PNGs and the preview sheets.
+3. Register the frames in `src/pet/catalog.mjs` with a per-frame duration in milliseconds and `loop: true` or `loop: false`.
+4. If the clip is a rest behavior, add its name to `REST_BEHAVIORS` in that order: idle, groom, stretch, walk, sleep. Do not put `working` there.
+5. If it should answer an agent state, point `clipForAgent` at it. Do not change `petAnimationForEvent` unless the session event itself changes.
+6. Import the new PNG from `src/renderer/sprite-urls.ts`.
+7. Run `npm test`. The sprite tests check dimensions, missing files, the palette, and that the computer pixels stay on the working frames.

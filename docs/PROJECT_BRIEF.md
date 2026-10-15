@@ -142,7 +142,7 @@ In this slice the user can:
 - send a prompt, watch streamed text and tool activity, and cancel the running turn;
 - see working, completed, cancelled, disconnected, and error states driven by normalized events.
 
-Still later: interactive permission approval, session restore, multiple sessions, SQLite, other providers, and the final sprite sheets. Dinosaurio's current art is a temporary placeholder.
+Still later: interactive permission approval, session restore, multiple sessions, SQLite, and other providers. Dinosaurio's desktop art is the original 64×64 pixel-frame set.
 
 ## Security and costs
 
@@ -176,4 +176,4 @@ Local SQLite is still deferred. Do not persist provider passwords or access toke
 
 A user can launch the pet, open its panel, start a local Cursor session, see real progress, receive approvals, interrupt work, switch sessions, close the app, reopen it and recover history or receive an accurate error/recovery explanation.
 
-**Current task is the first desktop slice, not that full MVP.** One in-memory Cursor session, rejected tool permissions, and placeholder pixel art are enough for this step.
+**Current task is the first desktop slice, not that full MVP.** One in-memory Cursor session and rejected tool permissions remain the session limits. Dinosaurio's frames follow normalized session events.

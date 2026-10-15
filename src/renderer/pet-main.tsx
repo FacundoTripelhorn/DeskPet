@@ -8,6 +8,8 @@ const api = window.deskpetPet;
 
 function PetWindow() {
   const snapshot = useSnapshot(api);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const passing = useRef(true);
   const drag = useRef<{
     x: number;
     y: number;
@@ -23,9 +25,31 @@ function PetWindow() {
 
   const animation = snapshot?.pet ?? "idle";
 
+  function overCat(event: ReactPointerEvent<HTMLElement>): boolean {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(".speech-bubble")) return true;
+    const canvas = canvasRef.current;
+    if (!canvas) return false;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const x = Math.floor(((event.clientX - rect.left) * canvas.width) / rect.width);
+    const y = Math.floor(((event.clientY - rect.top) * canvas.height) / rect.height);
+    if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return false;
+    const context = canvas.getContext("2d");
+    if (!context) return false;
+    return context.getImageData(x, y, 1, 1).data[3] > 24;
+  }
+
+  function setPassthrough(next: boolean) {
+    if (passing.current === next) return;
+    passing.current = next;
+    api?.setPassthrough(next);
+  }
+
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.button !== 0 || !overCat(event)) return;
+    setPassthrough(false);
+    canvasRef.current?.setPointerCapture(event.pointerId);
     const origin = snapshot?.petPosition;
     drag.current = {
       x: origin?.x ?? 0,
@@ -39,6 +63,7 @@ function PetWindow() {
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const current = drag.current;
+    if (!current) setPassthrough(!overCat(event));
     if (!current?.hasOrigin) return;
     const dx = event.screenX - current.screenX;
     const dy = event.screenY - current.screenY;
@@ -50,8 +75,8 @@ function PetWindow() {
   function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
     const current = drag.current;
     drag.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+    if (canvasRef.current?.hasPointerCapture(event.pointerId)) {
+      canvasRef.current.releasePointerCapture(event.pointerId);
     }
     if (current && !current.moved) void api?.openPanel();
   }
@@ -60,7 +85,7 @@ function PetWindow() {
 
   return (
     <div
-      className={`pet-stage pet-${animation}`}
+      className="pet-stage"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -78,7 +103,7 @@ function PetWindow() {
           <span className="speech-bubble-text">{preview}</span>
         </button>
       )}
-      <Dinosaurio animation={animation} />
+      <Dinosaurio animation={animation} canvasRef={canvasRef} />
     </div>
   );
 }

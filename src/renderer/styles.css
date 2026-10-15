@@ -3,6 +3,7 @@ body,
 #root {
   margin: 0;
   height: 100%;
+  overflow: hidden;
   background: transparent;
   color: #2c2416;
   font-family: "Segoe UI", "Segoe UI Variable", system-ui, sans-serif;
@@ -16,11 +17,15 @@ textarea {
 .pet-stage {
   width: 100%;
   height: 100%;
-  display: grid;
-  place-items: end center;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
   background: transparent;
   user-select: none;
   cursor: grab;
+  pointer-events: none;
 }
 
 .pet-stage:active {
@@ -28,64 +33,16 @@ textarea {
 }
 
 .dino {
-  width: 128px;
-  height: 144px;
   display: block;
-  shape-rendering: crispEdges;
-  pointer-events: none;
-  overflow: visible;
-}
-
-.dino rect {
+  flex: 0 0 auto;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
   pointer-events: auto;
-}
-
-.pet-idle .dino {
-  animation: breathe 2.8s ease-in-out infinite;
-}
-
-.pet-working .dino {
-  animation: work 0.42s steps(2, end) infinite;
-}
-
-.pet-waiting .dino {
-  animation: perk 1.4s ease-in-out infinite;
-}
-
-.pet-completed .dino {
-  animation: settle 0.4s ease-out 1;
-}
-
-.pet-error .dino {
-  transform: translateY(2px);
-}
-
-@keyframes breathe {
-  0%,
-  100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
-}
-
-@keyframes work {
-  from { transform: translateY(0); }
-  to { transform: translateY(2px); }
-}
-
-@keyframes perk {
-  0%,
-  100% { transform: translateY(0); }
-  50% { transform: translateY(-2px); }
-}
-
-@keyframes settle {
-  from { transform: translateY(4px); }
-  to { transform: translateY(0); }
+  cursor: grab;
 }
 
 .panel-mark .dino {
-  width: 42px;
-  height: 48px;
-  animation: none;
+  cursor: default;
 }
 
 .panel-root {
@@ -381,6 +338,7 @@ button.quit {
 }
 
 .speech-bubble {
+  pointer-events: auto;
   appearance: none;
   -webkit-appearance: none;
   display: block;

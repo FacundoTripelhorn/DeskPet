@@ -59,6 +59,7 @@ export interface PetBridge {
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
   openPanel(): Promise<IpcResult>;
   movePet(position: { x: number; y: number }): Promise<IpcResult>;
+  setPassthrough(passthrough: boolean): void;
 }
 
 export interface PanelBridge {
