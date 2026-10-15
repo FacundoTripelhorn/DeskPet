@@ -286,6 +286,7 @@ export class AcpConnection {
       });
     });
     if (exited === "killed") {
+      let forceTimer = null;
       const killer = setTimeout(() => {
         try {
           child.kill("SIGKILL");
@@ -293,13 +294,17 @@ export class AcpConnection {
           // The process may already have exited.
         }
       }, 3_000);
-      await Promise.race([
-        this.exitPromise ?? Promise.resolve(),
-        new Promise((resolveExit) => {
-          setTimeout(resolveExit, 3_000);
-        }),
-      ]);
-      clearTimeout(killer);
+      try {
+        await Promise.race([
+          this.exitPromise ?? Promise.resolve(),
+          new Promise((resolveExit) => {
+            forceTimer = setTimeout(resolveExit, 3_000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(killer);
+        if (forceTimer) clearTimeout(forceTimer);
+      }
     }
     this.detachIo();
     this.dead = true;

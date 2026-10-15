@@ -26,6 +26,8 @@ export class CursorAdapter {
     this.auth = { authenticated: false, method: null };
     this.sessionId = "";
     this.recoverableSessionId = "";
+    this.sessionReservation = 0;
+    this.reservationSerial = 0;
     this.busy = false;
     this.cancelRequested = false;
     this.gitStatusUsed = false;
@@ -95,51 +97,59 @@ export class CursorAdapter {
   }
 
   async createSession({ cwd } = {}) {
-    this.assertUsable();
-    if (this.sessionId) {
-      throw new Error("A write-capable Cursor session is already open for this adapter.");
-    }
+    const reservation = this.reserveSessionSlot();
     const generation = this.generation;
-    this.bindCwd(cwd);
-    await this.ensureReady();
-    this.assertGeneration(generation, "session creation");
-    const result = await this.connection.request("session/new", { cwd: this.cwd, mcpServers: [] });
-    this.assertGeneration(generation, "session creation");
-    if (!result?.sessionId) throw new Error("session/new did not return a sessionId");
-    this.observedTools.clear();
-    this.sessionId = result.sessionId;
-    this.recoverableSessionId = result.sessionId;
-    return { sessionId: this.sessionId };
+    try {
+      this.bindCwd(cwd);
+      await this.ensureReady();
+      this.assertGeneration(generation, "session creation");
+      this.assertReservation(reservation, "Cursor session creation was cancelled.");
+      const result = await this.connection.request("session/new", { cwd: this.cwd, mcpServers: [] });
+      this.assertGeneration(generation, "session creation");
+      if (this.cancelRequested || this.sessionReservation !== reservation) {
+        this.abandonCreatedSession(result?.sessionId);
+        throw new Error("Cursor session creation was cancelled.");
+      }
+      if (!result?.sessionId) throw new Error("session/new did not return a sessionId");
+      this.observedTools.clear();
+      this.sessionId = result.sessionId;
+      this.recoverableSessionId = result.sessionId;
+      return { sessionId: this.sessionId };
+    } finally {
+      this.releaseSessionSlot(reservation);
+    }
   }
 
   async resumeSession({ cwd, sessionId } = {}) {
     this.assertUsable();
-    if (this.sessionId) {
-      throw new Error("A write-capable Cursor session is already open for this adapter.");
-    }
     if (!sessionId) throw new Error("resumeSession requires a sessionId");
+    const reservation = this.reserveSessionSlot();
     const generation = this.generation;
-    this.bindCwd(cwd);
-    await this.ensureReady();
-    this.assertGeneration(generation, "session resume");
-    if (this.capabilities.resume !== true) {
-      throw new Error("session/load is not advertised. Refusing to fake resume.");
-    }
-    this.phase = "load";
     try {
+      this.bindCwd(cwd);
+      await this.ensureReady();
+      this.assertGeneration(generation, "session resume");
+      this.assertReservation(reservation, "Cursor session resume was cancelled.");
+      if (this.capabilities.resume !== true) {
+        throw new Error("session/load is not advertised. Refusing to fake resume.");
+      }
+      this.phase = "load";
       await this.connection.request("session/load", {
         cwd: this.cwd,
         mcpServers: [],
         sessionId,
       });
       this.assertGeneration(generation, "session resume");
+      this.assertReservation(reservation, "Cursor session resume was cancelled.");
+      if (this.cancelRequested) throw new Error("Cursor session resume was cancelled.");
       this.observedTools.clear();
       this.sessionId = sessionId;
       this.recoverableSessionId = sessionId;
+      return { sessionId };
     } finally {
       if (this.generation === generation) this.phase = "idle";
+      this.releaseSessionSlot(reservation);
     }
-    return { sessionId };
   }
 
   async send({ sessionId, text }) {
@@ -184,6 +194,10 @@ export class CursorAdapter {
 
   cancel(sessionId) {
     this.assertUsable();
+    if (!this.sessionId && this.sessionReservation) {
+      this.cancelRequested = true;
+      return;
+    }
     if (this.disconnected || this.connection.dead) throw new Error("Cursor ACP process is not running");
     if (sessionId !== this.sessionId) throw new Error("cancel sessionId does not match the open Cursor session");
     this.cancelRequested = true;
@@ -200,6 +214,7 @@ export class CursorAdapter {
     this.busy = false;
     this.phase = "idle";
     this.sessionId = "";
+    this.sessionReservation = 0;
     this.observedTools.clear();
     this.emit({ type: "provider_disconnected", sessionId });
     this.wakeIterators();
@@ -216,6 +231,36 @@ export class CursorAdapter {
 
   assertUsable() {
     if (this.disposed) throw new Error("Cursor adapter is disposed");
+  }
+
+  reserveSessionSlot() {
+    this.assertUsable();
+    if (this.sessionId || this.sessionReservation) {
+      throw new Error("A write-capable Cursor session is already open for this adapter.");
+    }
+    this.cancelRequested = false;
+    this.reservationSerial += 1;
+    this.sessionReservation = this.reservationSerial;
+    return this.sessionReservation;
+  }
+
+  releaseSessionSlot(token) {
+    if (this.sessionReservation === token) this.sessionReservation = 0;
+  }
+
+  assertReservation(token, message) {
+    if (this.cancelRequested || this.sessionReservation !== token) {
+      throw new Error(message);
+    }
+  }
+
+  abandonCreatedSession(sessionId) {
+    if (!sessionId || !this.connection.running) return;
+    try {
+      this.connection.notify("session/cancel", { sessionId });
+    } catch {
+      // The process can exit before the new session id is stored.
+    }
   }
 
   assertGeneration(generation, action) {
@@ -252,7 +297,7 @@ export class CursorAdapter {
         terminal: false,
       },
       clientInfo: CLIENT_INFO,
-    }, 60_000);
+    }, Math.min(this.timeoutMs, 60_000));
     if (result?.protocolVersion !== 1) {
       throw new Error(`Agent selected protocolVersion ${result?.protocolVersion}; this adapter supports protocolVersion 1 only`);
     }
@@ -329,12 +374,10 @@ export class CursorAdapter {
     const params = message.params ?? {};
     const toolCallId = params.toolCall?.toolCallId;
     const observed = typeof toolCallId === "string" ? this.observedTools.get(toolCallId) : undefined;
+    void observed;
     const decision = decidePermission(params, {
-      allowGitStatusOnce: this.allowGitStatusOnce,
-      gitStatusUsed: this.gitStatusUsed,
       cancelRequested: this.cancelRequested,
-    }, observed);
-    if (decision.decision === "allow-once") this.gitStatusUsed = true;
+    });
     const sessionId = params.sessionId ?? this.sessionId;
     try {
       this.connection.respond(message.id, { outcome: decision.outcome });

@@ -7,7 +7,9 @@ import { applyEvent } from "./events.mjs";
 import { decidePermission, rememberToolCall } from "./permissions.mjs";
 import { TurnQueue } from "../../session/turn-queue.mjs";
 
-function createFakeAgent() {
+function createFakeAgent(options = {}) {
+  const exitOnStdinEnd = options.exitOnStdinEnd !== false;
+  const ignoreSignals = new Set(options.ignoreSignals ?? []);
   const messages = [];
   const children = [];
   let active = null;
@@ -25,12 +27,14 @@ function createFakeAgent() {
     child.stdin = new PassThrough();
     child.killed = false;
     child.exited = false;
+    child.kills = [];
     child.kill = (signal = "SIGTERM") => {
       child.killed = true;
       child.killSignal = signal;
-      finishChild(child, null, signal);
+      child.kills.push(signal);
+      if (!ignoreSignals.has(signal)) finishChild(child, null, signal);
     };
-    child.stdin.on("finish", () => finishChild(child, 0, null));
+    if (exitOnStdinEnd) child.stdin.on("finish", () => finishChild(child, 0, null));
 
     let buffer = "";
     child.stdin.on("data", (chunk) => {
@@ -70,6 +74,9 @@ function createFakeAgent() {
     },
     exit(code = 1, signal = null) {
       finishChild(active, code, signal);
+    },
+    fail(id, error) {
+      active.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, error })}\n`);
     },
   };
 }
@@ -116,22 +123,25 @@ const INIT_RESULT = {
   authMethods: [{ id: "cursor_login", name: "Cursor Login" }],
 };
 
-test("permission policy allows git status once and never allow-always", () => {
+test("permission policy does not auto-approve git and never selects allow-always", () => {
   const params = {
-    options: [
-      { optionId: "allow-once", kind: "allow_once" },
-      { optionId: "allow-always", kind: "allow_always" },
-      { optionId: "reject-once", kind: "reject_once" },
-    ],
+    options: PERMISSION_OPTIONS,
     toolCall: { title: "`git status --short`", kind: "execute", rawInput: { command: "git status --short" } },
   };
-  const allowed = decidePermission(params, { allowGitStatusOnce: true, gitStatusUsed: false, cancelRequested: false });
-  assert.equal(allowed.decision, "allow-once");
-  assert.equal(allowed.outcome.optionId, "allow-once");
+  const automatic = decidePermission(params, { allowGitStatusOnce: true, gitStatusUsed: false, cancelRequested: false });
+  assert.equal(automatic.decision, "reject");
+  assert.equal(automatic.outcome.optionId, "reject-once");
 
-  const second = decidePermission(params, { allowGitStatusOnce: true, gitStatusUsed: true, cancelRequested: false });
-  assert.equal(second.decision, "reject");
-  assert.equal(second.outcome.optionId, "reject-once");
+  const manual = decidePermission(params, { manualAllowOnce: true });
+  assert.equal(manual.decision, "allow-once");
+  assert.equal(manual.outcome.optionId, "allow-once");
+
+  const alwaysOnly = decidePermission({
+    options: [{ optionId: "allow-always", kind: "allow_always" }],
+    toolCall: params.toolCall,
+  }, { manualAllowOnce: true });
+  assert.notEqual(alwaysOnly.outcome.optionId, "allow-always");
+  assert.notEqual(alwaysOnly.decision, "allow-once");
 });
 
 test("a file read is not an approval", () => {
@@ -156,7 +166,7 @@ test("session state stays working for a tool that did not ask permission", () =>
   assert.equal(state, "working");
 });
 
-test("adapter streams text, reports tools without permission, and approves git status once", async () => {
+test("adapter streams text, reports tools without permission, and rejects git status", async () => {
   const agent = createFakeAgent();
   const adapter = new CursorAdapter({
     cwd: process.cwd(),
@@ -205,7 +215,7 @@ test("adapter streams text, reports tools without permission, and approves git s
   });
   await waitFor(() => agent.messages.some((message) => message.id === 9 && message.result));
   const permission = agent.messages.find((message) => message.id === 9 && message.result);
-  assert.equal(permission.result.outcome.optionId, "allow-once");
+  assert.equal(permission.result.outcome.optionId, "reject-once");
   assert.equal(events.includes("permission_requested"), true);
   assert.equal(events.filter((type) => type === "permission_requested").length, 1);
   const prompt = agent.messages.find((message) => message.method === "session/prompt");
@@ -228,6 +238,8 @@ test("resume is refused when loadSession is not advertised", async () => {
   agent.reply(agent.messages[0].id, { protocolVersion: 1, agentCapabilities: { loadSession: false }, authMethods: [] });
   await assert.rejects(pending, /not advertised/);
   assert.equal(agent.messages.some((message) => message.method === "session/load"), false);
+  assert.equal(adapter.sessionReservation, 0);
+  assert.equal(adapter.sessionId, "");
   await adapter.dispose();
 });
 
@@ -435,7 +447,7 @@ test("permission decisions fail closed without a verified command", () => {
     options: PERMISSION_OPTIONS,
     toolCall: { toolCallId: "shell-1", kind: "execute", title: "`git status --short`" },
   }, policy, { rawInput: { command: "git status --short" }, kind: "execute" });
-  assert.equal(fromEarlierTool.decision, "allow-once");
+  assert.equal(fromEarlierTool.decision, "reject");
 
   const conflictingEarlierTool = decidePermission({
     options: PERMISSION_OPTIONS,
@@ -491,7 +503,7 @@ test("event buffer stays bounded", () => {
   assert.equal(adapter.eventBuffer.at(-1).text, "499");
 });
 
-test("adapter rejects a title-only shell and allows the same id only with a real command", async () => {
+test("adapter rejects shell permissions even when the tool id matches", async () => {
   const agent = createFakeAgent();
   const adapter = new CursorAdapter({
     cwd: process.cwd(),
@@ -538,8 +550,8 @@ test("adapter rejects a title-only shell and allows the same id only with a real
       options: PERMISSION_OPTIONS,
     });
     await waitFor(() => agent.messages.some((message) => message.id === 13 && message.result));
-    const allowed = agent.messages.find((message) => message.id === 13 && message.result);
-    assert.equal(allowed.result.outcome.optionId, "allow-once");
+    const matched = agent.messages.find((message) => message.id === 13 && message.result);
+    assert.equal(matched.result.outcome.optionId, "reject-once");
     assert.equal(agent.messages.some((message) => message.result?.outcome?.optionId === "allow-always"), false);
 
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
@@ -642,6 +654,10 @@ test("overlapping sends stay serialized and a second direct send is refused", as
     assert.equal((await second).queued, true);
     assert.equal((await third).queued, true);
     await waitFor(() => countMethod(agent, "session/prompt") === 3);
+    assert.deepEqual(
+      agent.messages.filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text),
+      ["one", "two", "three"],
+    );
   } finally {
     await adapter.dispose();
   }
@@ -724,7 +740,288 @@ test("dispose returns after the process exits without waiting out the kill timer
   await adapter.dispose();
   const elapsed = Date.now() - started;
   assert.ok(elapsed < 1000, `dispose took ${elapsed}ms`);
+  assert.deepEqual(agent.child.kills, []);
   await adapter.dispose();
+});
+
+test("untrusted git executables are never auto-approved", () => {
+  const policy = { allowGitStatusOnce: true, gitStatusUsed: false, cancelRequested: false };
+  const workspace = process.cwd();
+  const commands = [
+    { command: "C:\\Windows\\System32\\git.exe", args: ["status", "--short"] },
+    { command: "C:\\Windows\\System32\\git.exe status --short" },
+    { command: "D:\\tools\\Git\\cmd\\git.exe", args: ["status"] },
+    { command: `${workspace}\\git.exe`, args: ["status", "--short"] },
+    { command: `${workspace}/git`, args: ["status", "--short"] },
+    { command: ".\\git.exe", args: ["status", "--short"] },
+    { command: "./git", args: ["status", "--short"] },
+    { command: "git", args: ["status", "--short"] },
+    { command: "git", args: ["status", "--short", "--untracked-files=all"] },
+    { command: "git status --short && calc.exe" },
+    { command: "git status --short; whoami" },
+    { command: "git status --short\nwhoami" },
+  ];
+  for (const rawInput of commands) {
+    const decision = decidePermission({
+      options: PERMISSION_OPTIONS,
+      toolCall: { kind: "execute", title: "`git status --short`", rawInput },
+    }, policy);
+    assert.equal(decision.decision, "reject", JSON.stringify(rawInput));
+    assert.equal(decision.outcome.optionId, "reject-once", JSON.stringify(rawInput));
+    assert.notEqual(decision.outcome.optionId, "allow-always");
+    assert.notEqual(decision.decision, "allow-once");
+  }
+});
+
+test("two concurrent createSession calls open one session", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  try {
+    const first = adapter.createSession();
+    const second = adapter.createSession();
+    await assert.rejects(second, /already open/);
+    await acceptHandshake(agent, { sessionId: "sess-one" });
+    assert.deepEqual(await first, { sessionId: "sess-one" });
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(adapter.sessionId, "sess-one");
+    assert.equal(adapter.sessionReservation, 0);
+    assert.equal(agent.spawnCount, 1);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("two concurrent resumeSession calls load one session", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  try {
+    const first = adapter.resumeSession({ sessionId: "sess-a" });
+    const second = adapter.resumeSession({ sessionId: "sess-b" });
+    await assert.rejects(second, /already open/);
+    await acceptHandshake(agent, { load: true, sessionId: "sess-a" });
+    assert.deepEqual(await first, { sessionId: "sess-a" });
+    assert.equal(countMethod(agent, "session/load"), 1);
+    assert.equal(lastMessage(agent, "session/load").params.sessionId, "sess-a");
+    assert.equal(countMethod(agent, "session/new"), 0);
+    assert.equal(adapter.sessionId, "sess-a");
+    assert.equal(adapter.sessionReservation, 0);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("createSession and resumeSession cannot run together", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  try {
+    const created = adapter.createSession();
+    const resumed = adapter.resumeSession({ sessionId: "sess-old" });
+    await assert.rejects(resumed, /already open/);
+    await acceptHandshake(agent, { sessionId: "sess-new" });
+    assert.deepEqual(await created, { sessionId: "sess-new" });
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(countMethod(agent, "session/load"), 0);
+    assert.equal(adapter.sessionId, "sess-new");
+    assert.equal(adapter.sessionReservation, 0);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("resumeSession reserves the slot before a concurrent createSession", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  try {
+    const resumed = adapter.resumeSession({ sessionId: "sess-old" });
+    const created = adapter.createSession();
+    await assert.rejects(created, /already open/);
+    await acceptHandshake(agent, { load: true, sessionId: "sess-old" });
+    assert.deepEqual(await resumed, { sessionId: "sess-old" });
+    assert.equal(countMethod(agent, "session/load"), 1);
+    assert.equal(countMethod(agent, "session/new"), 0);
+    assert.equal(adapter.sessionId, "sess-old");
+    assert.equal(adapter.sessionReservation, 0);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("initialization error releases the session reservation", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  try {
+    const pending = adapter.createSession();
+    await waitFor(() => countMethod(agent, "initialize") > 0);
+    agent.fail(lastMessage(agent, "initialize").id, { code: -32000, message: "init failed" });
+    await assert.rejects(pending, /init failed/);
+    assert.equal(adapter.sessionId, "");
+    assert.equal(adapter.sessionReservation, 0);
+    assert.equal(countMethod(agent, "session/new"), 0);
+
+    const beforeInit = countMethod(agent, "initialize");
+    const beforeAuth = countMethod(agent, "authenticate");
+    const retry = adapter.createSession();
+    await acceptHandshake(agent, { sessionId: "sess-retry", beforeInit, beforeAuth });
+    assert.deepEqual(await retry, { sessionId: "sess-retry" });
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(adapter.sessionReservation, 0);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("initialization timeout releases the session reservation", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({
+    cwd: process.cwd(),
+    timeoutMs: 40,
+    spawnImpl: () => agent.spawn(),
+  });
+  try {
+    const pending = adapter.createSession();
+    await assert.rejects(pending, /Timeout waiting for initialize/);
+    assert.equal(adapter.sessionId, "");
+    assert.equal(adapter.sessionReservation, 0);
+    assert.equal(adapter.disconnected, true);
+    assert.equal(countMethod(agent, "session/new"), 0);
+
+    const beforeInit = countMethod(agent, "initialize");
+    const beforeAuth = countMethod(agent, "authenticate");
+    const retry = adapter.createSession();
+    await acceptHandshake(agent, { sessionId: "sess-after-timeout", beforeInit, beforeAuth });
+    assert.deepEqual(await retry, { sessionId: "sess-after-timeout" });
+    assert.equal(agent.spawnCount, 2);
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(adapter.sessionReservation, 0);
+    assert.equal(adapter.disconnected, false);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("cancel during creation does not keep a session", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  try {
+    const pending = adapter.createSession();
+    await waitFor(() => countMethod(agent, "initialize") > 0);
+    adapter.cancel();
+    agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+    await waitFor(() => countMethod(agent, "authenticate") > 0);
+    agent.reply(lastMessage(agent, "authenticate").id, {});
+    await assert.rejects(pending, /cancelled/);
+    assert.equal(countMethod(agent, "session/new"), 0);
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    assert.equal(adapter.sessionId, "");
+    assert.equal(adapter.sessionReservation, 0);
+
+    const retry = adapter.createSession();
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-after-cancel" });
+    assert.deepEqual(await retry, { sessionId: "sess-after-cancel" });
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(adapter.sessionReservation, 0);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("cancel after session/new abandons that session id", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  try {
+    const pending = adapter.createSession();
+    await waitFor(() => countMethod(agent, "initialize") > 0);
+    agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+    await waitFor(() => countMethod(agent, "authenticate") > 0);
+    agent.reply(lastMessage(agent, "authenticate").id, {});
+    await waitFor(() => countMethod(agent, "session/new") > 0);
+    adapter.cancel();
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-abandoned" });
+    await assert.rejects(pending, /cancelled/);
+    assert.equal(adapter.sessionId, "");
+    assert.equal(adapter.sessionReservation, 0);
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(countMethod(agent, "session/cancel"), 1);
+    assert.equal(lastMessage(agent, "session/cancel").params.sessionId, "sess-abandoned");
+
+    const retry = adapter.createSession();
+    await waitFor(() => countMethod(agent, "session/new") === 2);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-kept" });
+    assert.deepEqual(await retry, { sessionId: "sess-kept" });
+    assert.equal(adapter.sessionId, "sess-kept");
+    assert.equal(countMethod(agent, "session/new"), 2);
+    assert.equal(adapter.sessionReservation, 0);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("process exit during creation releases the reservation", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  try {
+    const pending = adapter.createSession();
+    await waitFor(() => countMethod(agent, "initialize") > 0);
+    agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+    await waitFor(() => countMethod(agent, "authenticate") > 0);
+    agent.reply(lastMessage(agent, "authenticate").id, {});
+    await waitFor(() => countMethod(agent, "session/new") > 0);
+    agent.exit(1, null);
+    await assert.rejects(pending, /exited/);
+    assert.equal(adapter.sessionId, "");
+    assert.equal(adapter.sessionReservation, 0);
+    assert.equal(adapter.disconnected, true);
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(agent.spawnCount, 1);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("dispose during creation rejects the attempt and clears the reservation", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  const pending = adapter.createSession();
+  await waitFor(() => countMethod(agent, "initialize") > 0);
+  const closing = adapter.dispose();
+  await assert.rejects(pending, /disposed/);
+  await closing;
+  assert.equal(adapter.sessionId, "");
+  assert.equal(adapter.sessionReservation, 0);
+  assert.equal(countMethod(agent, "session/new"), 0);
+});
+
+test("stderr is consumed while a prompt is in flight", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  try {
+    await openSession(adapter, agent, "sess-stderr");
+    const sent = adapter.send({ sessionId: "sess-stderr", text: "look" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    const chunk = Buffer.alloc(256 * 1024, 0x61);
+    agent.child.stderr.write(chunk);
+    assert.equal(agent.child.stderr.readableFlowing, true);
+    assert.ok(agent.child.stderr.readableLength < chunk.length);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    assert.deepEqual(await sent, { stopReason: "end_turn" });
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("forced shutdown clears the secondary kill timers", async () => {
+  const agent = createFakeAgent({ exitOnStdinEnd: false, ignoreSignals: ["SIGTERM"] });
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  await openSession(adapter, agent, "sess-force");
+  const started = Date.now();
+  await adapter.dispose();
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= 5_000 && elapsed < 9_000, `dispose took ${elapsed}ms`);
+  assert.deepEqual(agent.child.kills, ["SIGTERM", "SIGKILL"]);
+  assert.equal(agent.child.exited, true);
+  await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+  assert.deepEqual(agent.child.kills, ["SIGTERM", "SIGKILL"]);
 });
 
 function waitFor(predicate) {

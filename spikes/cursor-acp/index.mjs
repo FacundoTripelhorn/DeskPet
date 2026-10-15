@@ -15,9 +15,9 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { resolveAgentLaunch } from "../../src/providers/cursor/launch.mjs";
-import { decidePermission, isUnambiguousGitStatus, rememberToolCall } from "../../src/providers/cursor/permissions.mjs";
+import { decidePermission, rememberToolCall } from "../../src/providers/cursor/permissions.mjs";
 
-export { resolveAgentLaunch, isUnambiguousGitStatus };
+export { resolveAgentLaunch, decidePermission };
 
 const CLIENT_INFO = {
   name: "deskpet-cursor-acp-spike",
@@ -268,12 +268,6 @@ class AcpSpike {
     log(`UNHANDLED_NOTIFY ${message.method}`);
   }
 
-  observedCommand(params) {
-    const id = params?.toolCall?.toolCallId;
-    if (typeof id !== "string") return undefined;
-    return this.observedTools.get(id);
-  }
-
   onSessionUpdate(params) {
     const update = params.update ?? {};
     rememberToolCall(this.observedTools, update);
@@ -312,22 +306,19 @@ class AcpSpike {
     const options = Array.isArray(params.options) ? params.options : [];
     const summary = summarizeToolCall(params.toolCall);
     const optionSummary = options.map((option) => `${option?.optionId ?? ""}:${option?.kind ?? ""}`).join(",");
-    const observed = this.observedCommand(params);
     log(`PERMISSION_KEYS ${Object.keys(params.toolCall ?? {}).join(",")}`);
-    log(`PERMISSION_REQUEST options=${optionSummary} gitStatus=${isUnambiguousGitStatus(params, observed)} ${summary}`);
+    log(`PERMISSION_REQUEST options=${optionSummary} autoApprove=false ${summary}`);
     this.setState("waiting_for_permission", summary);
 
     const decision = decidePermission(params, {
-      allowGitStatusOnce: this.options.allowGitStatusOnce,
-      gitStatusUsed: this.gitStatusAllowed,
       cancelRequested: this.cancelRequested,
-    }, observed);
+    });
     if (decision.decision === "allow-once") this.gitStatusAllowed = true;
     this.permissionLog.push({
       decision: decision.decision,
       summary,
       optionId: decision.outcome.optionId,
-      gitStatusCandidate: isUnambiguousGitStatus(params, observed),
+      gitStatusCandidate: false,
     });
     log(`PERMISSION ${decision.decision} option=${decision.outcome.optionId ?? ""} ${summary}`);
     this.respond(message.id, { outcome: decision.outcome });
@@ -508,6 +499,7 @@ class AcpSpike {
     });
     if (exited === "killed") {
       log("CHILD_KILL sent after 5000ms");
+      let forceTimer = null;
       const killer = setTimeout(() => {
         try {
           this.child.kill("SIGKILL");
@@ -515,43 +507,63 @@ class AcpSpike {
           // The process may already have exited.
         }
       }, 3_000);
-      await Promise.race([
-        this.exitPromise,
-        new Promise((resolveExit) => setTimeout(resolveExit, 3_000)),
-      ]);
-      clearTimeout(killer);
+      try {
+        await Promise.race([
+          this.exitPromise,
+          new Promise((resolveExit) => {
+            forceTimer = setTimeout(resolveExit, 3_000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(killer);
+        if (forceTimer) clearTimeout(forceTimer);
+      }
     }
   }
 }
 
 function selfCheck() {
-  const cases = [
-    [{ toolCall: { kind: "execute", rawInput: { command: "git", args: ["status", "--short"] } } }, true],
-    [{ toolCall: { kind: "execute", title: "git status --short" } }, false],
-    [{ toolCall: { kind: "execute", rawInput: { command: "git status --short" } } }, true],
-    [{ toolCall: { kind: "execute", rawInput: { command: "git", args: ["status"] } } }, false],
-    [{ toolCall: { kind: "execute", rawInput: { command: "git", args: ["status", "--short", "--untracked-files=all"] } } }, false],
-    [{ toolCall: { kind: "execute", rawInput: { command: "git status --short && git diff" } } }, false],
-    [{ toolCall: { title: "Read README.md", kind: "read" } }, false],
-    [{ toolCall: { title: "`git status --short`", kind: "execute", rawInput: { command: "git status --short" }, content: [{ type: "text", text: "Run `git status --short` in the repo" }] } }, true],
-    [{ toolCall: { kind: "execute", rawInput: { command: "git", args: ["status", "--short"] }, title: "git status --short & git diff" } }, false],
-    [{ toolCall: { locations: [{ path: "C:\\outside\\.env" }] } }, false],
-    [{ toolCall: { kind: "execute", rawInput: { command: "git status --short\nwhoami" } } }, false],
-    [{ toolCall: { kind: "execute", title: "`git status --short`", content: [{ type: "text", text: "{\"command\":\"git status --short\"}" }] } }, false],
-    [{ toolCall: { kind: "read", rawInput: { command: "git status --short" } } }, false],
-    [{ toolCall: { kind: "execute", rawInput: { command: "/tmp/git", args: ["status", "--short"] } } }, true],
-    [{ toolCall: { kind: "execute", rawInput: { command: "./git", args: ["status", "--short"] } } }, false],
-    [{ toolCall: { kind: "execute", title: "`git status --short`" } }, true, { rawInput: { command: "git status --short" }, kind: "execute" }],
-    [{ toolCall: { kind: "execute", title: "`git status --short`" } }, false, { rawInput: { command: "git diff" }, kind: "execute" }],
-    [{ toolCall: { kind: "execute", title: "`git status --short`" } }, false, { conflict: true, rawInput: { command: "git status --short" }, kind: "execute" }],
+  const options = [
+    { optionId: "allow-once", kind: "allow_once" },
+    { optionId: "allow-always", kind: "allow_always" },
+    { optionId: "reject-once", kind: "reject_once" },
+  ];
+  const policy = { allowGitStatusOnce: true, manualAllowOnce: false, cancelRequested: false };
+  const rejected = [
+    { toolCall: { kind: "execute", rawInput: { command: "git", args: ["status", "--short"] } } },
+    { toolCall: { kind: "execute", rawInput: { command: "git status --short" } } },
+    { toolCall: { kind: "execute", title: "git status --short" } },
+    { toolCall: { kind: "execute", rawInput: { command: "C:\\Windows\\System32\\git.exe", args: ["status", "--short"] } } },
+    { toolCall: { kind: "execute", rawInput: { command: "C:\\repo\\git.exe", args: ["status", "--short"] } } },
+    { toolCall: { kind: "execute", rawInput: { command: "./git", args: ["status", "--short"] } } },
+    { toolCall: { kind: "execute", rawInput: { command: ".\\git.exe", args: ["status", "--short"] } } },
+    { toolCall: { kind: "execute", rawInput: { command: "git", args: ["status", "--short", "--untracked-files=all"] } } },
+    { toolCall: { kind: "execute", rawInput: { command: "git status --short && git diff" } } },
+    { toolCall: { kind: "execute", rawInput: { command: "git status --short; whoami" } } },
+    { toolCall: { title: "Read README.md", kind: "read" } },
+    { toolCall: { locations: [{ path: "C:\\outside\\.env" }] } },
   ];
   let failed = 0;
-  for (const [params, expected, observed] of cases) {
-    const actual = isUnambiguousGitStatus(params, observed);
-    const ok = actual === expected;
+  for (const params of rejected) {
+    const decision = decidePermission({ ...params, options }, policy);
+    const ok = decision.decision === "reject" && decision.outcome.optionId === "reject-once";
     if (!ok) failed += 1;
-    log(`SELF_CHECK ${ok ? "ok" : "FAIL"} expected=${expected} actual=${actual} ${truncate(JSON.stringify(params), 180)}`);
+    log(`SELF_CHECK ${ok ? "ok" : "FAIL"} expected=reject actual=${decision.decision} ${truncate(JSON.stringify(params), 180)}`);
   }
+  const manual = decidePermission({
+    options,
+    toolCall: { kind: "execute", rawInput: { command: "git status --short" } },
+  }, { manualAllowOnce: true });
+  const manualOk = manual.decision === "allow-once" && manual.outcome.optionId === "allow-once";
+  if (!manualOk) failed += 1;
+  log(`SELF_CHECK ${manualOk ? "ok" : "FAIL"} expected=manual-allow-once actual=${manual.decision}`);
+  const alwaysOnly = decidePermission({
+    options: [{ optionId: "allow-always", kind: "allow_always" }],
+    toolCall: { kind: "execute", rawInput: { command: "git status --short" } },
+  }, { manualAllowOnce: true });
+  const alwaysOk = alwaysOnly.outcome.optionId !== "allow-always" && alwaysOnly.decision !== "allow-once";
+  if (!alwaysOk) failed += 1;
+  log(`SELF_CHECK ${alwaysOk ? "ok" : "FAIL"} expected=not-allow-always actual=${alwaysOnly.decision}`);
   if (failed > 0) process.exitCode = 1;
 }
 
