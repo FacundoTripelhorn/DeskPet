@@ -1,0 +1,67 @@
+/**
+ * Holds instructions while a Cursor turn is active.
+ * Mid-turn steering was not verified, so this queue never sends during a turn.
+ * Cancellation and failure do not start whatever was waiting.
+ */
+const continueQueuedTurn = Symbol("continueQueuedTurn");
+
+export class TurnQueue {
+  constructor(adapter) {
+    this.adapter = adapter;
+    this.pending = [];
+    this.locked = false;
+  }
+
+  async submit(sessionId, text, mode) {
+    const continuing = mode === continueQueuedTurn;
+    if (
+      this.adapter.capabilities.steering === false
+      && (this.adapter.busy || this.locked || (!continuing && this.pending.length > 0))
+    ) {
+      this.pending.push({ sessionId, text });
+      this.adapter.emit({ type: "instruction_queued", sessionId, position: this.pending.length });
+      return { queued: true, position: this.pending.length };
+    }
+
+    this.locked = true;
+    let result;
+    let failed = false;
+    try {
+      result = await this.adapter.send({ sessionId, text });
+      return { queued: false, result };
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
+      this.locked = false;
+      const stopReason = result?.stopReason;
+      const cancelled = stopReason === "cancelled" || this.adapter.cancelRequested === true;
+      if (!failed && stopReason === "end_turn" && !cancelled) this.drainNext();
+      else this.discardPending(cancelled ? "cancelled" : "failed");
+    }
+  }
+
+  drainNext() {
+    const next = this.pending.shift();
+    if (!next) return;
+    this.submit(next.sessionId, next.text, continueQueuedTurn).catch((error) => {
+      if (error?.reported === true) return;
+      this.adapter.emit({
+        type: "run_failed",
+        sessionId: next.sessionId,
+        message: error?.message ?? "Queued instruction failed",
+      });
+    });
+  }
+
+  discardPending(reason) {
+    const discarded = this.pending.splice(0, this.pending.length);
+    for (const entry of discarded) {
+      this.adapter.emit({
+        type: "instruction_discarded",
+        sessionId: entry.sessionId,
+        reason,
+      });
+    }
+  }
+}

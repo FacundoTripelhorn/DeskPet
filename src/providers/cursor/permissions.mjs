@@ -1,0 +1,70 @@
+/**
+ * Remember structured tool input for diagnostics.
+ * It is not authorization: the agent resolves the executable, and DeskPet cannot
+ * prove that a path or a bare `git` name is a trusted binary.
+ */
+export function rememberToolCall(store, update) {
+  if (!update || (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update")) return;
+  if (typeof update.toolCallId !== "string" || update.toolCallId.length === 0) return;
+  const prev = store.get(update.toolCallId) ?? {
+    rawInput: null,
+    kind: "",
+    title: "",
+    conflict: false,
+    serialized: "",
+    hasCommand: false,
+  };
+  if (update.rawInput != null) {
+    let serialized = "";
+    try {
+      serialized = JSON.stringify(update.rawInput);
+    } catch {
+      prev.conflict = true;
+      serialized = "";
+    }
+    if (prev.hasCommand && serialized !== prev.serialized) prev.conflict = true;
+    if (serialized) {
+      prev.rawInput = update.rawInput;
+      prev.serialized = serialized;
+      prev.hasCommand = true;
+    }
+  }
+  if (typeof update.kind === "string" && update.kind) {
+    if (prev.kind && prev.kind !== update.kind) prev.conflict = true;
+    prev.kind = update.kind;
+  }
+  if (typeof update.title === "string") prev.title = update.title;
+  store.set(update.toolCallId, prev);
+}
+
+function permissionOption(options, kind) {
+  if (!Array.isArray(options)) return null;
+  return options.find((option) => option?.kind === kind && typeof option.optionId === "string" && option.optionId.length > 0) ?? null;
+}
+
+/**
+ * Conservative decision for a real `session/request_permission`.
+ * Never selects allow-always. Command text, titles, and paths are not trust.
+ * Interactive manual approval is not implemented. `CursorAdapter` does not set
+ * `manualAllowOnce`, and that key is not a user-facing approval flow.
+ * A missing reject option cancels the turn.
+ */
+export function decidePermission(params, policy = {}) {
+  if (policy.cancelRequested === true) {
+    return { outcome: { outcome: "cancelled" }, decision: "cancelled" };
+  }
+
+  const options = Array.isArray(params?.options) ? params.options : [];
+  const allowOption = permissionOption(options, "allow_once");
+  const rejectOption = permissionOption(options, "reject_once") ?? permissionOption(options, "reject_always");
+
+  if (policy.manualAllowOnce === true && allowOption) {
+    return { outcome: { outcome: "selected", optionId: allowOption.optionId }, decision: "allow-once" };
+  }
+
+  if (rejectOption) {
+    return { outcome: { outcome: "selected", optionId: rejectOption.optionId }, decision: "reject" };
+  }
+
+  return { outcome: { outcome: "cancelled" }, decision: "cancelled-no-reject-option", alsoCancel: true };
+}
