@@ -1008,6 +1008,67 @@ test("stderr is consumed while a prompt is in flight", async () => {
   }
 });
 
+test("an idle auth recheck sees an external login on a new handshake", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), timeoutMs: 1500, spawnImpl: () => agent.spawn() });
+  const events = [];
+  adapter.subscribe((event) => events.push(event.type));
+  const cwd = adapter.cwd;
+  try {
+    const first = adapter.getAuthStatus();
+    await waitFor(() => countMethod(agent, "initialize") === 1);
+    agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+    await waitFor(() => countMethod(agent, "authenticate") === 1);
+    agent.fail(lastMessage(agent, "authenticate").id, { message: "not logged in" });
+    const loggedOut = await first;
+    assert.equal(loggedOut.authenticated, false);
+    assert.match(loggedOut.reason, /not logged in/);
+    assert.equal(agent.spawnCount, 1);
+
+    const cached = await adapter.getAuthStatus();
+    assert.equal(cached.authenticated, false);
+    assert.equal(countMethod(agent, "authenticate"), 1);
+    assert.equal(agent.spawnCount, 1);
+
+    const second = adapter.recheckAuth();
+    await waitFor(() => countMethod(agent, "initialize") === 2);
+    agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+    await waitFor(() => countMethod(agent, "authenticate") === 2);
+    agent.reply(lastMessage(agent, "authenticate").id, {});
+    const loggedIn = await second;
+    assert.equal(loggedIn.authenticated, true);
+    assert.equal(agent.spawnCount, 2);
+    assert.equal(adapter.cwd, cwd);
+    assert.equal(adapter.sessionId, "");
+    assert.equal(adapter.disconnected, false);
+    assert.equal(events.includes("provider_disconnected"), false);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("auth recheck does not replace the process during an open turn", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), timeoutMs: 1500, spawnImpl: () => agent.spawn() });
+  try {
+    await openSession(adapter, agent, "sess-auth");
+    const sent = adapter.send({ sessionId: "sess-auth", text: "keep going" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    const auth = await adapter.recheckAuth();
+    assert.equal(auth.authenticated, true);
+    assert.equal(agent.spawnCount, 1);
+    assert.equal(countMethod(agent, "initialize"), 1);
+    assert.equal(countMethod(agent, "authenticate"), 1);
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    assert.equal(adapter.busy, true);
+    assert.equal(adapter.sessionId, "sess-auth");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    assert.deepEqual(await sent, { stopReason: "end_turn" });
+  } finally {
+    await adapter.dispose();
+  }
+});
+
 test("forced shutdown clears the secondary kill timers", async () => {
   const agent = createFakeAgent({ exitOnStdinEnd: false, ignoreSignals: ["SIGTERM"] });
   const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });

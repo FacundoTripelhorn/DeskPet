@@ -28,8 +28,8 @@ The pet lives in a draggable transparent desktop window. A compact floating pane
 
 DeskPet targets a Windows desktop. This repository's cloud checks run on Linux and do not prove the transparent window, drag behavior, or a logged-in Cursor CLI.
 
-1. Install [Node.js 22 or newer](https://nodejs.org/).
-2. Install the [Cursor CLI](https://cursor.com/docs/cli/installation) and log in with `agent login`. `agent status` should show a signed-in account. DeskPet does not read or store that credential.
+1. Install [Node.js 22.12 or newer](https://nodejs.org/). The locked Vite 7.3.7 and `@vitejs/plugin-react` 5.2.0 releases require `^20.19.0 || >=22.12.0`. DeskPet stays on the Node.js 22 line, so 22.12.0 is the minimum.
+2. Install the [Cursor CLI](https://cursor.com/docs/cli/installation) and log in with `agent login`. `agent status` should show a signed-in account. DeskPet does not read or store that credential. If you log in after DeskPet is already open, click **Check Cursor** before a session is running. That rechecks login without restarting the app or changing the project folder.
 3. In PowerShell, from this repository:
 
 ```powershell
@@ -61,6 +61,7 @@ There is no installer in this milestone.
 ## Limitations
 
 - One in-memory Cursor session. Closing the panel does not end it. Quitting does. Nothing is restored after restart.
+- Check Cursor can see an external `agent login` only while no Cursor session is open. A second `authenticate` on the same `agent acp` process was not verified, so DeskPet does not stop a running turn to re-read login. After that session is gone, Check Cursor starts a new handshake in the same project folder.
 - Shell commands, writes, and other tool permissions are rejected. Interactive approval is not implemented. `allow-always` is never selected.
 - The selected folder is the session working directory. It is not a confinement boundary.
 - Codex, Claude, and Grok are not connected. There is no database, cloud service, or auto-update.

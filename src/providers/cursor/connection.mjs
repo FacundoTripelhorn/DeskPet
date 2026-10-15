@@ -46,6 +46,50 @@ export class AcpConnection {
   }
 
   /**
+   * Stop an idle child so the caller can handshake again.
+   * This is an expected exit: it does not notify onUnexpectedExit.
+   * reset() still refuses to drop a process that is running.
+   */
+  async releaseIdleProcess() {
+    if (this.closed) throw new Error("Cursor ACP connection is closed");
+    if (!this.child || this.dead || this.exitSettled) {
+      this.reset();
+      return;
+    }
+    this.expectingExit = true;
+    this.failPending(new Error("Cursor ACP process stopped to recheck authentication"));
+    const child = this.child;
+    try {
+      child.stdin?.end();
+    } catch {
+      // The pipe may already be closed.
+    }
+    if (!this.exitSettled) {
+      await new Promise((resolveExit) => {
+        const timer = setTimeout(() => {
+          this.killTimer = null;
+          try {
+            child.kill();
+          } catch {
+            // The process may already have exited.
+          }
+          resolveExit();
+        }, 5_000);
+        this.killTimer = timer;
+        const finished = this.exitPromise ?? Promise.resolve();
+        finished.then(() => {
+          this.clearKillTimer();
+          resolveExit();
+        });
+      });
+    }
+    if (this.child && !this.dead && !this.exitSettled) {
+      throw new Error("Cursor ACP process is still running");
+    }
+    this.reset();
+  }
+
+  /**
    * Drop a dead child so the next request can start a new process.
    * Never called from the exit path; the caller decides when to recover.
    */

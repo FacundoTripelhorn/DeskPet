@@ -94,6 +94,32 @@ export class CursorAdapter {
     return this.auth;
   }
 
+  /**
+   * Read login again after the user may have run `agent login` outside DeskPet.
+   * A second authenticate on the same process was not verified, so an open
+   * session or a running turn keeps the current process and the cached auth.
+   * With no session and no turn, the idle process is stopped on purpose and a
+   * new handshake starts in the same directory. That stop is not a disconnect.
+   */
+  async recheckAuth() {
+    this.assertUsable();
+    if (this.sessionId || this.sessionReservation || this.busy) return this.auth;
+    if (this.connection.running) {
+      const pending = this.ready;
+      this.ready = null;
+      await this.connection.releaseIdleProcess();
+      if (pending) {
+        try {
+          await pending;
+        } catch {
+          // The idle handshake was stopped so the next one can read new credentials.
+        }
+      }
+    }
+    await this.ensureReady();
+    return this.auth;
+  }
+
   async createSession({ cwd } = {}) {
     const reservation = this.reserveSessionSlot();
     const generation = this.generation;

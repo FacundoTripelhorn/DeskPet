@@ -64,6 +64,7 @@ export class DeskPetController {
     this.queued = 0;
     this.queueNote = null;
     this.error = null;
+    this.statusError = false;
     this.panelOpen = false;
     this.petPosition = null;
     this.auth = { checked: false, authenticated: false, method: null, reasonCode: null, reason: null };
@@ -162,17 +163,19 @@ export class DeskPetController {
         reasonCode: "cli-missing",
         reason: this.cli.detail,
       };
-      this.publish();
-      return this.snapshot();
-    }
-    if (this.adapter?.sessionId) {
-      this.auth = mapAuth(this.adapter.auth);
+      this.noteStatusError(this.cli.detail);
       this.publish();
       return this.snapshot();
     }
     try {
-      const adapter = await this.ensureAdapter(this.projectDirectory ?? tmpdir());
-      this.auth = mapAuth(await adapter.getAuthStatus());
+      this.auth = await this.withAdapterLock(async () => {
+        if (this.adapter?.sessionId || this.adapter?.busy || this.adapter?.sessionReservation) {
+          return mapAuth(this.adapter.auth);
+        }
+        const adapter = await this.openAdapter(this.projectDirectory ?? tmpdir());
+        return mapAuth(await adapter.recheckAuth());
+      });
+      this.clearStatusError();
     } catch (error) {
       this.auth = {
         checked: true,
@@ -181,7 +184,7 @@ export class DeskPetController {
         reasonCode: "not-authenticated",
         reason: sanitizeUserText(error.message) || "Cursor CLI could not be checked.",
       };
-      this.error = this.auth.reason;
+      this.noteStatusError(this.auth.reason);
     }
     this.publish();
     return this.snapshot();
@@ -202,7 +205,7 @@ export class DeskPetController {
         reasonCode: "cli-missing",
         reason: this.cli.detail,
       };
-      this.error = this.cli.detail;
+      this.noteStatusError(this.cli.detail);
       this.publish();
       throw new Error(this.cli.detail);
     }
@@ -210,9 +213,9 @@ export class DeskPetController {
       const adapter = await this.ensureAdapter(this.projectDirectory);
       this.auth = mapAuth(await adapter.getAuthStatus());
       if (!this.auth.authenticated) {
-        this.error = this.auth.reason;
-        this.publish();
-        throw new Error(this.auth.reason || "Cursor CLI is not logged in. Run agent login, then check again.");
+        const failure = new Error(this.auth.reason || "Cursor CLI is not logged in. Run agent login, then check again.");
+        failure.statusError = true;
+        throw failure;
       }
       const created = await adapter.createSession({ cwd: this.projectDirectory });
       this.sessions = [{
@@ -228,12 +231,15 @@ export class DeskPetController {
       this.queued = 0;
       this.queueNote = null;
       this.error = null;
+      this.statusError = false;
       this.phase = "idle";
       this.pet = "idle";
       this.publish();
       return this.snapshot();
     } catch (error) {
-      this.error = sanitizeUserText(error.message) || "Could not create a Cursor session.";
+      const message = sanitizeUserText(error.message) || "Could not create a Cursor session.";
+      if (error?.statusError === true) this.noteStatusError(message);
+      else this.noteRunError(message);
       this.publish();
       throw new Error(this.error);
     }
@@ -250,7 +256,7 @@ export class DeskPetController {
       this.publish();
       return this.snapshot();
     } catch (error) {
-      if (error?.reported !== true) this.error = sanitizeUserText(error.message);
+      if (error?.reported !== true) this.noteRunError(sanitizeUserText(error.message));
       this.publish();
       throw new Error(sanitizeUserText(error.message));
     }
@@ -368,6 +374,7 @@ export class DeskPetController {
         this.queued = this.queue?.pending.length ?? 0;
         if (this.queued === 0) this.queueNote = null;
         this.error = null;
+        this.statusError = false;
         break;
       case "instruction_queued":
         this.queued = Number(event.position) || this.queued;
@@ -380,17 +387,38 @@ export class DeskPetController {
           : "The queued prompt was discarded because the turn did not finish normally.";
         break;
       case "run_failed":
-        this.error = sanitizeUserText(event.message || "The Cursor turn failed.");
+        this.noteRunError(sanitizeUserText(event.message || "The Cursor turn failed."));
         break;
       case "provider_disconnected":
         for (const session of this.sessions) session.active = false;
-        this.error = sanitizeUserText(event.message || "Cursor disconnected.");
+        this.noteRunError(sanitizeUserText(event.message || "Cursor disconnected."));
         this.queued = 0;
         break;
       default:
         break;
     }
     this.publish();
+  }
+
+  sessionBusy() {
+    return Boolean(this.adapter?.sessionId || this.adapter?.busy || this.adapter?.sessionReservation || this.phase === "working");
+  }
+
+  noteStatusError(reason) {
+    if (this.sessionBusy()) return;
+    this.error = reason;
+    this.statusError = true;
+  }
+
+  noteRunError(reason) {
+    this.error = reason;
+    this.statusError = false;
+  }
+
+  clearStatusError() {
+    if (!this.statusError || this.sessionBusy()) return;
+    this.error = null;
+    this.statusError = false;
   }
 
   upsertTool(event) {

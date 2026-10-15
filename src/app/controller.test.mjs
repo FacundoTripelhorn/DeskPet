@@ -394,6 +394,110 @@ test("a second session is refused while one is active", async () => {
   }
 });
 
+test("a successful status retry clears the previous status error", async () => {
+  const agent = createFakeAgent();
+  let failSpawn = true;
+  const controller = new DeskPetController({
+    timeoutMs: 1500,
+    resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
+    spawnImpl: () => {
+      if (failSpawn) throw new Error("cursor status failed");
+      return agent.spawn();
+    },
+  });
+  try {
+    const failed = await controller.refreshStatus();
+    assert.equal(failed.auth.authenticated, false);
+    assert.equal(failed.auth.reasonCode, "not-authenticated");
+    assert.match(failed.error, /cursor status failed/);
+
+    failSpawn = false;
+    const pending = controller.refreshStatus();
+    await handshake(agent);
+    const recovered = await pending;
+    assert.equal(recovered.auth.authenticated, true);
+    assert.equal(recovered.auth.reason, null);
+    assert.equal(recovered.error, null);
+    assert.equal(recovered.phase, "idle");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("Check Cursor sees an external login without an app restart or a folder change", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-relogin-"));
+  try {
+    await controller.setProjectDirectory(directory);
+    const pending = controller.createSession();
+    await waitFor(() => countMethod(agent, "initialize") > 0);
+    agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+    await waitFor(() => countMethod(agent, "authenticate") > 0);
+    agent.fail(lastMessage(agent, "authenticate").id, { message: "not logged in" });
+    await assert.rejects(pending, /not logged in|agent login/);
+    const blocked = controller.snapshot();
+    assert.equal(blocked.auth.authenticated, false);
+    assert.equal(blocked.auth.reasonCode, "not-authenticated");
+    assert.match(blocked.error, /not logged in|agent login/);
+    assert.equal(blocked.projectDirectory, directory);
+    assert.equal(blocked.sessions.length, 0);
+    assert.equal(agent.spawnCount, 1);
+
+    const recheck = controller.refreshStatus();
+    await waitFor(() => countMethod(agent, "initialize") > 1);
+    assert.equal(controller.projectDirectory, directory);
+    agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+    await waitFor(() => countMethod(agent, "authenticate") > 1);
+    agent.reply(lastMessage(agent, "authenticate").id, {});
+    const checked = await recheck;
+    assert.equal(checked.auth.authenticated, true);
+    assert.equal(checked.auth.reason, null);
+    assert.equal(checked.error, null);
+    assert.equal(checked.projectDirectory, directory);
+    assert.equal(checked.phase, "idle");
+    assert.equal(agent.spawnCount, 2);
+    assert.equal(controller.adapter.disconnected, false);
+    assert.equal(controller.adapter.sessionId, "");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a status check keeps an open session and its run error", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-run-error-"));
+  try {
+    await openSession(controller, agent, directory);
+    const running = controller.sendPrompt("Work");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    const mid = await controller.refreshStatus();
+    assert.equal(mid.phase, "working");
+    assert.equal(mid.error, null);
+    assert.equal(agent.spawnCount, 1);
+    assert.equal(countMethod(agent, "initialize"), 1);
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    assert.equal(controller.adapter.busy, true);
+    assert.equal(controller.adapter.sessionId, "sess-1");
+
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "refusal" });
+    const failed = await running;
+    assert.equal(failed.phase, "error");
+    assert.match(failed.error, /Unexpected stopReason/);
+    const refreshed = await controller.refreshStatus();
+    assert.equal(refreshed.error, failed.error);
+    assert.equal(refreshed.phase, "error");
+    assert.equal(refreshed.auth.authenticated, true);
+    assert.equal(agent.spawnCount, 1);
+    assert.equal(countMethod(agent, "initialize"), 1);
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    assert.equal(controller.adapter.sessionId, "sess-1");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
 test("transcript deltas redact bearer tokens", async () => {
   const agent = createFakeAgent();
   const controller = controllerFor(agent);
