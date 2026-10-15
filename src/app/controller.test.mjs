@@ -706,6 +706,47 @@ test("a closed panel previews only the real completed response", async () => {
   }
 });
 
+test("a long assistant message stays complete and the desktop preview is only an excerpt", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent, { previewMs: 250 });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-long-reply-"));
+  const prompt = "What do we have in this folder?";
+  const response = [
+    "ui/components",
+    `${"requirements.txt ".repeat(12)}pyproject.toml`,
+    "Python 3.10+, petclassifier, FastAPI 2.8.4, and Torch 2.6.",
+  ].join("\n");
+  try {
+    await openSession(controller, agent, directory);
+    controller.setPanelOpen(false);
+    const running = controller.sendPrompt(prompt);
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: response } },
+    });
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    const user = done.messages.find((message) => message.role === "user");
+    const assistant = done.messages.find((message) => message.role === "assistant");
+    assert.equal(user.content, prompt);
+    assert.equal(assistant.content, response);
+    assert.equal(assistant.status, "complete");
+    assert.equal(assistant.content.includes("requirements.txt requirements.txt"), true);
+    assert.equal(assistant.content.includes("\n"), true);
+
+    const preview = done.speechPreview.text;
+    const normalized = response.replace(/\s+/g, " ").trim();
+    assert.equal(preview.length < assistant.content.length, true);
+    assert.equal(preview.endsWith("…"), true);
+    assert.equal(normalized.startsWith(preview.slice(0, -1).trimEnd()), true);
+    assert.notEqual(assistant.content, preview);
+    assert.equal(done.messages.some((message) => message.content === preview), false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
 test("an open panel does not raise a desktop preview", async () => {
   const agent = createFakeAgent();
   const controller = controllerFor(agent);

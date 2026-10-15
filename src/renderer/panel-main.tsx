@@ -194,6 +194,22 @@ function Panel() {
               </dd>
             </div>
           </dl>
+          <div className="row">
+            <button type="button" onClick={() => void onCheck()} disabled={checking}>
+              {checking ? "Checking…" : "Check Cursor"}
+            </button>
+            <button type="button" onClick={() => void onPick()} disabled={Boolean(active)}>
+              Choose folder
+            </button>
+          </div>
+          <button
+            type="button"
+            className="primary wide"
+            onClick={() => void onCreate()}
+            disabled={creating || Boolean(active) || !snapshot.projectDirectory || !snapshot.cli.available}
+          >
+            {creating ? "Creating…" : "Create session"}
+          </button>
           <label className="preview-toggle">
             <input
               type="checkbox"
@@ -249,25 +265,6 @@ function Panel() {
           )}
           {snapshot.queueNote && <p className="note">{snapshot.queueNote}</p>}
           {(actionError || snapshot.error) && <p className="error-text">{actionError || snapshot.error}</p>}
-        </div>
-
-        <div className="actions">
-          <div className="row">
-            <button type="button" onClick={() => void onCheck()} disabled={checking}>
-              {checking ? "Checking…" : "Check Cursor"}
-            </button>
-            <button type="button" onClick={() => void onPick()} disabled={Boolean(active)}>
-              Choose folder
-            </button>
-          </div>
-          <button
-            type="button"
-            className="primary wide"
-            onClick={() => void onCreate()}
-            disabled={creating || Boolean(active) || !snapshot.projectDirectory || !snapshot.cli.available}
-          >
-            {creating ? "Creating…" : "Create session"}
-          </button>
         </div>
 
         <form

@@ -75,7 +75,7 @@ function PetWindow() {
             void api.openPanel();
           }}
         >
-          {preview}
+          <span className="speech-bubble-text">{preview}</span>
         </button>
       )}
       <Dinosaurio animation={animation} />
