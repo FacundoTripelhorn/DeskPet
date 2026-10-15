@@ -1,0 +1,250 @@
+import { StrictMode, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Dinosaurio } from "./Dinosaurio";
+import type { PanelPhase, Snapshot } from "./types";
+import { useSnapshot } from "./use-snapshot";
+import "./styles.css";
+
+const api = window.deskpetPanel;
+
+const PHASE_LABEL: Record<PanelPhase, string> = {
+  idle: "Idle",
+  working: "Working",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  disconnected: "Disconnected",
+  error: "Error",
+};
+
+function loginLabel(snapshot: Snapshot): string {
+  if (!snapshot.cli.available) return "Unavailable until the Cursor CLI is installed.";
+  if (!snapshot.auth.checked) return "Not checked yet.";
+  if (snapshot.auth.authenticated) return "Logged in with Cursor.";
+  return snapshot.auth.reason || "Cursor CLI is not logged in. Run agent login, then check again.";
+}
+
+function Panel() {
+  const snapshot = useSnapshot(api);
+  const [text, setText] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const transcriptRef = useRef<HTMLPreElement>(null);
+  const checkedOnce = useRef(false);
+
+  useEffect(() => {
+    const node = transcriptRef.current;
+    if (!node) return;
+    node.scrollTop = node.scrollHeight;
+  }, [snapshot?.transcript, snapshot?.tools.length]);
+
+  useEffect(() => {
+    if (!api || !snapshot || checkedOnce.current || snapshot.auth.checked) return;
+    checkedOnce.current = true;
+    void api.refreshStatus().then((result) => {
+      if (!result.ok) setActionError(result.error ?? "Could not check Cursor.");
+    });
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (!api) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") void api.closePanel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (!api) return <p className="missing-preload">DeskPet preload is missing.</p>;
+  if (!snapshot) {
+    return (
+      <main className="panel-root">
+        <section className="panel-card">
+          <p className="muted">Opening DeskPet…</p>
+        </section>
+      </main>
+    );
+  }
+
+  const active = snapshot.sessions.find((session) => session.active) ?? null;
+  const latest = active ?? snapshot.sessions[0] ?? null;
+  const phase = snapshot.phase;
+  const phaseLabel = phase === "idle" && active ? "Ready" : PHASE_LABEL[phase];
+  const canSend = Boolean(active) && phase !== "disconnected" && text.trim().length > 0;
+  const sendLabel = phase === "working" ? "Queue" : "Send";
+
+  async function onCheck() {
+    setChecking(true);
+    setActionError(null);
+    const result = await api?.refreshStatus();
+    setChecking(false);
+    if (result && !result.ok) setActionError(result.error ?? "Could not check Cursor.");
+  }
+
+  async function onPick() {
+    setActionError(null);
+    const result = await api?.pickDirectory();
+    if (result && !result.ok) setActionError(result.error ?? "Could not choose a folder.");
+  }
+
+  async function onCreate() {
+    setCreating(true);
+    setActionError(null);
+    const result = await api?.createSession();
+    setCreating(false);
+    if (result && !result.ok) setActionError(result.error ?? "Could not create a session.");
+  }
+
+  async function onSend() {
+    const outgoing = text;
+    if (!outgoing.trim()) return;
+    setText("");
+    setActionError(null);
+    const result = await api?.sendPrompt({ text: outgoing });
+    if (result && !result.ok) {
+      setText(outgoing);
+      setActionError(result.error ?? "Could not send the prompt.");
+    }
+  }
+
+  async function onCancel() {
+    setActionError(null);
+    const result = await api?.cancel();
+    if (result && !result.ok) setActionError(result.error ?? "Could not cancel the turn.");
+  }
+
+  return (
+    <main className="panel-root">
+      <section className="panel-card">
+        <header className="panel-header">
+          <div className="panel-mark" aria-hidden="true">
+            <Dinosaurio animation={snapshot.pet} />
+          </div>
+          <div className="panel-title">
+            <h1>Dinosaurio</h1>
+            <p className="eyebrow">Temporary pixel art</p>
+          </div>
+          <button type="button" className="quiet" onClick={() => void api?.closePanel()} title="Closes the panel. Dinosaurio stays.">
+            Close
+          </button>
+        </header>
+
+        <p className={`phase phase-${phase}`}>{phaseLabel}</p>
+
+        <dl className="facts">
+            <div>
+              <dt>Cursor CLI</dt>
+              <dd>{snapshot.cli.detail}</dd>
+            </div>
+            <div>
+              <dt>Login</dt>
+              <dd>{loginLabel(snapshot)}</dd>
+            </div>
+            <div>
+              <dt>Project</dt>
+              <dd title={snapshot.projectDirectory ?? ""}>{snapshot.projectDirectory ?? "No folder selected."}</dd>
+            </div>
+            <div>
+              <dt>Session</dt>
+              <dd>
+                {latest
+                  ? `${active ? "Open" : "Ended"} · ${latest.providerSessionId}`
+                  : "No session yet. One Cursor session can be open at a time."}
+              </dd>
+            </div>
+          </dl>
+
+        <div className="panel-scroll">
+          {snapshot.permissions.length > 0 && (
+            <ul className="notices">
+              {snapshot.permissions.map((notice, index) => (
+                <li key={`${notice.title}-${index}`}>
+                  <strong>{notice.decision === "reject" ? "Permission rejected" : "Permission not approved"}</strong>
+                  <span>{notice.kind ? `${notice.kind}: ` : ""}{notice.title}</span>
+                  <p>{notice.explanation}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {snapshot.tools.length > 0 && (
+            <ul className="tools">
+              {snapshot.tools.map((tool) => (
+                <li key={tool.id}>
+                  <span>{tool.status || "tool"}</span>
+                  {tool.title}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <pre ref={transcriptRef} className="transcript">
+            {snapshot.transcript
+              || (phase === "working"
+                ? "Cursor is working. Text will appear here as it arrives."
+                : "Responses from the real Cursor session appear here.")}
+          </pre>
+          {snapshot.queueNote && <p className="note">{snapshot.queueNote}</p>}
+          {(actionError || snapshot.error) && <p className="error-text">{actionError || snapshot.error}</p>}
+        </div>
+
+        <div className="actions">
+          <div className="row">
+            <button type="button" onClick={() => void onCheck()} disabled={checking}>
+              {checking ? "Checking…" : "Check Cursor"}
+            </button>
+            <button type="button" onClick={() => void onPick()} disabled={Boolean(active)}>
+              Choose folder
+            </button>
+          </div>
+          <button
+            type="button"
+            className="primary wide"
+            onClick={() => void onCreate()}
+            disabled={creating || Boolean(active) || !snapshot.projectDirectory || !snapshot.cli.available}
+          >
+            {creating ? "Creating…" : "Create session"}
+          </button>
+        </div>
+
+        <form
+          className="composer"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void onSend();
+          }}
+        >
+          <textarea
+            value={text}
+            placeholder={active ? "Prompt for this Cursor session" : "Create a session to send a prompt"}
+            disabled={!active || phase === "disconnected"}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                void onSend();
+              }
+            }}
+          />
+          <div className="row">
+            <button type="submit" className="primary" disabled={!canSend}>{sendLabel}</button>
+            <button type="button" onClick={() => void onCancel()} disabled={phase !== "working"}>Cancel</button>
+          </div>
+          <p className="fine-print">
+            Permissions are rejected automatically. Some reads still run without asking, including outside this folder.
+          </p>
+          <button type="button" className="quit" onClick={() => void api?.quit()}>Quit DeskPet</button>
+        </form>
+      </section>
+    </main>
+  );
+}
+
+const root = document.getElementById("root");
+if (root) {
+  createRoot(root).render(
+    <StrictMode>
+      <Panel />
+    </StrictMode>,
+  );
+}

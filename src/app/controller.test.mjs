@@ -1,0 +1,420 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import test from "node:test";
+import { DeskPetController } from "./controller.mjs";
+import { PERMISSION_REJECTION_EXPLANATION } from "./controller.mjs";
+
+const INIT_RESULT = {
+  protocolVersion: 1,
+  agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } },
+  authMethods: [{ id: "cursor_login", name: "Cursor Login" }],
+};
+
+const PERMISSION_OPTIONS = [
+  { optionId: "allow-once", kind: "allow_once" },
+  { optionId: "allow-always", kind: "allow_always" },
+  { optionId: "reject-once", kind: "reject_once" },
+];
+
+function createFakeAgent() {
+  const messages = [];
+  const children = [];
+  let active = null;
+
+  function finishChild(child, code, signal) {
+    if (child.exited) return;
+    child.exited = true;
+    child.emit("exit", code, signal);
+  }
+
+  function createChild() {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdin = new PassThrough();
+    child.killed = false;
+    child.exited = false;
+    child.kill = (signal = "SIGTERM") => {
+      child.killed = true;
+      child.killSignal = signal;
+      finishChild(child, null, signal);
+    };
+    child.stdin.on("finish", () => finishChild(child, 0, null));
+    let buffer = "";
+    child.stdin.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        if (line.trim()) messages.push(JSON.parse(line));
+        newline = buffer.indexOf("\n");
+      }
+    });
+    return child;
+  }
+
+  return {
+    messages,
+    get spawnCount() {
+      return children.length;
+    },
+    get child() {
+      return active;
+    },
+    spawn() {
+      active = createChild();
+      children.push(active);
+      return active;
+    },
+    reply(id, result) {
+      active.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
+    },
+    notify(method, params) {
+      active.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+    },
+    request(id, method, params) {
+      active.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    },
+    exit(code = 1, signal = null) {
+      finishChild(active, code, signal);
+    },
+    fail(id, error) {
+      active.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, error })}\n`);
+    },
+  };
+}
+
+function lastMessage(agent, method) {
+  return agent.messages.filter((message) => message.method === method).at(-1);
+}
+
+function countMethod(agent, method) {
+  return agent.messages.filter((message) => message.method === method).length;
+}
+
+function waitFor(predicate) {
+  if (predicate()) return Promise.resolve();
+  return new Promise((resolveWait, rejectWait) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (predicate()) {
+        clearInterval(timer);
+        resolveWait();
+      } else if (Date.now() - started > 2000) {
+        clearInterval(timer);
+        rejectWait(new Error("timed out waiting for controller fixture"));
+      }
+    }, 10);
+  });
+}
+
+function controllerFor(agent, overrides = {}) {
+  return new DeskPetController({
+    timeoutMs: 1500,
+    resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
+    spawnImpl: () => agent.spawn(),
+    ...overrides,
+  });
+}
+
+async function handshake(agent, { terminal = false } = {}) {
+  await waitFor(() => countMethod(agent, "initialize") > 0);
+  const authMethods = terminal
+    ? [{ id: "cursor_login", name: "Cursor Login", type: "terminal" }]
+    : INIT_RESULT.authMethods;
+  agent.reply(lastMessage(agent, "initialize").id, { ...INIT_RESULT, authMethods });
+  if (terminal) return;
+  await waitFor(() => countMethod(agent, "authenticate") > 0);
+  agent.reply(lastMessage(agent, "authenticate").id, {});
+}
+
+async function openSession(controller, agent, directory) {
+  controller.setProjectDirectory(directory);
+  const pending = controller.createSession();
+  await handshake(agent);
+  await waitFor(() => countMethod(agent, "session/new") > 0);
+  agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+  return pending;
+}
+
+test("create and cancel a Cursor turn through the app controller", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-session-"));
+  const seen = [];
+  controller.subscribe((snapshot) => seen.push(snapshot.pet));
+  try {
+    const created = await openSession(controller, agent, directory);
+    assert.equal(created.phase, "idle");
+    assert.equal(created.pet, "idle");
+    assert.equal(created.sessions.length, 1);
+    assert.equal(created.activeSessionId, created.sessions[0].deskpetSessionId);
+    assert.equal(controller.adapter.sessionId, "sess-1");
+
+    const running = controller.sendPrompt("Say hello");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello" } },
+    });
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: " there" } },
+    });
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "read-1",
+        kind: "read",
+        title: "Read README.md",
+        status: "in_progress",
+        rawInput: { path: "README.md" },
+      },
+    });
+    await waitFor(() => controller.snapshot().transcript === "Hello there");
+    assert.equal(controller.snapshot().pet, "working");
+    assert.equal(controller.snapshot().phase, "working");
+    assert.equal(controller.snapshot().tools[0].title, "Read README.md");
+    assert.equal(JSON.stringify(controller.snapshot()).includes("rawInput"), false);
+
+    const queued = await controller.sendPrompt("Second, later");
+    assert.equal(queued.queued, 1);
+    assert.match(queued.queueNote, /steering is not available/);
+    assert.equal(countMethod(agent, "session/prompt"), 1);
+
+    controller.cancel();
+    assert.equal(lastMessage(agent, "session/cancel").params.sessionId, "sess-1");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "cancelled" });
+    const finished = await running;
+    assert.equal(finished.phase, "cancelled");
+    assert.equal(finished.pet, "idle");
+    assert.match(finished.queueNote, /discarded/);
+    assert.equal(countMethod(agent, "session/prompt"), 1);
+    assert.equal(seen.includes("working"), true);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a rejected permission is shown and never approved", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-perm-"));
+  const pets = [];
+  controller.subscribe((snapshot) => pets.push(snapshot.pet));
+  try {
+    await openSession(controller, agent, directory);
+    const running = controller.sendPrompt("Check status");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.request(7, "session/request_permission", {
+      sessionId: "sess-1",
+      toolCall: { toolCallId: "shell-1", kind: "execute", title: "`git status --short`" },
+      options: PERMISSION_OPTIONS,
+    });
+    await waitFor(() => controller.snapshot().permissions.length === 1);
+    const notice = controller.snapshot().permissions[0];
+    assert.equal(notice.decision, "reject");
+    assert.equal(notice.title, "`git status --short`");
+    assert.equal(notice.explanation, PERMISSION_REJECTION_EXPLANATION);
+    assert.match(notice.explanation, /not a confinement boundary/);
+    assert.equal(pets.includes("waiting"), true);
+    const denied = agent.messages.find((message) => message.id === 7 && message.result);
+    assert.equal(denied.result.outcome.optionId, "reject-once");
+    assert.equal(agent.messages.some((message) => message.result?.outcome?.optionId === "allow-always"), false);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    assert.equal(done.phase, "completed");
+    assert.equal(done.pet, "completed");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("missing Cursor CLI blocks session creation and does not spawn", async () => {
+  let spawned = false;
+  const controller = new DeskPetController({
+    resolveLaunch: () => {
+      throw new Error("Cursor CLI `agent` was not found on PATH. Official install: https://cursor.com/docs/cli/installation");
+    },
+    spawnImpl: () => {
+      spawned = true;
+      throw new Error("should not spawn");
+    },
+  });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-cli-"));
+  await controller.setProjectDirectory(directory);
+  await assert.rejects(controller.createSession(), /not found on PATH/);
+  const snapshot = controller.snapshot();
+  assert.equal(snapshot.cli.available, false);
+  assert.equal(snapshot.auth.reasonCode, "cli-missing");
+  assert.equal(snapshot.sessions.length, 0);
+  assert.equal(spawned, false);
+});
+
+test("missing Cursor auth blocks session creation", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-auth-"));
+  await controller.setProjectDirectory(directory);
+  const pending = controller.createSession();
+  await waitFor(() => countMethod(agent, "initialize") > 0);
+  agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+  await waitFor(() => countMethod(agent, "authenticate") > 0);
+  agent.fail(lastMessage(agent, "authenticate").id, { message: "not logged in" });
+  await assert.rejects(pending, /not logged in|agent login/);
+  assert.equal(controller.snapshot().auth.authenticated, false);
+  assert.equal(countMethod(agent, "session/new"), 0);
+  await controller.shutdown();
+});
+
+test("terminal login is reported instead of calling authenticate", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-term-"));
+  await controller.setProjectDirectory(directory);
+  const pending = controller.createSession();
+  await handshake(agent, { terminal: true });
+  await assert.rejects(pending, /agent login/);
+  assert.equal(countMethod(agent, "authenticate"), 0);
+  assert.equal(countMethod(agent, "session/new"), 0);
+  assert.equal(controller.snapshot().auth.reasonCode, "terminal-login-required");
+  await controller.shutdown();
+});
+
+test("a Cursor process crash disconnects the UI and does not spawn a replacement", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-crash-"));
+  try {
+    await openSession(controller, agent, directory);
+    const running = controller.sendPrompt("Keep going");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.exit(1, null);
+    await assert.rejects(running, /exited code=1/);
+    await waitFor(() => controller.snapshot().phase === "disconnected");
+    const snapshot = controller.snapshot();
+    assert.equal(snapshot.pet, "error");
+    assert.equal(snapshot.phase, "disconnected");
+    assert.equal(snapshot.sessions[0].active, false);
+    assert.equal(agent.spawnCount, 1);
+    assert.equal(controller.adapter.disposed, false);
+    assert.equal(controller.adapter.disconnected, true);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("closing the panel does not drop the in-memory session", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-panel-"));
+  try {
+    await openSession(controller, agent, directory);
+    controller.setPanelOpen(true);
+    const running = controller.sendPrompt("Still here");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Working" } },
+    });
+    await waitFor(() => controller.snapshot().transcript === "Working");
+    controller.setPanelOpen(false);
+    const snapshot = controller.snapshot();
+    assert.equal(snapshot.panelOpen, false);
+    assert.equal(snapshot.transcript, "Working");
+    assert.equal(snapshot.sessions[0].active, true);
+    assert.equal(snapshot.phase, "working");
+    assert.equal(controller.adapter.disposed, false);
+    assert.equal(controller.adapter.sessionId, "sess-1");
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    assert.equal((await running).phase, "completed");
+    assert.equal(controller.adapter.sessionId, "sess-1");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a disconnected renderer does not kill the Cursor session", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-ui-"));
+  try {
+    await openSession(controller, agent, directory);
+    const unsubscribe = controller.subscribe(() => {
+      throw new Error("renderer crashed");
+    });
+    const running = controller.sendPrompt("Continue");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    unsubscribe();
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Still live" } },
+    });
+    await waitFor(() => controller.snapshot().transcript === "Still live");
+    assert.equal(controller.adapter.disposed, false);
+    assert.equal(controller.snapshot().sessions[0].active, true);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("shutdown disposes the Cursor process and marks the session inactive", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-quit-"));
+  await openSession(controller, agent, directory);
+  const snapshot = await controller.shutdown();
+  assert.equal(controller.adapter.disposed, true);
+  assert.equal(snapshot.sessions[0].active, false);
+  assert.equal(snapshot.phase, "disconnected");
+  assert.equal(agent.child.exited, true);
+  await assert.rejects(controller.createSession(), /shutting down/);
+});
+
+test("a second session is refused while one is active", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-one-"));
+  try {
+    await openSession(controller, agent, directory);
+    await assert.rejects(controller.createSession(), /already open/);
+    assert.equal(agent.spawnCount, 1);
+    assert.equal(countMethod(agent, "session/new"), 1);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("transcript deltas redact bearer tokens", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-redact-"));
+  try {
+    await openSession(controller, agent, directory);
+    const running = controller.sendPrompt("Echo");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "token Bearer abcdef123456" },
+      },
+    });
+    await waitFor(() => controller.snapshot().transcript.includes("token"));
+    assert.match(controller.snapshot().transcript, /Bearer \[REDACTED\]/);
+    assert.equal(controller.snapshot().transcript.includes("abcdef123456"), false);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
+  } finally {
+    await controller.shutdown();
+  }
+});

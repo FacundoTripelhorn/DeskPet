@@ -16,7 +16,7 @@ Manage coding agents from one companion interface, using supported subscriptions
 
 ## Integration order
 
-1. Cursor Agent CLI via `agent acp` — **first technical spike and first provider**.
+1. Cursor Agent CLI via `agent acp` — **verified spike, and the provider behind the first desktop companion**.
 2. Codex CLI / app-server — second candidate, subject to separate feasibility tests.
 3. Claude Code — later, subject to supported authentication and product-integration policies.
 4. Grok Build via ACP — later local provider candidate.
@@ -108,9 +108,9 @@ The `SessionManager` decides whether to send immediately, steer, or queue a mess
 
 Keep **provider** (Cursor/Codex/Claude/Grok) separate from **runtime** (local now, optional remote later).
 
-## First technical milestone — Cursor ACP spike
+## First technical milestone — Cursor ACP spike (done)
 
-Before selecting an application shell or implementing sprites, verify on the actual target computer:
+The 2026-10-14 Windows spike is recorded in `docs/TECHNICAL_SPIKE.md`. It verified, on that machine:
 
 1. Cursor CLI can be detected and its version recorded.
 2. Official Cursor-owned authentication works.
@@ -124,9 +124,25 @@ Before selecting an application shell or implementing sprites, verify on the act
 10. Process errors, exits and unsupported features are reported clearly.
 11. The test does not modify the application repository unexpectedly.
 
-**Spike deliverables:** `spikes/cursor-acp/README.md`, `spikes/cursor-acp/index.mjs`, and `docs/TECHNICAL_SPIKE.md`.
+**Spike deliverables:** `spikes/cursor-acp/README.md`, `spikes/cursor-acp/index.mjs`, `docs/TECHNICAL_SPIKE.md`, and `src/providers/cursor/`.
 
-Record tested OS, binaries/versions, official docs, real commands, test results and capabilities. Clearly label **CONFIRMED BY DOCS**, **CONFIRMED BY EXECUTION**, **NOT VERIFIED** or **NOT SUPPORTED**.
+The report labels results **CONFIRMED BY DOCS**, **CONFIRMED BY EXECUTION**, **NOT VERIFIED**, or **NOT SUPPORTED**.
+
+## Current milestone — first desktop companion
+
+Electron + TypeScript + React, reusing `CursorAdapter` in the main process. The renderer talks only through a narrow IPC bridge.
+
+In this slice the user can:
+
+- see one transparent, frameless, always-on-top Dinosaurio and drag him;
+- click him to open or focus a compact panel, and close that panel without hiding the pet or dropping the in-memory session;
+- quit from an obvious control;
+- see Cursor CLI availability and auth status;
+- choose one local project folder and open one Cursor session;
+- send a prompt, watch streamed text and tool activity, and cancel the running turn;
+- see working, completed, cancelled, disconnected, and error states driven by normalized events.
+
+Still later: interactive permission approval, session restore, multiple sessions, SQLite, other providers, and the final sprite sheets. Dinosaurio's current art is a temporary placeholder.
 
 ## Security and costs
 
@@ -134,18 +150,16 @@ Record tested OS, binaries/versions, official docs, real commands, test results 
 - No token scraping, credential collection, API key requirement or secret storage in this repo.
 - No blanket tool approvals, dangerous shell invocation, or unreviewed writes.
 - The project root and allowed working directory must be explicit.
-- Later, the desktop renderer must not execute child processes directly; use a trusted main process and narrow typed IPC.
+- The desktop renderer does not execute child processes. Cursor ACP stays in the trusted main process behind narrow typed IPC.
 - Avoid multi-agent write collisions in the same working directory; separate worktrees may come later.
 - `.cursorignore` is defense in depth, **not a security boundary**.
 - Check subscription entitlement/usage through supported provider flows; do not promise that every account has free or unlimited usage.
 
-## Technical direction (after spike, not now)
+## Technical direction
 
-Candidate implementation: Electron + TypeScript + React + SQLite + locally spawned provider processes.
+The shell for this milestone is Electron + TypeScript + React. The Cursor process stays in the main process. React does not spawn the CLI or parse ACP.
 
-These are proposed implementation choices, **not a mandate to create the scaffold today**. Select the shell based on the verified provider integration and a small UI proof.
-
-Persistence will likely be local SQLite; do not persist provider passwords or access tokens.
+Local SQLite is still deferred. Do not persist provider passwords or access tokens.
 
 ## Not in the first milestone or initial MVP
 
@@ -162,4 +176,4 @@ Persistence will likely be local SQLite; do not persist provider passwords or ac
 
 A user can launch the pet, open its panel, start a local Cursor session, see real progress, receive approvals, interrupt work, switch sessions, close the app, reopen it and recover history or receive an accurate error/recovery explanation.
 
-**Current task is only the Cursor ACP spike.** Do not implement the full MVP yet.
+**Current task is the first desktop slice, not that full MVP.** One in-memory Cursor session, rejected tool permissions, and placeholder pixel art are enough for this step.

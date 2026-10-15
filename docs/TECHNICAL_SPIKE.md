@@ -1,5 +1,7 @@
 # DeskPet — spike técnico Cursor ACP
 
+Este informe es el registro histórico del **2026-10-14**. El hito actual es el primer companion de escritorio: Electron reutiliza `src/providers/cursor/` y no vuelve a implementar ACP. Las etiquetas de abajo no cambian por ese hito.
+
 Fecha de consulta y ejecución: **2026-10-14**.
 
 Cursor ACP es viable como primera integración de DeskPet. El registro de este archivo es histórico, del **2026-10-14**. En esta máquina Windows, un proceso externo autenticado con el login oficial de Cursor CLI creó sesiones, recibió texto incremental, aprobó una sola vez un `git status --short` con el flag de aquel cliente `--allow-git-status-once`, canceló un turno y recuperó la misma sesión con `session/load` después de matar el proceso.
@@ -284,4 +286,4 @@ No hace falta otro adaptador para dar este paso.
 
 El adaptador medido quedó en `src/providers/cursor/adapter.mjs`, con la cola en `src/session/turn-queue.mjs`. `discover` real del 2026-10-14 devolvió `resume: true`, `steering: false` y autenticación `cursor_login`. Los tests de protocolo simulado están en `src/providers/cursor/adapter.test.mjs` y no sustituyen las pruebas de ejecución de este informe.
 
-Sigue sin haber Electron, mascota ni otro proveedor. El commit de este trabajo puede incluir el spike y el adaptador juntos.
+El companion de escritorio ya usa ese adaptador desde el proceso principal de Electron. No hay otro proveedor, ni SQLite, ni aprobación interactiva. La transparencia de la ventana, el arrastre y un login real de Cursor siguen pendientes de comprobación en Windows. Este archivo no se reescribe con esos resultados.
