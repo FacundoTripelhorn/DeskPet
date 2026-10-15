@@ -46,7 +46,7 @@ Do not build a universal abstraction before observing the first real adapter. Th
 
 ## D-010 — Pet identity
 
-**Accepted.** Dinosaurio is the primary surface. The desktop pet uses original 64×64 pixel frames of an adult golden/orange cat: darker orange shading, green eyes, a blue collar, and no white fur. Agent state stays idle, working, waiting, completed, or error. Sitting, walking, stretching, grooming, and sleeping are visual behaviors chosen from that state. Animation is driven by real normalized events, without additional model calls.
+**Accepted.** Dinosaurio is the primary surface. The desktop pet uses original 252×252 pixel frames traced from the approved concept sheet: light golden-orange fur, softer orange shading, green eyes, a blue collar, and no white fur. Agent state stays idle, working, waiting, completed, or error. Sitting, walking, stretching, grooming, and sleeping are visual behaviors chosen from that state. Animation is driven by real normalized events, without additional model calls.
 
 ## D-011 — Cursor adapter bounds
 

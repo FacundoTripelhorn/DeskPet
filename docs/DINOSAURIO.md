@@ -11,7 +11,7 @@ Dinosaurio is the first DeskPet character, an adult male golden/orange cat inspi
 - Adult cat proportions: four legs, expressive ears, a natural tail, and feline postures.
 - A recognizable silhouette at the desktop size, drawn with a limited palette and hard pixels.
 
-The approved concept sheet is a pose and palette reference. It is not a sprite sheet. Frames are drawn in `scripts/render-dinosaurio.mjs` and saved as transparent 64×64 PNGs. Do not crop frames out of the concept sheet.
+The approved concept sheet is a pose and palette reference. It is not a sprite sheet. `scripts/render-dinosaurio.mjs` traces each pose from that sheet, quantizes it to the sampled golden-orange palette, and saves transparent 252×252 PNGs. Do not crop the sheet's background, labels, or blur into a frame.
 
 ## Sprites and playback
 
@@ -27,11 +27,11 @@ Agent state stays `idle`, `working`, `waiting`, `completed`, or `error`. That ma
 
 `prefers-reduced-motion: reduce` holds the first frame of the current clip.
 
-The desktop window shows each frame at 2× with nearest-neighbor scaling. The panel mark uses 1×. Frame changes do not resize the window.
+The desktop window shows each frame at 1× with nearest-neighbor scaling. The frames are already the sheet's scale, so they are not enlarged again. The panel mark uses the same 1×. Frame changes do not resize the window.
 
 ## How to add an animation
 
-1. Add or adjust a pose in `scripts/render-dinosaurio.mjs`. Keep the shared 64×64 canvas, the ground line, and the palette. No white fur, no text baked into the frame, and no extra empty margin beyond the shared anchor.
+1. Add or adjust a source box in `scripts/render-dinosaurio.mjs`. Keep the shared 252×252 canvas, the ground line, and the palette sampled from the sheet. No white fur, no text baked into the frame, and no extra empty margin beyond the shared anchor.
 2. Run `node scripts/render-dinosaurio.mjs`. It writes the PNGs and the preview sheets.
 3. Register the frames in `src/pet/catalog.mjs` with a per-frame duration in milliseconds and `loop: true` or `loop: false`.
 4. If the clip is a rest behavior, add its name to `REST_BEHAVIORS` in that order: idle, groom, stretch, walk, sleep. Do not put `working` there.

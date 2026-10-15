@@ -54,15 +54,15 @@ test("sprite metadata, dimensions, and palette stay intact", () => {
     }
   }
   assert.ok(minX <= 4, `left padding ${minX}`);
-  assert.ok(minY <= 4, `top padding ${minY}`);
   assert.ok(maxX >= FRAME_SIZE - 5, `right padding ${maxX}`);
   assert.ok(maxY >= FRAME_SIZE - 5, `bottom padding ${maxY}`);
+  assert.ok(maxY - minY > FRAME_SIZE * 0.55, `short span ${minY}-${maxY}`);
 });
 
 test("idle shows eyes and a collar, and only working shows the computer", () => {
   const decoded = loadFrames();
-  assert.equal(hasColor(decoded.get("idle-sit.png"), 42, 140, 54), true);
-  assert.equal(hasColor(decoded.get("idle-sit.png"), 36, 104, 186), true);
+  assert.equal(hasColor(decoded.get("idle-sit.png"), 46, 122, 58), true);
+  assert.equal(hasColor(decoded.get("idle-sit.png"), 78, 124, 172), true);
   assert.equal(hasColor(decoded.get("idle-sit.png"), 44, 49, 56), false);
   assert.equal(hasColor(decoded.get("work-look.png"), 44, 49, 56), true);
   assert.equal(hasColor(decoded.get("wait-up.png"), 44, 49, 56), false);

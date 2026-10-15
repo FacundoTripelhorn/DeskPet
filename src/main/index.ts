@@ -5,10 +5,10 @@ import { dispatchIpc } from "../app/ipc.mjs";
 import type { Snapshot } from "../renderer/types";
 
 const DEV_URL = "http://127.0.0.1:5173/";
-const PET_WIDTH = 150;
-const PET_HEIGHT = 168;
-const PET_BUBBLE_WIDTH = 240;
-const PET_BUBBLE_HEIGHT = 264;
+const PET_WIDTH = 268;
+const PET_HEIGHT = 268;
+const PET_BUBBLE_WIDTH = 280;
+const PET_BUBBLE_HEIGHT = 360;
 const PANEL_WIDTH = 380;
 const PANEL_HEIGHT = 560;
 
