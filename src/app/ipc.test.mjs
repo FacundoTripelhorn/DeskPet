@@ -135,6 +135,24 @@ test("quit through IPC shuts down without accepting extra input", async () => {
   await assert.rejects(app.createSession(), /shutting down/);
 });
 
+test("History actions name conversations by id only and never accept paths", async () => {
+  const app = controller();
+  const actions = knownIpcActions();
+  for (const action of ["list-conversations", "select-conversation", "rename-conversation", "delete-conversation", "new-conversation"]) {
+    assert.equal(actions.includes(action), true);
+  }
+  assert.equal(actions.some((action) => /load|resume|export|file|path/.test(action)), false);
+  const listed = await dispatchIpc(app, "list-conversations", undefined);
+  assert.deepEqual(listed.history, { loaded: true, items: [] });
+  assert.equal(listed.viewing, null);
+  await assert.rejects(() => dispatchIpc(app, "select-conversation", { id: "C:\\Users\\me\\secrets.json" }), /id is invalid/);
+  await assert.rejects(() => dispatchIpc(app, "delete-conversation", { id: "11111111-1111-4111-8111-111111111111", cwd: "/" }), /only accepts id/);
+  await assert.rejects(() => dispatchIpc(app, "delete-conversation", { id: "11111111-1111-4111-8111-111111111111" }), /no longer in History/);
+  await assert.rejects(() => dispatchIpc(app, "rename-conversation", { id: "11111111-1111-4111-8111-111111111111", title: "x" }), /no longer in History/);
+  const back = await dispatchIpc(app, "select-conversation", { id: null });
+  assert.equal(back.viewing, null);
+});
+
 test("snapshot and cancel actions do not accept a payload", async () => {
   const app = controller();
   await assert.rejects(() => dispatchIpc(app, "get-snapshot", { transcript: "fake" }), /does not accept input/);
