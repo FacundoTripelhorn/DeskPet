@@ -1,0 +1,347 @@
+import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
+import {
+  bodyRect,
+  defaultCatPosition,
+  isReachable,
+  nearestReachable,
+  petLayout,
+  relativeIn,
+  resolvePlacement,
+  samePoint,
+  sameRect,
+  visibleArea,
+} from "./geometry.mjs";
+
+const DISPLAY_EVENTS = ["display-added", "display-removed", "display-metrics-changed"];
+// Windows can round a DIP position by a pixel across scale factors.
+const EXTERNAL_MOVE_PX = 2;
+
+function sameLayout(a, b) {
+  if (!a || !b) return false;
+  if (a.bubble === null || b.bubble === null) return a.bubble === b.bubble;
+  return a.bubble.placement === b.bubble.placement && a.bubble.offsetX === b.bubble.offsetX;
+}
+
+/** The window is centered on the cat; the cat touches its bottom edge unless the bubble is below. */
+export function catFromBounds(bounds, layout) {
+  const below = layout?.bubble?.placement === "below";
+  return {
+    x: Math.round(bounds.x + bounds.width / 2 - FRAME_WIDTH / 2),
+    y: below ? bounds.y : bounds.y + bounds.height - FRAME_HEIGHT,
+  };
+}
+
+export function rendererLayout(layout) {
+  return { bubble: layout?.bubble ? { ...layout.bubble } : null };
+}
+
+/**
+ * Keeps Dinosaurio reachable. Owns the cat position, the remembered placement
+ * (`intent`), and the pet window bounds. It does not touch the Cursor session.
+ *
+ * `screen` is Electron's screen module or a stand-in with the same methods.
+ * `getWindow` returns the live pet window or null; `ensureWindow` creates one.
+ */
+export class PetPresence {
+  /**
+   * @param {{
+   *   screen: any,
+   *   store?: { save(record: object): void, close(): Promise<void> } | null,
+   *   topmostLevel?: string,
+   *   getWindow: () => any,
+   *   ensureWindow?: () => Promise<any>,
+   *   sendLayout?: (layout: { bubble: { placement: "above" | "below", offsetX: number } | null }) => void,
+   *   onCatMoved?: (cat: { x: number, y: number }) => void,
+   *   afterLayout?: () => void,
+   *   log?: (message: string) => void,
+   * }} options
+   */
+  constructor({
+    screen,
+    store = null,
+    topmostLevel = "floating",
+    getWindow,
+    ensureWindow,
+    sendLayout = () => {},
+    onCatMoved = () => {},
+    afterLayout = () => {},
+    log = () => {},
+  }) {
+    this.screen = screen;
+    this.store = store;
+    this.topmostLevel = topmostLevel;
+    this.getWindow = getWindow;
+    this.ensureWindow = ensureWindow ?? (async () => getWindow());
+    this.sendLayout = sendLayout;
+    this.onCatMoved = onCatMoved;
+    this.afterLayout = afterLayout;
+    this.log = log;
+    this.cat = null;
+    this.intent = null;
+    this.displaced = false;
+    this.bubble = false;
+    this.layout = null;
+    this.sentLayout = null;
+    this.summoning = null;
+    this.detach = null;
+  }
+
+  displays() {
+    try {
+      return this.screen.getAllDisplays();
+    } catch {
+      return [];
+    }
+  }
+
+  liveWindow() {
+    const win = this.getWindow();
+    return win && !win.isDestroyed() ? win : null;
+  }
+
+  displayFor(cat) {
+    try {
+      return this.screen.getDisplayMatching(bodyRect(cat)) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  intentFor(cat) {
+    const display = this.displayFor(cat);
+    return {
+      cat: { x: cat.x, y: cat.y },
+      displayId: display?.id ?? null,
+      relative: display ? relativeIn(cat, display.workArea) : { x: 1, y: 1 },
+    };
+  }
+
+  restore(record) {
+    if (record) {
+      this.intent = { cat: { ...record.cat }, displayId: record.displayId, relative: { ...record.relative } };
+    } else {
+      this.intent = this.intentFor(defaultCatPosition(this.screen.getPrimaryDisplay().workArea));
+    }
+    const placed = resolvePlacement(this.intent, this.displays());
+    this.cat = placed.cat;
+    this.displaced = placed.displaced;
+    if (!placed.displaced) this.intent.displayId = placed.displayId;
+    this.layout = this.computeLayout();
+    return { ...this.layout.bounds };
+  }
+
+  catPosition() {
+    return this.cat ? { ...this.cat } : null;
+  }
+
+  bounds() {
+    return this.layout ? { ...this.layout.bounds } : null;
+  }
+
+  computeLayout() {
+    return petLayout(this.cat, { bubble: this.bubble, workArea: this.displayFor(this.cat)?.workArea ?? null });
+  }
+
+  /** Applies the layout to the window. Never publishes a snapshot, so it cannot loop through broadcast. */
+  apply() {
+    const layout = this.computeLayout();
+    this.layout = layout;
+    const win = this.liveWindow();
+    if (!win) return layout;
+    if (!sameRect(win.getBounds(), layout.bounds)) win.setBounds(layout.bounds);
+    if (!sameLayout(this.sentLayout, layout)) {
+      this.sentLayout = layout;
+      this.sendLayout(rendererLayout(layout));
+    }
+    this.afterLayout();
+    return layout;
+  }
+
+  /** The renderer reloaded and needs the current layout again. */
+  resendLayout() {
+    this.sentLayout = null;
+    if (this.cat) this.apply();
+  }
+
+  persist() {
+    if (!this.store || !this.intent) return;
+    this.store.save({ version: 1, cat: { ...this.intent.cat }, displayId: this.intent.displayId, relative: { ...this.intent.relative } });
+  }
+
+  setBubble(on) {
+    const next = on === true;
+    if (next === this.bubble) return false;
+    this.bubble = next;
+    this.apply();
+    return true;
+  }
+
+  /** Drag target from the renderer. Clamped so the cat body stays on screen. */
+  moveTo(desired) {
+    const next = nearestReachable(desired, this.displays());
+    this.cat = next;
+    this.intent = this.intentFor(next);
+    this.displaced = false;
+    this.apply();
+    this.persist();
+    return { ...next };
+  }
+
+  /** Display layout, resolution, scale, or work area changed. */
+  reconcile(reason = "display-change") {
+    if (!this.intent || !this.cat) return { moved: false, displaced: this.displaced };
+    const placed = resolvePlacement(this.intent, this.displays());
+    const moved = !samePoint(placed.cat, this.cat);
+    this.cat = placed.cat;
+    this.displaced = placed.displaced;
+    if (!placed.displaced && placed.displayId !== this.intent.displayId) {
+      this.intent = { ...this.intent, displayId: placed.displayId };
+      this.persist();
+    }
+    this.apply();
+    if (moved) {
+      this.log(`Moved Dinosaurio after ${reason}${placed.displaced ? " (his monitor is unavailable)" : ""}.`);
+      this.onCatMoved({ ...this.cat });
+    }
+    return { moved, displaced: placed.displaced };
+  }
+
+  /** Bottom-right of the primary work area, remembered as the new placement. */
+  reset() {
+    const cat = defaultCatPosition(this.screen.getPrimaryDisplay().workArea);
+    const moved = !samePoint(cat, this.cat);
+    this.cat = cat;
+    this.intent = this.intentFor(cat);
+    this.displaced = false;
+    this.apply();
+    this.persist();
+    if (moved) this.onCatMoved({ ...cat });
+    return { ...cat };
+  }
+
+  /**
+   * The one recovery action for the tray, the global shortcut, and a second launch.
+   * Concurrent requests share one run; repeated requests are idempotent.
+   */
+  summon({ source = "unknown", activate = true } = {}) {
+    if (this.summoning) return this.summoning;
+    this.summoning = this.runSummon(source, activate).finally(() => {
+      this.summoning = null;
+    });
+    return this.summoning;
+  }
+
+  async runSummon(source, activate) {
+    const win = await this.ensureWindow();
+    if (!win || win.isDestroyed()) {
+      this.log(`Could not summon Dinosaurio (${source}): the pet window is unavailable.`);
+      return { ok: false, source };
+    }
+    if (win.isMinimized()) win.restore();
+
+    const displays = this.displays();
+    let cat = this.cat;
+    const fromWindow = catFromBounds(win.getBounds(), this.layout);
+    const external = !cat
+      || Math.abs(fromWindow.x - cat.x) > EXTERNAL_MOVE_PX
+      || Math.abs(fromWindow.y - cat.y) > EXTERNAL_MOVE_PX;
+    if (external) cat = fromWindow;
+    let relocated = false;
+    if (displays.length > 0 && !isReachable(cat, displays)) {
+      relocated = true;
+      if (visibleArea(bodyRect(cat), displays) > 0) {
+        cat = nearestReachable(cat, displays);
+      } else {
+        const display = this.screen.getDisplayNearestPoint(this.screen.getCursorScreenPoint());
+        cat = defaultCatPosition(display.workArea);
+      }
+    }
+    const moved = !samePoint(cat, this.cat);
+    this.cat = cat;
+    if (moved || relocated) {
+      this.intent = this.intentFor(cat);
+      this.displaced = false;
+      this.persist();
+    }
+
+    const topmostBefore = win.isAlwaysOnTop();
+    this.apply();
+    win.setAlwaysOnTop(true, this.topmostLevel);
+    if (activate) win.show();
+    else if (!win.isVisible()) win.showInactive();
+    win.moveTop();
+    if (moved) this.onCatMoved({ ...cat });
+
+    const result = {
+      ok: true,
+      source,
+      moved,
+      relocated,
+      topmostBefore,
+      topmostAfter: win.isAlwaysOnTop(),
+      visible: win.isVisible(),
+    };
+    this.log(
+      `Summoned Dinosaurio (${source}): moved=${moved} relocated=${relocated} `
+      + `alwaysOnTop ${topmostBefore}->${result.topmostAfter} visible=${result.visible}.`,
+    );
+    return result;
+  }
+
+  attach() {
+    if (this.detach) return this.detach;
+    const listeners = DISPLAY_EVENTS.map((name) => {
+      const listener = () => {
+        try {
+          this.reconcile(name);
+        } catch (error) {
+          this.log(`Could not reconcile Dinosaurio after ${name}: ${error?.message ?? error}`);
+        }
+      };
+      this.screen.on(name, listener);
+      return [name, listener];
+    });
+    this.detach = () => {
+      for (const [name, listener] of listeners) this.screen.removeListener(name, listener);
+      this.detach = null;
+    };
+    return this.detach;
+  }
+
+  async dispose() {
+    this.detach?.();
+    await this.store?.close();
+  }
+}
+
+/**
+ * Event-driven always-on-top check for one window. When Windows reports the
+ * topmost style is gone, it logs that and reasserts it once for that event.
+ * There is no timer and no z-order loop. `debug` also logs every event.
+ */
+export function watchTopmost(win, { name, level, log, debug = false }) {
+  const check = (event) => {
+    if (win.isDestroyed()) return;
+    const topmost = win.isAlwaysOnTop();
+    if (debug) {
+      log(`${name} ${event}: alwaysOnTop=${topmost} visible=${win.isVisible()} focused=${win.isFocused()} bounds=${JSON.stringify(win.getBounds())}`);
+    }
+    if (!topmost && win.isVisible()) {
+      log(`${name} lost always-on-top after ${event}; reasserting it once.`);
+      win.setAlwaysOnTop(true, level);
+    }
+  };
+  const listeners = ["focus", "blur", "show"].map((event) => [event, () => check(event)]);
+  if (debug) {
+    listeners.push(["hide", () => log(`${name} hide`)]);
+    listeners.push(["always-on-top-changed", (_event, value) => log(`${name} always-on-top-changed: ${value}`)]);
+  }
+  for (const [event, listener] of listeners) win.on(event, listener);
+  return {
+    check,
+    dispose() {
+      if (win.isDestroyed()) return;
+      for (const [event, listener] of listeners) win.removeListener(event, listener);
+    },
+  };
+}
