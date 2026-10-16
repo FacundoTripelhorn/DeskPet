@@ -857,6 +857,99 @@ function isLaptopPixel(red, green, blue) {
   return max - min < 48 && max < 200 && max > 20;
 }
 
+function boxGap(a, b) {
+  const dx = Math.max(0, Math.max(a.minX, b.minX) - Math.min(a.maxX, b.maxX) - 1);
+  const dy = Math.max(0, Math.max(a.minY, b.minY) - Math.min(a.maxY, b.maxY) - 1);
+  return Math.max(dx, dy);
+}
+
+function screenGlyph(work1, laptop, width, height) {
+  const counts = new Map();
+  for (const index of laptop.cells) {
+    const o = index * 4;
+    const key = `${work1[o]},${work1[o + 1]},${work1[o + 2]}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  let modeKey = "";
+  let modeCount = 0;
+  for (const [key, count] of counts) {
+    if (count > modeCount) {
+      modeCount = count;
+      modeKey = key;
+    }
+  }
+  const mode = modeKey.split(",").map(Number);
+  const modeMax = Math.max(mode[0], mode[1], mode[2]);
+  const inset = 5;
+  const screenBottom = laptop.minY + Math.round((laptop.maxY - laptop.minY) * 0.62);
+  const light = new Set();
+  for (const index of laptop.cells) {
+    const x = index % width;
+    const y = (index - x) / width;
+    if (x < laptop.minX + inset || x > laptop.maxX - inset) continue;
+    if (y < laptop.minY + inset || y > screenBottom) continue;
+    const o = index * 4;
+    const max = Math.max(work1[o], work1[o + 1], work1[o + 2]);
+    const min = Math.min(work1[o], work1[o + 1], work1[o + 2]);
+    if (max >= modeMax + 20 && max - min < 36) light.add(index);
+  }
+  const parts = components(work1, width, height, (x, y) => light.has(y * width + x))
+    .filter((part) => part.n >= 4)
+    .sort((a, b) => b.n - a.n);
+  const empty = { cells: new Set(), mode, clean: false };
+  if (!parts.length) return empty;
+  const group = [parts[0]];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    const union = {
+      minX: Math.min(...group.map((part) => part.minX)),
+      maxX: Math.max(...group.map((part) => part.maxX)),
+      minY: Math.min(...group.map((part) => part.minY)),
+      maxY: Math.max(...group.map((part) => part.maxY)),
+    };
+    for (const part of parts) {
+      if (group.includes(part) || boxGap(union, part) > 4) continue;
+      group.push(part);
+      grew = true;
+    }
+  }
+  const cells = new Set(group.flatMap((part) => part.cells));
+  let minX = width;
+  let maxX = 0;
+  let minY = height;
+  let maxY = 0;
+  for (const index of cells) {
+    const x = index % width;
+    const y = (index - x) / width;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const index = y * width + x;
+      if (cells.has(index)) continue;
+      const o = index * 4;
+      if (work1[o + 3] === 0) continue;
+      const red = work1[o];
+      const green = work1[o + 1];
+      const blue = work1[o + 2];
+      if (red >= green - 4 && red >= blue && red - blue > 12 && red > 90) continue;
+      const max = Math.max(red, green, blue);
+      const min = Math.min(red, green, blue);
+      if (max < modeMax + 20 || max - min >= 48) continue;
+      cells.add(index);
+    }
+  }
+  const glyphW = maxX - minX + 1;
+  const glyphH = maxY - minY + 1;
+  const laptopW = laptop.maxX - laptop.minX + 1;
+  const clean = cells.size >= 8 && cells.size <= 140 && glyphW < laptopW * 0.45 && glyphH <= 16 && glyphH >= 3;
+  return { cells, minX, maxX, minY, maxY, mode, clean };
+}
+
 function giveWork2ALaptop(placed, width, height) {
   const work1 = placed.get("work-1.png");
   const work2 = placed.get("work-2.png");
@@ -894,6 +987,7 @@ function giveWork2ALaptop(placed, width, height) {
   laptop.maxX = maxX;
   laptop.minY = minY;
   laptop.maxY = maxY;
+  const glyph = screenGlyph(work1, laptop, width, height);
   const cat = bounds(work2, width, height);
   const margin = 4;
   let dx = cat.minX + 24 - laptop.maxX;
@@ -901,21 +995,34 @@ function giveWork2ALaptop(placed, width, height) {
   if (laptop.minX + dx < margin) dx += margin - (laptop.minX + dx);
   if (laptop.maxX + dx > width - 1 - margin) dx -= laptop.maxX + dx - (width - 1 - margin);
   const out = Buffer.from(work2);
-  for (const index of laptop.cells) {
-    const x = index % width;
-    const y = (index - x) / width;
-    const tx = x + dx;
+  const paint = (index, tx, color) => {
+    const y = (index - (index % width)) / width;
     const ty = y + dy;
-    if (tx < margin || ty < margin || tx > width - 1 - margin || ty > height - 1 - margin) continue;
-    const si = index * 4;
+    if (tx < margin || ty < margin || tx > width - 1 - margin || ty > height - 1 - margin) return;
     const di = (ty * width + tx) * 4;
-    out[di] = work1[si];
-    out[di + 1] = work1[si + 1];
-    out[di + 2] = work1[si + 2];
+    out[di] = color[0];
+    out[di + 1] = color[1];
+    out[di + 2] = color[2];
     out[di + 3] = 255;
+  };
+  for (const index of laptop.cells) {
+    if (glyph.cells.has(index)) continue;
+    const x = index % width;
+    paint(index, laptop.minX + laptop.maxX - x + dx, work1.subarray(index * 4, index * 4 + 3));
+  }
+  for (const index of glyph.cells) {
+    const x = index % width;
+    const flippedX = laptop.minX + laptop.maxX - x + dx;
+    if (!glyph.clean) {
+      paint(index, flippedX, glyph.mode);
+      continue;
+    }
+    const mirroredX = laptop.minX + laptop.maxX - glyph.minX - glyph.maxX + x + dx;
+    paint(index, mirroredX, work1.subarray(index * 4, index * 4 + 3));
   }
   placed.set("work-2.png", out);
-  console.log(`work-2 laptop copied from work-1 dx ${dx} dy ${dy}`);
+  const glyphNote = glyph.cells.size === 0 ? "none" : glyph.clean ? `mirrored ${glyph.minX}-${glyph.maxX},${glyph.minY}-${glyph.maxY} n${glyph.cells.size}` : `blanked n${glyph.cells.size}`;
+  console.log(`work-2 laptop flipped toward the cat dx ${dx} dy ${dy} glyph ${glyphNote}`);
 }
 
 function main() {
