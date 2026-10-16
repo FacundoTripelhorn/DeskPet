@@ -1396,3 +1396,46 @@ test("closing the panel or hiding Dinosaurio during setup and the first turn doe
     await controller.shutdown();
   }
 });
+
+test("a follow-up sent during the first lazily started turn is queued and delivered once after it", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    const first = controller.sendPrompt("Hello Dinosaurio");
+    const duringSetup = controller.snapshot();
+    assert.equal(duringSetup.setup, "connecting");
+    const joined = controller.sendPrompt("Joined during setup");
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hi" } },
+    });
+    await waitFor(() => assistantText(controller.snapshot()) === "Hi");
+    const replying = controller.snapshot();
+    assert.equal(replying.setup, null);
+    assert.equal(replying.phase, "working");
+    assert.equal(replying.sessions[0].active, true);
+
+    const queued = await controller.sendPrompt("Follow-up");
+    assert.equal(queued.queued, 2);
+    assert.deepEqual(userTexts(queued), ["Hello Dinosaurio", "Joined during setup", "Follow-up"]);
+    assert.deepEqual(prompts(agent), ["Hello Dinosaurio"]);
+
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 2);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 3);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await Promise.all([first, joined]);
+    await waitFor(() => controller.snapshot().phase === "completed" && controller.snapshot().queued === 0);
+    assert.deepEqual(prompts(agent), ["Hello Dinosaurio", "Joined during setup", "Follow-up"]);
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(agent.spawnCount, 1);
+    assert.equal(controller.snapshot().sessions.length, 1);
+  } finally {
+    await controller.shutdown();
+  }
+});

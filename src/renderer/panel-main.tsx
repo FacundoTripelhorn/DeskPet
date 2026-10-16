@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { headerMarkBox } from "../pet/catalog.mjs";
+import { composerState, restoreDraft } from "./composer.mjs";
 import { Dinosaurio } from "./Dinosaurio";
 import type { ChatMessage, PanelPhase, Snapshot } from "./types";
 import { useSnapshot } from "./use-snapshot";
@@ -65,23 +66,16 @@ function Panel() {
   const [text, setText] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const [sendingFirst, setSendingFirst] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
-  const firstInFlight = useRef(false);
 
   useEffect(() => {
     const node = chatRef.current;
     if (!node || !stickToBottom.current) return;
     node.scrollTop = node.scrollHeight;
   }, [snapshot?.messages, snapshot?.activity]);
-
-  const sessionCount = snapshot?.sessions.length ?? 0;
-  useEffect(() => {
-    if (sessionCount > 0) setSendingFirst(false);
-  }, [sessionCount]);
 
   useEffect(() => {
     if (!api) return undefined;
@@ -103,21 +97,12 @@ function Panel() {
     );
   }
 
-  const active = snapshot.sessions.find((session) => session.active) ?? null;
-  const hasSession = snapshot.sessions.length > 0;
-  const ended = hasSession && !active;
-  const phase = snapshot.phase;
-  const running = phase === "working" || phase === "stalled";
-  const settingUp = Boolean(snapshot.setup) || sendingFirst;
-  const started = hasSession || settingUp;
+  const { active, hasSession, ended, running, settingUp, started, canSend, sendLabel, canStartNew } = composerState(snapshot, text);
   const status = statusFor(snapshot);
-  const canSend = text.trim().length > 0 && !settingUp && !ended;
-  const sendLabel = running ? "Queue" : "Send";
   const messages = visibleMessages(snapshot);
   const hasDetails = snapshot.tools.length > 0 || snapshot.permissions.length > 0;
   const shownError = actionError || snapshot.error;
   const statusError = snapshot.errorKind === "status" || !snapshot.cli.available || (snapshot.auth.checked && !snapshot.auth.authenticated);
-  const canStartNew = started && !settingUp && !running && snapshot.queued === 0;
   const placeholder = ended ? "Start a new conversation to keep talking" : "Message Dinosaurio";
 
   function onChatScroll() {
@@ -155,23 +140,15 @@ function Panel() {
 
   async function onSend() {
     const outgoing = text;
-    if (!canSend || !outgoing.trim() || firstInFlight.current) return;
-    const first = !hasSession;
+    if (!canSend || !outgoing.trim()) return;
     setText("");
     setActionError(null);
     setConfirmNew(false);
     stickToBottom.current = true;
-    if (first) {
-      firstInFlight.current = true;
-      setSendingFirst(true);
-    }
+    // Resolves when the whole Cursor turn ends, so nothing here may gate later sends.
     const result = await api?.sendPrompt({ text: outgoing });
-    if (first) {
-      firstInFlight.current = false;
-      setSendingFirst(false);
-    }
     if (result && !result.ok) {
-      if (result.unsent) setText((current) => (current.trim() ? `${outgoing}\n${current}` : outgoing));
+      if (result.unsent) setText((current) => restoreDraft(current, outgoing));
       setActionError(result.error ?? "Could not send the message.");
     }
   }
