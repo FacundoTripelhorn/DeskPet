@@ -1,24 +1,37 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { CLIPS, DESKTOP_SCALE, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { createPetPlayer } from "../pet/player.mjs";
 import type { PetAnimation } from "./types";
 import { SPRITE_URLS } from "./sprite-urls";
 
-const images = new Map<string, HTMLImageElement>();
+const spriteImages = new Map<string, HTMLImageElement>();
+const spriteLoads = new Map<string, Promise<HTMLImageElement | null>>();
+const spriteMissing = new Set<string>();
 
-function loadSprite(file: string): Promise<HTMLImageElement> {
-  const cached = images.get(file);
-  if (cached) return Promise.resolve(cached);
+function loadSprite(file: string): Promise<HTMLImageElement | null> {
+  const pending = spriteLoads.get(file);
+  if (pending) return pending;
   const src = SPRITE_URLS[file];
-  return new Promise((resolve, reject) => {
+  if (!src) {
+    spriteMissing.add(file);
+    const missing = Promise.resolve(null);
+    spriteLoads.set(file, missing);
+    return missing;
+  }
+  const load = new Promise<HTMLImageElement | null>((resolve) => {
     const image = new Image();
     image.onload = () => {
-      images.set(file, image);
+      spriteImages.set(file, image);
       resolve(image);
     };
-    image.onerror = () => reject(new Error(`Missing Dinosaurio frame ${file}`));
+    image.onerror = () => {
+      spriteMissing.add(file);
+      resolve(null);
+    };
     image.src = src;
   });
+  spriteLoads.set(file, load);
+  return load;
 }
 
 const frameFiles = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))];
@@ -34,6 +47,14 @@ export function Dinosaurio({
 }) {
   const localRef = useRef<HTMLCanvasElement>(null);
   const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setReducedMotion(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     const canvas = localRef.current;
@@ -41,7 +62,6 @@ export function Dinosaurio({
     if (!canvas || !context) return undefined;
     context.imageSmoothingEnabled = false;
     let alive = true;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const player = createPetPlayer({
       initialAgent: animation,
       reducedMotion,
@@ -50,22 +70,34 @@ export function Dinosaurio({
     });
     playerRef.current = player;
     const draw = (file: string) => {
-      const image = images.get(file);
-      if (!image || !alive) return;
+      if (!alive) return;
       context.imageSmoothingEnabled = false;
+      const image = spriteImages.get(file);
+      if (!image) {
+        if (spriteMissing.has(file)) context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+        return;
+      }
       context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
       context.drawImage(image, 0, 0);
     };
     player.subscribe((frame: { file: string }) => draw(frame.file));
-    void Promise.all(frameFiles.map((file) => loadSprite(file))).then(() => {
-      if (alive) draw(player.getState().file);
-    });
+    void Promise.all(frameFiles.map((file) => loadSprite(file)))
+      .then(() => {
+        if (alive) draw(player.getState().file);
+      })
+      .catch(() => {
+        if (alive) draw(player.getState().file);
+      });
     return () => {
       alive = false;
       player.dispose();
       if (playerRef.current === player) playerRef.current = null;
     };
-  }, [animation]);
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    playerRef.current?.setAgentState(animation);
+  }, [animation, reducedMotion]);
 
   function setRefs(node: HTMLCanvasElement | null) {
     localRef.current = node;

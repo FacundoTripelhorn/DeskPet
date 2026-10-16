@@ -9,6 +9,13 @@
 export const FRAME_WIDTH = 208;
 export const FRAME_HEIGHT = 109;
 export const DESKTOP_SCALE = 1;
+export const HEADER_MARK_WIDTH = 44;
+
+export function headerMarkBox(frameWidth = FRAME_WIDTH, frameHeight = FRAME_HEIGHT) {
+  const width = HEADER_MARK_WIDTH;
+  const height = (width * frameHeight) / frameWidth;
+  return { width, height, scale: width / frameWidth };
+}
 
 const frame = (file, ms) => ({ file, ms });
 const sequence = (name, count, ms) => Array.from({ length: count }, (_, index) => frame(`${name}-${index + 1}.png`, ms));

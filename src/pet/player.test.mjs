@@ -133,6 +133,36 @@ test("idle scheduling can groom, stretch, walk, or sleep, and never work", () =>
   player.dispose();
 });
 
+test("repeated agent changes keep a single timer", () => {
+  let live = 0;
+  let nextId = 1;
+  const ids = new Set();
+  const player = createPetPlayer({
+    random: () => 0,
+    schedule() {
+      const id = nextId++;
+      live += 1;
+      ids.add(id);
+      return id;
+    },
+    cancel(id) {
+      if (ids.delete(id)) live -= 1;
+    },
+  });
+  assert.equal(live, 1);
+  for (const state of ["working", "waiting", "error", "completed", "idle", "working", "waiting", "idle"]) {
+    player.setAgentState(state);
+    assert.equal(live, 1, state);
+  }
+  player.setAgentState("working");
+  player.setAgentState("working");
+  assert.equal(live, 1);
+  player.dispose();
+  assert.equal(live, 0);
+  player.setAgentState("error");
+  assert.equal(live, 0);
+});
+
 test("idle arms one timeout per frame and dispose stops it", () => {
   const { player, scheduled, step, pending } = harness();
   assert.equal(scheduled.length, 1);

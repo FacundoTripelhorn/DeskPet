@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
-import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, REST_BEHAVIORS, clipForAgent } from "./catalog.mjs";
+import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, HEADER_MARK_WIDTH, REST_BEHAVIORS, clipForAgent, headerMarkBox } from "./catalog.mjs";
 
 const spriteDir = join(dirname(fileURLToPath(import.meta.url)), "sprites/dinosaurio");
 
@@ -91,6 +91,24 @@ test("idle shows eyes and a collar, and only working shows the computer", () => 
 
 test("a catalog frame that is not on disk fails", () => {
   assert.throws(() => readFileSync(join(spriteDir, "missing-dino.png")));
+});
+
+test("the header mark keeps the frame aspect inside 40 to 48px", () => {
+  const box = headerMarkBox();
+  assert.ok(HEADER_MARK_WIDTH >= 40 && HEADER_MARK_WIDTH <= 48);
+  assert.equal(box.width, HEADER_MARK_WIDTH);
+  assert.equal(box.scale, box.width / FRAME_WIDTH);
+  assert.equal(box.height / box.width, FRAME_HEIGHT / FRAME_WIDTH);
+  assert.equal(box.width, headerMarkBox(FRAME_WIDTH, FRAME_HEIGHT).width);
+});
+
+test("sprite url metadata matches the committed frames", () => {
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../renderer/sprite-urls.ts"), "utf8");
+  const keys = [...source.matchAll(/"([^"]+\.png)":/g)].map((match) => match[1]).sort();
+  const onDisk = readdirSync(spriteDir).filter((name) => name.endsWith(".png")).sort();
+  const catalog = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))].sort();
+  assert.deepEqual(keys, onDisk);
+  assert.deepEqual(keys, catalog);
 });
 
 function opaqueBox(image) {

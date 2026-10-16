@@ -1,13 +1,26 @@
 /**
  * Samples Dinosaurio's frames from the approved concept sheet.
  *
+ * Normal development uses the committed PNGs in src/pet/sprites/dinosaurio/.
+ * The app builds and runs from those files. It does not need this script or
+ * the concept sheet.
+ *
+ * Regeneration needs the approved 1536×1024 sheet and ffmpeg on PATH:
+ *   node scripts/render-dinosaurio.mjs --reference <path-to-approved-sheet>
+ *
  * The sheet is pixel art scaled by 2 with no phase offset and saved as JPEG.
  * Each sprite pixel is the median color of one 2×2 cell. Background, labels,
  * borders, and JPEG fringe are removed. Poses then share one cat scale and
- * one ground line. Run `node scripts/render-dinosaurio.mjs` after a change.
+ * one ground line. This script does not substitute another image.
+ *
+ * --out <dir> writes a scratch copy outside the repo and leaves committed
+ * sprites alone. --skip-compare omits the side-by-side reference preview.
+ *
+ * Dependency, regeneration only: ffmpeg. No extra npm package and no network.
  */
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { encodePng } from "./png-rgba.mjs";
@@ -15,8 +28,7 @@ import { encodePng } from "./png-rgba.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const spriteDir = path.join(root, "src/pet/sprites/dinosaurio");
 const previewDir = path.join(root, "docs/previews");
-const storeMedia = "/cursor/stores/bc-01a13c88-7bd3-74da-a046-c3c222263a31/media";
-const refJpg = path.join(storeMedia, "dinosaurio-reference.jpg");
+const spriteUrlsPath = path.join(root, "src/renderer/sprite-urls.ts");
 
 const SRC_W = 1536;
 const SRC_H = 1024;
@@ -61,11 +73,91 @@ const EXPECTED = {
   emote: 4,
 };
 
-function loadReference() {
-  const rawPath = "/tmp/dinosaurio-reference.rgba";
-  execFileSync("ffmpeg", ["-y", "-i", refJpg, "-f", "rawvideo", "-pix_fmt", "rgba", rawPath], { stdio: "ignore" });
+export function usageText() {
+  return [
+    "Dinosaurio's committed sprites live in src/pet/sprites/dinosaurio/.",
+    "Normal development, npm test, and npm run build use those files.",
+    "The app does not need the concept sheet.",
+    "",
+    "To regenerate from the approved concept image:",
+    "  node scripts/render-dinosaurio.mjs --reference <path-to-approved-sheet>",
+    "",
+    `The image must be the approved ${SRC_W}×${SRC_H} concept sheet.`,
+    "This script does not substitute another picture.",
+    "ffmpeg must be on PATH. It is used only to decode that JPEG into raw RGBA.",
+    "",
+    "  --out <dir>         scratch directory outside this repo; committed sprites stay put",
+    "  --skip-compare     do not write the side-by-side reference preview",
+    "",
+    "Without --reference, nothing is written.",
+  ].join("\n");
+}
+
+export function parseArgs(argv) {
+  const args = { reference: "", out: "", compare: true, help: false };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--help" || arg === "-h") {
+      args.help = true;
+    } else if (arg === "--skip-compare") {
+      args.compare = false;
+    } else if (arg === "--reference" || arg.startsWith("--reference=")) {
+      const value = arg === "--reference" ? argv[++i] : arg.slice("--reference=".length);
+      if (!value || value.startsWith("--")) throw new Error(`--reference needs the path to the approved concept sheet.\n\n${usageText()}`);
+      args.reference = value;
+    } else if (arg === "--out" || arg.startsWith("--out=")) {
+      const value = arg === "--out" ? argv[++i] : arg.slice("--out=".length);
+      if (!value || value.startsWith("--")) throw new Error(`--out needs a scratch directory outside this repo.\n\n${usageText()}`);
+      args.out = value;
+    } else {
+      throw new Error(`Unknown argument ${arg}.\n\n${usageText()}`);
+    }
+  }
+  return args;
+}
+
+function assertScratchOut(outDir) {
+  const resolved = path.resolve(outDir);
+  if (resolved === root || resolved.startsWith(root + path.sep)) {
+    throw new Error(`--out must be a scratch directory outside this repo. Refusing ${resolved}.`);
+  }
+}
+
+function assertReferenceFile(referencePath) {
+  if (!existsSync(referencePath)) {
+    throw new Error(`Approved concept image not found: ${referencePath}\n\n${usageText()}`);
+  }
+  const stat = statSync(referencePath);
+  if (!stat.isFile()) throw new Error(`--reference must be the approved concept sheet file. ${referencePath} is not a file.`);
+  if (stat.size < 1024) throw new Error(`--reference is too small to be the approved ${SRC_W}×${SRC_H} concept sheet: ${referencePath}`);
+}
+
+function assertFfmpeg() {
+  const probe = spawnSync("ffmpeg", ["-version"], { stdio: "ignore", windowsHide: true });
+  if (probe.error && probe.error.code === "ENOENT") {
+    throw new Error("ffmpeg is required to decode the approved concept sheet and was not found on PATH. Install ffmpeg and pass that sheet with --reference. DeskPet itself does not need ffmpeg.");
+  }
+  if (probe.status !== 0) {
+    throw new Error("ffmpeg is required to decode the approved concept sheet, but `ffmpeg -version` failed. DeskPet itself does not need ffmpeg.");
+  }
+}
+
+function decodeReference(referencePath, tempDir) {
+  const rawPath = path.join(tempDir, "reference.rgba");
+  const result = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-i", referencePath, "-f", "rawvideo", "-pix_fmt", "rgba", rawPath], {
+    stdio: "inherit",
+    windowsHide: true,
+  });
+  if (result.error && result.error.code === "ENOENT") {
+    throw new Error("ffmpeg is required to decode the approved concept sheet and was not found on PATH.");
+  }
+  if (result.status !== 0 || !existsSync(rawPath)) {
+    throw new Error(`ffmpeg could not decode ${referencePath}. Pass the approved ${SRC_W}×${SRC_H} concept sheet via --reference. This script will not substitute another image.`);
+  }
   const raw = readFileSync(rawPath);
-  if (raw.length !== SRC_W * SRC_H * 4) throw new Error(`Reference is ${raw.length} bytes`);
+  if (raw.length !== SRC_W * SRC_H * 4) {
+    throw new Error(`The reference must be ${SRC_W}×${SRC_H}. ${referencePath} decoded to ${raw.length} bytes, not ${SRC_W * SRC_H * 4}. Committed sprites were not changed.`);
+  }
   return raw;
 }
 
@@ -789,12 +881,12 @@ function onBackdrop(rgba, red, green, blue) {
   return out;
 }
 
-function writeSpriteUrls(files) {
+function spriteUrlSource(files) {
   const lines = files.map((file, index) => {
     const id = `frame${index}`;
     return { id, file };
   });
-  const body = [
+  return [
     ...lines.map(({ id, file }) => `import ${id} from "../pet/sprites/dinosaurio/${file}";`),
     "",
     "export const SPRITE_URLS: Record<string, string> = {",
@@ -802,7 +894,6 @@ function writeSpriteUrls(files) {
     "};",
     "",
   ].join("\n");
-  writeFileSync(path.join(root, "src/renderer/sprite-urls.ts"), body);
 }
 
 function sourceCrop(raw, sprite) {
@@ -1025,8 +1116,7 @@ function giveWork2ALaptop(placed, width, height) {
   console.log(`work-2 laptop flipped toward the cat dx ${dx} dy ${dy} glyph ${glyphNote}`);
 }
 
-function main() {
-  const raw = loadReference();
+function renderFrames(raw, compare) {
   const { w, h } = nativeSize();
   const img = sampleNative(raw);
   const mask = new Uint8Array(w * h);
@@ -1100,7 +1190,6 @@ function main() {
   const smallFactor = waitH / idleH;
   console.log(`scale small x${smallFactor.toFixed(3)} from idle ${idleH} to wait ${waitH}`);
 
-  const missed = [];
   for (const sprite of sprites) {
     const factor = sprite.scale === "small" ? smallFactor : 1;
     const tightSprite = tight(sprite.rgba, sprite.sw, sprite.sh);
@@ -1109,31 +1198,28 @@ function main() {
     sprite.scaledW = scaled.w;
     sprite.scaledH = scaled.h;
     sprite.factor = factor;
-    const score = alignScore(raw, sprite);
-    sprite.miss = score.miss;
-    if (score.miss > 0.08) missed.push(`${sprite.file} ${(score.miss * 100).toFixed(1)}%`);
     const box = bounds(scaled.rgba, scaled.w, scaled.h);
-    console.log(`${sprite.file} native ${sprite.sw}x${sprite.sh} x${factor.toFixed(3)} -> ${box.w}x${box.h} align ${(100 - score.miss * 100).toFixed(1)}% p${(score.precision * 100).toFixed(0)} r${(score.recall * 100).toFixed(0)}`);
+    console.log(`${sprite.file} native ${sprite.sw}x${sprite.sh} x${factor.toFixed(3)} -> ${box.w}x${box.h}`);
   }
 
   const draft = placeAll(sprites);
   const fitted = fitFrame(draft.placed, draft.width, draft.height);
   giveWork2ALaptop(fitted.placed, fitted.width, fitted.height);
   console.log(`FRAME ${fitted.width}x${fitted.height}`);
-  if (missed.length) console.log(`MISALIGNED ${missed.join(", ")}`);
-  else console.log("MISALIGNED none");
 
-  for (const file of readdirSync(spriteDir)) {
-    if (file.endsWith(".png")) rmSync(path.join(spriteDir, file));
-  }
-  mkdirSync(spriteDir, { recursive: true });
-  mkdirSync(previewDir, { recursive: true });
-  mkdirSync(storeMedia, { recursive: true });
-  for (const [file, rgba] of fitted.placed) {
-    writeFileSync(path.join(spriteDir, file), encodePng(fitted.width, fitted.height, rgba));
-  }
-  writeSpriteUrls([...fitted.placed.keys()]);
+  const files = [...fitted.placed.keys()];
+  const spritesOut = files.map((file) => [file, encodePng(fitted.width, fitted.height, fitted.placed.get(file))]);
+  const previews = corePreviews(fitted, grouped);
+  const compared = referenceComparison(raw, sprites, fitted, compare);
+  Object.assign(previews, compared);
+  return {
+    sprites: spritesOut,
+    previews,
+    spriteUrls: spriteUrlSource(files),
+  };
+}
 
+function corePreviews(fitted, grouped) {
   const groups = PANELS.map(([name]) => [name.toUpperCase(), grouped.get(name).map((sprite) => sprite.file)]);
   const cellW = fitted.width;
   const cellH = fitted.height;
@@ -1151,17 +1237,38 @@ function main() {
       blitInto(sheet, sheetW, onBackdrop(fitted.placed.get(file), 244, 239, 230), cellW, cellH, x, y + 4);
     });
   });
-
   const idleFile = "idle-1.png";
   const idleLarge = scaleNearest(onBackdrop(fitted.placed.get(idleFile), 244, 239, 230), fitted.width, fitted.height, 2);
   const desktop = onBackdrop(fitted.placed.get(idleFile), 244, 239, 230);
+  return {
+    "dinosaurio-idle.png": encodePng(idleLarge.w, idleLarge.h, idleLarge.rgba),
+    "dinosaurio-contact-sheet.png": encodePng(sheetW, sheetH, sheet),
+    "dinosaurio-desktop-size.png": encodePng(fitted.width, fitted.height, desktop),
+  };
+}
 
-  const pairW = [];
-  const pairs = sprites.map((sprite) => {
-    const source = sourceCrop(raw, sprite);
-    const frame = fitted.placed.get(sprite.file);
-    return { sprite, source, frame };
-  });
+function referenceComparison(raw, sprites, fitted, compare) {
+  if (!compare || !raw) {
+    console.log(raw
+      ? "Skipping reference comparison (--skip-compare)."
+      : "Skipping reference comparison: the approved concept image was not provided.");
+    return {};
+  }
+  const missed = [];
+  for (const sprite of sprites) {
+    const score = alignScore(raw, sprite);
+    if (score.miss > 0.08) missed.push(`${sprite.file} ${(score.miss * 100).toFixed(1)}%`);
+    console.log(`${sprite.file} align ${(100 - score.miss * 100).toFixed(1)}% p${(score.precision * 100).toFixed(0)} r${(score.recall * 100).toFixed(0)}`);
+  }
+  if (missed.length) console.log(`MISALIGNED ${missed.join(", ")}`);
+  else console.log("MISALIGNED none");
+
+  const cellW = fitted.width;
+  const cellH = fitted.height;
+  const pairs = sprites.map((sprite) => ({
+    source: sourceCrop(raw, sprite),
+    frame: fitted.placed.get(sprite.file),
+  }));
   const maxSourceW = Math.max(...pairs.map((pair) => pair.source.w));
   const maxSourceH = Math.max(...pairs.map((pair) => pair.source.h));
   const versusCols = 4;
@@ -1179,19 +1286,94 @@ function main() {
     blitInto(versus, versusW, pair.source.rgba, pair.source.w, pair.source.h, x, y);
     blitInto(versus, versusW, onBackdrop(pair.frame, 236, 230, 214), cellW, cellH, x + maxSourceW + 8, y);
   });
-  void pairW;
-
-  const previews = {
-    "dinosaurio-idle.png": encodePng(idleLarge.w, idleLarge.h, idleLarge.rgba),
-    "dinosaurio-contact-sheet.png": encodePng(sheetW, sheetH, sheet),
-    "dinosaurio-desktop-size.png": encodePng(fitted.width, fitted.height, desktop),
+  return {
     "dinosaurio-vs-reference.png": encodePng(versusW, versusH, versus),
   };
-  for (const [name, png] of Object.entries(previews)) {
-    writeFileSync(path.join(previewDir, name), png);
-    writeFileSync(path.join(storeMedia, name), png);
-    console.log(`preview ${name} ${png.length}`);
+}
+
+function writeStaging(staging, generated) {
+  const spritesOut = path.join(staging, "sprites");
+  const previewsOut = path.join(staging, "previews");
+  mkdirSync(spritesOut, { recursive: true });
+  mkdirSync(previewsOut, { recursive: true });
+  for (const [file, png] of generated.sprites) writeFileSync(path.join(spritesOut, file), png);
+  writeFileSync(path.join(staging, "sprite-urls.ts"), generated.spriteUrls);
+  for (const [file, png] of Object.entries(generated.previews)) {
+    writeFileSync(path.join(previewsOut, file), png);
+    console.log(`preview ${file} ${png.length}`);
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+function copyTree(fromDir, toDir) {
+  mkdirSync(toDir, { recursive: true });
+  for (const entry of readdirSync(fromDir, { withFileTypes: true })) {
+    const from = path.join(fromDir, entry.name);
+    const to = path.join(toDir, entry.name);
+    if (entry.isDirectory()) copyTree(from, to);
+    else copyFileSync(from, to);
+  }
+}
+
+function publishRepo(staging) {
+  const spriteStaging = path.join(staging, "sprites");
+  const names = readdirSync(spriteStaging).filter((name) => name.endsWith(".png")).sort();
+  const expected = Object.values(EXPECTED).reduce((sum, count) => sum + count, 0);
+  if (names.length !== expected) {
+    throw new Error(`Refusing to replace committed sprites: staging has ${names.length} frames, expected ${expected}.`);
+  }
+  mkdirSync(spriteDir, { recursive: true });
+  const incoming = names.map((name) => path.join(spriteDir, `${name}.incoming`));
+  try {
+    names.forEach((name, index) => copyFileSync(path.join(spriteStaging, name), incoming[index]));
+    names.forEach((name, index) => copyFileSync(incoming[index], path.join(spriteDir, name)));
+  } catch (error) {
+    for (const file of incoming) rmSync(file, { force: true });
+    throw error;
+  }
+  for (const file of incoming) rmSync(file, { force: true });
+  const keep = new Set(names);
+  for (const name of readdirSync(spriteDir)) {
+    if (name.endsWith(".png") && !keep.has(name)) rmSync(path.join(spriteDir, name));
+  }
+  copyFileSync(path.join(staging, "sprite-urls.ts"), spriteUrlsPath);
+  mkdirSync(previewDir, { recursive: true });
+  copyTree(path.join(staging, "previews"), previewDir);
+}
+
+export function run(argv = []) {
+  const args = parseArgs(argv);
+  if (args.help) {
+    console.log(usageText());
+    return;
+  }
+  if (!args.reference) throw new Error(usageText());
+  if (args.out) assertScratchOut(args.out);
+  const referencePath = path.resolve(args.reference);
+  assertReferenceFile(referencePath);
+  assertFfmpeg();
+  const tempRoot = mkdtempSync(path.join(os.tmpdir(), "dinosaurio-"));
+  try {
+    const raw = decodeReference(referencePath, tempRoot);
+    const generated = renderFrames(raw, args.compare);
+    const staging = path.join(tempRoot, "staging");
+    writeStaging(staging, generated);
+    if (args.out) {
+      copyTree(staging, path.resolve(args.out));
+      console.log(`Wrote a scratch render to ${path.resolve(args.out)}. Committed sprites were not changed.`);
+      return;
+    }
+    publishRepo(staging);
+    console.log("Replaced committed sprites from the approved concept sheet.");
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    run(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

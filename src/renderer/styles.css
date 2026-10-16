@@ -41,8 +41,16 @@ textarea {
   cursor: grab;
 }
 
+.panel-mark {
+  flex: 0 0 auto;
+  overflow: hidden;
+  line-height: 0;
+}
+
 .panel-mark .dino {
   cursor: default;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .panel-root {
