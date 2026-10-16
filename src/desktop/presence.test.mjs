@@ -66,6 +66,10 @@ function fakeWindow(bounds = { x: 0, y: 0, width: 10, height: 10 }) {
       win.calls.push("showInactive");
       win.visible = true;
     },
+    hide() {
+      win.calls.push("hide");
+      win.visible = false;
+    },
     moveTop() {
       win.calls.push("moveTop");
     },
@@ -80,7 +84,7 @@ function fakeWindow(bounds = { x: 0, y: 0, width: 10, height: 10 }) {
 
 function harness({ displays = [PRIMARY], record = null, cursor } = {}) {
   const screen = fakeScreen(displays, cursor);
-  const state = { win: fakeWindow(), saves: [], layouts: [], moved: [], logs: [], created: 0, closed: false };
+  const state = { win: fakeWindow(), saves: [], layouts: [], moved: [], hiddenChanges: [], logs: [], created: 0, closed: false };
   const store = {
     save: (item) => state.saves.push(item),
     close: async () => {
@@ -101,6 +105,7 @@ function harness({ displays = [PRIMARY], record = null, cursor } = {}) {
     },
     sendLayout: (layout) => state.layouts.push(layout),
     onCatMoved: (cat) => state.moved.push(cat),
+    onHiddenChange: (hidden, source) => state.hiddenChanges.push([hidden, source]),
     log: (line) => state.logs.push(line),
   });
   const bounds = presence.restore(record);
@@ -293,6 +298,136 @@ test("summon reports an unavailable window instead of throwing", async () => {
   const result = await presence.summon({ source: "tray" });
   assert.equal(result.ok, false);
   assert.match(state.logs.at(-1), /unavailable/);
+});
+
+test("hide puts him away in place and remembers it; repeated hides are no-ops", () => {
+  const { presence, state } = harness();
+  const cat = presence.catPosition();
+  state.win.calls = [];
+  const result = presence.hide({ source: "tray" });
+  assert.deepEqual(result, { ok: true, action: "hide", source: "tray", changed: true });
+  assert.equal(presence.isHidden(), true);
+  assert.equal(state.win.visible, false);
+  assert.deepEqual(state.win.calls, ["hide"], "no move, no topmost change, no focus");
+  assert.deepEqual(state.hiddenChanges, [[true, "tray"]]);
+  assert.equal(state.saves.at(-1).hidden, true);
+  assert.deepEqual(state.saves.at(-1).cat, cat);
+  assert.equal(presence.hide({ source: "shortcut" }).changed, false);
+  assert.equal(state.saves.length, 1);
+  assert.deepEqual(state.hiddenChanges.length, 1);
+  assert.deepEqual(presence.catPosition(), cat);
+});
+
+test("summon shows a hidden pet at his spot and remembers he is shown", async () => {
+  const { presence, state } = harness();
+  const cat = presence.catPosition();
+  presence.hide({ source: "tray" });
+  state.win.calls = [];
+  const result = await presence.summon({ source: "tray" });
+  assert.equal(result.wasHidden, true);
+  assert.equal(result.moved, false);
+  assert.equal(presence.isHidden(), false);
+  assert.equal(state.win.visible, true);
+  assert.deepEqual(state.win.calls, ["setAlwaysOnTop:true:pop-up-menu", "show", "setBounds", "moveTop"]);
+  assert.deepEqual(state.hiddenChanges.at(-1), [false, "tray"]);
+  assert.equal(state.saves.at(-1).hidden, false);
+  assert.deepEqual(presence.catPosition(), cat);
+});
+
+test("an inactive summon (Open Conversation) shows a hidden pet without taking focus", async () => {
+  const { presence, state } = harness();
+  presence.hide({ source: "tray" });
+  state.win.calls = [];
+  await presence.summon({ source: "tray-conversation", activate: false });
+  assert.deepEqual(state.win.calls, ["setAlwaysOnTop:true:pop-up-menu", "showInactive", "setBounds", "moveTop"]);
+  assert.equal(presence.isHidden(), false);
+});
+
+test("bubble and display changes while hidden never show him", () => {
+  const { presence, screen, state } = harness({ displays: [PRIMARY, LEFT] });
+  presence.attach();
+  presence.moveTo({ x: -900, y: 600 });
+  presence.hide({ source: "tray" });
+  state.win.calls = [];
+  presence.setBubble(true);
+  presence.setBubble(false);
+  screen.displays = [PRIMARY];
+  screen.emit("display-removed");
+  assert.equal(state.win.visible, false);
+  assert.equal(state.win.calls.some((call) => call === "show" || call === "showInactive" || call === "moveTop"), false);
+  assert.ok(containsRect(PRIMARY.workArea, bodyRect(presence.catPosition())), "still relocated for when he is shown");
+  assert.equal(presence.isHidden(), true);
+});
+
+test("the shortcut toggles: shown hides, hidden summons", async () => {
+  const { presence, state } = harness();
+  const hidden = await presence.toggle({ source: "shortcut" });
+  assert.equal(hidden.action, "hide");
+  assert.equal(state.win.visible, false);
+  const shown = await presence.toggle({ source: "shortcut" });
+  assert.equal(shown.action, "summon");
+  assert.equal(shown.ok, true);
+  assert.equal(shown.wasHidden, true);
+  assert.equal(state.win.visible, true);
+  assert.deepEqual(state.hiddenChanges, [[true, "shortcut"], [false, "shortcut"]]);
+});
+
+test("the shortcut summons instead of hiding when he is minimized, off-screen, or gone", async () => {
+  const cases = [
+    (state) => {
+      state.win.minimized = true;
+    },
+    (state) => {
+      state.win.bounds = { ...state.win.bounds, x: 30000, y: 30000 };
+    },
+    (state) => {
+      state.win.visible = false;
+    },
+    (state) => {
+      state.win.destroyed = true;
+    },
+  ];
+  for (const breakIt of cases) {
+    const { presence, state } = harness();
+    breakIt(state);
+    const result = await presence.toggle({ source: "shortcut" });
+    assert.equal(result.action, "summon");
+    assert.equal(result.ok, true);
+    assert.equal(state.win.visible, true);
+    assert.equal(presence.isHidden(), false);
+  }
+});
+
+test("a covered but visible pet is hidden by the shortcut; the tray still raises him", async () => {
+  const { presence, state } = harness();
+  state.win.topmost = false;
+  assert.equal((await presence.toggle({ source: "shortcut" })).action, "hide");
+  const raised = await presence.summon({ source: "tray" });
+  assert.equal(raised.topmostAfter, true);
+  assert.equal(state.win.visible, true);
+});
+
+test("a press during a running summon joins it instead of hiding", async () => {
+  const { presence, state } = harness();
+  presence.hide({ source: "tray" });
+  const summoning = presence.summon({ source: "tray" });
+  const pressed = await presence.toggle({ source: "shortcut" });
+  assert.equal(pressed.action, "summon");
+  assert.equal(pressed.source, (await summoning).source);
+  assert.equal(state.win.visible, true);
+  assert.equal(presence.isHidden(), false);
+});
+
+test("a remembered hidden state is restored, and can be forgotten when nothing could show him", () => {
+  const record = { version: 1, cat: { x: 1500, y: 800 }, displayId: PRIMARY.id, relative: { x: 0.8, y: 0.8 }, hidden: true };
+  const { presence, state } = harness({ record });
+  assert.equal(presence.isHidden(), true);
+  assert.equal(presence.forgetHidden("no tray icon or shortcut"), true);
+  assert.equal(presence.isHidden(), false);
+  assert.equal(state.saves.at(-1).hidden, false);
+  assert.deepEqual(state.hiddenChanges, [[false, "startup"]]);
+  assert.equal(presence.forgetHidden("again"), false);
+  assert.equal(harness().presence.isHidden(), false, "first run is shown");
 });
 
 test("reset returns him to the primary corner from another monitor", () => {

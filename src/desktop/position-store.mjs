@@ -25,6 +25,8 @@ export function parsePositionRecord(value) {
     cat: { x: Math.round(cat.x), y: Math.round(cat.y) },
     relative: { x: relative.x, y: relative.y },
     displayId,
+    // Older files have no flag; anything but `true` means he is shown.
+    hidden: value.hidden === true,
   };
 }
 

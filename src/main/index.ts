@@ -9,7 +9,6 @@ import {
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type Rectangle,
-  type Tray,
   type WebContents,
 } from "electron";
 import path from "node:path";
@@ -27,7 +26,7 @@ import {
   unregisterSummonShortcut,
 } from "../desktop/shortcut.mjs";
 import type { PetLayout, Snapshot } from "../renderer/types";
-import { createDeskPetTray } from "./tray";
+import { createDeskPetTray, type DeskPetTray } from "./tray";
 
 const DEV_URL = "http://127.0.0.1:5173/";
 const PANEL_WIDTH = 380;
@@ -92,7 +91,7 @@ const controller = new DeskPetController();
 let petWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
 let presence: PetPresence | null = null;
-let tray: Tray | null = null;
+let tray: DeskPetTray | null = null;
 let shortcutState: { registered: boolean; accelerator: string | null } | null = null;
 let petTopmost: ReturnType<typeof watchTopmost> | null = null;
 let panelTopmost: ReturnType<typeof watchTopmost> | null = null;
@@ -233,7 +232,7 @@ function createPetWindow(bounds: Rectangle): BrowserWindow {
   win.once("ready-to-show", () => {
     if (win.isDestroyed()) return;
     win.setIgnoreMouseEvents(true, { forward: true });
-    win.showInactive();
+    if (!presence?.isHidden()) win.showInactive();
   });
   win.webContents.on("did-finish-load", () => {
     if (win.isDestroyed()) return;
@@ -437,6 +436,30 @@ async function summonPet(source: string, activate = true): Promise<void> {
   }
 }
 
+function hidePet(source: string): void {
+  if (quitting || !presence) return;
+  presence.hide({ source });
+}
+
+async function toggleFromShortcut(): Promise<void> {
+  if (quitting || !presence) return;
+  try {
+    await presence.toggle({ source: "shortcut" });
+  } catch (error) {
+    presenceLog(`Shortcut failed: ${publicError(error)}`);
+  }
+}
+
+/** Hiding closes the panel and stops new previews; the session keeps running. */
+function handleHiddenChange(hidden: boolean): void {
+  if (hidden) {
+    if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) panelWindow.hide();
+    if (controller.snapshot().panelOpen) controller.setPanelOpen(false);
+  }
+  controller.setPetHidden(hidden);
+  tray?.setHidden(hidden);
+}
+
 async function openConversation(source: string): Promise<void> {
   await summonPet(source, false);
   if (quitting) return;
@@ -459,21 +482,22 @@ function installShortcut(): void {
   shortcutState = registerSummonShortcut({
     globalShortcut,
     accelerator: setting.accelerator,
-    onPress: () => void summonPet("shortcut"),
+    onPress: () => void toggleFromShortcut(),
     log: presenceLog,
   });
 }
 
 function installTray(): void {
-  if (tray && !tray.isDestroyed()) return;
+  if (tray && !tray.tray.isDestroyed()) return;
   const accelerator = shortcutState?.registered ? shortcutState.accelerator : null;
   try {
     tray = createDeskPetTray({
       summon: () => void summonPet("tray"),
+      hide: () => hidePet("tray"),
       openConversation: () => void openConversation("tray"),
       resetPosition: () => resetPetPosition(),
       quit: () => void quitApp(),
-    }, { accelerator, label: shortcutLabel(accelerator) });
+    }, { accelerator, label: shortcutLabel(accelerator) }, presence?.isHidden() ?? false);
   } catch (error) {
     tray = null;
     presenceLog(`Tray icon could not be created: ${publicError(error)}`);
@@ -483,7 +507,7 @@ function installTray(): void {
 async function releaseDesktopPresence(): Promise<void> {
   unregisterSummonShortcut(globalShortcut, shortcutState);
   shortcutState = null;
-  if (tray && !tray.isDestroyed()) tray.destroy();
+  tray?.destroy();
   tray = null;
   petTopmost?.dispose();
   panelTopmost?.dispose();
@@ -533,18 +557,23 @@ async function start(): Promise<void> {
     sendLayout: sendPetLayout,
     onCatMoved: (cat: { x: number; y: number }) => controller.movePet(cat),
     afterLayout: placePanelIfVisible,
+    onHiddenChange: (hidden: boolean) => handleHiddenChange(hidden),
     log: presenceLog,
   });
   const saved = await store.load();
   const bounds = presence.restore(saved.record);
+  controller.setPetHidden(presence.isHidden());
   petWindow = createPetWindow(bounds);
   panelWindow = createPanelWindow();
   const cat = presence.catPosition();
   if (cat) controller.movePet(cat);
   presence.attach();
-  presenceLog(`Always-on-top level ${TOPMOST_LEVEL}; saved position ${saved.status}.`);
+  presenceLog(`Always-on-top level ${TOPMOST_LEVEL}; saved position ${saved.status}; hidden=${presence.isHidden()}.`);
   installShortcut();
   installTray();
+  if (presence.isHidden() && !tray && !shortcutState?.registered) {
+    presence.forgetHidden("there is no tray icon or shortcut to bring him back");
+  }
   await Promise.all([loadPage(petWindow, "pet"), loadPage(panelWindow, "panel")]);
 }
 

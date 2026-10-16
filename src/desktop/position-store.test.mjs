@@ -32,7 +32,7 @@ function tempFile() {
 }
 
 test("records are validated strictly", () => {
-  assert.deepEqual(parsePositionRecord(RECORD), RECORD);
+  assert.deepEqual(parsePositionRecord(RECORD), { ...RECORD, hidden: false });
   assert.deepEqual(parsePositionRecord({ ...RECORD, cat: { x: 1.6, y: 2.2 } }).cat, { x: 2, y: 2 });
   assert.deepEqual(parsePositionRecord({ ...RECORD, displayId: null }).displayId, null);
   for (const bad of [
@@ -51,6 +51,27 @@ test("records are validated strictly", () => {
   ]) {
     assert.equal(parsePositionRecord(bad), null, JSON.stringify(bad));
   }
+});
+
+test("the hidden flag is optional and only an explicit true hides him", () => {
+  assert.equal(parsePositionRecord({ ...RECORD, hidden: true }).hidden, true);
+  assert.equal(parsePositionRecord({ ...RECORD, hidden: false }).hidden, false);
+  for (const value of [undefined, null, "true", 1, {}]) {
+    const record = parsePositionRecord({ ...RECORD, hidden: value });
+    assert.equal(record.hidden, false, String(value));
+    assert.deepEqual(record.cat, RECORD.cat, "a bad flag does not discard the position");
+  }
+});
+
+test("hidden state round-trips through the file", async () => {
+  const file = tempFile();
+  const store = new PositionStore({ file });
+  store.save({ ...RECORD, hidden: true });
+  await store.flush();
+  assert.equal((await new PositionStore({ file }).load()).record.hidden, true);
+  store.save({ ...RECORD, hidden: false });
+  await store.flush();
+  assert.equal((await new PositionStore({ file }).load()).record.hidden, false);
 });
 
 test("a missing file is a normal first run", async () => {

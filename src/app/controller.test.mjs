@@ -749,6 +749,69 @@ test("a long assistant message stays complete and the desktop preview is only an
   }
 });
 
+test("hiding Dinosaurio mid-turn keeps the session and conversation and drops the preview", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent, { previewMs: 250 });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-hidden-"));
+  try {
+    await openSession(controller, agent, directory);
+    controller.setPanelOpen(false);
+    const spawned = agent.spawnCount;
+    const running = controller.sendPrompt("What do we have in this folder?");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+
+    const hidden = controller.setPetHidden(true);
+    assert.equal(hidden.phase, "working");
+    assert.equal(hidden.activeSessionId !== null, true);
+    assert.equal(controller.setPetHidden(true).phase, "working");
+
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Only notes." } },
+    });
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    assert.equal(done.phase, "completed");
+    assert.equal(done.speechPreview, null);
+    assert.equal(assistantText(done), "Only notes.");
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    assert.equal(agent.spawnCount, spawned);
+    assert.equal(agent.child.killed, false);
+
+    const shown = controller.setPetHidden(false);
+    assert.equal(shown.speechPreview, null);
+    assert.equal(assistantText(shown), "Only notes.");
+    assert.equal(shown.sessions[0].providerSessionId, "sess-1");
+    assert.equal(shown.messages.filter((message) => message.role === "user").length, 1);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("hiding Dinosaurio clears a preview that is already showing", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent, { previewMs: 5_000 });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-hide-preview-"));
+  try {
+    await openSession(controller, agent, directory);
+    controller.setPanelOpen(false);
+    const running = controller.sendPrompt("Say the folder contents");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Only notes." } },
+    });
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    assert.equal(done.speechPreview.text, "Only notes.");
+    assert.equal(controller.setPetHidden(true).speechPreview, null);
+    assert.equal(controller.setPetHidden(false).speechPreview, null);
+    assert.equal(assistantText(controller.snapshot()), "Only notes.");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
 test("an open panel does not raise a desktop preview", async () => {
   const agent = createFakeAgent();
   const controller = controllerFor(agent);

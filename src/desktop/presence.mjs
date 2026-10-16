@@ -51,6 +51,7 @@ export class PetPresence {
    *   sendLayout?: (layout: { bubble: { placement: "above" | "below", offsetX: number } | null }) => void,
    *   onCatMoved?: (cat: { x: number, y: number }) => void,
    *   afterLayout?: () => void,
+   *   onHiddenChange?: (hidden: boolean, source: string) => void,
    *   log?: (message: string) => void,
    * }} options
    */
@@ -63,6 +64,7 @@ export class PetPresence {
     sendLayout = () => {},
     onCatMoved = () => {},
     afterLayout = () => {},
+    onHiddenChange = () => {},
     log = () => {},
   }) {
     this.screen = screen;
@@ -73,7 +75,9 @@ export class PetPresence {
     this.sendLayout = sendLayout;
     this.onCatMoved = onCatMoved;
     this.afterLayout = afterLayout;
+    this.onHiddenChange = onHiddenChange;
     this.log = log;
+    this.hidden = false;
     this.cat = null;
     this.intent = null;
     this.displaced = false;
@@ -117,6 +121,7 @@ export class PetPresence {
   }
 
   restore(record) {
+    this.hidden = record?.hidden === true;
     if (record) {
       this.intent = { cat: { ...record.cat }, displayId: record.displayId, relative: { ...record.relative } };
     } else {
@@ -132,6 +137,11 @@ export class PetPresence {
 
   catPosition() {
     return this.cat ? { ...this.cat } : null;
+  }
+
+  /** True after the user put him away; only a summon shows him again. */
+  isHidden() {
+    return this.hidden;
   }
 
   bounds() {
@@ -174,7 +184,65 @@ export class PetPresence {
 
   persist() {
     if (!this.store || !this.intent) return;
-    this.store.save({ version: 1, cat: { ...this.intent.cat }, displayId: this.intent.displayId, relative: { ...this.intent.relative } });
+    this.store.save({
+      version: 1,
+      cat: { ...this.intent.cat },
+      displayId: this.intent.displayId,
+      relative: { ...this.intent.relative },
+      hidden: this.hidden,
+    });
+  }
+
+  /**
+   * Puts Dinosaurio away without quitting. Display changes and bubble resizes
+   * still update the hidden window's bounds, but nothing here shows it again.
+   */
+  hide({ source = "unknown" } = {}) {
+    const changed = !this.hidden;
+    this.hidden = true;
+    const win = this.liveWindow();
+    if (win?.isVisible()) win.hide();
+    if (changed) {
+      this.persist();
+      this.log(`Hid Dinosaurio (${source}).`);
+      this.onHiddenChange(true, source);
+    }
+    return { ok: true, action: "hide", source, changed };
+  }
+
+  /**
+   * Clears a remembered hidden state before the window is first shown, when
+   * there is no tray icon or shortcut to bring him back.
+   */
+  forgetHidden(reason) {
+    if (!this.hidden) return false;
+    this.hidden = false;
+    this.persist();
+    this.log(`Showing Dinosaurio although he was hidden last time: ${reason}.`);
+    this.onHiddenChange(false, "startup");
+    return true;
+  }
+
+  /**
+   * Whether the shortcut should put him away. Windows offers no supported
+   * "is this window covered" query, so a visible, unminimized pet whose body
+   * is on a display counts as shown even if another window covers him.
+   */
+  shownAndReachable() {
+    if (this.hidden) return false;
+    const win = this.liveWindow();
+    if (!win || !win.isVisible() || win.isMinimized()) return false;
+    const displays = this.displays();
+    if (displays.length === 0) return true;
+    return isReachable(catFromBounds(win.getBounds(), this.layout), displays)
+      && (this.cat === null || isReachable(this.cat, displays));
+  }
+
+  /** The global shortcut: hide him when he is shown, otherwise summon him. */
+  async toggle({ source = "shortcut" } = {}) {
+    if (this.summoning) return { ...(await this.summoning), action: "summon" };
+    if (this.shownAndReachable()) return this.hide({ source });
+    return { ...(await this.summon({ source })), action: "summon" };
   }
 
   setBubble(on) {
@@ -264,12 +332,14 @@ export class PetPresence {
       }
     }
     const moved = !samePoint(cat, this.cat);
+    const wasHidden = this.hidden;
     this.cat = cat;
+    this.hidden = false;
     if (moved || relocated) {
       this.intent = this.intentFor(cat);
       this.displaced = false;
-      this.persist();
     }
+    if (moved || relocated || wasHidden) this.persist();
 
     const topmostBefore = win.isAlwaysOnTop();
     win.setAlwaysOnTop(true, this.topmostLevel);
@@ -278,19 +348,21 @@ export class PetPresence {
     this.apply({ force: true });
     win.moveTop();
     if (moved) this.onCatMoved({ ...cat });
+    if (wasHidden) this.onHiddenChange(false, source);
 
     const result = {
       ok: true,
       source,
       moved,
       relocated,
+      wasHidden,
       windowOffscreen,
       topmostBefore,
       topmostAfter: win.isAlwaysOnTop(),
       visible: win.isVisible(),
     };
     this.log(
-      `Summoned Dinosaurio (${source}): moved=${moved} relocated=${relocated} windowOffscreen=${windowOffscreen} `
+      `Summoned Dinosaurio (${source}): wasHidden=${wasHidden} moved=${moved} relocated=${relocated} windowOffscreen=${windowOffscreen} `
       + `alwaysOnTop ${topmostBefore}->${result.topmostAfter} visible=${result.visible}.`,
     );
     return result;
