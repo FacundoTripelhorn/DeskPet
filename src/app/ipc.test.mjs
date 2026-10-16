@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DeskPetController } from "./controller.mjs";
-import { dispatchIpc } from "./ipc.mjs";
+import { dispatchIpc, knownIpcActions } from "./ipc.mjs";
 
 function controller() {
   return new DeskPetController({
@@ -14,6 +14,7 @@ function controller() {
     spawnImpl: () => {
       throw new Error("spawn is not part of IPC validation");
     },
+    generalChatDirectory: join(mkdtempSync(join(tmpdir(), "deskpet-ipc-userdata-")), "general-chat"),
   });
 }
 
@@ -41,7 +42,34 @@ test("IPC prompt validation happens before the controller sends", async () => {
   await assert.rejects(() => dispatchIpc(app, "send-prompt", { text: "bad\u0000" }), /invalid/);
   await assert.rejects(() => dispatchIpc(app, "send-prompt", { text: 12 }), /string/);
   await assert.rejects(() => dispatchIpc(app, "send-prompt", null), /object/);
-  await assert.rejects(() => dispatchIpc(app, "send-prompt", { text: "hello" }), /Create a Cursor session first/);
+  await assert.rejects(
+    () => dispatchIpc(app, "send-prompt", { text: "  " }),
+    (error) => error.unsent === true && /empty/.test(error.message),
+  );
+  await assert.rejects(
+    () => dispatchIpc(app, "send-prompt", { text: "hello" }),
+    (error) => error.unsent === true && /not found on PATH/.test(error.message),
+  );
+  const after = app.snapshot();
+  assert.equal(after.messages.length, 0);
+  assert.equal(after.sessions.length, 0);
+  assert.equal(after.setup, null);
+});
+
+test("IPC has no separate create-session action and conversation actions take no input", async () => {
+  const app = controller();
+  assert.equal(knownIpcActions().includes("create-session"), false);
+  await assert.rejects(() => dispatchIpc(app, "create-session", undefined), /Unknown IPC action/);
+  await assert.rejects(() => dispatchIpc(app, "new-conversation", { cwd: "/" }), /does not accept input/);
+  await assert.rejects(() => dispatchIpc(app, "use-general-chat", { directory: "/" }), /does not accept input/);
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-ipc-context-"));
+  await dispatchIpc(app, "pick-directory", undefined, { chooseDirectory: async () => directory });
+  assert.equal(app.snapshot().context.kind, "project");
+  const general = await dispatchIpc(app, "use-general-chat", undefined);
+  assert.equal(general.projectDirectory, null);
+  assert.deepEqual(general.context, { kind: "general", label: "General chat" });
+  const fresh = await dispatchIpc(app, "new-conversation", undefined);
+  assert.equal(fresh.sessions.length, 0);
 });
 
 test("IPC movement and panel flags reject malformed input", async () => {

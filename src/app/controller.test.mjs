@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { DeskPetController } from "./controller.mjs";
+import { CONVERSATION_ENDED, DeskPetController } from "./controller.mjs";
 import { PERMISSION_REJECTION_EXPLANATION } from "./controller.mjs";
+import { dispatchIpc } from "./ipc.mjs";
 import { speechPreviewText } from "./messages.mjs";
 import { redactTranscript } from "./text.mjs";
 
@@ -119,11 +120,16 @@ function assistantText(snapshot) {
   return snapshot.messages.filter((message) => message.role === "assistant").map((message) => message.content).join("");
 }
 
+function userDataGeneralChat() {
+  return join(mkdtempSync(join(tmpdir(), "deskpet-userdata-")), "general-chat");
+}
+
 function controllerFor(agent, overrides = {}) {
   return new DeskPetController({
     timeoutMs: 1500,
     resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
     spawnImpl: () => agent.spawn(),
+    generalChatDirectory: userDataGeneralChat(),
     ...overrides,
   });
 }
@@ -414,6 +420,7 @@ test("a successful status retry clears the previous status error", async () => {
       if (failSpawn) throw new Error("cursor status failed");
       return agent.spawn();
     },
+    generalChatDirectory: userDataGeneralChat(),
   });
   try {
     const failed = await controller.refreshStatus();
@@ -969,6 +976,422 @@ test("transcript deltas redact bearer tokens", async () => {
     assert.equal(assistantText(controller.snapshot()).includes("abcdef123456"), false);
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
     await running;
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+async function handshakeNumber(agent, count, { authFails = false } = {}) {
+  await waitFor(() => countMethod(agent, "initialize") >= count);
+  agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+  await waitFor(() => countMethod(agent, "authenticate") >= count);
+  if (authFails) agent.fail(lastMessage(agent, "authenticate").id, { message: "not logged in" });
+  else agent.reply(lastMessage(agent, "authenticate").id, {});
+}
+
+function prompts(agent) {
+  return agent.messages.filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text);
+}
+
+function userTexts(snapshot) {
+  return snapshot.messages.filter((message) => message.role === "user").map((message) => message.content);
+}
+
+async function startGeneralSession(controller, agent, text = "Hello Dinosaurio") {
+  const running = controller.sendPrompt(text);
+  await handshakeNumber(agent, countMethod(agent, "initialize") + 1);
+  await waitFor(() => countMethod(agent, "session/new") > 0);
+  agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+  await waitFor(() => countMethod(agent, "session/prompt") > 0);
+  return { running };
+}
+
+test("the first message with no folder starts one general-chat session and is sent once", async () => {
+  const agent = createFakeAgent();
+  const general = userDataGeneralChat();
+  const spawnCwds = [];
+  const controller = controllerFor(agent, {
+    generalChatDirectory: () => general,
+    spawnImpl: (cwd) => {
+      spawnCwds.push(cwd);
+      return agent.spawn();
+    },
+  });
+  try {
+    controller.setPanelOpen(true);
+    const opened = controller.snapshot();
+    assert.equal(agent.spawnCount, 0);
+    assert.equal(opened.sessions.length, 0);
+    assert.equal(opened.setup, null);
+    assert.equal(opened.projectDirectory, null);
+    assert.deepEqual(opened.context, { kind: "general", label: "General chat" });
+    assert.equal(existsSync(general), false);
+
+    const running = controller.sendPrompt("Hello Dinosaurio");
+    const connecting = controller.snapshot();
+    assert.equal(connecting.setup, "connecting");
+    assert.equal(connecting.phase, "idle");
+    assert.equal(connecting.pet, "idle");
+    assert.deepEqual(userTexts(connecting), ["Hello Dinosaurio"]);
+    assert.equal(connecting.messages[0].status, "pending");
+
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    const starting = controller.snapshot();
+    assert.equal(starting.setup, "starting");
+    assert.equal(starting.phase, "idle");
+    assert.equal(countMethod(agent, "session/prompt"), 0);
+    const canonical = realpathSync(general);
+    assert.equal(lastMessage(agent, "session/new").params.cwd, canonical);
+    assert.deepEqual(spawnCwds, [canonical]);
+    assert.notEqual(canonical, realpathSync(process.cwd()));
+    assert.notEqual(canonical, realpathSync(tmpdir()));
+
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    assert.deepEqual(prompts(agent), ["Hello Dinosaurio"]);
+    const live = controller.snapshot();
+    assert.equal(live.setup, null);
+    assert.equal(live.phase, "working");
+    assert.equal(live.sessions.length, 1);
+    assert.equal(live.sessions[0].cwd, canonical);
+    assert.equal(live.sessions[0].active, true);
+    assert.deepEqual(userTexts(live), ["Hello Dinosaurio"]);
+    assert.equal(live.messages[0].status, "complete");
+
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hi there." } },
+    });
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    assert.equal(done.phase, "completed");
+    assert.equal(assistantText(done), "Hi there.");
+
+    const followUp = controller.sendPrompt("And a follow-up");
+    await waitFor(() => countMethod(agent, "session/prompt") === 2);
+    assert.equal(lastMessage(agent, "session/prompt").params.sessionId, "sess-1");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const after = await followUp;
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(countMethod(agent, "initialize"), 1);
+    assert.equal(agent.spawnCount, 1);
+    assert.deepEqual(prompts(agent), ["Hello Dinosaurio", "And a follow-up"]);
+    assert.deepEqual(userTexts(after), ["Hello Dinosaurio", "And a follow-up"]);
+    assert.equal(after.sessions.length, 1);
+    assert.equal(after.sessions[0].providerSessionId, "sess-1");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("concurrent first messages and a retry share one session and each message is sent once in order", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    const first = controller.sendPrompt("first");
+    const second = controller.sendPrompt("second");
+    const retry = controller.createSession();
+    const status = controller.refreshStatus();
+    await handshakeNumber(agent, 1);
+    await status;
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await retry;
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    assert.deepEqual(prompts(agent), ["first"]);
+    await waitFor(() => controller.snapshot().queued === 1);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 2);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await Promise.all([first, second]);
+    const done = controller.snapshot();
+    assert.deepEqual(prompts(agent), ["first", "second"]);
+    assert.deepEqual(userTexts(done), ["first", "second"]);
+    assert.equal(done.messages.every((message) => message.status !== "pending"), true);
+    assert.equal(countMethod(agent, "session/new"), 1);
+    assert.equal(countMethod(agent, "initialize"), 1);
+    assert.equal(agent.spawnCount, 1);
+    assert.equal(done.sessions.length, 1);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a failed login keeps the message unsent and a retry after login starts one session", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    const failed = controller.sendPrompt("Hello Dinosaurio");
+    await handshakeNumber(agent, 1, { authFails: true });
+    await assert.rejects(failed, (error) => error.unsent === true && /not logged in|agent login/.test(error.message));
+    const blocked = controller.snapshot();
+    assert.equal(blocked.messages.length, 0);
+    assert.equal(blocked.sessions.length, 0);
+    assert.equal(blocked.activeSessionId, null);
+    assert.equal(blocked.setup, null);
+    assert.equal(blocked.phase, "idle");
+    assert.equal(blocked.pet, "idle");
+    assert.equal(blocked.errorKind, "status");
+    assert.equal(blocked.auth.authenticated, false);
+    assert.deepEqual(blocked.context, { kind: "general", label: "General chat" });
+    assert.equal(countMethod(agent, "session/new"), 0);
+    assert.equal(countMethod(agent, "session/prompt"), 0);
+
+    const retried = controller.sendPrompt("Hello Dinosaurio");
+    await handshakeNumber(agent, 2);
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await retried;
+    assert.deepEqual(prompts(agent), ["Hello Dinosaurio"]);
+    assert.deepEqual(userTexts(done), ["Hello Dinosaurio"]);
+    assert.equal(done.auth.authenticated, true);
+    assert.equal(done.error, null);
+    assert.equal(done.sessions.length, 1);
+    assert.equal(countMethod(agent, "session/new"), 1);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a missing Cursor CLI on the first message does not spawn and allows a retry", async () => {
+  const agent = createFakeAgent();
+  let installed = false;
+  const controller = controllerFor(agent, {
+    resolveLaunch: () => {
+      if (!installed) throw new Error("Cursor CLI `agent` was not found on PATH.");
+      return { command: "agent", args: ["acp"], note: "direct-binary" };
+    },
+  });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-cli-retry-"));
+  try {
+    await controller.setProjectDirectory(directory);
+    await assert.rejects(controller.sendPrompt("Hi"), (error) => error.unsent === true && /not found on PATH/.test(error.message));
+    const blocked = controller.snapshot();
+    assert.equal(agent.spawnCount, 0);
+    assert.equal(blocked.auth.reasonCode, "cli-missing");
+    assert.equal(blocked.errorKind, "status");
+    assert.equal(blocked.messages.length, 0);
+    assert.equal(blocked.projectDirectory, directory);
+
+    installed = true;
+    const running = controller.sendPrompt("Hi");
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
+    assert.deepEqual(prompts(agent), ["Hi"]);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a failed session/new leaves no active session and the retry sends once", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    const failed = controller.sendPrompt("Hello");
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    agent.fail(lastMessage(agent, "session/new").id, { message: "session/new exploded" });
+    await assert.rejects(failed, (error) => error.unsent === true && /exploded/.test(error.message));
+    const broken = controller.snapshot();
+    assert.equal(broken.sessions.length, 0);
+    assert.equal(broken.activeSessionId, null);
+    assert.equal(broken.messages.length, 0);
+    assert.equal(broken.setup, null);
+    assert.equal(broken.phase, "idle");
+    assert.equal(broken.errorKind, "run");
+    assert.equal(controller.adapter.sessionId, "");
+    assert.equal(controller.adapter.sessionReservation, 0);
+    assert.equal(countMethod(agent, "session/prompt"), 0);
+
+    const retried = controller.sendPrompt("Hello");
+    await waitFor(() => countMethod(agent, "session/new") === 2);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-2" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await retried;
+    assert.deepEqual(prompts(agent), ["Hello"]);
+    assert.equal(done.sessions.length, 1);
+    assert.equal(done.sessions[0].providerSessionId, "sess-2");
+    assert.equal(done.error, null);
+    assert.equal(agent.spawnCount, 1);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a project conversation uses the selected folder and never creates the general-chat folder", async () => {
+  const agent = createFakeAgent();
+  const general = userDataGeneralChat();
+  const controller = controllerFor(agent, { generalChatDirectory: general });
+  const directory = mkdtempSync(join(tmpdir(), "deskpet-project-"));
+  try {
+    const selected = await controller.setProjectDirectory(directory);
+    assert.deepEqual(selected.context, { kind: "project", label: basename(directory) });
+    const running = controller.sendPrompt("Summarize this project");
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    assert.equal(lastMessage(agent, "session/new").params.cwd, directory);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    assert.equal(done.sessions[0].cwd, directory);
+    assert.equal(existsSync(general), false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("changing context cannot silently replace a starting or active session", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const project = mkdtempSync(join(tmpdir(), "deskpet-switch-"));
+  let dialogs = 0;
+  const chooseDirectory = async () => {
+    dialogs += 1;
+    return project;
+  };
+  try {
+    const running = controller.sendPrompt("Hello");
+    await assert.rejects(controller.setProjectDirectory(project), /new conversation/i);
+    await assert.rejects(controller.newConversation(), /still starting/);
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    const adapter = controller.adapter;
+    const generalCwd = adapter.cwd;
+
+    await assert.rejects(controller.setProjectDirectory(project), /new conversation/i);
+    assert.throws(() => controller.useGeneralChat(), /new conversation/i);
+    await assert.rejects(dispatchIpc(controller, "pick-directory", undefined, { chooseDirectory }), /new conversation/i);
+    assert.equal(dialogs, 0);
+    await assert.rejects(controller.newConversation(), /Wait for the reply/);
+    const mid = controller.snapshot();
+    assert.equal(mid.phase, "working");
+    assert.equal(mid.projectDirectory, null);
+    assert.equal(controller.adapter, adapter);
+    assert.equal(adapter.cwd, generalCwd);
+    assert.equal(adapter.sessionId, "sess-1");
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    assert.equal(agent.child.exited, false);
+
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
+    const firstChild = agent.child;
+    const fresh = await controller.newConversation();
+    assert.equal(fresh.sessions.length, 0);
+    assert.equal(fresh.messages.length, 0);
+    assert.equal(fresh.phase, "idle");
+    assert.equal(adapter.disposed, true);
+    assert.equal(firstChild.exited, true);
+
+    const picked = await dispatchIpc(controller, "pick-directory", undefined, { chooseDirectory });
+    assert.equal(dialogs, 1);
+    assert.equal(picked.context.kind, "project");
+    const projectRun = controller.sendPrompt("Now the project");
+    await handshakeNumber(agent, 2);
+    await waitFor(() => countMethod(agent, "session/new") === 2);
+    assert.equal(lastMessage(agent, "session/new").params.cwd, project);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-2" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 2);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await projectRun;
+    assert.equal(done.sessions.length, 1);
+    assert.equal(done.sessions[0].cwd, project);
+    assert.deepEqual(userTexts(done), ["Now the project"]);
+    assert.equal(agent.spawnCount, 2);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("an ended conversation does not start a hidden replacement session", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    const { running } = await startGeneralSession(controller, agent);
+    agent.exit(1, null);
+    await assert.rejects(running, /exited code=1/);
+    await waitFor(() => controller.snapshot().phase === "disconnected");
+    await assert.rejects(controller.sendPrompt("Still there?"), (error) => error.unsent === true && error.message === CONVERSATION_ENDED);
+    const ended = controller.snapshot();
+    assert.deepEqual(userTexts(ended), ["Hello Dinosaurio"]);
+    assert.equal(ended.sessions[0].active, false);
+    assert.equal(agent.spawnCount, 1);
+    assert.equal(countMethod(agent, "session/new"), 1);
+
+    await controller.newConversation();
+    const next = controller.sendPrompt("Still there?");
+    await handshakeNumber(agent, 2);
+    await waitFor(() => countMethod(agent, "session/new") === 2);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-2" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 2);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await next;
+    assert.equal(done.phase, "completed");
+    assert.deepEqual(userTexts(done), ["Still there?"]);
+    assert.equal(done.sessions[0].providerSessionId, "sess-2");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("cancel and the turn queue behave the same in a lazily started conversation", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    const { running } = await startGeneralSession(controller, agent, "Long task");
+    const queued = await controller.sendPrompt("Then this");
+    assert.equal(queued.queued, 1);
+    assert.match(queued.queueNote, /steering is not available/);
+    assert.equal(countMethod(agent, "session/prompt"), 1);
+    controller.cancel();
+    assert.equal(lastMessage(agent, "session/cancel").params.sessionId, "sess-1");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "cancelled" });
+    const finished = await running;
+    assert.equal(finished.phase, "cancelled");
+    assert.match(finished.queueNote, /discarded/);
+    assert.deepEqual(prompts(agent), ["Long task"]);
+    assert.equal(finished.sessions[0].active, true);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("closing the panel or hiding Dinosaurio during setup and the first turn does not interrupt them", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    controller.setPanelOpen(true);
+    const running = controller.sendPrompt("Hello Dinosaurio");
+    controller.setPanelOpen(false);
+    controller.setPetHidden(true);
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/new") === 1);
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    controller.setPetHidden(false);
+    controller.setPanelOpen(true);
+    controller.setPanelOpen(false);
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello back." } },
+    });
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    const done = await running;
+    assert.equal(done.phase, "completed");
+    assert.equal(assistantText(done), "Hello back.");
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    assert.equal(agent.child.killed, false);
+    assert.equal(done.sessions[0].active, true);
   } finally {
     await controller.shutdown();
   }
