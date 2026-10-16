@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { TurnQueue } from "../session/turn-queue.mjs";
+import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
 import { activityLabel, speechPreviewText } from "./messages.mjs";
 import { panelPhaseForEvent, petAnimationForEvent } from "./pet-state.mjs";
 import { redactTranscript, sanitizeUserText, streamingAssistantText, userInstructionText } from "./text.mjs";
@@ -37,10 +37,21 @@ function mapAuth(auth) {
   return { checked: true, authenticated: false, method, reasonCode, reason };
 }
 
+export const CONVERSATION_ENDED =
+  "This conversation's Cursor session has ended. Start a new conversation to keep talking.";
+
+/** The message never reached Cursor, so the renderer may put the draft back. */
+function unsentError(message) {
+  const error = new Error(message);
+  error.unsent = true;
+  return error;
+}
+
 /**
  * One write-capable Cursor session for the desktop app.
  * `sessions` stays a list so a later milestone can switch sessions.
  * This milestone never opens a second concurrent session.
+ * The session is created lazily by the first message of a conversation.
  * The adapter runs in the trusted main process. Closing the panel does not dispose it.
  */
 export class DeskPetController {
@@ -48,6 +59,10 @@ export class DeskPetController {
     this.resolveLaunch = options.resolveLaunch ?? resolveAgentLaunch;
     this.spawnImpl = options.spawnImpl;
     this.timeoutMs = options.timeoutMs;
+    /** Absolute path, or a function returning one, for conversations without a project. */
+    this.generalChatDirectory = options.generalChatDirectory ?? null;
+    this.sessionInit = null;
+    this.setup = null;
     this.adapter = null;
     this.queue = null;
     this.unsubscribeAdapter = null;
@@ -91,6 +106,11 @@ export class DeskPetController {
       cli: { ...this.cli },
       auth: { ...this.auth },
       projectDirectory: this.projectDirectory,
+      context: {
+        kind: this.projectDirectory ? "project" : "general",
+        label: contextLabel(this.projectDirectory),
+      },
+      setup: this.setup,
       sessions: this.sessions.map((session) => ({ ...session })),
       activeSessionId: active?.deskpetSessionId ?? null,
       phase: this.phase,
@@ -104,6 +124,7 @@ export class DeskPetController {
       queued: this.queued,
       queueNote: this.queueNote,
       error: this.error,
+      errorKind: this.error ? (this.statusError ? "status" : "run") : null,
       panelOpen: this.panelOpen,
       petPosition: this.petPosition ? { ...this.petPosition } : null,
     };
@@ -180,18 +201,51 @@ export class DeskPetController {
     return !same;
   }
 
+  /** A conversation keeps its context once it has, or is getting, a Cursor session. */
+  conversationStarted() {
+    return this.sessions.length > 0
+      || Boolean(this.sessionInit)
+      || Boolean(this.adapter?.sessionId)
+      || Boolean(this.adapter?.sessionReservation);
+  }
+
+  assertContextChangeAllowed() {
+    if (this.conversationStarted()) {
+      throw new Error("This conversation already uses Cursor. Start a new conversation to change between General chat and a project.");
+    }
+  }
+
   async setProjectDirectory(directory) {
     if (this.closed) throw new Error("DeskPet is shutting down.");
     const next = validateDirectory(directory);
-    if (this.sessions.some((session) => session.active) || this.adapter?.sessionId) {
-      throw new Error("One Cursor session is already open. Quit DeskPet before choosing another folder.");
-    }
+    this.assertContextChangeAllowed();
     this.projectDirectory = next;
     if (this.adapter && !this.adapter.disposed && resolve(this.adapter.cwd) !== next) {
       await this.withAdapterLock(() => this.replaceAdapter());
     }
     this.publish();
     return this.snapshot();
+  }
+
+  /** Go back to General chat before the conversation has a session. */
+  useGeneralChat() {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    this.assertContextChangeAllowed();
+    this.projectDirectory = null;
+    this.publish();
+    return this.snapshot();
+  }
+
+  /**
+   * The working directory for the current conversation: the selected project,
+   * or the general-chat folder under userData. Never a temp dir or the app folder.
+   */
+  contextDirectory() {
+    if (this.projectDirectory) return validateDirectory(this.projectDirectory);
+    const configured = typeof this.generalChatDirectory === "function"
+      ? this.generalChatDirectory()
+      : this.generalChatDirectory;
+    return ensureGeneralChatDirectory(configured);
   }
 
   async refreshStatus() {
@@ -210,14 +264,19 @@ export class DeskPetController {
       return this.snapshot();
     }
     try {
-      this.auth = await this.withAdapterLock(async () => {
+      const next = await this.withAdapterLock(async () => {
+        // A first message is already connecting; it reads login itself.
+        if (this.sessionInit) return null;
         if (this.adapter?.sessionId || this.adapter?.busy || this.adapter?.sessionReservation) {
           return mapAuth(this.adapter.auth);
         }
-        const adapter = await this.openAdapter(this.projectDirectory ?? tmpdir());
+        const adapter = await this.openAdapter(this.contextDirectory());
         return mapAuth(await adapter.recheckAuth());
       });
-      this.clearStatusError();
+      if (next) {
+        this.auth = next;
+        this.clearStatusError();
+      }
     } catch (error) {
       this.auth = {
         checked: true,
@@ -232,44 +291,75 @@ export class DeskPetController {
     return this.snapshot();
   }
 
+  /** Open the conversation's Cursor session without sending a message. */
   async createSession() {
     if (this.closed) throw new Error("DeskPet is shutting down.");
-    if (!this.projectDirectory) throw new Error("Choose a project folder first.");
     if (this.sessions.some((session) => session.active) || this.adapter?.sessionId) {
       throw new Error("One Cursor session is already open.");
     }
-    this.cli = this.readCli();
-    if (!this.cli.available) {
-      this.auth = {
-        checked: true,
-        authenticated: false,
-        method: null,
-        reasonCode: "cli-missing",
-        reason: this.cli.detail,
-      };
-      this.noteStatusError(this.cli.detail);
-      this.publish();
-      throw new Error(this.cli.detail);
-    }
+    if (this.sessions.length > 0) throw new Error(CONVERSATION_ENDED);
+    await this.startSession();
+    return this.snapshot();
+  }
+
+  /**
+   * Every caller during setup shares one pending init, so concurrent first
+   * messages, a retry click, or createSession cannot open a second session.
+   * Not async on purpose: callers must await the same promise so their
+   * continuations run in the order they arrived.
+   */
+  startSession() {
+    if (this.sessionInit) return this.sessionInit;
+    const pending = this.initSession().finally(() => {
+      if (this.sessionInit === pending) this.sessionInit = null;
+    });
+    this.sessionInit = pending;
+    return pending;
+  }
+
+  async initSession() {
+    this.setup = "connecting";
+    this.publish();
     try {
-      const adapter = await this.ensureAdapter(this.projectDirectory);
-      this.auth = mapAuth(await adapter.getAuthStatus());
+      const cwd = this.contextDirectory();
+      this.cli = this.readCli();
+      if (!this.cli.available) {
+        this.auth = {
+          checked: true,
+          authenticated: false,
+          method: null,
+          reasonCode: "cli-missing",
+          reason: this.cli.detail,
+        };
+        const failure = new Error(this.cli.detail);
+        failure.statusError = true;
+        throw failure;
+      }
+      const adapter = await this.withAdapterLock(async () => {
+        const opened = await this.openAdapter(cwd);
+        // A cached failed login would never change, so read it again after `agent login`.
+        const recheck = this.auth.checked && !this.auth.authenticated;
+        this.auth = mapAuth(recheck ? await opened.recheckAuth() : await opened.getAuthStatus());
+        return opened;
+      });
       if (!this.auth.authenticated) {
         const failure = new Error(this.auth.reason || "Cursor CLI is not logged in. Run agent login, then check again.");
         failure.statusError = true;
         throw failure;
       }
-      const created = await adapter.createSession({ cwd: this.projectDirectory });
-      this.sessions = [{
+      if (this.closed) throw new Error("DeskPet is shutting down.");
+      this.setup = "starting";
+      this.publish();
+      const created = await adapter.createSession({ cwd });
+      if (this.closed || this.adapter !== adapter) throw new Error("The Cursor session was closed before it could be used.");
+      const session = {
         deskpetSessionId: randomUUID(),
         providerSessionId: created.sessionId,
-        cwd: this.projectDirectory,
+        cwd,
         active: true,
-      }];
-      this.messages = [];
-      this.assistantRaw = "";
+      };
+      this.sessions = [session];
       this.activity = null;
-      this.clearSpeechPreview();
       this.tools = [];
       this.permissions = [];
       this.pendingPermission = null;
@@ -279,23 +369,66 @@ export class DeskPetController {
       this.statusError = false;
       this.phase = "idle";
       this.pet = "idle";
+      this.setup = null;
       this.publish();
-      return this.snapshot();
+      return session;
     } catch (error) {
-      const message = sanitizeUserText(error.message) || "Could not create a Cursor session.";
+      this.setup = null;
+      const message = sanitizeUserText(error?.message) || "Could not start a Cursor conversation.";
       if (error?.statusError === true) this.noteStatusError(message);
       else this.noteRunError(message);
       this.publish();
-      throw new Error(this.error);
+      throw unsentError(message);
     }
   }
 
+  /**
+   * Send one validated message. With no session yet, the message waits in the
+   * conversation as `pending` while the session starts, then goes to Cursor
+   * exactly once. If setup fails it is removed again and nothing was sent.
+   */
   async sendPrompt(text) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw unsentError("DeskPet is shutting down.");
+    if (typeof text !== "string" || !text.trim()) throw unsentError("Prompt text is empty.");
     const session = this.sessions.find((item) => item.active);
-    if (!session || !this.adapter?.sessionId) throw new Error("Create a Cursor session first.");
-    if (this.adapter.disconnected || this.adapter.connection.dead) throw new Error("Cursor is disconnected.");
-    this.pushUserMessage(text);
+    if (session && this.adapter?.sessionId) return this.submitPrompt(session, text, null);
+    if (this.sessions.length > 0) throw unsentError(CONVERSATION_ENDED);
+    const pending = this.pushUserMessage(text, "pending");
+    this.clearSpeechPreview();
+    this.publish();
+    let opened;
+    try {
+      opened = await this.startSession();
+    } catch (error) {
+      this.removeMessage(pending.id);
+      this.publish();
+      throw error;
+    }
+    return this.submitPrompt(opened, text, pending);
+  }
+
+  async submitPrompt(session, text, pending) {
+    const adapter = this.adapter;
+    if (
+      !adapter?.sessionId
+      || adapter.sessionId !== session.providerSessionId
+      || adapter.disconnected
+      || adapter.connection.dead
+      || !session.active
+    ) {
+      if (pending) this.removeMessage(pending.id);
+      this.publish();
+      throw unsentError("Cursor is disconnected.");
+    }
+    if (pending) {
+      // Keep the conversation in send order when several messages waited for setup.
+      this.removeMessage(pending.id);
+      pending.status = "complete";
+      this.messages.push(pending);
+      this.trimMessages();
+    } else {
+      this.pushUserMessage(text);
+    }
     this.clearSpeechPreview();
     this.publish();
     try {
@@ -308,6 +441,54 @@ export class DeskPetController {
       this.publish();
       throw new Error(sanitizeUserText(error.message));
     }
+  }
+
+  /**
+   * Clear the in-memory conversation so the next message starts a new session.
+   * Refused while a session is starting or a turn is running or queued, so it
+   * never interrupts work. The previous idle `agent acp` process is stopped;
+   * the conversation is not saved. The selected context is kept.
+   */
+  async newConversation() {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    this.assertConversationIdle();
+    await this.withAdapterLock(async () => {
+      this.assertConversationIdle();
+      this.clearConversation();
+      const adapter = this.adapter;
+      if (adapter && !adapter.disposed && (adapter.sessionId || adapter.disconnected || adapter.connection.dead)) {
+        await this.replaceAdapter();
+      }
+    });
+    this.publish();
+    return this.snapshot();
+  }
+
+  assertConversationIdle() {
+    if (this.sessionInit || this.adapter?.sessionReservation) {
+      throw new Error("Cursor is still starting this conversation. Try again in a moment.");
+    }
+    if (this.adapter?.busy || this.queue?.locked || (this.queue?.pending.length ?? 0) > 0) {
+      throw new Error("Wait for the reply to finish, or cancel it, before starting a new conversation.");
+    }
+  }
+
+  clearConversation() {
+    for (const session of this.sessions) session.active = false;
+    this.sessions = [];
+    this.messages = [];
+    this.assistantRaw = "";
+    this.activity = null;
+    this.clearSpeechPreview();
+    this.tools = [];
+    this.permissions = [];
+    this.pendingPermission = null;
+    this.queued = 0;
+    this.queueNote = null;
+    this.error = null;
+    this.statusError = false;
+    this.phase = "idle";
+    this.pet = "idle";
   }
 
   cancel() {
@@ -343,10 +524,6 @@ export class DeskPetController {
     } finally {
       release();
     }
-  }
-
-  async ensureAdapter(cwd) {
-    return this.withAdapterLock(() => this.openAdapter(cwd));
   }
 
   async openAdapter(cwd) {
@@ -477,17 +654,22 @@ export class DeskPetController {
     this.publish();
   }
 
-  pushUserMessage(text) {
+  pushUserMessage(text, status = "complete") {
     const message = {
       id: randomUUID(),
       role: "user",
       createdAt: Date.now(),
       content: userInstructionText(text),
-      status: "complete",
+      status,
     };
     this.messages.push(message);
     this.trimMessages();
     return message;
+  }
+
+  removeMessage(id) {
+    const index = this.messages.findIndex((message) => message.id === id);
+    if (index !== -1) this.messages.splice(index, 1);
   }
 
   streamingAssistant() {

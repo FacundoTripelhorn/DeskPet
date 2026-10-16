@@ -4,13 +4,15 @@ import { assertEmpty, validateMove, validateOpen, validatePreviews, validateProm
  * Narrow action list for the Electron bridge.
  * The renderer never names a shell command, a filesystem path, or an ACP method.
  * Directory selection comes from the main-process folder dialog (`chooseDirectory`).
+ * The Cursor session starts with the first `send-prompt`; there is no separate create action.
  * `placePet` lets the main process clamp a drag target before it is stored.
  */
 const ACTIONS = new Set([
   "get-snapshot",
   "refresh-status",
   "pick-directory",
-  "create-session",
+  "use-general-chat",
+  "new-conversation",
   "send-prompt",
   "cancel",
   "set-panel-open",
@@ -39,15 +41,27 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       if (typeof deps.chooseDirectory !== "function") {
         throw new Error("Directory selection is unavailable.");
       }
+      controller.assertContextChangeAllowed();
       const picked = await deps.chooseDirectory();
       if (picked == null || picked === "") return controller.snapshot();
       return controller.setProjectDirectory(picked);
     }
-    case "create-session":
+    case "use-general-chat":
       assertEmpty(payload);
-      return controller.createSession();
-    case "send-prompt":
-      return controller.sendPrompt(validatePrompt(payload));
+      return controller.useGeneralChat();
+    case "new-conversation":
+      assertEmpty(payload);
+      return controller.newConversation();
+    case "send-prompt": {
+      let text;
+      try {
+        text = validatePrompt(payload);
+      } catch (error) {
+        error.unsent = true;
+        throw error;
+      }
+      return controller.sendPrompt(text);
+    }
     case "cancel":
       assertEmpty(payload);
       return controller.cancel();

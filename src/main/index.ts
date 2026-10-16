@@ -13,6 +13,7 @@ import {
 } from "electron";
 import path from "node:path";
 import { DeskPetController } from "../app/controller.mjs";
+import { generalChatDirectory } from "../app/general-chat.mjs";
 import { dispatchIpc } from "../app/ipc.mjs";
 import { panelBounds } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
@@ -87,7 +88,9 @@ const PROD_CSP = [
 const here = __dirname;
 const isDev = process.env.DESKPET_DEV === "1";
 
-const controller = new DeskPetController();
+const controller = new DeskPetController({
+  generalChatDirectory: () => generalChatDirectory(app.getPath("userData")),
+});
 let petWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
 let presence: PetPresence | null = null;
@@ -346,9 +349,14 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, "pick-directory", payload, { chooseDirectory }),
     },
     {
-      channel: "deskpet:create-session",
+      channel: "deskpet:use-general-chat",
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "create-session", payload),
+      run: (payload) => dispatchIpc(controller, "use-general-chat", payload),
+    },
+    {
+      channel: "deskpet:new-conversation",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "new-conversation", payload),
     },
     {
       channel: "deskpet:send-prompt",
@@ -407,7 +415,8 @@ function installHandlers(): void {
       } catch (error) {
         const message = publicError(error);
         console.error(`DeskPet IPC failed: ${message}`);
-        return { ok: false, error: message };
+        const unsent = (error as { unsent?: unknown } | null)?.unsent === true;
+        return { ok: false, error: message, unsent };
       }
     });
   }
