@@ -13,6 +13,7 @@ export function bundleOptions(root) {
     format: "cjs",
     target: "node22",
     external: ["electron"],
+    loader: { ".png": "dataurl" },
     sourcemap: true,
     outExtension: { ".js": ".cjs" },
     logLevel: "info",

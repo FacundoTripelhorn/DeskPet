@@ -45,7 +45,13 @@ export interface Snapshot {
   queueNote: string | null;
   error: string | null;
   panelOpen: boolean;
+  /** Screen position of the cat's frame. The window is laid out around it. */
   petPosition: { x: number; y: number } | null;
+}
+
+/** Sent by the main process when the speech bubble placement changes. */
+export interface PetLayout {
+  bubble: { placement: "above" | "below"; offsetX: number } | null;
 }
 
 export interface IpcResult {
@@ -57,6 +63,7 @@ export interface IpcResult {
 export interface PetBridge {
   getSnapshot(): Promise<IpcResult>;
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
+  onLayout(callback: (layout: PetLayout) => void): () => void;
   openPanel(): Promise<IpcResult>;
   movePet(position: { x: number; y: number }): Promise<IpcResult>;
   setPassthrough(passthrough: boolean): void;
