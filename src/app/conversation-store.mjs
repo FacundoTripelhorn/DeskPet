@@ -1,0 +1,471 @@
+import { randomUUID } from "node:crypto";
+import { promises as fsPromises } from "node:fs";
+import { join } from "node:path";
+import {
+  CONVERSATION_VERSION,
+  INDEX_VERSION,
+  byRecent,
+  isConversationId,
+  migrateConversation,
+  normalizeConversation,
+  parseIndex,
+  reviveConversation,
+  summarize,
+} from "./conversation-record.mjs";
+
+export const CONVERSATIONS_FOLDER = "conversations";
+export const INDEX_FILE = "index.json";
+export const MAX_CONVERSATIONS = 100;
+
+const MAX_INDEX_BYTES = 4 * 1024 * 1024;
+const MAX_CONVERSATION_BYTES = 32 * 1024 * 1024;
+const FILE_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/i;
+// Windows indexers and antivirus can hold a file for a moment; rename is retried briefly.
+const RENAME_RETRY_MS = [40, 120, 300];
+const RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+const wait = (ms) => new Promise((resolveWait) => {
+  const timer = setTimeout(resolveWait, ms);
+  timer.unref?.();
+});
+
+/**
+ * Local conversation history under `<userData>/conversations/`.
+ * One JSON file per conversation plus `index.json` for the list. Every write
+ * goes to a temporary file and is renamed into place. Writes run one at a
+ * time. Saves are batched: a streaming reply writes at most once per
+ * `delayMs`, and `flush` writes everything that is waiting.
+ * The store never talks to Cursor and never throws on damaged files.
+ */
+export class ConversationStore {
+  /**
+   * @param {{
+   *   directory: string,
+   *   fs?: any,
+   *   delayMs?: number,
+   *   setTimer?: (fn: () => void, ms: number) => any,
+   *   clearTimer?: (timer: any) => void,
+   *   log?: (message: string) => void,
+   *   onWriteError?: (error: unknown) => void,
+   *   onWriteOk?: () => void,
+   *   maxConversations?: number,
+   *   retryDelay?: (ms: number) => Promise<void>,
+   * }} options
+   */
+  constructor({
+    directory,
+    fs = fsPromises,
+    delayMs = 1000,
+    setTimer = setTimeout,
+    clearTimer = clearTimeout,
+    log = () => {},
+    onWriteError = () => {},
+    onWriteOk = () => {},
+    maxConversations = MAX_CONVERSATIONS,
+    retryDelay = wait,
+  }) {
+    if (typeof directory !== "string" || directory.length === 0) throw new Error("The conversation folder is not configured.");
+    this.directory = directory;
+    this.fs = fs;
+    this.delayMs = delayMs;
+    this.setTimer = setTimer;
+    this.clearTimer = clearTimer;
+    this.log = log;
+    this.onWriteError = onWriteError;
+    this.onWriteOk = onWriteOk;
+    this.maxConversations = maxConversations;
+    this.retryDelay = retryDelay;
+    this.summaries = new Map();
+    this.selectedId = null;
+    this.pending = new Map();
+    this.indexDirty = false;
+    this.timer = null;
+    this.chain = Promise.resolve();
+    this.loaded = false;
+    this.closed = false;
+    /** Saved conversations left out because they could not be used. */
+    this.skipped = 0;
+  }
+
+  get indexFile() {
+    return join(this.directory, INDEX_FILE);
+  }
+
+  fileFor(id) {
+    if (!isConversationId(id)) throw new Error("Unknown conversation.");
+    return join(this.directory, `${id}.json`);
+  }
+
+  list() {
+    return [...this.summaries.values()].sort(byRecent).map((summary) => ({ ...summary, context: { ...summary.context } }));
+  }
+
+  has(id) {
+    return this.summaries.has(id);
+  }
+
+  summary(id) {
+    const found = this.summaries.get(id);
+    return found ? { ...found, context: { ...found.context } } : null;
+  }
+
+  /**
+   * Read the list. A missing folder is an empty history. A damaged index is
+   * rebuilt from the conversation files. A conversation that was still active
+   * when DeskPet stopped is revived as ended or interrupted and written back.
+   */
+  async load() {
+    if (this.loaded) return { status: "ok", selectedId: this.selectedId, conversations: this.list() };
+    this.loaded = true;
+    let names;
+    try {
+      names = await this.fs.readdir(this.directory);
+    } catch (error) {
+      if (error?.code === "ENOENT") return { status: "empty", selectedId: null, conversations: [] };
+      this.log(`Conversation history could not be read (${error?.code ?? "error"}).`);
+      return { status: "unreadable", selectedId: null, conversations: [] };
+    }
+    for (const name of names) {
+      if (name.endsWith(".tmp")) await this.fs.unlink(join(this.directory, name)).catch(() => {});
+    }
+    const fileIds = new Set();
+    for (const name of names) {
+      const match = FILE_PATTERN.exec(name);
+      if (match) fileIds.add(match[1]);
+    }
+
+    let status = "ok";
+    const index = await this.readIndex();
+    if (index.status !== "ok") {
+      if (index.status !== "missing") status = "recovered";
+      else if (fileIds.size > 0) status = "recovered";
+    }
+    const toRead = new Set();
+    for (const summary of index.record?.conversations ?? []) {
+      if (!fileIds.has(summary.id)) {
+        this.indexDirty = true;
+        continue;
+      }
+      this.summaries.set(summary.id, summary);
+      if (summary.status === "active") toRead.add(summary.id);
+    }
+    for (const id of fileIds) {
+      if (!this.summaries.has(id)) {
+        toRead.add(id);
+        this.indexDirty = true;
+        if (status === "ok") status = "recovered";
+      }
+    }
+    for (const id of toRead) {
+      const record = await this.readFile(id);
+      if (!record) continue;
+      const revived = reviveConversation(record);
+      this.summaries.set(id, summarize(revived.record));
+      this.indexDirty = true;
+      if (revived.changed) this.pending.set(id, revived.record);
+    }
+    const selected = index.record?.selectedId ?? null;
+    this.selectedId = selected && this.summaries.has(selected) ? selected : null;
+    if (this.selectedId !== selected) this.indexDirty = true;
+    this.prune(null);
+    if (this.indexDirty || this.pending.size > 0) await this.flush();
+    return { status, selectedId: this.selectedId, conversations: this.list() };
+  }
+
+  async readIndex() {
+    let parsed;
+    try {
+      parsed = await this.readJson(this.indexFile, MAX_INDEX_BYTES);
+    } catch (error) {
+      if (error?.code === "ENOENT") return { status: "missing", record: null };
+      this.log(`Conversation index is unusable (${error?.code ?? "invalid"}); rebuilding it from the saved conversations.`);
+      await this.moveAside(this.indexFile);
+      return { status: "corrupt", record: null };
+    }
+    const record = parseIndex(parsed);
+    if (!record) {
+      this.log("Conversation index has an unexpected shape; rebuilding it from the saved conversations.");
+      await this.moveAside(this.indexFile);
+      return { status: "invalid", record: null };
+    }
+    return { status: "ok", record };
+  }
+
+  async readJson(file, maxBytes) {
+    const stat = await this.fs.stat(file);
+    if (stat.size > maxBytes) {
+      const error = new Error("too large");
+      error.code = "ETOOLARGE";
+      throw error;
+    }
+    const text = await this.fs.readFile(file, "utf8");
+    try {
+      return JSON.parse(text);
+    } catch {
+      const error = new Error("not JSON");
+      error.code = "EJSON";
+      throw error;
+    }
+  }
+
+  /** Read one conversation file. Damaged files are moved aside, never deleted. */
+  async readFile(id) {
+    const file = this.fileFor(id);
+    let parsed;
+    try {
+      parsed = await this.readJson(file, MAX_CONVERSATION_BYTES);
+    } catch (error) {
+      if (error?.code === "ENOENT") {
+        this.forget(id);
+        return null;
+      }
+      this.log(`A saved conversation is unusable (${error?.code ?? "error"}); it was left out of History.`);
+      if (error?.code === "EJSON" || error?.code === "ETOOLARGE") await this.moveAside(file);
+      this.forget(id);
+      this.skipped += 1;
+      return null;
+    }
+    if (typeof parsed?.version === "number" && parsed.version > CONVERSATION_VERSION) {
+      this.log("A saved conversation comes from a newer DeskPet; it was left untouched and out of History.");
+      this.forget(id);
+      this.skipped += 1;
+      return null;
+    }
+    const record = normalizeConversation(migrateConversation(parsed));
+    if (!record || record.id !== id) {
+      this.log("A saved conversation has an unexpected shape; it was left out of History.");
+      await this.moveAside(file);
+      this.forget(id);
+      this.skipped += 1;
+      return null;
+    }
+    return record;
+  }
+
+  forget(id) {
+    if (this.summaries.delete(id)) this.indexDirty = true;
+    if (this.selectedId === id) {
+      this.selectedId = null;
+      this.indexDirty = true;
+    }
+  }
+
+  async moveAside(file) {
+    try {
+      await this.fs.rename(file, `${file}.corrupt`);
+    } catch {
+      // Leaving the damaged file in place is fine; it is skipped again next time.
+    }
+  }
+
+  /** The newest saved copy of one conversation, revived for display. */
+  async read(id) {
+    if (!isConversationId(id) || !this.summaries.has(id)) return null;
+    const waiting = this.pending.get(id);
+    const record = waiting ? normalizeConversation(waiting, { redact: true }) : await this.readFile(id);
+    if (!record) {
+      this.scheduleIndex();
+      return null;
+    }
+    return reviveConversation(record).record;
+  }
+
+  /**
+   * Queue the latest copy of a conversation. The list updates right away.
+   * `immediate` writes now (still after any write in progress); otherwise the
+   * write is batched with everything else that arrives within `delayMs`.
+   */
+  save(record, { immediate = false } = {}) {
+    if (this.closed) return Promise.resolve();
+    const checked = normalizeConversation(record);
+    if (!checked) return Promise.resolve();
+    this.pending.set(checked.id, record);
+    this.summaries.set(checked.id, summarize(checked));
+    this.indexDirty = true;
+    this.prune(checked.id);
+    if (immediate) return this.flush();
+    this.arm();
+    return Promise.resolve();
+  }
+
+  setSelected(id) {
+    const next = isConversationId(id) && this.summaries.has(id) ? id : null;
+    if (next === this.selectedId) return;
+    this.selectedId = next;
+    this.scheduleIndex();
+  }
+
+  scheduleIndex() {
+    if (this.closed) return;
+    this.indexDirty = true;
+    this.arm();
+  }
+
+  arm() {
+    if (this.timer || this.closed) return;
+    this.timer = this.setTimer(() => {
+      this.timer = null;
+      void this.flush();
+    }, this.delayMs);
+    this.timer?.unref?.();
+  }
+
+  /** Write everything that is waiting. Resolves after the write, even when it failed. */
+  flush() {
+    if (this.timer) {
+      this.clearTimer(this.timer);
+      this.timer = null;
+    }
+    return this.enqueue(() => this.drain()).catch(() => {});
+  }
+
+  enqueue(task) {
+    const run = this.chain.then(task);
+    this.chain = run.catch(() => {});
+    return run;
+  }
+
+  async drain() {
+    const records = [...this.pending.values()];
+    this.pending.clear();
+    let failure = null;
+    let wrote = false;
+    for (const record of records) {
+      try {
+        await this.writeConversation(record);
+        wrote = true;
+      } catch (error) {
+        failure = error;
+        const id = record?.id;
+        // Keep the newest copy for the next attempt unless a newer one already arrived.
+        if (isConversationId(id) && this.summaries.has(id) && !this.pending.has(id)) this.pending.set(id, record);
+      }
+    }
+    if (this.indexDirty) {
+      this.indexDirty = false;
+      try {
+        await this.writeIndex();
+        wrote = true;
+      } catch (error) {
+        this.indexDirty = true;
+        failure = failure ?? error;
+      }
+    }
+    if (failure) {
+      this.log(`Conversation history could not be saved (${failure?.code ?? "error"}).`);
+      this.onWriteError(failure);
+    } else if (wrote) {
+      this.onWriteOk();
+    }
+  }
+
+  async writeConversation(record) {
+    const normalized = normalizeConversation(record, { redact: true });
+    if (!normalized || !this.summaries.has(normalized.id)) return;
+    await this.atomicWrite(this.fileFor(normalized.id), JSON.stringify(normalized));
+  }
+
+  async writeIndex() {
+    const record = {
+      version: INDEX_VERSION,
+      selectedId: this.selectedId,
+      conversations: this.list(),
+    };
+    await this.atomicWrite(this.indexFile, JSON.stringify(record));
+  }
+
+  async atomicWrite(file, text) {
+    await this.fs.mkdir(this.directory, { recursive: true });
+    const temp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
+    try {
+      await this.fs.writeFile(temp, `${text}\n`, { encoding: "utf8", flush: true });
+      await this.renameWithRetry(temp, file);
+    } catch (error) {
+      await this.fs.unlink(temp).catch(() => {});
+      throw error;
+    }
+  }
+
+  async renameWithRetry(from, to) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await this.fs.rename(from, to);
+        return;
+      } catch (error) {
+        if (!RETRY_CODES.has(error?.code) || attempt >= RENAME_RETRY_MS.length) throw error;
+        await this.retryDelay(RENAME_RETRY_MS[attempt]);
+      }
+    }
+  }
+
+  /** Rename a saved conversation that is not the one DeskPet is writing to. */
+  rename(id, title) {
+    if (!isConversationId(id) || !this.summaries.has(id)) return Promise.reject(new Error("That conversation is no longer in History."));
+    return this.enqueue(async () => {
+      const waiting = this.pending.get(id);
+      this.pending.delete(id);
+      const current = waiting ? normalizeConversation(waiting) : await this.readFile(id);
+      if (!current) {
+        this.indexDirty = true;
+        await this.writeIndex().catch(() => {});
+        throw new Error("DeskPet could not read that saved conversation.");
+      }
+      const next = { ...current, title, titleSource: "user" };
+      try {
+        await this.writeConversation(next);
+        this.summaries.set(id, summarize(normalizeConversation(next)));
+        await this.writeIndex();
+      } catch (error) {
+        this.onWriteError(error);
+        throw new Error("DeskPet could not save the new name.");
+      }
+      this.onWriteOk();
+      return this.summary(id);
+    });
+  }
+
+  /** Remove DeskPet's local copy only. Nothing outside this folder is touched. */
+  remove(id) {
+    if (!isConversationId(id) || !this.summaries.has(id)) return Promise.reject(new Error("That conversation is no longer in History."));
+    this.pending.delete(id);
+    return this.enqueue(async () => {
+      try {
+        await this.fs.unlink(this.fileFor(id));
+      } catch (error) {
+        if (error?.code !== "ENOENT") {
+          this.onWriteError(error);
+          throw new Error("DeskPet could not remove that conversation.");
+        }
+      }
+      this.forget(id);
+      this.pending.delete(id);
+      try {
+        await this.writeIndex();
+        this.indexDirty = false;
+      } catch (error) {
+        this.indexDirty = true;
+        this.onWriteError(error);
+      }
+      return true;
+    });
+  }
+
+  /** Keep at most `maxConversations`. The oldest are removed first; `keep` and the selection stay. */
+  prune(keep) {
+    if (this.summaries.size <= this.maxConversations) return;
+    const oldest = [...this.summaries.values()].sort(byRecent).reverse();
+    let extra = this.summaries.size - this.maxConversations;
+    for (const summary of oldest) {
+      if (extra <= 0) break;
+      if (summary.id === keep || summary.id === this.selectedId) continue;
+      extra -= 1;
+      void this.remove(summary.id).catch(() => {});
+    }
+  }
+
+  async close() {
+    await this.flush();
+    await this.chain;
+    this.closed = true;
+  }
+}

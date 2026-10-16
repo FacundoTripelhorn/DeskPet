@@ -9,6 +9,26 @@ export function redactTranscript(value) {
   return redact(text).replace(EMAIL, "[REDACTED]");
 }
 
+const STORAGE_PATTERNS = [
+  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, "[REDACTED PRIVATE KEY]"],
+  [/\bgithub_pat_[A-Za-z0-9_]{20,}/g, "[REDACTED]"],
+  [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, "[REDACTED]"],
+  [/\bsk-[A-Za-z0-9_-]{16,}/g, "[REDACTED]"],
+  [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED]"],
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[REDACTED]"],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/g, "[REDACTED]"],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[REDACTED]"],
+];
+
+/**
+ * Text written to the local conversation files. It adds a few well-known
+ * token shapes to the transcript redaction. Pattern matching cannot catch
+ * every secret, so a saved transcript can still contain sensitive text.
+ */
+export function redactForStorage(value) {
+  return STORAGE_PATTERNS.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), redactTranscript(value));
+}
+
 /**
  * Status, tool, and error text stays single-line and bounded.
  * A user instruction uses userInstructionText instead.

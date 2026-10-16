@@ -11,6 +11,8 @@ export function composerState(snapshot, text) {
   const running = snapshot.phase === "working" || snapshot.phase === "stalled";
   const settingUp = Boolean(snapshot.setup);
   const started = hasSession || settingUp;
+  // A saved conversation on screen is read-only; sending never continues it.
+  const viewing = Boolean(snapshot.viewing);
   return {
     hasSession,
     active,
@@ -18,7 +20,8 @@ export function composerState(snapshot, text) {
     running,
     settingUp,
     started,
-    canSend: typeof text === "string" && text.trim().length > 0 && !settingUp && !ended,
+    viewing,
+    canSend: typeof text === "string" && text.trim().length > 0 && !settingUp && !ended && !viewing,
     sendLabel: running ? "Queue" : "Send",
     canStartNew: started && !settingUp && !running && snapshot.queued === 0,
   };

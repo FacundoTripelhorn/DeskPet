@@ -12,12 +12,19 @@ export class TurnQueue {
     this.locked = false;
   }
 
+  /** Whether a new instruction submitted now would wait instead of being sent. */
+  wouldQueue() {
+    return this.shouldQueue(false);
+  }
+
+  shouldQueue(continuing) {
+    return this.adapter.capabilities.steering === false
+      && (this.adapter.busy || this.locked || (!continuing && this.pending.length > 0));
+  }
+
   async submit(sessionId, text, mode) {
     const continuing = mode === continueQueuedTurn;
-    if (
-      this.adapter.capabilities.steering === false
-      && (this.adapter.busy || this.locked || (!continuing && this.pending.length > 0))
-    ) {
+    if (this.shouldQueue(continuing)) {
       this.pending.push({ sessionId, text });
       this.adapter.emit({ type: "instruction_queued", sessionId, position: this.pending.length });
       return { queued: true, position: this.pending.length };

@@ -1,0 +1,207 @@
+import { basename, isAbsolute } from "node:path";
+import { redactForStorage } from "./text.mjs";
+
+export const CONVERSATION_VERSION = 1;
+export const INDEX_VERSION = 1;
+export const MAX_STORED_MESSAGES = 200;
+export const MAX_STORED_CONTENT = 100_000;
+export const MAX_TITLE = 80;
+export const DEFAULT_TITLE = "New conversation";
+
+const AUTO_TITLE = 60;
+const MAX_ID = 128;
+const MAX_LABEL = 200;
+const MAX_PATH = 4096;
+const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STATUSES = new Set(["active", "ended", "interrupted"]);
+const USER_STATUSES = new Set(["pending", "queued", "complete", "unsent"]);
+const ASSISTANT_STATUSES = new Set(["streaming", "complete", "cancelled", "error", "interrupted"]);
+
+/** Conversation ids are random UUIDs. They are also file names, so nothing else is accepted. */
+export function isConversationId(value) {
+  return typeof value === "string" && ID_PATTERN.test(value);
+}
+
+const finite = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+function oneLine(value) {
+  return String(value ?? "").replaceAll("\u0000", "").replace(/\s+/g, " ").trim();
+}
+
+function cut(text, max) {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max);
+  const space = head.lastIndexOf(" ");
+  const clean = space >= max - 20 ? head.slice(0, space) : head;
+  return `${clean.replace(/[\s.,;:!?-]+$/, "")}…`;
+}
+
+/**
+ * Deterministic title from the first user message: one line, redacted, and
+ * cut at a word boundary when possible. No model call is involved.
+ */
+export function titleFromText(text) {
+  const line = oneLine(redactForStorage(text));
+  if (!line) return DEFAULT_TITLE;
+  return cut(line, AUTO_TITLE);
+}
+
+/** A title from the user or from a file: one line, bounded, never empty. */
+export function cleanTitle(value) {
+  const line = oneLine(redactForStorage(typeof value === "string" ? value : ""));
+  if (!line) return null;
+  return line.length > MAX_TITLE ? cut(line, MAX_TITLE - 1) : line;
+}
+
+function normalizeContext(value) {
+  const kind = value?.kind === "project" ? "project" : "general";
+  const cwd = typeof value?.cwd === "string" && value.cwd.length <= MAX_PATH && !value.cwd.includes("\u0000") && isAbsolute(value.cwd)
+    ? value.cwd
+    : null;
+  const fallback = kind === "general" ? "General chat" : (cwd ? basename(cwd) || cwd : "Project");
+  const label = oneLine(typeof value?.label === "string" ? value.label : "").slice(0, MAX_LABEL) || fallback;
+  return { kind, cwd, label };
+}
+
+function normalizeMessage(value, index, fallbackTime, redactContent) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
+  const role = value.role === "user" || value.role === "assistant" ? value.role : null;
+  if (!role || typeof value.content !== "string") return null;
+  const allowed = role === "user" ? USER_STATUSES : ASSISTANT_STATUSES;
+  // An unknown status never becomes a finished turn.
+  const status = allowed.has(value.status) ? value.status : (role === "user" ? "unsent" : "interrupted");
+  let content = value.content.replaceAll("\u0000", "");
+  if (redactContent) content = redactForStorage(content);
+  if (content.length > MAX_STORED_CONTENT) {
+    content = role === "assistant"
+      ? content.slice(content.length - MAX_STORED_CONTENT)
+      : content.slice(0, MAX_STORED_CONTENT);
+  }
+  const id = typeof value.id === "string" && value.id.length > 0 && value.id.length <= MAX_ID ? value.id : `message-${index + 1}`;
+  return { id, role, createdAt: finite(value.createdAt) ? value.createdAt : fallbackTime, content, status };
+}
+
+/**
+ * Validates a conversation and keeps only the documented fields, so tool
+ * input, permissions, and anything else in memory never reach the file.
+ * Returns null for anything that is not a usable version 1 conversation.
+ */
+export function normalizeConversation(value, { redact = false } = {}) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
+  if (value.version !== CONVERSATION_VERSION) return null;
+  if (!isConversationId(value.id)) return null;
+  if (value.provider !== "cursor") return null;
+  const createdAt = finite(value.createdAt) ? value.createdAt : 0;
+  const updatedAt = finite(value.updatedAt) ? Math.max(value.updatedAt, createdAt) : createdAt;
+  const rawMessages = Array.isArray(value.messages) ? value.messages.slice(-MAX_STORED_MESSAGES) : [];
+  const messages = [];
+  for (const [index, item] of rawMessages.entries()) {
+    const message = normalizeMessage(item, index, createdAt, redact);
+    if (message) messages.push(message);
+  }
+  const firstUser = messages.find((message) => message.role === "user");
+  const title = cleanTitle(value.title) ?? (firstUser ? titleFromText(firstUser.content) : DEFAULT_TITLE);
+  const providerSessionId = typeof value.providerSessionId === "string"
+    && value.providerSessionId.length > 0
+    && value.providerSessionId.length <= MAX_ID
+    ? value.providerSessionId
+    : null;
+  return {
+    version: CONVERSATION_VERSION,
+    id: value.id,
+    title,
+    titleSource: value.titleSource === "user" ? "user" : "auto",
+    provider: "cursor",
+    providerSessionId,
+    context: normalizeContext(value.context),
+    createdAt,
+    updatedAt,
+    status: STATUSES.has(value.status) ? value.status : "ended",
+    messages,
+  };
+}
+
+/**
+ * Upgrades an older file to the current shape. Version 1 is the first format,
+ * so there is nothing to upgrade yet. A file from a newer DeskPet returns null
+ * and is left untouched on disk.
+ */
+export function migrateConversation(value) {
+  if (value?.version === CONVERSATION_VERSION) return value;
+  return null;
+}
+
+function inFlight(message) {
+  return message.status === "streaming" || message.status === "pending" || message.status === "queued";
+}
+
+/**
+ * A conversation read after a restart has no live Cursor session. A turn that
+ * was still running, queued, or waiting for setup is marked as interrupted or
+ * unsent. It is never marked complete and never sent again.
+ */
+export function reviveConversation(record) {
+  const wasMidTurn = record.messages.some(inFlight);
+  const messages = record.messages.map((message) => {
+    if (message.status === "streaming") return { ...message, status: "interrupted" };
+    if (message.status === "pending" || message.status === "queued") return { ...message, status: "unsent" };
+    return message;
+  });
+  let status = record.status;
+  if (status === "active") status = wasMidTurn ? "interrupted" : "ended";
+  else if (wasMidTurn) status = "interrupted";
+  const changed = status !== record.status || messages.some((message, index) => message !== record.messages[index]);
+  return { record: changed ? { ...record, status, messages } : record, changed };
+}
+
+export function summarize(record) {
+  return {
+    id: record.id,
+    title: record.title,
+    titleSource: record.titleSource,
+    provider: record.provider,
+    context: { kind: record.context.kind, label: record.context.label },
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    status: record.status,
+    messageCount: record.messages.length,
+  };
+}
+
+export function normalizeSummary(value) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!isConversationId(value.id) || value.provider !== "cursor") return null;
+  const context = normalizeContext(value.context);
+  const createdAt = finite(value.createdAt) ? value.createdAt : 0;
+  return {
+    id: value.id,
+    title: cleanTitle(value.title) ?? DEFAULT_TITLE,
+    titleSource: value.titleSource === "user" ? "user" : "auto",
+    provider: "cursor",
+    context: { kind: context.kind, label: context.label },
+    createdAt,
+    updatedAt: finite(value.updatedAt) ? Math.max(value.updatedAt, createdAt) : createdAt,
+    status: STATUSES.has(value.status) ? value.status : "ended",
+    messageCount: Number.isInteger(value.messageCount) && value.messageCount >= 0 ? value.messageCount : 0,
+  };
+}
+
+/** Index entries are a cache of the conversation files. A bad entry is dropped, not trusted. */
+export function parseIndex(value) {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
+  if (value.version !== INDEX_VERSION || !Array.isArray(value.conversations)) return null;
+  const conversations = [];
+  const seen = new Set();
+  for (const entry of value.conversations) {
+    const summary = normalizeSummary(entry);
+    if (!summary || seen.has(summary.id)) continue;
+    seen.add(summary.id);
+    conversations.push(summary);
+  }
+  const selectedId = isConversationId(value.selectedId) && seen.has(value.selectedId) ? value.selectedId : null;
+  return { version: INDEX_VERSION, selectedId, conversations };
+}
+
+export function byRecent(a, b) {
+  return b.updatedAt - a.updatedAt || b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1);
+}
