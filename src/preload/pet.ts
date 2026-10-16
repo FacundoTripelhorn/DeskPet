@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld("deskpetPet", {
     return () => ipcRenderer.removeListener("deskpet:snapshot", listener);
   },
   openPanel: () => ipcRenderer.invoke("deskpet:open-panel"),
+  setPassthrough: (passthrough: boolean) => {
+    ipcRenderer.send("deskpet:set-passthrough", passthrough === true);
+  },
   movePet: (position: { x?: unknown; y?: unknown }) => ipcRenderer.invoke("deskpet:move-pet", {
     x: position?.x,
     y: position?.y,

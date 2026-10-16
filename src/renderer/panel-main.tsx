@@ -1,11 +1,13 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { headerMarkBox } from "../pet/catalog.mjs";
 import { Dinosaurio } from "./Dinosaurio";
 import type { ChatMessage, PanelPhase, Snapshot } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
 const api = window.deskpetPanel;
+const headerMark = headerMarkBox();
 
 const PHASE_LABEL: Record<PanelPhase, string> = {
   idle: "Idle",
@@ -153,12 +155,12 @@ function Panel() {
     <main className="panel-root">
       <section className="panel-card">
         <header className="panel-header">
-          <div className="panel-mark" aria-hidden="true">
-            <Dinosaurio animation={snapshot.pet} />
+          <div className="panel-mark" aria-hidden="true" style={{ width: headerMark.width, height: headerMark.height }}>
+            <Dinosaurio animation={snapshot.pet} scale={headerMark.scale} />
           </div>
           <div className="panel-title">
             <h1>Dinosaurio</h1>
-            <p className="eyebrow">Temporary pixel art</p>
+            <p className="eyebrow">Golden cat</p>
           </div>
           <button type="button" className="quiet" onClick={() => void api?.closePanel()} title="Closes the panel. Dinosaurio stays.">
             Close

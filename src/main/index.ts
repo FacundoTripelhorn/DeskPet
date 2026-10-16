@@ -2,13 +2,14 @@ import { app, BrowserWindow, dialog, ipcMain, screen, session, type IpcMainEvent
 import path from "node:path";
 import { DeskPetController } from "../app/controller.mjs";
 import { dispatchIpc } from "../app/ipc.mjs";
+import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import type { Snapshot } from "../renderer/types";
 
 const DEV_URL = "http://127.0.0.1:5173/";
-const PET_WIDTH = 150;
-const PET_HEIGHT = 168;
-const PET_BUBBLE_WIDTH = 240;
-const PET_BUBBLE_HEIGHT = 264;
+const PET_WIDTH = FRAME_WIDTH + 16;
+const PET_HEIGHT = FRAME_HEIGHT + 16;
+const PET_BUBBLE_WIDTH = Math.max(PET_WIDTH, 280);
+const PET_BUBBLE_HEIGHT = FRAME_HEIGHT + 108;
 const PANEL_WIDTH = 380;
 const PANEL_HEIGHT = 560;
 
@@ -194,7 +195,9 @@ function createPetWindow(): BrowserWindow {
   win.setAlwaysOnTop(true, "floating");
   wireContents(win.webContents);
   win.once("ready-to-show", () => {
-    if (!win.isDestroyed()) win.showInactive();
+    if (win.isDestroyed()) return;
+    win.setIgnoreMouseEvents(true, { forward: true });
+    win.showInactive();
   });
   win.webContents.on("did-finish-load", () => {
     if (!win.isDestroyed()) win.webContents.send("deskpet:snapshot", controller.snapshot());
@@ -264,6 +267,18 @@ async function chooseDirectory(): Promise<string | null> {
     : await dialog.showOpenDialog(options);
   if (result.canceled || result.filePaths.length !== 1) return null;
   return result.filePaths[0] ?? null;
+}
+
+function installPassthrough(): void {
+  ipcMain.on("deskpet:set-passthrough", (event, passthrough: unknown) => {
+    try {
+      assertSender(event, [petWindow]);
+      if (typeof passthrough !== "boolean" || !petWindow || petWindow.isDestroyed()) return;
+      petWindow.setIgnoreMouseEvents(passthrough, { forward: true });
+    } catch {
+      // Untrusted senders are ignored. This does not touch the session.
+    }
+  });
 }
 
 function installHandlers(): void {
@@ -388,6 +403,7 @@ function installSessionPolicy(): void {
 async function start(): Promise<void> {
   if (process.platform === "win32") app.setAppUserModelId("com.deskpet.app");
   installSessionPolicy();
+  installPassthrough();
   installHandlers();
   petWindow = createPetWindow();
   panelWindow = createPanelWindow();
