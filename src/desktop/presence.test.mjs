@@ -204,14 +204,25 @@ test("summon on a covered pet reasserts topmost and raises him without moving", 
   assert.equal(result.moved, false);
   assert.equal(result.topmostBefore, false);
   assert.equal(result.topmostAfter, true);
-  assert.deepEqual(state.win.calls, ["setAlwaysOnTop:true:pop-up-menu", "show", "moveTop"]);
+  assert.deepEqual(state.win.calls, ["setAlwaysOnTop:true:pop-up-menu", "show", "setBounds", "moveTop"]);
   assert.deepEqual(presence.catPosition(), cat);
   assert.equal(state.saves.length, 0);
 });
 
-test("summon recovers a window moved completely off the desktop onto the cursor's monitor", async () => {
-  const { presence, state } = harness({ displays: [PRIMARY, LEFT], cursor: { x: -800, y: 400 } });
+test("summon puts a window that was moved off the desktop back at his spot", async () => {
+  const { presence, state } = harness();
+  const cat = presence.catPosition();
   state.win.bounds = { ...state.win.bounds, x: 30000, y: 30000 };
+  const result = await presence.summon({ source: "shortcut" });
+  assert.equal(result.windowOffscreen, true);
+  assert.equal(result.relocated, false);
+  assert.equal(result.moved, false);
+  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), cat);
+});
+
+test("summon relocates him to the cursor's monitor when his spot is on no display", async () => {
+  const { presence, screen, state } = harness({ displays: [PRIMARY, LEFT], cursor: { x: -800, y: 400 } });
+  screen.displays = [LEFT];
   const result = await presence.summon({ source: "shortcut" });
   assert.equal(result.relocated, true);
   assert.equal(result.moved, true);
@@ -222,14 +233,28 @@ test("summon recovers a window moved completely off the desktop onto the cursor'
   assert.deepEqual(state.saves.at(-1).cat, cat);
 });
 
-test("summon pulls a partly visible window back to the nearest edge", async () => {
-  const { presence, state } = harness();
-  state.win.bounds = { ...state.win.bounds, x: 1780 };
-  assert.ok(bodyRect(catFromBounds(state.win.bounds, presence.layout)).x < 1920, "part of the body is still on screen");
+test("summon pulls a partly visible spot back to the nearest edge", async () => {
+  const { presence, screen } = harness();
+  presence.moveTo({ x: 1100, y: 500 });
+  screen.displays = [display(1, 0, 0, 1200, 1080)];
+  assert.ok(bodyRect(presence.catPosition()).x < 1200, "part of the body is still on screen");
   const result = await presence.summon({ source: "tray" });
   assert.equal(result.relocated, true);
+  assert.equal(bodyRect(presence.catPosition()).x + CAT_BODY.width, 1200);
+  assert.equal(presence.catPosition().y, 500);
+});
+
+test("bounds rounded by the OS do not cause repeated resizes or drift", async () => {
+  const { presence, state } = harness();
   const cat = presence.catPosition();
-  assert.equal(bodyRect(cat).x + CAT_BODY.width, 1920);
+  state.win.bounds = { ...state.win.bounds, x: state.win.bounds.x + 2, width: state.win.bounds.width + 3 };
+  state.win.calls = [];
+  for (let index = 0; index < 5; index++) presence.setBubble(false);
+  assert.deepEqual(state.win.calls, []);
+  await presence.summon({ source: "tray" });
+  await presence.summon({ source: "tray" });
+  assert.deepEqual(presence.catPosition(), cat);
+  assert.deepEqual(state.moved, []);
 });
 
 test("repeated recovery requests share one run and are idempotent", async () => {
@@ -241,13 +266,15 @@ test("repeated recovery requests share one run and are idempotent", async () => 
   ]);
   assert.equal(first, second);
   assert.equal(state.created, 1, "one window is recreated, not two");
+  const bounds = { ...state.win.bounds };
   state.win.calls = [];
   const again = await presence.summon({ source: "shortcut" });
   const third = await presence.summon({ source: "shortcut" });
   assert.equal(again.moved, false);
   assert.equal(third.moved, false);
-  assert.equal(state.win.calls.filter((call) => call === "setBounds").length, 0);
+  assert.deepEqual(state.win.bounds, bounds);
   assert.equal(state.win.calls.filter((call) => call === "show").length, 2);
+  assert.equal(state.saves.length, 0, "nothing new to remember");
 });
 
 test("summon restores a minimized window; an inactive summon does not take focus", async () => {
@@ -256,7 +283,7 @@ test("summon restores a minimized window; an inactive summon does not take focus
   state.win.visible = false;
   state.win.calls = [];
   await presence.summon({ source: "tray", activate: false });
-  assert.deepEqual(state.win.calls, ["restore", "setAlwaysOnTop:true:pop-up-menu", "showInactive", "moveTop"]);
+  assert.deepEqual(state.win.calls, ["restore", "setAlwaysOnTop:true:pop-up-menu", "showInactive", "setBounds", "moveTop"]);
 });
 
 test("summon reports an unavailable window instead of throwing", async () => {

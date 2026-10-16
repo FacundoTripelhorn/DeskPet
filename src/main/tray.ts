@@ -34,10 +34,14 @@ export function createDeskPetTray(actions: TrayActions, shortcut: { accelerator:
   tray.setToolTip(shortcut.accelerator
     ? `DeskPet: ${shortcut.label} brings Dinosaurio to the front`
     : "DeskPet: Dinosaurio");
+  // GTK rejects accelerator hints on tray menus, so Linux keeps the tooltip only.
+  const hint = shortcut.accelerator && process.platform !== "linux"
+    ? { accelerator: shortcut.accelerator, registerAccelerator: false }
+    : {};
   tray.setContextMenu(Menu.buildFromTemplate([
     {
       label: "Bring Dinosaurio to Front",
-      ...(shortcut.accelerator ? { accelerator: shortcut.accelerator, registerAccelerator: false } : {}),
+      ...hint,
       click: () => actions.summon(),
     },
     { label: "Open Conversation", click: () => actions.openConversation() },

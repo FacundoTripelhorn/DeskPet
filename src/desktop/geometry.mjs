@@ -12,6 +12,7 @@ export const PET_TOP_PAD = 16;
 export const PET_WIDTH = FRAME_WIDTH + PET_SIDE_PAD * 2;
 export const PET_HEIGHT = FRAME_HEIGHT + PET_TOP_PAD;
 
+// Must match .speech-bubble width in styles.css.
 export const BUBBLE_WIDTH = 220;
 export const BUBBLE_GAP = 4;
 // Four clamped lines at 12px × 1.35 plus 16px padding (styles.css), rounded up.

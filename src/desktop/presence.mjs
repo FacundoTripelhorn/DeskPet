@@ -13,8 +13,6 @@ import {
 } from "./geometry.mjs";
 
 const DISPLAY_EVENTS = ["display-added", "display-removed", "display-metrics-changed"];
-// Windows can round a DIP position by a pixel across scale factors.
-const EXTERNAL_MOVE_PX = 2;
 
 function sameLayout(a, b) {
   if (!a || !b) return false;
@@ -81,6 +79,8 @@ export class PetPresence {
     this.displaced = false;
     this.bubble = false;
     this.layout = null;
+    this.appliedWindow = null;
+    this.appliedBounds = null;
     this.sentLayout = null;
     this.summoning = null;
     this.detach = null;
@@ -142,13 +142,22 @@ export class PetPresence {
     return petLayout(this.cat, { bubble: this.bubble, workArea: this.displayFor(this.cat)?.workArea ?? null });
   }
 
-  /** Applies the layout to the window. Never publishes a snapshot, so it cannot loop through broadcast. */
-  apply() {
+  /**
+   * Applies the layout to the window. Never publishes a snapshot, so it cannot
+   * loop through broadcast. Bounds read back from the window can differ by a
+   * few pixels after DIP rounding, so they are compared with what was last
+   * applied. `force` sets them again anyway, for recovery and display changes.
+   */
+  apply({ force = false } = {}) {
     const layout = this.computeLayout();
     this.layout = layout;
     const win = this.liveWindow();
     if (!win) return layout;
-    if (!sameRect(win.getBounds(), layout.bounds)) win.setBounds(layout.bounds);
+    if (force || this.appliedWindow !== win || !sameRect(this.appliedBounds, layout.bounds)) {
+      win.setBounds(layout.bounds);
+      this.appliedWindow = win;
+      this.appliedBounds = { ...layout.bounds };
+    }
     if (!sameLayout(this.sentLayout, layout)) {
       this.sentLayout = layout;
       this.sendLayout(rendererLayout(layout));
@@ -198,7 +207,7 @@ export class PetPresence {
       this.intent = { ...this.intent, displayId: placed.displayId };
       this.persist();
     }
-    this.apply();
+    this.apply({ force: true });
     if (moved) {
       this.log(`Moved Dinosaurio after ${reason}${placed.displaced ? " (his monitor is unavailable)" : ""}.`);
       this.onCatMoved({ ...this.cat });
@@ -240,12 +249,10 @@ export class PetPresence {
     if (win.isMinimized()) win.restore();
 
     const displays = this.displays();
-    let cat = this.cat;
-    const fromWindow = catFromBounds(win.getBounds(), this.layout);
-    const external = !cat
-      || Math.abs(fromWindow.x - cat.x) > EXTERNAL_MOVE_PX
-      || Math.abs(fromWindow.y - cat.y) > EXTERNAL_MOVE_PX;
-    if (external) cat = fromWindow;
+    // The tracked spot wins over the window's reported bounds. If something
+    // else moved the window, the forced apply below puts it back.
+    const windowOffscreen = displays.length > 0 && !isReachable(catFromBounds(win.getBounds(), this.layout), displays);
+    let cat = this.cat ?? catFromBounds(win.getBounds(), this.layout);
     let relocated = false;
     if (displays.length > 0 && !isReachable(cat, displays)) {
       relocated = true;
@@ -265,10 +272,10 @@ export class PetPresence {
     }
 
     const topmostBefore = win.isAlwaysOnTop();
-    this.apply();
     win.setAlwaysOnTop(true, this.topmostLevel);
     if (activate) win.show();
     else if (!win.isVisible()) win.showInactive();
+    this.apply({ force: true });
     win.moveTop();
     if (moved) this.onCatMoved({ ...cat });
 
@@ -277,12 +284,13 @@ export class PetPresence {
       source,
       moved,
       relocated,
+      windowOffscreen,
       topmostBefore,
       topmostAfter: win.isAlwaysOnTop(),
       visible: win.isVisible(),
     };
     this.log(
-      `Summoned Dinosaurio (${source}): moved=${moved} relocated=${relocated} `
+      `Summoned Dinosaurio (${source}): moved=${moved} relocated=${relocated} windowOffscreen=${windowOffscreen} `
       + `alwaysOnTop ${topmostBefore}->${result.topmostAfter} visible=${result.visible}.`,
     );
     return result;
