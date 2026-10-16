@@ -13,7 +13,16 @@ export interface ChatMessage {
   role: "user" | "assistant";
   createdAt: number;
   content: string;
-  status: "streaming" | "complete" | "cancelled" | "error";
+  /** `pending` means the message is waiting for its conversation's Cursor session to start. */
+  status: "pending" | "streaming" | "complete" | "cancelled" | "error";
+}
+
+export type SetupStage = "connecting" | "starting";
+
+export interface ConversationContext {
+  kind: "general" | "project";
+  /** "General chat", or the project folder name. Never a full path. */
+  label: string;
 }
 
 export interface SpeechPreview {
@@ -31,6 +40,8 @@ export interface Snapshot {
     reason: string | null;
   };
   projectDirectory: string | null;
+  context: ConversationContext;
+  setup: SetupStage | null;
   sessions: SessionRecord[];
   activeSessionId: string | null;
   phase: PanelPhase;
@@ -44,6 +55,8 @@ export interface Snapshot {
   queued: number;
   queueNote: string | null;
   error: string | null;
+  /** `status` errors are about Cursor CLI or login; Check Cursor can clear them. */
+  errorKind: "status" | "run" | null;
   panelOpen: boolean;
   /** Screen position of the cat's frame. The window is laid out around it. */
   petPosition: { x: number; y: number } | null;
@@ -58,6 +71,8 @@ export interface IpcResult {
   ok: boolean;
   snapshot?: Snapshot;
   error?: string;
+  /** The message never reached Cursor, so the draft can go back in the composer. */
+  unsent?: boolean;
 }
 
 export interface PetBridge {
@@ -74,7 +89,8 @@ export interface PanelBridge {
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
   refreshStatus(): Promise<IpcResult>;
   pickDirectory(): Promise<IpcResult>;
-  createSession(): Promise<IpcResult>;
+  useGeneralChat(): Promise<IpcResult>;
+  newConversation(): Promise<IpcResult>;
   sendPrompt(payload: { text: string }): Promise<IpcResult>;
   cancel(): Promise<IpcResult>;
   closePanel(): Promise<IpcResult>;
