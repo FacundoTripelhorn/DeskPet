@@ -44,7 +44,7 @@ const PANELS = [
 
 const EXPECTED = {
   idle: 9,
-  walk: 4,
+  walk: 3,
   run: 4,
   jump: 3,
   stretch: 2,
@@ -58,7 +58,7 @@ const EXPECTED = {
   think: 1,
   done: 1,
   error: 1,
-  emote: 6,
+  emote: 4,
 };
 
 function loadReference() {
@@ -824,6 +824,100 @@ function sourceCrop(raw, sprite) {
   return { rgba, w: sw, h: sh };
 }
 
+function eyeSpan(sprite) {
+  let min = Infinity;
+  let max = -1;
+  for (let y = 0; y < sprite.sh; y++) {
+    for (let x = 0; x < sprite.sw; x++) {
+      const o = (y * sprite.sw + x) * 4;
+      if (sprite.rgba[o + 3] === 0) continue;
+      const r = sprite.rgba[o];
+      const g = sprite.rgba[o + 1];
+      const b = sprite.rgba[o + 2];
+      if (!(g > r + 8 && g > 70 && g < 210 && g >= b)) continue;
+      if (x < min) min = x;
+      if (x > max) max = x;
+    }
+  }
+  return max < 0 ? 0 : max - min;
+}
+
+function partialReason(sprite) {
+  if (sprite.panel === "walk" && sprite.sw < 40) return "rear view is legs and a tail";
+  if (sprite.panel === "emote" && eyeSpan(sprite) < 8) return "side or back head";
+  return "";
+}
+
+function isLaptopPixel(red, green, blue) {
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  if (red >= green - 4 && red >= blue && red - blue > 12 && red > 90) return false;
+  if (blue > red + 14 && blue > green - 6 && blue > 80) return false;
+  if (green > red + 6 && green >= blue && green > 30) return false;
+  return max - min < 48 && max < 200 && max > 20;
+}
+
+function giveWork2ALaptop(placed, width, height) {
+  const work1 = placed.get("work-1.png");
+  const work2 = placed.get("work-2.png");
+  if (!work1 || !work2) return;
+  const parts = components(work1, width, height, (x, y) => {
+    const o = (y * width + x) * 4;
+    return work1[o + 3] !== 0 && isLaptopPixel(work1[o], work1[o + 1], work1[o + 2]);
+  });
+  parts.sort((a, b) => b.n - a.n);
+  const laptop = parts[0];
+  if (!laptop || laptop.n < 200) return;
+  const columnCount = new Array(width).fill(0);
+  for (const index of laptop.cells) columnCount[index % width]++;
+  let screenLeft = laptop.maxX;
+  for (let x = laptop.minX; x <= laptop.maxX; x++) {
+    if (columnCount[x] >= 14) {
+      screenLeft = x;
+      break;
+    }
+  }
+  laptop.cells = laptop.cells.filter((index) => index % width >= screenLeft);
+  let minX = width;
+  let maxX = 0;
+  let minY = height;
+  let maxY = 0;
+  for (const index of laptop.cells) {
+    const x = index % width;
+    const y = (index - x) / width;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  laptop.minX = minX;
+  laptop.maxX = maxX;
+  laptop.minY = minY;
+  laptop.maxY = maxY;
+  const cat = bounds(work2, width, height);
+  const margin = 4;
+  let dx = cat.minX + 24 - laptop.maxX;
+  const dy = cat.maxY - laptop.maxY;
+  if (laptop.minX + dx < margin) dx += margin - (laptop.minX + dx);
+  if (laptop.maxX + dx > width - 1 - margin) dx -= laptop.maxX + dx - (width - 1 - margin);
+  const out = Buffer.from(work2);
+  for (const index of laptop.cells) {
+    const x = index % width;
+    const y = (index - x) / width;
+    const tx = x + dx;
+    const ty = y + dy;
+    if (tx < margin || ty < margin || tx > width - 1 - margin || ty > height - 1 - margin) continue;
+    const si = index * 4;
+    const di = (ty * width + tx) * 4;
+    out[di] = work1[si];
+    out[di + 1] = work1[si + 1];
+    out[di + 2] = work1[si + 2];
+    out[di + 3] = 255;
+  }
+  placed.set("work-2.png", out);
+  console.log(`work-2 laptop copied from work-1 dx ${dx} dy ${dy}`);
+}
+
 function main() {
   const raw = loadReference();
   const { w, h } = nativeSize();
@@ -862,9 +956,21 @@ function main() {
       scale: panel.scale,
     });
   }
-  const countErrors = [];
+  const dropped = [];
   for (const [name, list] of grouped) {
     readingOrder(list);
+    const kept = [];
+    for (const sprite of list) {
+      const reason = partialReason(sprite);
+      if (reason) dropped.push(`${name} ${sprite.w}x${sprite.h}@${sprite.minX},${sprite.minY} (${reason})`);
+      else kept.push(sprite);
+    }
+    list.length = 0;
+    list.push(...kept);
+  }
+  if (dropped.length) console.log(`DROPPED ${dropped.join("; ")}`);
+  const countErrors = [];
+  for (const [name, list] of grouped) {
     if (list.length !== EXPECTED[name]) {
       console.log(name, list.map((item) => `${item.w}x${item.h}@${item.minX},${item.minY}`).join(" "));
       countErrors.push(`${name} has ${list.length} poses, expected ${EXPECTED[name]}`);
@@ -905,6 +1011,7 @@ function main() {
 
   const draft = placeAll(sprites);
   const fitted = fitFrame(draft.placed, draft.width, draft.height);
+  giveWork2ALaptop(fitted.placed, fitted.width, fitted.height);
   console.log(`FRAME ${fitted.width}x${fitted.height}`);
   if (missed.length) console.log(`MISALIGNED ${missed.join(", ")}`);
   else console.log("MISALIGNED none");

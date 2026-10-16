@@ -19,8 +19,8 @@ Frames live in `src/pet/sprites/dinosaurio/`. Sequences, durations, and loop fla
 
 Agent state stays `idle`, `working`, `waiting`, `completed`, or `error`. That mapping is still `src/app/pet-state.mjs`. Visual behavior is separate:
 
-- Idle plays the sheet's idle turn. Between idle loops the pet may walk, stretch, groom, look around, or sleep.
-- Working shows the cat with the laptop. It plays only while the agent state is working.
+- Idle plays the sheet's idle turn. Between idle loops the pet may walk, stretch, groom, look around, or sleep. Walk uses the three side-view frames. The rear view, which reads as legs and a tail, is not in the loop.
+- Working shows the cat with the laptop on both frames. The second pose uses the sheet's other cat with the laptop copied from the first pose. It plays only while the agent state is working.
 - Waiting sits attentive. It plays only while the agent state is waiting.
 - Completed plays the success pose once, then returns to idle visuals. The agent state stays completed until the next session event.
 - Error holds the sheet's error pose. It plays only while the agent state is error.

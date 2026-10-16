@@ -41,7 +41,7 @@ export const CLIPS = {
   },
   walk: {
     loop: false,
-    frames: [...sequence("walk", 4, 140), ...sequence("walk", 4, 140)],
+    frames: [...sequence("walk", 3, 140), ...sequence("walk", 3, 140)],
   },
   stretch: {
     loop: false,
@@ -84,7 +84,7 @@ export const CLIPS = {
   },
   emote: {
     loop: false,
-    frames: sequence("emote", 6, 180),
+    frames: sequence("emote", 4, 180),
   },
 };
 
