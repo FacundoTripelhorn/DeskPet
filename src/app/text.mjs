@@ -1,7 +1,9 @@
 import { redact } from "../providers/cursor/connection.mjs";
 
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-const EMAIL_TAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*$/;
+// The lookbehind starts a match only at the beginning of a run, so a long run
+// without "@" is scanned once instead of once per character.
+const EMAIL = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const EMAIL_TAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*$/;
 const COMPLETE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
 export function redactTranscript(value) {
