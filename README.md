@@ -2,7 +2,7 @@
 
 DeskPet is a **local-first desktop AI companion** for controlling real coding-agent sessions through a small, original pixel-art pet rather than a traditional dashboard.
 
-The pet lives in a draggable transparent desktop window. A compact floating panel lets you point Dinosaurio at one local project, send a prompt to Cursor, and watch the real session.
+The pet lives in a draggable transparent desktop window. Click him, type, and send: a compact floating panel talks to Cursor right away in General chat, or in a project folder you pick, and shows the real session.
 
 **First provider integration:** Cursor Agent CLI via **ACP** (`agent acp`). Cursor is also the development environment, but these are separate roles.
 
@@ -29,7 +29,7 @@ The pet lives in a draggable transparent desktop window. A compact floating pane
 DeskPet targets a Windows desktop. This repository's cloud checks run on Linux and do not prove the transparent window, drag behavior, or a logged-in Cursor CLI.
 
 1. Install [Node.js 22.12 or newer](https://nodejs.org/). The locked Vite 7.3.7 and `@vitejs/plugin-react` 5.2.0 releases require `^20.19.0 || >=22.12.0`. DeskPet stays on the Node.js 22 line, so 22.12.0 is the minimum.
-2. Install the [Cursor CLI](https://cursor.com/docs/cli/installation) and log in with `agent login`. `agent status` should show a signed-in account. DeskPet does not read or store that credential. If you log in after DeskPet is already open, click **Check Cursor** before a session is running. That rechecks login without restarting the app or changing the project folder.
+2. Install the [Cursor CLI](https://cursor.com/docs/cli/installation) and log in with `agent login`. `agent status` should show a signed-in account. DeskPet does not read or store that credential. If your first message says Cursor is not logged in, run `agent login`, then press **Send** again or click **Check Cursor**. Your message stays in the composer. That rechecks login without restarting the app or changing the conversation's folder.
 3. In PowerShell, from this repository:
 
 ```powershell
@@ -38,7 +38,13 @@ npm test
 npm run dev
 ```
 
-`npm run dev` starts the Vite renderer and Electron. Dinosaurio appears as a small frameless window. Drag him by the cat. Click him to open the panel. Choose a project folder, create one Cursor session, and send a prompt. Cancel stops the running turn. Close hides the panel and leaves the session in memory. **Quit DeskPet** stops the Cursor process and exits.
+`npm run dev` starts the Vite renderer and Electron. Dinosaurio appears as a small frameless window. Drag him by the cat. Click him to open the panel, type a message, and send it. The first message starts one Cursor session; later messages stay in it. Cancel stops the running turn. Close hides the panel and leaves the session in memory. **Quit DeskPet** stops the Cursor process and exits.
+
+## General chat and project conversations
+
+A new conversation is **General chat**. Its Cursor working directory is `general-chat` under Electron's `userData` folder (`%APPDATA%\deskpet\general-chat` on Windows). DeskPet creates it on the first message. That folder is only the `cwd` that ACP requires. It is not a sandbox or a confinement boundary: Cursor tools can still read outside it, and the same permission policy applies (tool permissions are rejected, nothing is approved automatically).
+
+Before the first message, **Use a project folder** picks a folder for a project conversation. The panel shows `Project: <folder name>` next to the composer, and **General chat** switches back. Once a conversation has a Cursor session, its context is fixed. To talk in a different context, click **New conversation** and confirm. That is refused while a reply is running, queued, or the session is still starting. It clears the current conversation from DeskPet (it is not saved) and stops its idle `agent acp` process. The next message starts a new session in the chosen context.
 
 To run a production build of the same local app:
 
@@ -70,19 +76,23 @@ To diagnose always-on-top on Windows, start with `$env:DESKPET_DEBUG_ZORDER="1"`
 
 - Dinosaurio is original pixel art of a golden/orange cat with green eyes and a blue collar. Idle can breathe, blink, or groom. The working pose, with its small computer, plays only while a real session event says the agent is working.
 - Idle, working, waiting for permission, completed, and error follow normalized session events. Nothing animates as if the agent were working unless a real event says so.
-- The panel is a conversation with Dinosaurio. Your message appears as soon as you send it, with its line breaks and the full text that was sent to Cursor. Cursor’s reply streams into Dinosaurio’s bubble and stays there. Closing the panel keeps that conversation.
-- If the panel is closed when a reply finishes, Dinosaurio shows a short wrapped preview of that real reply, with an ellipsis when the reply is longer. The full reply stays in the conversation. Click him or the preview to open it. Desktop previews can be turned off under Session details. Check Cursor, Choose folder, and Create session are in that same section so the conversation can use the panel.
-- Project path, session id, and Cursor details stay collapsed. Tool output stays in Activity details, separate from the chat.
+- The panel opens to a usable composer and a short "What can I help you with?" greeting. Opening it does not start Cursor.
+- The panel is a conversation with Dinosaurio. Your message appears as soon as you send it, with its line breaks and the full text that was sent to Cursor. On the first message a small status line says **Connecting to Cursor…**, then **Starting conversation…**, then **Thinking…** once the real turn starts. Dinosaurio only shows his working pose after Cursor starts the turn. Cursor’s reply streams into Dinosaurio’s bubble and stays there. Closing the panel keeps that conversation.
+- If the CLI is missing, you are not logged in, or the session cannot start, the error is shown inline with **Check Cursor**, the typed message goes back into the composer, and no session is left half-open. Send again to retry.
+- If the panel is closed when a reply finishes, Dinosaurio shows a short wrapped preview of that real reply, with an ellipsis when the reply is longer. The full reply stays in the conversation. Click him or the preview to open it. Desktop previews can be turned off under Session details, which also has Check Cursor.
+- Session details, under the composer, stays collapsed. It shows Cursor and login status and the conversation's folder. Session ids are not shown. Tool output stays in Activity details, separate from the chat.
 - A second prompt during a turn is queued. Mid-turn steering was not verified.
 - Permission requests are rejected, with an explanation. Some agent reads can still run without a prompt, including outside the selected folder.
 
 ## Limitations
 
-- One in-memory Cursor session. Closing the panel does not end it. Quitting does. The session and conversation are not restored after restart; only Dinosaurio's position and hidden state are.
-- Check Cursor can see an external `agent login` only while no Cursor session is open. A second `authenticate` on the same `agent acp` process was not verified, so DeskPet does not stop a running turn to re-read login. After that session is gone, Check Cursor starts a new handshake in the same project folder.
+- One in-memory Cursor session. Closing the panel does not end it. Quitting does. The session and conversation are not restored after restart; only Dinosaurio's position and hidden state are. There is no conversation history or session list yet.
+- **New conversation** clears the current conversation from DeskPet instead of saving it, and it waits until no reply is running. If Cursor disconnects, that conversation stays readable but cannot continue; DeskPet does not silently start a replacement session. Use New conversation.
+- Check Cursor can see an external `agent login` only while no Cursor session is open. A second `authenticate` on the same `agent acp` process was not verified, so DeskPet does not stop a running turn to re-read login. Before a session exists, Check Cursor or a retried first message starts a new handshake in the conversation's folder.
+- `session/set_mode` (for example an ask-only mode for General chat) is not used; it was not tested.
 - A Cursor turn is not cut off after 3 minutes while session events are still arriving. Cancel is how you stop it. If nothing new arrives, the panel says the turn stalled and the session stays open.
 - Shell commands, writes, and other tool permissions are rejected. Interactive approval is not implemented. `allow-always` is never selected.
-- The selected folder is the session working directory. It is not a confinement boundary.
+- The selected folder, or the general-chat folder, is the session working directory. It is not a confinement boundary.
 - Codex, Claude, and Grok are not connected. There is no database, cloud service, or auto-update.
 - The Linux/macOS `agent` launch path from the spike was not re-tested here.
 - Always-on-top is not guaranteed. Other always-on-top windows, the Start menu, fullscreen games, UAC, and the lock screen can still cover Dinosaurio. Use the tray icon or the shortcut to bring him back. The Windows always-on-top change in this version has not been confirmed on a real Windows desktop yet.

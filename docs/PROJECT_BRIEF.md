@@ -139,7 +139,7 @@ In this slice the user can:
 - click him to open or focus a compact panel, and close that panel without hiding the pet or dropping the in-memory session;
 - quit from an obvious control;
 - see Cursor CLI availability and auth status;
-- choose one local project folder and open one Cursor session;
+- type and send right away: the first message opens one Cursor session in General chat (an app-owned folder under `userData`), or in a project folder chosen beforehand;
 - send a prompt, watch streamed text and tool activity, and cancel the running turn;
 - see working, completed, cancelled, disconnected, and error states driven by normalized events.
 
