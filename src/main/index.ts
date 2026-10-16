@@ -2,13 +2,14 @@ import { app, BrowserWindow, dialog, ipcMain, screen, session, type IpcMainEvent
 import path from "node:path";
 import { DeskPetController } from "../app/controller.mjs";
 import { dispatchIpc } from "../app/ipc.mjs";
+import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import type { Snapshot } from "../renderer/types";
 
 const DEV_URL = "http://127.0.0.1:5173/";
-const PET_WIDTH = 268;
-const PET_HEIGHT = 268;
-const PET_BUBBLE_WIDTH = 280;
-const PET_BUBBLE_HEIGHT = 360;
+const PET_WIDTH = FRAME_WIDTH + 16;
+const PET_HEIGHT = FRAME_HEIGHT + 16;
+const PET_BUBBLE_WIDTH = Math.max(PET_WIDTH, 280);
+const PET_BUBBLE_HEIGHT = FRAME_HEIGHT + 108;
 const PANEL_WIDTH = 380;
 const PANEL_HEIGHT = 560;
 

@@ -6,7 +6,8 @@
  * To add an animation, see docs/DINOSAURIO.md.
  */
 
-export const FRAME_SIZE = 252;
+export const FRAME_WIDTH = 296;
+export const FRAME_HEIGHT = 199;
 export const DESKTOP_SCALE = 1;
 
 const frame = (file, ms) => ({ file, ms });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { CLIPS, DESKTOP_SCALE, FRAME_SIZE } from "../pet/catalog.mjs";
+import { CLIPS, DESKTOP_SCALE, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { createPetPlayer } from "../pet/player.mjs";
 import type { PetAnimation } from "./types";
 import { SPRITE_URLS } from "./sprite-urls";
@@ -53,7 +53,7 @@ export function Dinosaurio({
       const image = images.get(file);
       if (!image || !alive) return;
       context.imageSmoothingEnabled = false;
-      context.clearRect(0, 0, FRAME_SIZE, FRAME_SIZE);
+      context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
       context.drawImage(image, 0, 0);
     };
     player.subscribe((frame: { file: string }) => draw(frame.file));
@@ -72,14 +72,15 @@ export function Dinosaurio({
     if (canvasRef) canvasRef.current = node;
   }
 
-  const pixels = FRAME_SIZE * scale;
+  const pixelsWide = FRAME_WIDTH * scale;
+  const pixelsHigh = FRAME_HEIGHT * scale;
   return (
     <canvas
       ref={setRefs}
       className="dino"
-      width={FRAME_SIZE}
-      height={FRAME_SIZE}
-      style={{ width: pixels, height: pixels }}
+      width={FRAME_WIDTH}
+      height={FRAME_HEIGHT}
+      style={{ width: pixelsWide, height: pixelsHigh }}
       data-pet=""
       role="img"
       aria-label="Dinosaurio, a golden cat"

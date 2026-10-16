@@ -3,7 +3,8 @@
  *
  * The sheet is a pose and palette reference, not a sprite sheet. Each pose is
  * cut out, quantized to colors sampled from the sitting cat, cleaned of the
- * paper background and JPEG fringe, and placed on one shared ground line.
+ * paper background and JPEG fringe, scaled to one cat size, and placed on one
+ * shared ground line.
  * Run `node scripts/render-dinosaurio.mjs` after changing a source box.
  */
 import { execFileSync } from "node:child_process";
@@ -469,9 +470,8 @@ function traceAll(raw) {
   };
 }
 
-function derivePlaced(placed) {
-  const size = Math.round(Math.sqrt(placed.get("idle-sit").length));
-  const asImage = (idx) => ({ idx, w: size, h: size });
+function derivePlaced(placed, width, height) {
+  const asImage = (idx) => ({ idx, w: width, h: height });
   const put = (name, img) => placed.set(name, img.idx);
   put("idle-breath", breath(asImage(placed.get("idle-sit").slice())));
   put("idle-blink", closeEyes(asImage(placed.get("idle-sit").slice())));
@@ -485,7 +485,7 @@ function derivePlaced(placed) {
   put("done-settle", moveTail(asImage(placed.get("done-high").slice()), 2, 2));
   put("err-squint", closeEyes(asImage(placed.get("err-flat").slice())));
   put("err-flick", moveTail(asImage(placed.get("err-flat").slice()), 4, -2));
-  put("err-aside", shiftRegion(asImage(placed.get("err-flat").slice()), (x, _y, name) => (name === "pupil" || name === "eyehi") && x > size * 0.45, 2, 0));
+  put("err-aside", shiftRegion(asImage(placed.get("err-flat").slice()), (x, _y, name) => (name === "pupil" || name === "eyehi") && x > width * 0.45, 2, 0));
   put("walk-4", asImage(placed.get("walk-2").slice()));
   put("stretch-3", asImage(placed.get("stretch-1").slice()));
   put("sleep-2", breath(asImage(placed.get("sleep-1").slice())));
@@ -522,25 +522,25 @@ function toRgba(idx, w, h) {
   return rgba;
 }
 
-function placeAll(frames, size) {
-  const ground = size - 4;
+function placeAll(frames, width, height, groundInset = 4) {
+  const ground = height - groundInset;
   const placed = new Map();
   for (const [name, img] of Object.entries(frames)) {
     const anchor = anchorOf(img);
     const box = anchor.box;
-    let dx = Math.round(size / 2 - anchor.x);
+    let dx = Math.round(width / 2 - anchor.x);
     const dy = ground - box.maxY;
-    if (box.minX + dx < 1) dx += 1 - (box.minX + dx);
-    if (box.maxX + dx > size - 2) dx -= box.maxX + dx - (size - 2);
-    const idx = new Uint8Array(size * size);
+    if (box.minX + dx < 2) dx += 2 - (box.minX + dx);
+    if (box.maxX + dx > width - 3) dx -= box.maxX + dx - (width - 3);
+    const idx = new Uint8Array(width * height);
     for (let y = 0; y < img.h; y++) {
       for (let x = 0; x < img.w; x++) {
         const v = img.idx[y * img.w + x];
         if (!v) continue;
         const nx = x + dx;
         const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-        idx[ny * size + nx] = v;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        idx[ny * width + nx] = v;
       }
     }
     placed.set(name, idx);
@@ -548,15 +548,15 @@ function placeAll(frames, size) {
   return placed;
 }
 
-function unionBounds(placed, size) {
-  let minX = size;
-  let minY = size;
+function unionBounds(placed, width, height) {
+  let minX = width;
+  let minY = height;
   let maxX = 0;
   let maxY = 0;
   for (const idx of placed.values()) {
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        if (!idx[y * size + x]) continue;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (!idx[y * width + x]) continue;
         if (x < minX) minX = x;
         if (y < minY) minY = y;
         if (x > maxX) maxX = x;
@@ -674,50 +674,161 @@ const groups = [
   ["SLEEP", ["sleep-1", "sleep-2"]],
 ];
 
+function scaleIndex(img, factor) {
+  const dw = Math.max(1, Math.round(img.w * factor));
+  const dh = Math.max(1, Math.round(img.h * factor));
+  if (dw === img.w && dh === img.h) return img;
+  const idx = new Uint8Array(dw * dh);
+  for (let y = 0; y < dh; y++) {
+    const sy = Math.min(img.h - 1, Math.floor((y * img.h) / dh));
+    for (let x = 0; x < dw; x++) {
+      const sx = Math.min(img.w - 1, Math.floor((x * img.w) / dw));
+      idx[y * dw + x] = img.idx[sy * img.w + sx];
+    }
+  }
+  return { idx, w: dw, h: dh };
+}
+
+/**
+ * The sheet draws the small panels (idle, groom, walk, stretch, sleep) at one
+ * size and the large panels (waiting, completed, error) at another. Scale the
+ * small drawings up to the waiting cat. Groom stays a crouched sit, so its
+ * box is shorter, but the cat matches. Work is a lie; match its body
+ * thickness to the error lie. Done is already the large standing scale.
+ */
+function normalizeScales(frames) {
+  const idleH = boundsOf(frames["idle-sit"]).h;
+  const waitH = boundsOf(frames["wait-up"]).h;
+  const small = waitH / idleH;
+  const errorH = boundsOf(frames["err-flat"]).h;
+  const workH = Math.max(boundsOf(frames["work-look"]).h, boundsOf(frames["work-type"]).h);
+  const work = errorH / workH;
+  const factorFor = (name) => {
+    if (name === "wait-up" || name === "done-high" || name === "err-flat") return 1;
+    if (name.startsWith("work")) return work;
+    return small;
+  };
+  const scaled = {};
+  for (const [name, img] of Object.entries(frames)) {
+    const factor = factorFor(name);
+    scaled[name] = scaleIndex(img, factor);
+    const box = boundsOf(scaled[name]);
+    console.log(`${name} x${factor.toFixed(3)} -> ${box.w}x${box.h}`);
+    if (box.w < 8) throw new Error(`empty trace ${name}`);
+  }
+  return scaled;
+}
+
+const DARK = new Set(["outline", "laptop", "pupil", "screen", "key"]);
+
+function stripLooseDark(idx, w, h) {
+  const seen = new Uint8Array(idx.length);
+  for (let start = 0; start < idx.length; start++) {
+    if (!idx[start] || seen[start]) continue;
+    const stack = [start];
+    const cells = [];
+    seen[start] = 1;
+    let dark = true;
+    while (stack.length) {
+      const i = stack.pop();
+      cells.push(i);
+      if (!DARK.has(NAMES[idx[i]])) dark = false;
+      const x = i % w;
+      const y = (i - x) / w;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const ni = ny * w + nx;
+        if (!idx[ni] || seen[ni]) continue;
+        seen[ni] = 1;
+        stack.push(ni);
+      }
+    }
+    if (dark && cells.length < 12) {
+      for (const i of cells) idx[i] = 0;
+    }
+  }
+}
+
+function fitFrame(placed, width, height) {
+  const union = unionBounds(placed, width, height);
+  const margin = 4;
+  const left = Math.max(0, union.minX - margin);
+  const top = Math.max(0, union.minY - margin);
+  const right = Math.min(width - 1, union.maxX + margin);
+  const bottom = Math.min(height - 1, union.maxY + margin);
+  const dw = right - left + 1;
+  const dh = bottom - top + 1;
+  const fitted = new Map();
+  for (const [name, idx] of placed) {
+    const next = new Uint8Array(dw * dh);
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        const value = idx[y * width + x];
+        if (value) next[(y - top) * dw + (x - left)] = value;
+      }
+    }
+    fitted.set(name, next);
+  }
+  return { placed: fitted, width: dw, height: dh, union };
+}
+
 function main() {
   const raw = loadReference();
-  const traced = traceAll(raw);
+  const traced = normalizeScales(traceAll(raw));
   let maxW = 0;
   let maxH = 0;
   for (const img of Object.values(traced)) {
     const box = boundsOf(img);
     maxW = Math.max(maxW, box.w);
     maxH = Math.max(maxH, box.h);
-    if (box.w < 8) throw new Error("empty trace");
   }
-  const size = Math.max(maxW, maxH) + 8;
-  const placed = placeAll(traced, size);
-  derivePlaced(placed);
-  const union = unionBounds(placed, size);
-  console.log(`frame ${size} content ${maxW}x${maxH} union ${union.minX},${union.minY}-${union.maxX},${union.maxY}`);
+  const canvasW = maxW + 64;
+  const canvasH = maxH + 64;
+  const placed = placeAll(traced, canvasW, canvasH, 20);
+  stripLooseDark(placed.get("work-look"), canvasW, canvasH);
+  stripLooseDark(placed.get("work-type"), canvasW, canvasH);
+  derivePlaced(placed, canvasW, canvasH);
+  const fitted = fitFrame(placed, canvasW, canvasH);
+  const width = fitted.width;
+  const height = fitted.height;
+  const union = unionBounds(fitted.placed, width, height);
+  console.log(`frame ${width}x${height} content ${maxW}x${maxH} union ${union.minX},${union.minY}-${union.maxX},${union.maxY}`);
+  for (const name of ["idle-sit", "wait-up", "groom-1", "groom-2", "groom-3", "walk-1", "sleep-1", "work-look", "done-high", "err-flat", "stretch-2"]) {
+    const box = boundsOf({ idx: fitted.placed.get(name), w: width, h: height });
+    console.log(`  placed ${name} ${box.w}x${box.h} feet ${box.maxY} top ${box.minY}`);
+  }
 
+  const frames = fitted.placed;
   mkdirSync(spriteDir, { recursive: true });
   mkdirSync(previewDir, { recursive: true });
   mkdirSync(storeMedia, { recursive: true });
-  for (const [name, idx] of placed) {
-    const png = encodePng(size, size, toRgba(idx, size, size));
+  for (const [name, idx] of frames) {
+    const png = encodePng(width, height, toRgba(idx, width, height));
     writeFileSync(path.join(spriteDir, `${name}.png`), png);
   }
 
   const scaleFactor = 2;
-  const cell = size * scaleFactor;
+  const cellW = width * scaleFactor;
+  const cellH = height * scaleFactor;
   const labelW = 78;
   const gap = 8;
-  const rowH = cell + 22;
-  const sheetW = labelW + groups[0][1].length * (cell + gap) + gap;
+  const rowH = cellH + 22;
+  const sheetW = labelW + groups[0][1].length * (cellW + gap) + gap;
   const sheetH = groups.length * rowH + gap;
   const sheet = checker(sheetW, sheetH, 8);
   groups.forEach(([label, names], row) => {
     const y = gap + row * rowH;
     drawLabel(sheet, sheetW, label, 8, y + 4);
     names.forEach((name, col) => {
-      const x = labelW + col * (cell + gap);
-      blit(sheet, sheetW, scaleNearest(toRgba(placed.get(name), size, size), size, size, scaleFactor), cell, cell, x, y + 16);
+      const x = labelW + col * (cellW + gap);
+      blit(sheet, sheetW, scaleNearest(toRgba(frames.get(name), width, height), width, height, scaleFactor), cellW, cellH, x, y + 16);
     });
   });
 
-  const idleLarge = onBackdrop(scaleNearest(toRgba(placed.get("idle-sit"), size, size), size, size, 2), size * 2, size * 2, 244, 239, 230);
-  const desktop = onBackdrop(scaleNearest(toRgba(placed.get("idle-sit"), size, size), size, size, 1), size, size, 244, 239, 230);
+  const idleLarge = onBackdrop(scaleNearest(toRgba(frames.get("idle-sit"), width, height), width, height, 2), width * 2, height * 2, 244, 239, 230);
+  const desktop = onBackdrop(scaleNearest(toRgba(frames.get("idle-sit"), width, height), width, height, 1), width, height, 244, 239, 230);
 
   const refRaw = raw;
   const dw = 920;
@@ -736,22 +847,20 @@ function main() {
     }
   }
   const stripNames = ["idle-sit", "walk-1", "stretch-2", "groom-2", "sleep-1", "work-look", "wait-up", "done-high", "err-flat"];
-  const factor = 1;
-  const stripCell = size * factor;
-  const versusW = Math.max(dw, stripNames.length * (stripCell + 12) + 24);
-  const versusH = dh + stripCell + 64;
+  const versusW = Math.max(dw, stripNames.length * (width + 12) + 24);
+  const versusH = dh + height + 64;
   const versus = Buffer.alloc(versusW * versusH * 4, 244);
   for (let i = 3; i < versus.length; i += 4) versus[i] = 255;
   blit(versus, versusW, small, dw, dh, Math.floor((versusW - dw) / 2), 8);
   drawLabel(versus, versusW, "SPRITES", 16, dh + 16);
   stripNames.forEach((name, index) => {
-    blit(versus, versusW, scaleNearest(toRgba(placed.get(name), size, size), size, size, factor), stripCell, stripCell, 16 + index * (stripCell + 12), dh + 32);
+    blit(versus, versusW, toRgba(frames.get(name), width, height), width, height, 16 + index * (width + 12), dh + 32);
   });
 
   const previews = {
-    "dinosaurio-idle.png": encodePng(size * 2, size * 2, idleLarge),
+    "dinosaurio-idle.png": encodePng(width * 2, height * 2, idleLarge),
     "dinosaurio-contact-sheet.png": encodePng(sheetW, sheetH, sheet),
-    "dinosaurio-desktop-size.png": encodePng(size, size, desktop),
+    "dinosaurio-desktop-size.png": encodePng(width, height, desktop),
     "dinosaurio-vs-reference.png": encodePng(versusW, versusH, versus),
   };
   for (const [name, png] of Object.entries(previews)) {
@@ -759,7 +868,7 @@ function main() {
     writeFileSync(path.join(storeMedia, name), png);
     console.log(`preview ${name} ${png.length}`);
   }
-  console.log(`FRAME_SIZE ${size}`);
+  console.log(`FRAME ${width}x${height}`);
 }
 
 function onBackdrop(rgba, width, height, red, green, blue) {
