@@ -135,6 +135,7 @@ Electron + TypeScript + React, reusing `CursorAdapter` in the main process. The 
 In this slice the user can:
 
 - see one transparent, frameless, always-on-top Dinosaurio and drag him;
+- bring him back from the tray icon or a global shortcut when another window covers him or he is off screen, with his position remembered across restarts;
 - click him to open or focus a compact panel, and close that panel without hiding the pet or dropping the in-memory session;
 - quit from an obvious control;
 - see Cursor CLI availability and auth status;

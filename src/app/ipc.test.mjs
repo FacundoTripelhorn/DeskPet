@@ -66,6 +66,23 @@ test("IPC movement and panel flags reject malformed input", async () => {
   assert.equal(shown.desktopPreviews, true);
 });
 
+test("IPC movement goes through the main-process placement hook", async () => {
+  const app = controller();
+  const requested = [];
+  const placePet = (position) => {
+    requested.push(position);
+    return { x: Math.min(position.x, 1000), y: position.y };
+  };
+  const moved = await dispatchIpc(app, "move-pet", { x: 5000.4, y: 20 }, { placePet });
+  assert.deepEqual(requested, [{ x: 5000, y: 20 }]);
+  assert.deepEqual(moved.petPosition, { x: 1000, y: 20 });
+  await assert.rejects(
+    () => dispatchIpc(app, "move-pet", { x: 1, y: 2 }, { placePet: () => ({ x: Number.NaN, y: 0 }) }),
+    /finite/,
+  );
+  assert.deepEqual(app.snapshot().petPosition, { x: 1000, y: 20 });
+});
+
 test("directory selection uses the dialog result and checks that it is a folder", async () => {
   const app = controller();
   const directory = mkdtempSync(join(tmpdir(), "deskpet-ipc-"));

@@ -48,7 +48,23 @@ npm start
 
 There is no installer in this milestone.
 
-`npm test` runs the Cursor adapter tests and the desktop controller tests. It does not launch Electron or contact Cursor.
+`npm test` runs the Cursor adapter tests, the desktop controller tests, and the pet placement and recovery tests with synthetic displays. It does not launch Electron or contact Cursor.
+
+## Find Dinosaurio again
+
+Dinosaurio stays out of the taskbar. If another window covers him, or he ends up off screen, use one of these:
+
+- **Tray icon** (his head, in the notification area). Left-click it, or choose **Bring Dinosaurio to Front**. The menu also has **Hide Dinosaurio** (it reads **Show Dinosaurio** while he is hidden), **Open Conversation**, **Reset Dinosaurio Position** (bottom-right of the primary screen), and **Quit DeskPet**. Windows may put new tray icons in the overflow (^) area first; you can drag him out onto the taskbar.
+- **Ctrl+Alt+Shift+D** from any app shows or hides him. If he is hidden, minimized, or off screen, it brings him back exactly like the tray does. If he is shown, it hides him. Windows has no supported way to ask whether another window covers him, so a covered Dinosaurio counts as shown: the first press hides him and the second brings him to the front. The tray's **Bring Dinosaurio to Front** raises him in one step. To use another shortcut, set `DESKPET_SUMMON_SHORTCUT` to an [Electron accelerator](https://www.electronjs.org/docs/latest/api/accelerator) before starting, for example `$env:DESKPET_SUMMON_SHORTCUT="Control+Alt+Shift+K"; npm run dev`. Set it to `off` to turn the shortcut off. If another app already owns the shortcut, DeskPet logs that and the tray icon still works.
+- **Start DeskPet again.** A second launch summons the running Dinosaurio instead of opening another one.
+
+Bringing him back does not restart DeskPet, Cursor, or the session, and it does not minimize your other windows. If his spot is no longer on any screen, he moves to the screen with the mouse pointer.
+
+Hiding him puts away Dinosaurio, his speech bubble, and the conversation panel. DeskPet keeps running in the tray. The Cursor session, a running turn, and the conversation are not touched. A reply that finishes while he is hidden gets no desktop preview, and none appears when he comes back; the full reply is in the conversation. **Bring Dinosaurio to Front**, **Show Dinosaurio**, **Open Conversation**, **Reset Dinosaurio Position**, a left-click on the tray icon, the shortcut, and a second launch all show him again. Nothing else does. DeskPet remembers whether he was hidden, so he starts hidden after a restart if you left him that way. If neither the tray icon nor the shortcut can be set up, he starts shown.
+
+DeskPet remembers where you leave him, and whether he is hidden, in `pet-position.json` under Electron's `userData` folder (`%APPDATA%\deskpet` on Windows). It is written once a drag settles, not on every frame. If that file is missing, unreadable, or invalid, or its spot is not on any current screen, he starts in a visible place instead. Dragging cannot push his body off the usable screen area. When a monitor is unplugged he moves to a remaining one, and he goes back when it returns.
+
+To diagnose always-on-top on Windows, start with `$env:DESKPET_DEBUG_ZORDER="1"`. DeskPet then logs focus, blur, show, hide, and always-on-top changes for both windows. `$env:DESKPET_TOPMOST_LEVEL="floating"` restores the previous level for a side-by-side comparison. Without the debug flag, DeskPet still logs when Windows drops a window's always-on-top style.
 
 ## What you should see
 
@@ -62,13 +78,15 @@ There is no installer in this milestone.
 
 ## Limitations
 
-- One in-memory Cursor session. Closing the panel does not end it. Quitting does. Nothing is restored after restart.
+- One in-memory Cursor session. Closing the panel does not end it. Quitting does. The session and conversation are not restored after restart; only Dinosaurio's position and hidden state are.
 - Check Cursor can see an external `agent login` only while no Cursor session is open. A second `authenticate` on the same `agent acp` process was not verified, so DeskPet does not stop a running turn to re-read login. After that session is gone, Check Cursor starts a new handshake in the same project folder.
 - A Cursor turn is not cut off after 3 minutes while session events are still arriving. Cancel is how you stop it. If nothing new arrives, the panel says the turn stalled and the session stays open.
 - Shell commands, writes, and other tool permissions are rejected. Interactive approval is not implemented. `allow-always` is never selected.
 - The selected folder is the session working directory. It is not a confinement boundary.
 - Codex, Claude, and Grok are not connected. There is no database, cloud service, or auto-update.
 - The Linux/macOS `agent` launch path from the spike was not re-tested here.
+- Always-on-top is not guaranteed. Other always-on-top windows, the Start menu, fullscreen games, UAC, and the lock screen can still cover Dinosaurio. Use the tray icon or the shortcut to bring him back. The Windows always-on-top change in this version has not been confirmed on a real Windows desktop yet.
+- Windows virtual desktops are not handled, and DeskPet has not been tested with them.
 
 ## Status
 

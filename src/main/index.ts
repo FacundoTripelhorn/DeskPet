@@ -1,17 +1,66 @@
-import { app, BrowserWindow, dialog, ipcMain, screen, session, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  screen,
+  session,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  type Rectangle,
+  type WebContents,
+} from "electron";
 import path from "node:path";
 import { DeskPetController } from "../app/controller.mjs";
 import { dispatchIpc } from "../app/ipc.mjs";
-import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
-import type { Snapshot } from "../renderer/types";
+import { panelBounds } from "../desktop/geometry.mjs";
+import { PositionStore } from "../desktop/position-store.mjs";
+import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
+import {
+  DEFAULT_SUMMON_SHORTCUT,
+  SUMMON_SHORTCUT_ENV,
+  registerSummonShortcut,
+  shortcutLabel,
+  summonShortcutSetting,
+  unregisterSummonShortcut,
+} from "../desktop/shortcut.mjs";
+import type { PetLayout, Snapshot } from "../renderer/types";
+import { createDeskPetTray, type DeskPetTray } from "./tray";
 
 const DEV_URL = "http://127.0.0.1:5173/";
-const PET_WIDTH = FRAME_WIDTH + 16;
-const PET_HEIGHT = FRAME_HEIGHT + 16;
-const PET_BUBBLE_WIDTH = Math.max(PET_WIDTH, 280);
-const PET_BUBBLE_HEIGHT = FRAME_HEIGHT + 108;
 const PANEL_WIDTH = 380;
 const PANEL_HEIGHT = 560;
+const POSITION_FILE = "pet-position.json";
+
+type TopmostLevel = "floating" | "torn-off-menu" | "modal-panel" | "main-menu" | "status" | "pop-up-menu" | "screen-saver";
+const TOPMOST_LEVELS: ReadonlySet<string> = new Set<TopmostLevel>([
+  "floating",
+  "torn-off-menu",
+  "modal-panel",
+  "main-menu",
+  "status",
+  "pop-up-menu",
+  "screen-saver",
+]);
+
+/**
+ * On Windows, Electron maps every level except "normal" to the same HWND_TOPMOST
+ * band. "floating" through "status" also re-insert the window right behind the
+ * taskbar (Shell_TrayWnd) on setAlwaysOnTop and on every activation, which drops
+ * it out of the topmost band whenever the taskbar is not topmost itself.
+ * "pop-up-menu" is the first level without that step. It is not a higher band
+ * on Windows. Other platforms keep "floating". DESKPET_TOPMOST_LEVEL overrides
+ * this for side-by-side Windows checks.
+ */
+function chooseTopmostLevel(): TopmostLevel {
+  const override = process.env.DESKPET_TOPMOST_LEVEL;
+  if (override && TOPMOST_LEVELS.has(override)) return override as TopmostLevel;
+  return process.platform === "win32" ? "pop-up-menu" : "floating";
+}
+
+const TOPMOST_LEVEL = chooseTopmostLevel();
+const DEBUG_ZORDER = process.env.DESKPET_DEBUG_ZORDER === "1";
 
 const DEV_CSP = [
   "default-src 'self' http://127.0.0.1:5173",
@@ -41,7 +90,16 @@ const isDev = process.env.DESKPET_DEV === "1";
 const controller = new DeskPetController();
 let petWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
+let presence: PetPresence | null = null;
+let tray: DeskPetTray | null = null;
+let shortcutState: { registered: boolean; accelerator: string | null } | null = null;
+let petTopmost: ReturnType<typeof watchTopmost> | null = null;
+let panelTopmost: ReturnType<typeof watchTopmost> | null = null;
 let quitting = false;
+
+function presenceLog(message: string): void {
+  console.info(`DeskPet presence: ${message}`);
+}
 
 function isTrustedUrl(url: string): boolean {
   if (isDev) return url.startsWith(DEV_URL);
@@ -71,37 +129,25 @@ function publicError(error: unknown): string {
   return message.replace(/\s+/g, " ").slice(0, 500);
 }
 
-function fitPetWindow(snapshot: Snapshot): boolean {
-  if (!petWindow || petWindow.isDestroyed()) return false;
-  const bubble = Boolean(snapshot.speechPreview?.text);
-  const width = bubble ? PET_BUBBLE_WIDTH : PET_WIDTH;
-  const height = bubble ? PET_BUBBLE_HEIGHT : PET_HEIGHT;
-  const bounds = petWindow.getBounds();
-  if (bounds.width === width && bounds.height === height) return false;
-  const right = bounds.x + bounds.width;
-  const bottom = bounds.y + bounds.height;
-  const next = {
-    x: Math.round(right - width),
-    y: Math.round(bottom - height),
-    width,
-    height,
-  };
-  petWindow.setBounds(next);
-  controller.notePetOrigin({ x: next.x, y: next.y });
-  if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) placePanel();
-  return true;
-}
-
 function broadcast(snapshot: Snapshot): void {
-  const adjusted = fitPetWindow(snapshot);
-  const outgoing = adjusted ? controller.snapshot() : snapshot;
+  // Resizing for the speech bubble keeps the cat in place, so petPosition does not change.
+  presence?.setBubble(Boolean(snapshot.speechPreview?.text));
   for (const win of [petWindow, panelWindow]) {
     if (!win || win.isDestroyed()) continue;
     try {
-      win.webContents.send("deskpet:snapshot", outgoing);
+      win.webContents.send("deskpet:snapshot", snapshot);
     } catch {
       // The page can still ask for a snapshot after it loads.
     }
+  }
+}
+
+function sendPetLayout(layout: PetLayout): void {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  try {
+    petWindow.webContents.send("deskpet:pet-layout", layout);
+  } catch {
+    // The page asks for nothing; it gets the layout again on did-finish-load.
   }
 }
 
@@ -122,32 +168,22 @@ async function loadPage(win: BrowserWindow, page: "pet" | "panel"): Promise<void
   else if (target.file) await win.loadFile(target.file);
 }
 
-function placePet(): { x: number; y: number } {
-  const area = screen.getPrimaryDisplay().workArea;
-  return {
-    x: Math.round(area.x + area.width - PET_WIDTH - 36),
-    y: Math.round(area.y + area.height - PET_HEIGHT - 36),
-  };
+function placePanel(): void {
+  if (!presence || !panelWindow || panelWindow.isDestroyed()) return;
+  const cat = presence.catPosition();
+  const area = cat ? presence.displayFor(cat)?.workArea : null;
+  if (!cat || !area) return;
+  panelWindow.setBounds(panelBounds(cat, area, { width: PANEL_WIDTH, height: PANEL_HEIGHT }));
 }
 
-function placePanel(): void {
-  if (!petWindow || !panelWindow || petWindow.isDestroyed() || panelWindow.isDestroyed()) return;
-  const petBounds = petWindow.getBounds();
-  const area = screen.getDisplayNearestPoint({ x: petBounds.x, y: petBounds.y }).workArea;
-  const width = PANEL_WIDTH;
-  const height = Math.min(PANEL_HEIGHT, Math.max(420, area.height - 16));
-  let x = petBounds.x + petBounds.width + 10;
-  let y = Math.min(petBounds.y, area.y + area.height - height);
-  if (y < area.y) y = area.y;
-  if (x + width > area.x + area.width) x = petBounds.x - width - 10;
-  if (x < area.x) x = area.x;
-  if (y + height > area.y + area.height) y = Math.max(area.y, area.y + area.height - height);
-  panelWindow.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
+function placePanelIfVisible(): void {
+  if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) placePanel();
 }
 
 function showPanel(): void {
   if (!panelWindow || panelWindow.isDestroyed()) return;
   placePanel();
+  panelWindow.setAlwaysOnTop(true, TOPMOST_LEVEL);
   panelWindow.show();
   panelWindow.focus();
 }
@@ -160,13 +196,12 @@ function wireContents(contents: WebContents): void {
   contents.on("will-attach-webview", (event) => event.preventDefault());
 }
 
-function createPetWindow(): BrowserWindow {
-  const origin = placePet();
+function createPetWindow(bounds: Rectangle): BrowserWindow {
   const win = new BrowserWindow({
-    x: origin.x,
-    y: origin.y,
-    width: PET_WIDTH,
-    height: PET_HEIGHT,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     show: false,
     transparent: true,
     frame: false,
@@ -192,21 +227,25 @@ function createPetWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
-  win.setAlwaysOnTop(true, "floating");
+  win.setAlwaysOnTop(true, TOPMOST_LEVEL);
   wireContents(win.webContents);
   win.once("ready-to-show", () => {
     if (win.isDestroyed()) return;
     win.setIgnoreMouseEvents(true, { forward: true });
-    win.showInactive();
+    if (!presence?.isHidden()) win.showInactive();
   });
   win.webContents.on("did-finish-load", () => {
-    if (!win.isDestroyed()) win.webContents.send("deskpet:snapshot", controller.snapshot());
+    if (win.isDestroyed()) return;
+    presence?.resendLayout();
+    win.webContents.send("deskpet:snapshot", controller.snapshot());
   });
   win.on("close", (event) => {
     if (quitting) return;
     event.preventDefault();
     void quitApp();
   });
+  petTopmost?.dispose();
+  petTopmost = watchTopmost(win, { name: "Pet window", level: TOPMOST_LEVEL, log: presenceLog, debug: DEBUG_ZORDER });
   return win;
 }
 
@@ -238,7 +277,7 @@ function createPanelWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
-  win.setAlwaysOnTop(true, "floating");
+  win.setAlwaysOnTop(true, TOPMOST_LEVEL);
   wireContents(win.webContents);
   win.webContents.on("did-finish-load", () => {
     if (!win.isDestroyed()) win.webContents.send("deskpet:snapshot", controller.snapshot());
@@ -249,6 +288,8 @@ function createPanelWindow(): BrowserWindow {
     win.hide();
     controller.setPanelOpen(false);
   });
+  panelTopmost?.dispose();
+  panelTopmost = watchTopmost(win, { name: "Panel window", level: TOPMOST_LEVEL, log: presenceLog, debug: DEBUG_ZORDER });
   return win;
 }
 
@@ -275,6 +316,7 @@ function installPassthrough(): void {
       assertSender(event, [petWindow]);
       if (typeof passthrough !== "boolean" || !petWindow || petWindow.isDestroyed()) return;
       petWindow.setIgnoreMouseEvents(passthrough, { forward: true });
+      petTopmost?.check(passthrough ? "passthrough-on" : "passthrough-off");
     } catch {
       // Untrusted senders are ignored. This does not touch the session.
     }
@@ -340,12 +382,9 @@ function installHandlers(): void {
     {
       channel: "deskpet:move-pet",
       windows: () => [petWindow],
-      run: (payload) => dispatchIpc(controller, "move-pet", payload),
-      after: (snapshot) => {
-        if (!petWindow || petWindow.isDestroyed() || !snapshot.petPosition) return;
-        petWindow.setPosition(snapshot.petPosition.x, snapshot.petPosition.y);
-        if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) placePanel();
-      },
+      run: (payload) => dispatchIpc(controller, "move-pet", payload, {
+        placePet: (position: { x: number; y: number }) => (presence ? presence.moveTo(position) : position),
+      }),
     },
     {
       channel: "deskpet:quit",
@@ -379,9 +418,112 @@ function assertQuitPayload(payload: unknown): void {
   if (payload != null) throw new Error("This action does not accept input.");
 }
 
+async function ensurePetWindow(): Promise<BrowserWindow | null> {
+  if (petWindow && !petWindow.isDestroyed()) return petWindow;
+  const bounds = presence?.bounds();
+  if (quitting || !bounds) return null;
+  petWindow = createPetWindow(bounds);
+  await loadPage(petWindow, "pet");
+  return petWindow;
+}
+
+async function summonPet(source: string, activate = true): Promise<void> {
+  if (quitting || !presence) return;
+  try {
+    await presence.summon({ source, activate });
+  } catch (error) {
+    presenceLog(`Summon failed (${source}): ${publicError(error)}`);
+  }
+}
+
+function hidePet(source: string): void {
+  if (quitting || !presence) return;
+  presence.hide({ source });
+}
+
+async function toggleFromShortcut(): Promise<void> {
+  if (quitting || !presence) return;
+  try {
+    await presence.toggle({ source: "shortcut" });
+  } catch (error) {
+    presenceLog(`Shortcut failed: ${publicError(error)}`);
+  }
+}
+
+/** Hiding closes the panel and stops new previews; the session keeps running. */
+function handleHiddenChange(hidden: boolean): void {
+  if (hidden) {
+    if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) panelWindow.hide();
+    if (controller.snapshot().panelOpen) controller.setPanelOpen(false);
+  }
+  controller.setPetHidden(hidden);
+  tray?.setHidden(hidden);
+}
+
+async function openConversation(source: string): Promise<void> {
+  await summonPet(source, false);
+  if (quitting) return;
+  controller.setPanelOpen(true);
+  showPanel();
+}
+
+function resetPetPosition(): void {
+  if (quitting || !presence) return;
+  presence.reset();
+  void summonPet("tray-reset");
+}
+
+function installShortcut(): void {
+  const setting = summonShortcutSetting(process.env);
+  if (setting.source === "invalid") {
+    presenceLog(`${SUMMON_SHORTCUT_ENV} is not a usable accelerator; using ${DEFAULT_SUMMON_SHORTCUT}.`);
+  }
+  if (setting.source === "disabled") presenceLog("Summon shortcut is off. The tray icon still summons Dinosaurio.");
+  shortcutState = registerSummonShortcut({
+    globalShortcut,
+    accelerator: setting.accelerator,
+    onPress: () => void toggleFromShortcut(),
+    log: presenceLog,
+  });
+}
+
+function installTray(): void {
+  if (tray && !tray.tray.isDestroyed()) return;
+  const accelerator = shortcutState?.registered ? shortcutState.accelerator : null;
+  try {
+    tray = createDeskPetTray({
+      summon: () => void summonPet("tray"),
+      hide: () => hidePet("tray"),
+      openConversation: () => void openConversation("tray"),
+      resetPosition: () => resetPetPosition(),
+      quit: () => void quitApp(),
+    }, { accelerator, label: shortcutLabel(accelerator) }, presence?.isHidden() ?? false);
+  } catch (error) {
+    tray = null;
+    presenceLog(`Tray icon could not be created: ${publicError(error)}`);
+  }
+}
+
+async function releaseDesktopPresence(): Promise<void> {
+  unregisterSummonShortcut(globalShortcut, shortcutState);
+  shortcutState = null;
+  tray?.destroy();
+  tray = null;
+  petTopmost?.dispose();
+  panelTopmost?.dispose();
+  const current = presence;
+  presence = null;
+  await current?.dispose();
+}
+
 async function quitApp(): Promise<void> {
   if (quitting) return;
   quitting = true;
+  try {
+    await releaseDesktopPresence();
+  } catch (error) {
+    presenceLog(`Cleanup failed: ${publicError(error)}`);
+  }
   try {
     await controller.shutdown();
   } finally {
@@ -405,10 +547,33 @@ async function start(): Promise<void> {
   installSessionPolicy();
   installPassthrough();
   installHandlers();
-  petWindow = createPetWindow();
+  const store = new PositionStore({ file: path.join(app.getPath("userData"), POSITION_FILE), log: presenceLog });
+  presence = new PetPresence({
+    screen,
+    store,
+    topmostLevel: TOPMOST_LEVEL,
+    getWindow: () => petWindow,
+    ensureWindow: ensurePetWindow,
+    sendLayout: sendPetLayout,
+    onCatMoved: (cat: { x: number; y: number }) => controller.movePet(cat),
+    afterLayout: placePanelIfVisible,
+    onHiddenChange: (hidden: boolean) => handleHiddenChange(hidden),
+    log: presenceLog,
+  });
+  const saved = await store.load();
+  const bounds = presence.restore(saved.record);
+  controller.setPetHidden(presence.isHidden());
+  petWindow = createPetWindow(bounds);
   panelWindow = createPanelWindow();
-  const bounds = petWindow.getBounds();
-  controller.movePet({ x: bounds.x, y: bounds.y });
+  const cat = presence.catPosition();
+  if (cat) controller.movePet(cat);
+  presence.attach();
+  presenceLog(`Always-on-top level ${TOPMOST_LEVEL}; saved position ${saved.status}; hidden=${presence.isHidden()}.`);
+  installShortcut();
+  installTray();
+  if (presence.isHidden() && !tray && !shortcutState?.registered) {
+    presence.forgetHidden("there is no tray icon or shortcut to bring him back");
+  }
   await Promise.all([loadPage(petWindow, "pet"), loadPage(panelWindow, "panel")]);
 }
 
@@ -417,15 +582,21 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!petWindow || petWindow.isDestroyed()) return;
-    if (!petWindow.isVisible()) petWindow.showInactive();
-    petWindow.focus();
-    if (controller.snapshot().panelOpen) showPanel();
+    void summonPet("second-instance").then(() => {
+      if (!quitting && controller.snapshot().panelOpen) showPanel();
+    });
   });
   app.on("before-quit", (event) => {
     if (quitting) return;
     event.preventDefault();
     void quitApp();
+  });
+  app.on("will-quit", () => {
+    try {
+      globalShortcut.unregisterAll();
+    } catch {
+      // Nothing was registered.
+    }
   });
   app.on("window-all-closed", () => {
     if (!quitting) void quitApp();

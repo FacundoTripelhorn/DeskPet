@@ -4,6 +4,7 @@ import { assertEmpty, validateMove, validateOpen, validatePreviews, validateProm
  * Narrow action list for the Electron bridge.
  * The renderer never names a shell command, a filesystem path, or an ACP method.
  * Directory selection comes from the main-process folder dialog (`chooseDirectory`).
+ * `placePet` lets the main process clamp a drag target before it is stored.
  */
 const ACTIONS = new Set([
   "get-snapshot",
@@ -55,9 +56,12 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       return controller.snapshot();
     case "set-desktop-previews":
       return controller.setDesktopPreviews(validatePreviews(payload));
-    case "move-pet":
-      controller.movePet(validateMove(payload));
+    case "move-pet": {
+      const requested = validateMove(payload);
+      const placed = typeof deps.placePet === "function" ? validateMove(deps.placePet(requested)) : requested;
+      controller.movePet(placed);
       return controller.snapshot();
+    }
     case "quit":
       assertEmpty(payload);
       return controller.shutdown();

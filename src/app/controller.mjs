@@ -74,6 +74,7 @@ export class DeskPetController {
     this.error = null;
     this.statusError = false;
     this.panelOpen = false;
+    this.petHidden = false;
     this.petPosition = null;
     this.auth = { checked: false, authenticated: false, method: null, reasonCode: null, reason: null };
     this.cli = this.readCli();
@@ -148,6 +149,20 @@ export class DeskPetController {
     if (this.closed) throw new Error("DeskPet is shutting down.");
     this.desktopPreviews = enabled === true;
     if (!this.desktopPreviews) this.clearSpeechPreview();
+    this.publish();
+    return this.snapshot();
+  }
+
+  /**
+   * The user put Dinosaurio away. Only desktop previews change: a reply that
+   * finishes while he is hidden is not previewed later. The session, any
+   * running turn, and the conversation are untouched.
+   */
+  setPetHidden(hidden) {
+    const next = hidden === true;
+    if (next === this.petHidden) return this.snapshot();
+    this.petHidden = next;
+    if (next) this.clearSpeechPreview();
     this.publish();
     return this.snapshot();
   }
@@ -547,7 +562,7 @@ export class DeskPetController {
 
   armSpeechPreview(message) {
     this.clearSpeechPreview();
-    if (this.panelOpen || this.desktopPreviews !== true) return;
+    if (this.panelOpen || this.petHidden || this.desktopPreviews !== true) return;
     const text = speechPreviewText(message?.content);
     if (!text) return;
     this.speechPreview = { messageId: message.id, text };
