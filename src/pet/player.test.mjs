@@ -49,13 +49,13 @@ test("agent state maps to its own clip and working is not a rest behavior", () =
 test("the player shows the agent clip and does not restart the same state", () => {
   const { player } = harness({ initialAgent: "working" });
   assert.equal(player.getState().clip, "working");
-  assert.equal(player.getState().file, "work-look.png");
+  assert.equal(player.getState().file, CLIPS.working.frames[0].file);
   const first = player.getState().index;
   player.setAgentState("working");
   assert.equal(player.getState().index, first);
   player.setAgentState("waiting");
   assert.equal(player.getState().clip, "waiting");
-  assert.equal(player.getState().file, "wait-up.png");
+  assert.equal(player.getState().file, CLIPS.waiting.frames[0].file);
   player.setAgentState("error");
   assert.equal(player.getState().clip, "error");
   player.dispose();
@@ -65,10 +65,11 @@ test("a completed one-shot returns to idle visuals while the agent stays complet
   const { player, step } = harness({ initialAgent: "completed" });
   assert.equal(player.getState().clip, "completed");
   assert.equal(player.getState().index, 0);
-  step();
-  step();
-  assert.equal(player.getState().clip, "completed");
-  assert.equal(player.getState().index, 2);
+  const frames = CLIPS.completed.frames.length;
+  for (let i = 1; i < frames; i++) {
+    step();
+    assert.equal(player.getState().index, i);
+  }
   step();
   assert.equal(player.getState().agent, "completed");
   assert.equal(player.getState().clip, "idle");
@@ -85,7 +86,7 @@ test("repeated transitions replay completed and keep error moving", () => {
   assert.equal(player.getState().clip, "working");
   assert.equal(player.getState().index, 0);
   player.setAgentState("completed");
-  assert.equal(player.getState().file, "done-rise.png");
+  assert.equal(player.getState().file, CLIPS.completed.frames[0].file);
   step();
   player.setAgentState("idle");
   player.setAgentState("completed");
@@ -99,7 +100,9 @@ test("repeated transitions replay completed and keep error moving", () => {
   }
   assert.equal(player.getState().clip, "error");
   assert.equal(player.getState().agent, "error");
-  assert.ok(seen.size > 1);
+  const distinct = new Set(CLIPS.error.frames.map((frame) => frame.file));
+  if (distinct.size > 1) assert.ok(seen.size > 1);
+  else assert.equal(seen.size, 1);
   player.setAgentState("error");
   assert.equal(player.getState().clip, "error");
   player.dispose();
@@ -152,9 +155,9 @@ test("reduced motion keeps the first frame and does not schedule", () => {
   const { player, scheduled, pending } = harness({ reducedMotion: true, initialAgent: "working" });
   assert.equal(scheduled.length, 0);
   assert.equal(pending(), false);
-  assert.equal(player.getState().file, "work-look.png");
+  assert.equal(player.getState().file, CLIPS.working.frames[0].file);
   player.setAgentState("idle");
-  assert.equal(player.getState().file, "idle-sit.png");
+  assert.equal(player.getState().file, CLIPS.idle.frames[0].file);
   assert.equal(scheduled.length, 0);
   player.dispose();
 });

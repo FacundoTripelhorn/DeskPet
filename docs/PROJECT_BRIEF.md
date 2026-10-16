@@ -142,7 +142,7 @@ In this slice the user can:
 - send a prompt, watch streamed text and tool activity, and cancel the running turn;
 - see working, completed, cancelled, disconnected, and error states driven by normalized events.
 
-Still later: interactive permission approval, session restore, multiple sessions, SQLite, and other providers. Dinosaurio's desktop art is the original 296×199 pixel-frame set traced from the concept sheet.
+Still later: interactive permission approval, session restore, multiple sessions, SQLite, and other providers. Dinosaurio's desktop art is the 208×109 pixel-frame set sampled from the concept sheet.
 
 ## Security and costs
 

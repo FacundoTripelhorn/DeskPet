@@ -70,7 +70,8 @@ export function createPetPlayer(options = {}) {
     if (roll < 0.70) return behaviors[1];
     if (roll < 0.82) return behaviors[2];
     if (roll < 0.93) return behaviors[3];
-    return behaviors[4];
+    if (roll < 0.985) return behaviors[4];
+    return behaviors[5] ?? behaviors[4];
   }
 
   function advance() {

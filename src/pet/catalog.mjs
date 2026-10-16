@@ -6,106 +6,92 @@
  * To add an animation, see docs/DINOSAURIO.md.
  */
 
-export const FRAME_WIDTH = 296;
-export const FRAME_HEIGHT = 199;
+export const FRAME_WIDTH = 208;
+export const FRAME_HEIGHT = 109;
 export const DESKTOP_SCALE = 1;
 
 const frame = (file, ms) => ({ file, ms });
+const sequence = (name, count, ms) => Array.from({ length: count }, (_, index) => frame(`${name}-${index + 1}.png`, ms));
 
 export const CLIPS = {
   idle: {
     loop: true,
-    frames: [
-      frame("idle-sit.png", 720),
-      frame("idle-breath.png", 480),
-      frame("idle-sit.png", 360),
-      frame("idle-blink.png", 120),
-      frame("idle-sit.png", 520),
-      frame("idle-ear.png", 160),
-      frame("idle-sit.png", 400),
-      frame("idle-tail-a.png", 280),
-      frame("idle-tail-b.png", 280),
-      frame("idle-sit.png", 640),
-    ],
+    frames: sequence("idle", 9, 280),
   },
   working: {
     loop: true,
     frames: [
-      frame("work-look.png", 560),
-      frame("work-type.png", 320),
-      frame("work-look.png", 480),
-      frame("work-blink.png", 140),
+      frame("work-1.png", 520),
+      frame("work-2.png", 280),
+      frame("work-1.png", 480),
+      frame("work-2.png", 240),
     ],
   },
   waiting: {
     loop: true,
-    frames: [
-      frame("wait-up.png", 680),
-      frame("wait-blink.png", 140),
-      frame("wait-glance.png", 420),
-      frame("wait-up.png", 640),
-    ],
+    frames: [frame("wait-1.png", 800)],
   },
   completed: {
     loop: false,
-    frames: [
-      frame("done-rise.png", 180),
-      frame("done-high.png", 260),
-      frame("done-settle.png", 280),
-    ],
+    frames: [frame("done-1.png", 640)],
   },
   error: {
     loop: true,
-    frames: [
-      frame("err-flat.png", 420),
-      frame("err-squint.png", 280),
-      frame("err-flick.png", 240),
-      frame("err-aside.png", 360),
-    ],
+    frames: [frame("error-1.png", 480)],
   },
   walk: {
     loop: false,
-    frames: [
-      frame("walk-1.png", 150),
-      frame("walk-2.png", 150),
-      frame("walk-3.png", 150),
-      frame("walk-4.png", 150),
-      frame("walk-1.png", 150),
-      frame("walk-2.png", 150),
-      frame("walk-3.png", 150),
-      frame("walk-4.png", 150),
-    ],
+    frames: [...sequence("walk", 4, 140), ...sequence("walk", 4, 140)],
   },
   stretch: {
     loop: false,
     frames: [
-      frame("stretch-1.png", 240),
-      frame("stretch-2.png", 420),
-      frame("stretch-3.png", 280),
+      frame("stretch-1.png", 280),
+      frame("stretch-2.png", 460),
     ],
   },
   groom: {
     loop: false,
-    frames: [
-      frame("groom-1.png", 260),
-      frame("groom-2.png", 220),
-      frame("groom-3.png", 280),
-      frame("groom-2.png", 200),
-    ],
+    frames: sequence("groom", 4, 240),
   },
   sleep: {
     loop: true,
-    frames: [
-      frame("sleep-1.png", 860),
-      frame("sleep-2.png", 860),
-    ],
+    frames: sequence("sleep", 4, 720),
+  },
+  look: {
+    loop: false,
+    frames: sequence("look", 5, 260),
+  },
+  run: {
+    loop: false,
+    frames: sequence("run", 4, 110),
+  },
+  jump: {
+    loop: false,
+    frames: sequence("jump", 3, 160),
+  },
+  lie: {
+    loop: false,
+    frames: sequence("lie", 3, 360),
+  },
+  interact: {
+    loop: false,
+    frames: sequence("interact", 4, 220),
+  },
+  think: {
+    loop: false,
+    frames: [frame("think-1.png", 700)],
+  },
+  emote: {
+    loop: false,
+    frames: sequence("emote", 6, 180),
   },
 };
 
 export const AGENT_STATES = ["idle", "working", "waiting", "completed", "error"];
 
 /** Behaviors that may play only while the agent is not working or waiting. */
-export const REST_BEHAVIORS = ["idle", "groom", "stretch", "walk", "sleep"];
+export const REST_BEHAVIORS = ["idle", "groom", "stretch", "walk", "sleep", "look"];
 
 export function clipForAgent(agent) {
   if (agent === "working" || agent === "waiting" || agent === "completed" || agent === "error") return agent;

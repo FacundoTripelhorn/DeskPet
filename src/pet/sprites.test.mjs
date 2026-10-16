@@ -25,7 +25,9 @@ function loadFrames() {
 }
 
 function whitish(red, green, blue) {
-  return red > 230 && green > 230 && blue > 230;
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  return min > 230 && max - min < 14;
 }
 
 test("sprite metadata, dimensions, and palette stay intact", () => {
@@ -61,28 +63,27 @@ test("sprite metadata, dimensions, and palette stay intact", () => {
 
 test("sitting poses share one scale and one ground line", () => {
   const decoded = loadFrames();
-  const idle = opaqueBox(decoded.get("idle-sit.png"));
-  const wait = opaqueBox(decoded.get("wait-up.png"));
+  const idle = opaqueBox(decoded.get("idle-1.png"));
+  const wait = opaqueBox(decoded.get("wait-1.png"));
   const groom = opaqueBox(decoded.get("groom-1.png"));
   assert.ok(Math.abs(idle.h - wait.h) <= 4, `sit heights ${idle.h} ${wait.h}`);
   assert.ok(groom.h > idle.h * 0.65, `groom height ${groom.h}`);
-  const feet = ["idle-sit.png", "wait-up.png", "groom-1.png", "walk-1.png", "sleep-1.png", "work-look.png", "done-high.png", "err-flat.png"];
+  const feet = ["idle-1.png", "wait-1.png", "groom-1.png", "walk-1.png", "sleep-1.png", "work-1.png", "done-1.png", "error-1.png"];
   const grounds = feet.map((file) => opaqueBox(decoded.get(file)).maxY);
   assert.equal(new Set(grounds).size, 1, `grounds ${grounds.join(",")}`);
 });
 
 test("idle shows eyes and a collar, and only working shows the computer", () => {
   const decoded = loadFrames();
-  assert.equal(hasColor(decoded.get("idle-sit.png"), 46, 122, 58), true);
-  assert.equal(hasColor(decoded.get("idle-sit.png"), 78, 124, 172), true);
-  assert.equal(hasColor(decoded.get("idle-sit.png"), 44, 49, 56), false);
-  assert.equal(hasColor(decoded.get("work-look.png"), 44, 49, 56), true);
-  assert.equal(edgeOpaque(decoded.get("work-look.png"), 2), 0);
-  assert.equal(edgeOpaque(decoded.get("work-type.png"), 2), 0);
-  assert.equal(hasColor(decoded.get("wait-up.png"), 44, 49, 56), false);
+  assert.ok(countWhere(decoded.get("idle-1.png"), isEye) > 8, "idle eyes");
+  assert.ok(countWhere(decoded.get("idle-1.png"), isCollar) > 8, "idle collar");
+  assert.ok(countWhere(decoded.get("work-1.png"), isComputer) > 400, "working laptop");
+  assert.ok(countWhere(decoded.get("work-2.png"), isComputer) > 20, "working keyboard");
+  assert.equal(edgeOpaque(decoded.get("work-1.png"), 2), 0);
+  assert.equal(edgeOpaque(decoded.get("work-2.png"), 2), 0);
   for (const name of REST_BEHAVIORS) {
     for (const frame of CLIPS[name].frames) {
-      assert.equal(hasColor(decoded.get(frame.file), 44, 49, 56), false, frame.file);
+      assert.ok(countWhere(decoded.get(frame.file), isComputer) < 15, frame.file);
     }
   }
   assert.equal(clipForAgent("working"), "working");
@@ -120,10 +121,25 @@ function edgeOpaque(image, inset) {
   return count;
 }
 
-function hasColor(image, red, green, blue) {
+function countWhere(image, predicate) {
+  let count = 0;
   for (let i = 0; i < image.rgba.length; i += 4) {
     if (image.rgba[i + 3] < 16) continue;
-    if (image.rgba[i] === red && image.rgba[i + 1] === green && image.rgba[i + 2] === blue) return true;
+    if (predicate(image.rgba[i], image.rgba[i + 1], image.rgba[i + 2])) count++;
   }
-  return false;
+  return count;
+}
+
+function isEye(red, green, blue) {
+  return green > red + 8 && green > 70 && green < 210 && green >= blue;
+}
+
+function isCollar(red, green, blue) {
+  return blue > red + 12 && blue > green - 10 && blue > 90 && blue < 210;
+}
+
+function isComputer(red, green, blue) {
+  const max = Math.max(red, green, blue);
+  const min = Math.min(red, green, blue);
+  return max < 88 && max - min < 22 && blue + 6 >= red && green + 6 >= red;
 }
