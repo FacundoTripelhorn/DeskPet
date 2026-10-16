@@ -7,6 +7,7 @@ alwaysApply: true
 
 Read `docs/PROJECT_BRIEF.md` and `docs/DECISIONS.md` before making design or implementation decisions.
 Read `docs/DINOSAURIO.md` only for character/visual tasks.
+Read `docs/DESIGN.md` for any panel, bubble, tray or visual UI work.
 
 - DeskPet is a personal, local-first desktop pet for **real coding-agent sessions**.
 - The **first provider integration is Cursor Agent CLI using ACP (`agent acp`)**.
