@@ -1,0 +1,47 @@
+import { accessSync, constants, mkdirSync, realpathSync, statSync } from "node:fs";
+import { basename, isAbsolute, join, resolve } from "node:path";
+
+export const GENERAL_CHAT_FOLDER = "general-chat";
+export const GENERAL_CHAT_LABEL = "General chat";
+
+/**
+ * The working directory for a conversation without a project.
+ * It lives under Electron's userData folder. It is the `cwd` ACP requires,
+ * not a confinement boundary: Cursor tools can still read outside it.
+ */
+export function generalChatDirectory(userDataDirectory) {
+  if (typeof userDataDirectory !== "string" || userDataDirectory.length === 0) {
+    throw new Error("The DeskPet data folder is unavailable.");
+  }
+  if (userDataDirectory.includes("\u0000") || !isAbsolute(userDataDirectory)) {
+    throw new Error("The DeskPet data folder must be an absolute path.");
+  }
+  return join(resolve(userDataDirectory), GENERAL_CHAT_FOLDER);
+}
+
+/** Create the general-chat folder when needed and return its canonical absolute path. */
+export function ensureGeneralChatDirectory(directory) {
+  if (typeof directory !== "string" || directory.length === 0 || directory.includes("\u0000") || !isAbsolute(directory)) {
+    throw new Error("The general chat folder is not configured.");
+  }
+  const target = resolve(directory);
+  try {
+    mkdirSync(target, { recursive: true });
+  } catch {
+    throw new Error("DeskPet could not create its general chat folder.");
+  }
+  let canonical;
+  try {
+    canonical = realpathSync(target);
+    if (!statSync(canonical).isDirectory()) throw new Error("not a directory");
+    accessSync(canonical, constants.R_OK);
+  } catch {
+    throw new Error("DeskPet's general chat folder is not accessible.");
+  }
+  return canonical;
+}
+
+export function contextLabel(projectDirectory) {
+  if (!projectDirectory) return GENERAL_CHAT_LABEL;
+  return basename(projectDirectory) || projectDirectory;
+}
