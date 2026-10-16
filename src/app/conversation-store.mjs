@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   CONVERSATION_VERSION,
   INDEX_VERSION,
+  MAX_STORED_MESSAGES,
   byRecent,
   isConversationId,
   migrateConversation,
@@ -277,12 +278,14 @@ export class ConversationStore {
    */
   save(record, { immediate = false } = {}) {
     if (this.closed) return Promise.resolve();
-    const checked = normalizeConversation(record);
-    if (!checked) return Promise.resolve();
-    this.pending.set(checked.id, record);
-    this.summaries.set(checked.id, summarize(checked));
+    // Only the list entry is needed now; messages are checked and redacted when written.
+    const head = normalizeConversation({ ...record, messages: [] });
+    if (!head) return Promise.resolve();
+    const count = Array.isArray(record.messages) ? Math.min(record.messages.length, MAX_STORED_MESSAGES) : 0;
+    this.pending.set(head.id, record);
+    this.summaries.set(head.id, { ...summarize(head), messageCount: count });
     this.indexDirty = true;
-    this.prune(checked.id);
+    this.prune(head.id);
     if (immediate) return this.flush();
     this.arm();
     return Promise.resolve();

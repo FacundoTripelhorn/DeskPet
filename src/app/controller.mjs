@@ -610,8 +610,12 @@ export class DeskPetController {
    * is shown again, read-only, only when the user has not started typing a
    * new conversation in the meantime.
    */
-  loadHistory() {
-    if (!this.store) return Promise.resolve(this.snapshot());
+  async loadHistory() {
+    if (this.store) await this.readHistoryOnce();
+    return this.snapshot();
+  }
+
+  readHistoryOnce() {
     if (this.historyLoading) return this.historyLoading;
     this.historyLoading = (async () => {
       let result = null;
@@ -630,7 +634,6 @@ export class DeskPetController {
         if (record && token === this.viewToken && this.canRestoreSelection()) this.viewing = record;
       }
       if (!this.closed) this.publish();
-      return this.snapshot();
     })();
     return this.historyLoading;
   }
