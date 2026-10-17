@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { headerMarkBox } from "../pet/catalog.mjs";
 import { composerState, restoreDraft } from "./composer.mjs";
 import { Dinosaurio } from "./Dinosaurio";
-import { History } from "./History";
+import { History } from "./HistoryPanel";
 import { contextText, displayed, leaveOptions, messageNote, relativeTime } from "./history.mjs";
 import type { ChatMessage, PanelPhase, Snapshot } from "./types";
 import { useSnapshot } from "./use-snapshot";
