@@ -1,0 +1,114 @@
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+
+/** Test fixture: an in-process stand-in for `agent acp` that records every JSON-RPC message. */
+
+export const INIT_RESULT = {
+  protocolVersion: 1,
+  agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } },
+  authMethods: [{ id: "cursor_login", name: "Cursor Login" }],
+};
+
+export function createFakeAgent() {
+  const messages = [];
+  const children = [];
+  let active = null;
+
+  function finishChild(child, code, signal) {
+    if (child.exited) return;
+    child.exited = true;
+    child.emit("exit", code, signal);
+  }
+
+  function createChild() {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdin = new PassThrough();
+    child.killed = false;
+    child.exited = false;
+    child.kill = (signal = "SIGTERM") => {
+      child.killed = true;
+      finishChild(child, null, signal);
+    };
+    child.stdin.on("finish", () => finishChild(child, 0, null));
+    let buffer = "";
+    child.stdin.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        if (line.trim()) messages.push(JSON.parse(line));
+        newline = buffer.indexOf("\n");
+      }
+    });
+    return child;
+  }
+
+  return {
+    messages,
+    get spawnCount() {
+      return children.length;
+    },
+    get child() {
+      return active;
+    },
+    spawn() {
+      active = createChild();
+      children.push(active);
+      return active;
+    },
+    reply(id, result) {
+      active.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result })}\n`);
+    },
+    notify(method, params) {
+      active.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+    },
+    exit(code = 1, signal = null) {
+      finishChild(active, code, signal);
+    },
+  };
+}
+
+export function lastMessage(agent, method) {
+  return agent.messages.filter((message) => message.method === method).at(-1);
+}
+
+export function countMethod(agent, method) {
+  return agent.messages.filter((message) => message.method === method).length;
+}
+
+export function prompts(agent) {
+  return agent.messages.filter((message) => message.method === "session/prompt").map((message) => message.params.prompt[0].text);
+}
+
+export function waitFor(predicate, label = "controller fixture") {
+  if (predicate()) return Promise.resolve();
+  return new Promise((resolveWait, rejectWait) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (predicate()) {
+        clearInterval(timer);
+        resolveWait();
+      } else if (Date.now() - started > 2000) {
+        clearInterval(timer);
+        rejectWait(new Error(`timed out waiting for ${label}`));
+      }
+    }, 5);
+  });
+}
+
+export async function handshakeNumber(agent, count) {
+  await waitFor(() => countMethod(agent, "initialize") >= count, "initialize");
+  agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+  await waitFor(() => countMethod(agent, "authenticate") >= count, "authenticate");
+  agent.reply(lastMessage(agent, "authenticate").id, {});
+}
+
+export function chunk(agent, sessionId, text) {
+  agent.notify("session/update", {
+    sessionId,
+    update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+  });
+}

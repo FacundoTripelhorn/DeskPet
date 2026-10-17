@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { TurnQueue } from "../session/turn-queue.mjs";
+import { CONVERSATION_VERSION, DEFAULT_TITLE, titleFromText } from "./conversation-record.mjs";
 import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
 import { activityLabel, speechPreviewText } from "./messages.mjs";
 import { panelPhaseForEvent, petAnimationForEvent } from "./pet-state.mjs";
@@ -10,6 +11,7 @@ import { redactTranscript, sanitizeUserText, streamingAssistantText, userInstruc
 import { validateDirectory, validateMove } from "./validate.mjs";
 
 const MAX_MESSAGE = 100_000;
+/** Live panel window only. The store keeps the complete transcript. */
 const MAX_MESSAGES = 80;
 const MAX_TOOLS = 40;
 const MAX_PERMISSIONS = 8;
@@ -40,6 +42,38 @@ function mapAuth(auth) {
 export const CONVERSATION_ENDED =
   "This conversation's Cursor session has ended. Start a new conversation to keep talking.";
 
+export const SAVED_READ_ONLY =
+  "This conversation is saved locally. Reconnecting to its Cursor session isn't available yet.";
+
+export const SAVE_FAILED =
+  "DeskPet couldn't save conversation history to disk. This conversation stays open here.";
+
+const HISTORY_SKIPPED = "Some saved conversations could not be read and were left out of History.";
+const HISTORY_UNREADABLE = "DeskPet could not read its saved conversations.";
+const STORE_CLOSE_MS = 3_000;
+
+/**
+ * The conversation the composer talks to. It becomes a saved record once its
+ * first message reaches Cursor. A new draft always gets a new id and never
+ * carries an earlier provider session id.
+ */
+function draftConversation() {
+  return {
+    id: randomUUID(),
+    title: null,
+    titleSource: "auto",
+    createdAt: null,
+    updatedAt: null,
+    status: null,
+    providerSessionId: null,
+    context: null,
+  };
+}
+
+function inFlightMessage(message) {
+  return message.status === "streaming" || message.status === "pending" || message.status === "queued";
+}
+
 /** The message never reached Cursor, so the renderer may put the draft back. */
 function unsentError(message) {
   const error = new Error(message);
@@ -53,6 +87,10 @@ function unsentError(message) {
  * This milestone never opens a second concurrent session.
  * The session is created lazily by the first message of a conversation.
  * The adapter runs in the trusted main process. Closing the panel does not dispose it.
+ *
+ * Three states stay separate: `conversation` and `messages` are the active
+ * conversation (the only one that can talk to Cursor), `viewing` is a saved
+ * conversation shown read-only, and the store holds the persisted records.
  */
 export class DeskPetController {
   constructor(options = {}) {
@@ -93,6 +131,18 @@ export class DeskPetController {
     this.petPosition = null;
     this.auth = { checked: false, authenticated: false, method: null, reasonCode: null, reason: null };
     this.cli = this.readCli();
+    this.conversation = draftConversation();
+    this.viewing = null;
+    this.viewToken = 0;
+    this.store = options.conversationStore ?? null;
+    this.historyLoaded = !this.store;
+    this.historyLoading = null;
+    this.historyNotice = null;
+    this.saveNotice = null;
+    if (this.store) {
+      this.store.onWriteError = () => this.noteSaveFailed();
+      this.store.onWriteOk = () => this.noteSaveOk();
+    }
   }
 
   subscribe(listener) {
@@ -127,7 +177,65 @@ export class DeskPetController {
       errorKind: this.error ? (this.statusError ? "status" : "run") : null,
       panelOpen: this.panelOpen,
       petPosition: this.petPosition ? { ...this.petPosition } : null,
+      conversation: {
+        id: this.conversation.id,
+        title: this.conversation.title,
+        status: this.conversationStatus(),
+        live: Boolean(active),
+        saved: Boolean(this.store?.has(this.conversation.id)),
+      },
+      viewing: this.viewingSnapshot(),
+      selectedConversationId: this.selectedConversationId(),
+      history: {
+        loaded: this.historyLoaded,
+        items: this.historyItems(Boolean(active)),
+      },
+      storageNotice: this.saveNotice ?? this.historyNotice,
     };
+  }
+
+  conversationStatus() {
+    if (this.sessions.some((session) => session.active)) return "active";
+    return this.conversation.status;
+  }
+
+  historyItems(live) {
+    if (!this.store) return [];
+    return this.store.list().map((summary) => {
+      const current = summary.id === this.conversation.id;
+      return {
+        id: summary.id,
+        title: summary.title,
+        context: { kind: summary.context.kind, label: summary.context.label },
+        createdAt: summary.createdAt,
+        updatedAt: summary.updatedAt,
+        status: current ? (this.conversationStatus() ?? summary.status) : summary.status,
+        messageCount: summary.messageCount,
+        current,
+        live: current && live,
+      };
+    });
+  }
+
+  viewingSnapshot() {
+    const record = this.viewing;
+    if (!record) return null;
+    return {
+      id: record.id,
+      title: record.title,
+      context: { kind: record.context.kind, label: record.context.label },
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      status: record.status,
+      readOnly: true,
+      note: SAVED_READ_ONLY,
+      messages: record.messages.map((message) => ({ ...message })),
+    };
+  }
+
+  selectedConversationId() {
+    if (this.viewing) return this.viewing.id;
+    return this.store?.has(this.conversation.id) ? this.conversation.id : null;
   }
 
   readCli() {
@@ -359,6 +467,13 @@ export class DeskPetController {
         active: true,
       };
       this.sessions = [session];
+      this.conversation.providerSessionId = created.sessionId;
+      this.conversation.context = {
+        kind: this.projectDirectory ? "project" : "general",
+        cwd,
+        label: contextLabel(this.projectDirectory),
+      };
+      this.conversation.status = "active";
       this.activity = null;
       this.tools = [];
       this.permissions = [];
@@ -390,6 +505,8 @@ export class DeskPetController {
   async sendPrompt(text) {
     if (this.closed) throw unsentError("DeskPet is shutting down.");
     if (typeof text !== "string" || !text.trim()) throw unsentError("Prompt text is empty.");
+    // A saved conversation is read-only; a message must never look like it continues one.
+    if (this.viewing) throw unsentError(`${SAVED_READ_ONLY} Go back to the current chat or start a new one to send a message.`);
     const session = this.sessions.find((item) => item.active);
     if (session && this.adapter?.sessionId) return this.submitPrompt(session, text, null);
     if (this.sessions.length > 0) throw unsentError(CONVERSATION_ENDED);
@@ -420,20 +537,31 @@ export class DeskPetController {
       this.publish();
       throw unsentError("Cursor is disconnected.");
     }
+    const status = this.queue.wouldQueue() ? "queued" : "complete";
+    let message = pending;
     if (pending) {
       // Keep the conversation in send order when several messages waited for setup.
       this.removeMessage(pending.id);
-      pending.status = "complete";
+      pending.status = status;
       this.messages.push(pending);
       this.trimMessages();
     } else {
-      this.pushUserMessage(text);
+      message = this.pushUserMessage(text, status);
     }
+    this.noteConversationMessage(message);
+    this.persist(true);
     this.clearSpeechPreview();
     this.publish();
     try {
+      // Resolves when the turn ends, or right away when the message is queued.
       const result = await this.queue.submit(session.providerSessionId, text);
-      if (result?.queued) this.queued = result.position;
+      if (result?.queued) {
+        this.queued = result.position;
+        if (message.status === "complete") {
+          message.status = "queued";
+          this.persist(true);
+        }
+      }
       this.publish();
       return this.snapshot();
     } catch (error) {
@@ -444,17 +572,22 @@ export class DeskPetController {
   }
 
   /**
-   * Clear the in-memory conversation so the next message starts a new session.
-   * Refused while a session is starting or a turn is running or queued, so it
-   * never interrupts work. The previous idle `agent acp` process is stopped;
-   * the conversation is not saved. The selected context is kept.
+   * Save the current conversation to History and open an empty one, so the
+   * next message starts a new session with a new id. Refused while a session
+   * is starting or a turn is running or queued, so it never interrupts work.
+   * The previous idle `agent acp` process is stopped. The selected context is
+   * kept. An empty draft is reused, so repeated clicks add no records.
    */
   async newConversation() {
     if (this.closed) throw new Error("DeskPet is shutting down.");
     this.assertConversationIdle();
     await this.withAdapterLock(async () => {
       this.assertConversationIdle();
+      this.endConversation();
+      const reuseDraft = this.messages.length === 0 && this.sessions.length === 0 && !this.store?.has(this.conversation.id);
       this.clearConversation();
+      if (!reuseDraft) this.conversation = draftConversation();
+      this.closeViewing();
       const adapter = this.adapter;
       if (adapter && !adapter.disposed && (adapter.sessionId || adapter.disconnected || adapter.connection.dead)) {
         await this.replaceAdapter();
@@ -462,6 +595,215 @@ export class DeskPetController {
     });
     this.publish();
     return this.snapshot();
+  }
+
+  /** Write the active conversation one last time as ended before it leaves memory. */
+  endConversation() {
+    if (this.conversation.status === "active") {
+      this.conversation.status = "ended";
+      this.touch();
+    }
+    this.saveActive(true);
+  }
+
+  /**
+   * Load History once. No Cursor process is started. The previous selection
+   * is shown again, read-only, only when the user has not started typing a
+   * new conversation in the meantime.
+   */
+  async loadHistory() {
+    if (this.store) await this.readHistoryOnce();
+    return this.snapshot();
+  }
+
+  readHistoryOnce() {
+    if (this.historyLoading) return this.historyLoading;
+    this.historyLoading = (async () => {
+      let result = null;
+      try {
+        result = await this.store.load();
+      } catch {
+        result = { status: "unreadable", selectedId: null };
+      }
+      this.historyLoaded = true;
+      if (result.status === "unreadable") this.historyNotice = HISTORY_UNREADABLE;
+      else if ((this.store.skipped ?? 0) > 0) this.historyNotice = HISTORY_SKIPPED;
+      const selected = result.selectedId;
+      if (selected && selected !== this.conversation.id && this.canRestoreSelection()) {
+        const token = ++this.viewToken;
+        const record = await this.store.read(selected);
+        if (record && token === this.viewToken && this.canRestoreSelection()) this.viewing = record;
+      }
+      if (!this.closed) this.publish();
+    })();
+    return this.historyLoading;
+  }
+
+  canRestoreSelection() {
+    return !this.closed
+      && !this.viewing
+      && this.messages.length === 0
+      && this.sessions.length === 0
+      && !this.sessionInit
+      && !this.setup;
+  }
+
+  /**
+   * Show a saved conversation, or `null` for the active one. This never
+   * touches the Cursor session: a running turn keeps running and streaming
+   * into the active conversation while another one is on screen.
+   */
+  async selectConversation(id) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (id === null || id === this.conversation.id) {
+      this.viewToken += 1;
+      this.closeViewing();
+      this.publish();
+      return this.snapshot();
+    }
+    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
+    const token = ++this.viewToken;
+    const record = await this.store.read(id);
+    if (token !== this.viewToken || this.closed) return this.snapshot();
+    if (!record) {
+      this.publish();
+      throw new Error("DeskPet could not read that saved conversation.");
+    }
+    this.viewing = record;
+    this.store.setSelected(id);
+    this.publish();
+    return this.snapshot();
+  }
+
+  closeViewing() {
+    this.viewing = null;
+    this.store?.setSelected(this.selectedConversationId());
+  }
+
+  async renameConversation(id, title) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
+    if (id === this.conversation.id) {
+      this.conversation.title = title;
+      this.conversation.titleSource = "user";
+      this.saveActive(true);
+    } else {
+      await this.store.rename(id, title);
+    }
+    if (this.viewing?.id === id) this.viewing = { ...this.viewing, title, titleSource: "user" };
+    this.publish();
+    return this.snapshot();
+  }
+
+  /**
+   * Remove DeskPet's local copy of a saved conversation. The Cursor session,
+   * project folders, and other conversations are not touched. The current
+   * conversation is refused so a later autosave cannot bring it back.
+   */
+  async deleteConversation(id) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (id === this.conversation.id) {
+      throw new Error("This is the current conversation. Start a new conversation first, then remove this one.");
+    }
+    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
+    await this.store.remove(id);
+    if (this.viewing?.id === id) {
+      this.viewToken += 1;
+      this.closeViewing();
+    }
+    this.publish();
+    return this.snapshot();
+  }
+
+  /**
+   * Latest live window of the active conversation. The store merges this into
+   * the complete persisted transcript; it is not a full-history snapshot.
+   */
+  activeRecord() {
+    const conversation = this.conversation;
+    const messages = this.messages.filter((message) => message.status !== "pending");
+    if (!conversation.createdAt || !conversation.status || messages.length === 0) return null;
+    return {
+      version: CONVERSATION_VERSION,
+      id: conversation.id,
+      title: conversation.title ?? DEFAULT_TITLE,
+      titleSource: conversation.titleSource,
+      provider: "cursor",
+      providerSessionId: conversation.providerSessionId,
+      context: conversation.context
+        ? { ...conversation.context }
+        : { kind: this.projectDirectory ? "project" : "general", cwd: null, label: contextLabel(this.projectDirectory) },
+      createdAt: conversation.createdAt,
+      updatedAt: conversation.updatedAt ?? conversation.createdAt,
+      status: conversation.status,
+      messages: messages.map((message) => ({ ...message })),
+    };
+  }
+
+  /** Never blocks on disk: the store batches the write and reports failures later. */
+  saveActive(immediate) {
+    if (!this.store) return;
+    const record = this.activeRecord();
+    if (!record) return;
+    const known = this.store.has(record.id);
+    void this.store.save(record, { immediate });
+    if (!known && !this.viewing) this.store.setSelected(record.id);
+  }
+
+  persist(immediate = false) {
+    if (this.closed) return;
+    this.saveActive(immediate);
+  }
+
+  touch() {
+    this.conversation.updatedAt = Date.now();
+  }
+
+  noteConversationMessage(message) {
+    const conversation = this.conversation;
+    if (!conversation.createdAt) conversation.createdAt = message.createdAt;
+    if (!conversation.title && conversation.titleSource === "auto") conversation.title = titleFromText(message.content);
+    this.touch();
+  }
+
+  turnInFlight() {
+    return Boolean(this.adapter?.busy)
+      || this.phase === "working"
+      || this.phase === "stalled"
+      || this.messages.some(inFlightMessage);
+  }
+
+  /** The turn never finished. Its partial reply stays, and nothing waiting is sent later. */
+  markInterrupted() {
+    const streaming = this.streamingAssistant();
+    if (streaming) {
+      streaming.content = redactTranscript(this.assistantRaw);
+      if (streaming.content.length > MAX_MESSAGE) streaming.content = streaming.content.slice(streaming.content.length - MAX_MESSAGE);
+      streaming.status = "interrupted";
+      this.assistantRaw = "";
+    }
+    this.markWaitingUnsent();
+  }
+
+  markWaitingUnsent() {
+    for (const message of this.messages) {
+      if (message.role === "user" && message.status === "queued") message.status = "unsent";
+    }
+  }
+
+  oldestQueued() {
+    return this.messages.find((message) => message.role === "user" && message.status === "queued") ?? null;
+  }
+
+  noteSaveFailed() {
+    this.saveNotice = SAVE_FAILED;
+    this.publish();
+  }
+
+  noteSaveOk() {
+    if (!this.saveNotice) return;
+    this.saveNotice = null;
+    this.publish();
   }
 
   assertConversationIdle() {
@@ -500,13 +842,33 @@ export class DeskPetController {
     return this.snapshot();
   }
 
+  /**
+   * Quit: write the active conversation first (interrupted when a turn was
+   * still running or queued), stop Cursor, then wait briefly for the write.
+   */
   async shutdown() {
     if (this.closed) return this.snapshot();
     this.closed = true;
     this.clearSpeechPreview();
+    if (this.conversation.status === "active") {
+      const interrupted = this.turnInFlight();
+      if (interrupted) this.markInterrupted();
+      this.conversation.status = interrupted ? "interrupted" : "ended";
+      this.touch();
+    }
+    this.saveActive(true);
     const adapter = this.adapter;
     if (adapter && !adapter.disposed) await adapter.dispose();
     for (const session of this.sessions) session.active = false;
+    if (this.store) {
+      let timer = null;
+      const late = new Promise((resolveLate) => {
+        timer = setTimeout(resolveLate, STORE_CLOSE_MS);
+        timer.unref?.();
+      });
+      await Promise.race([this.store.close(), late]).catch(() => {});
+      clearTimeout(timer);
+    }
     this.publish();
     return this.snapshot();
   }
@@ -563,11 +925,16 @@ export class DeskPetController {
 
   onEvent(event) {
     if (this.ignoreDisconnect && event?.type === "provider_disconnected") return;
+    const wasInFlight = this.turnInFlight();
     this.pet = petAnimationForEvent(this.pet, event);
     this.phase = panelPhaseForEvent(this.phase, event);
     switch (event?.type) {
       case "assistant_delta":
-        if (typeof event.text === "string" && event.text) this.appendAssistantDelta(event.text);
+        if (typeof event.text === "string" && event.text) {
+          this.appendAssistantDelta(event.text);
+          this.touch();
+          this.persist(false);
+        }
         break;
       case "tool_started":
       case "tool_updated":
@@ -595,25 +962,36 @@ export class DeskPetController {
         this.activity = this.activityFromTools();
         break;
       }
-      case "run_started":
+      case "run_started": {
         this.tools = [];
         this.activity = null;
+        // Queued instructions go out in order, so this turn belongs to the oldest one.
+        const sent = this.oldestQueued();
+        if (sent) sent.status = "complete";
         this.beginAssistant();
         this.queued = this.queue?.pending.length ?? 0;
         if (this.queued === 0) this.queueNote = null;
         this.error = null;
         this.statusError = false;
+        this.touch();
+        this.persist(false);
         break;
+      }
       case "instruction_queued":
         this.queued = Number(event.position) || this.queued;
         this.queueNote = "Waiting to send. Mid-turn steering is not available.";
         break;
-      case "instruction_discarded":
+      case "instruction_discarded": {
         this.queued = 0;
         this.queueNote = event.reason === "cancelled"
           ? "The queued prompt was discarded because the turn was cancelled."
           : "The queued prompt was discarded because the turn did not finish normally.";
+        const dropped = this.oldestQueued();
+        if (dropped) dropped.status = "unsent";
+        this.touch();
+        this.persist(true);
         break;
+      }
       case "run_stalled":
         this.activity = null;
         this.noteRunError(sanitizeUserText(event.message || "The Cursor turn stalled. The session is still open. Cancel to stop the turn."));
@@ -628,6 +1006,8 @@ export class DeskPetController {
         this.error = null;
         this.statusError = false;
         if (finished) this.armSpeechPreview(finished);
+        this.touch();
+        this.persist(true);
         break;
       }
       case "run_cancelled":
@@ -635,11 +1015,15 @@ export class DeskPetController {
         this.activity = null;
         this.error = null;
         this.statusError = false;
+        this.touch();
+        this.persist(true);
         break;
       case "run_failed":
         this.finishAssistant("error");
         this.activity = null;
         this.noteRunError(sanitizeUserText(event.message || "The Cursor turn failed."));
+        this.touch();
+        this.persist(true);
         break;
       case "provider_disconnected":
         this.finishAssistant("error");
@@ -647,6 +1031,12 @@ export class DeskPetController {
         for (const session of this.sessions) session.active = false;
         this.noteRunError(sanitizeUserText(event.message || "Cursor disconnected."));
         this.queued = 0;
+        if (!this.closed && this.conversation.status === "active") {
+          this.markWaitingUnsent();
+          this.conversation.status = wasInFlight ? "interrupted" : "ended";
+          this.touch();
+          this.persist(true);
+        }
         break;
       default:
         break;
@@ -722,6 +1112,7 @@ export class DeskPetController {
     return message;
   }
 
+  /** Drop older rows from the live panel only. Persisted history is not trimmed. */
   trimMessages() {
     if (this.messages.length > MAX_MESSAGES) {
       this.messages.splice(0, this.messages.length - MAX_MESSAGES);

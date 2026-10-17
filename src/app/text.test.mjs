@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { redactTranscript, streamingAssistantText, userInstructionText } from "./text.mjs";
+import { redactForStorage, redactTranscript, streamingAssistantText, userInstructionText } from "./text.mjs";
 
 test("a user instruction keeps line breaks and is not cut at 500 characters", () => {
   const prompt = `Line one stays.\n\n${"Keep this sentence intact. ".repeat(30)}\nLast line stays.`;
@@ -73,4 +73,21 @@ test("ordinary assistant text is not changed at any split", () => {
     assert.equal(streamingAssistantText(combined), text);
     assert.equal(redactTranscript(combined), text);
   }
+});
+
+test("a long run without spaces is redacted in linear time", () => {
+  const run = "y".repeat(100_000);
+  const started = Date.now();
+  assert.equal(redactTranscript(run), run);
+  assert.equal(streamingAssistantText(run), run);
+  assert.equal(redactForStorage(run), run);
+  assert.ok(Date.now() - started < 1_000);
+  assert.equal(redactTranscript(`${run} me@example.com`), `${run} [REDACTED]`);
+});
+
+test("storage redaction adds common token shapes and keeps ordinary text", () => {
+  assert.equal(redactForStorage("key sk-ABCDEFGHIJKLMNOPQRSTU done"), "key [REDACTED] done");
+  assert.equal(redactForStorage("AKIAABCDEFGHIJKLMNOP"), "[REDACTED]");
+  assert.equal(redactForStorage("-----BEGIN RSA PRIVATE KEY-----\nabc"), "[REDACTED PRIVATE KEY]");
+  assert.equal(redactForStorage("Ask about the skeleton sketch."), "Ask about the skeleton sketch.");
 });

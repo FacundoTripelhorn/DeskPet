@@ -13,6 +13,7 @@ The pet lives in a draggable transparent desktop window. Click him, type, and se
 - [Product scope and constraints](docs/PROJECT_BRIEF.md)
 - [First character: Dinosaurio](docs/DINOSAURIO.md)
 - [Architecture decisions](docs/DECISIONS.md)
+- [Local conversation storage](docs/CONVERSATION_STORAGE.md)
 - [Cursor ACP spike record](docs/TECHNICAL_SPIKE.md)
 
 ## Principles
@@ -44,7 +45,7 @@ npm run dev
 
 A new conversation is **General chat**. Its Cursor working directory is `general-chat` under Electron's `userData` folder (`%APPDATA%\deskpet\general-chat` on Windows). DeskPet creates it on the first message. That folder is only the `cwd` that ACP requires. It is not a sandbox or a confinement boundary: Cursor tools can still read outside it, and the same permission policy applies (tool permissions are rejected, nothing is approved automatically).
 
-Before the first message, **Use a project folder** picks a folder for a project conversation. The panel shows `Project: <folder name>` next to the composer, and **General chat** switches back. Once a conversation has a Cursor session, its context is fixed. To talk in a different context, click **New conversation** and confirm. That is refused while a reply is running, queued, or the session is still starting. It clears the current conversation from DeskPet (it is not saved) and stops its idle `agent acp` process. The next message starts a new session in the chosen context.
+Before the first message, **Use a project folder** picks a folder for a project conversation. The panel shows `Project: <folder name>` next to the composer, and **General chat** switches back. Once a conversation has a Cursor session, its context is fixed. To talk in a different context, or to start over, click **New conversation** and confirm. That is refused while a reply is running, queued, or the session is still starting. The current conversation is saved to History, its idle `agent acp` process is stopped, and the next message starts a new session in the chosen context. Repeated clicks on an empty chat do not add extra records.
 
 To run a production build of the same local app:
 
@@ -54,7 +55,7 @@ npm start
 
 There is no installer in this milestone.
 
-`npm test` runs the Cursor adapter tests, the desktop controller tests, and the pet placement and recovery tests with synthetic displays. It does not launch Electron or contact Cursor.
+`npm test` runs the Cursor adapter tests, the desktop controller tests, the conversation-history tests, and the pet placement and recovery tests with synthetic displays. It does not launch Electron or contact Cursor.
 
 ## Find Dinosaurio again
 
@@ -70,6 +71,8 @@ Hiding him puts away Dinosaurio, his speech bubble, and the conversation panel. 
 
 DeskPet remembers where you leave him, and whether he is hidden, in `pet-position.json` under Electron's `userData` folder (`%APPDATA%\deskpet` on Windows). It is written once a drag settles, not on every frame. If that file is missing, unreadable, or invalid, or its spot is not on any current screen, he starts in a visible place instead. Dragging cannot push his body off the usable screen area. When a monitor is unplugged he moves to a remaining one, and he goes back when it returns.
 
+Conversations are saved automatically under `%APPDATA%\deskpet\conversations\`, separate from the general-chat folder and from Dinosaurio's position file. There is no save button. **History** in the panel header lists recent conversations (title, last updated, General chat vs project). Open one to read it, rename it, or remove DeskPet's local copy after a confirmation. Removing it does not delete the Cursor session or your project folder. A conversation appears in History after its first message reaches Cursor. Transcripts on disk can contain sensitive text: DeskPet redacts some known secret patterns, but it cannot catch everything. See [the storage notes](docs/CONVERSATION_STORAGE.md) for the file format, limits, and what is redacted.
+
 To diagnose always-on-top on Windows, start with `$env:DESKPET_DEBUG_ZORDER="1"`. DeskPet then logs focus, blur, show, hide, and always-on-top changes for both windows. `$env:DESKPET_TOPMOST_LEVEL="floating"` restores the previous level for a side-by-side comparison. Without the debug flag, DeskPet still logs when Windows drops a window's always-on-top style.
 
 ## What you should see
@@ -77,7 +80,8 @@ To diagnose always-on-top on Windows, start with `$env:DESKPET_DEBUG_ZORDER="1"`
 - Dinosaurio is original pixel art of a golden/orange cat with green eyes and a blue collar. Idle can breathe, blink, or groom. The working pose, with its small computer, plays only while a real session event says the agent is working.
 - Idle, working, waiting for permission, completed, and error follow normalized session events. Nothing animates as if the agent were working unless a real event says so.
 - The panel opens to a usable composer and a short "What can I help you with?" greeting. Opening it does not start Cursor.
-- The panel is a conversation with Dinosaurio. Your message appears as soon as you send it, with its line breaks and the full text that was sent to Cursor. On the first message a small status line says **Connecting to Cursor…**, then **Starting conversation…**, then **Thinking…** once the real turn starts. Dinosaurio only shows his working pose after Cursor starts the turn. Cursor’s reply streams into Dinosaurio’s bubble and stays there. Closing the panel keeps that conversation.
+- The panel is a conversation with Dinosaurio. Your message appears as soon as you send it, with its line breaks and the full text that was sent to Cursor. On the first message a small status line says **Connecting to Cursor…**, then **Starting conversation…**, then **Thinking…** once the real turn starts. Dinosaurio only shows his working pose after Cursor starts the turn. Cursor’s reply streams into Dinosaurio’s bubble and stays there. Closing the panel keeps that conversation. Quitting and relaunching still shows it in **History**.
+- **History** opens a compact list. Opening a previous conversation shows its messages, title, and context. It is saved locally; DeskPet does not reconnect it to Cursor in this version. Opening History does not interrupt a running reply. **New conversation** or **New chat** is always one obvious action and is never blocked by History.
 - If the CLI is missing, you are not logged in, or the session cannot start, the error is shown inline with **Check Cursor**, the typed message goes back into the composer, and no session is left half-open. Send again to retry.
 - If the panel is closed when a reply finishes, Dinosaurio shows a short wrapped preview of that real reply, with an ellipsis when the reply is longer. The full reply stays in the conversation. Click him or the preview to open it. Desktop previews can be turned off under Session details, which also has Check Cursor.
 - Session details, under the composer, stays collapsed. It shows Cursor and login status and the conversation's folder. Session ids are not shown. Tool output stays in Activity details, separate from the chat.
@@ -86,8 +90,8 @@ To diagnose always-on-top on Windows, start with `$env:DESKPET_DEBUG_ZORDER="1"`
 
 ## Limitations
 
-- One in-memory Cursor session. Closing the panel does not end it. Quitting does. The session and conversation are not restored after restart; only Dinosaurio's position and hidden state are. There is no conversation history or session list yet.
-- **New conversation** clears the current conversation from DeskPet instead of saving it, and it waits until no reply is running. If Cursor disconnects, that conversation stays readable but cannot continue; DeskPet does not silently start a replacement session. Use New conversation.
+- One in-memory Cursor session. Closing the panel does not end it. Quitting does. After a restart the saved messages are in History; the Cursor session itself is not restored, so an old conversation is read-only. A conversation that was mid-reply when DeskPet stopped is marked interrupted and is never treated as complete. Queued prompts are not resent.
+- **New conversation** saves the current one to History and opens an empty chat. It waits until no reply is running. If Cursor disconnects, that conversation stays readable in History but cannot continue; DeskPet does not silently start a replacement session. Use New conversation.
 - Check Cursor can see an external `agent login` only while no Cursor session is open. A second `authenticate` on the same `agent acp` process was not verified, so DeskPet does not stop a running turn to re-read login. Before a session exists, Check Cursor or a retried first message starts a new handshake in the conversation's folder.
 - `session/set_mode` (for example an ask-only mode for General chat) is not used; it was not tested.
 - A Cursor turn is not cut off after 3 minutes while session events are still arriving. Cancel is how you stop it. If nothing new arrives, the panel says the turn stalled and the session stays open.

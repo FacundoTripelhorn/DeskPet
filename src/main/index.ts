@@ -13,6 +13,7 @@ import {
 } from "electron";
 import path from "node:path";
 import { DeskPetController } from "../app/controller.mjs";
+import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-store.mjs";
 import { generalChatDirectory } from "../app/general-chat.mjs";
 import { dispatchIpc } from "../app/ipc.mjs";
 import { panelBounds } from "../desktop/geometry.mjs";
@@ -88,8 +89,13 @@ const PROD_CSP = [
 const here = __dirname;
 const isDev = process.env.DESKPET_DEV === "1";
 
+const conversationStore = new ConversationStore({
+  directory: path.join(app.getPath("userData"), CONVERSATIONS_FOLDER),
+  log: (message: string) => console.info(`DeskPet history: ${message}`),
+});
 const controller = new DeskPetController({
   generalChatDirectory: () => generalChatDirectory(app.getPath("userData")),
+  conversationStore,
 });
 let petWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
@@ -359,6 +365,26 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, "new-conversation", payload),
     },
     {
+      channel: "deskpet:list-conversations",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "list-conversations", payload),
+    },
+    {
+      channel: "deskpet:select-conversation",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "select-conversation", payload),
+    },
+    {
+      channel: "deskpet:rename-conversation",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "rename-conversation", payload),
+    },
+    {
+      channel: "deskpet:delete-conversation",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "delete-conversation", payload),
+    },
+    {
       channel: "deskpet:send-prompt",
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, "send-prompt", payload),
@@ -556,6 +582,8 @@ async function start(): Promise<void> {
   installSessionPolicy();
   installPassthrough();
   installHandlers();
+  // Reading History never starts Cursor; the snapshot updates when it is ready.
+  void controller.loadHistory();
   const store = new PositionStore({ file: path.join(app.getPath("userData"), POSITION_FILE), log: presenceLog });
   presence = new PetPresence({
     screen,

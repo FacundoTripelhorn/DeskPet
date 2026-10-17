@@ -13,8 +13,41 @@ export interface ChatMessage {
   role: "user" | "assistant";
   createdAt: number;
   content: string;
-  /** `pending` means the message is waiting for its conversation's Cursor session to start. */
-  status: "pending" | "streaming" | "complete" | "cancelled" | "error";
+  /**
+   * User: `pending` waits for the session to start, `queued` waits for the
+   * running turn, `unsent` never reached Cursor. Assistant: `interrupted`
+   * means DeskPet stopped before the reply finished.
+   */
+  status: "pending" | "queued" | "unsent" | "streaming" | "complete" | "cancelled" | "error" | "interrupted";
+}
+
+export type ConversationStatus = "active" | "ended" | "interrupted";
+
+export interface HistoryItem {
+  id: string;
+  title: string;
+  context: ConversationContext;
+  createdAt: number;
+  updatedAt: number;
+  status: ConversationStatus;
+  messageCount: number;
+  /** The conversation the composer talks to. */
+  current: boolean;
+  /** The current conversation and its Cursor session is open right now. */
+  live: boolean;
+}
+
+/** A saved conversation shown read-only. It has no Cursor session. */
+export interface ViewedConversation {
+  id: string;
+  title: string;
+  context: ConversationContext;
+  createdAt: number;
+  updatedAt: number;
+  status: ConversationStatus;
+  readOnly: true;
+  note: string;
+  messages: ChatMessage[];
 }
 
 export type SetupStage = "connecting" | "starting";
@@ -60,6 +93,18 @@ export interface Snapshot {
   panelOpen: boolean;
   /** Screen position of the cat's frame. The window is laid out around it. */
   petPosition: { x: number; y: number } | null;
+  conversation: {
+    id: string;
+    title: string | null;
+    status: ConversationStatus | null;
+    live: boolean;
+    saved: boolean;
+  };
+  viewing: ViewedConversation | null;
+  selectedConversationId: string | null;
+  history: { loaded: boolean; items: HistoryItem[] };
+  /** A short, non-blocking note about local history (for example a failed save). */
+  storageNotice: string | null;
 }
 
 /** Sent by the main process when the speech bubble placement changes. */
@@ -91,6 +136,10 @@ export interface PanelBridge {
   pickDirectory(): Promise<IpcResult>;
   useGeneralChat(): Promise<IpcResult>;
   newConversation(): Promise<IpcResult>;
+  listConversations(): Promise<IpcResult>;
+  selectConversation(id: string | null): Promise<IpcResult>;
+  renameConversation(id: string, title: string): Promise<IpcResult>;
+  deleteConversation(id: string): Promise<IpcResult>;
   sendPrompt(payload: { text: string }): Promise<IpcResult>;
   cancel(): Promise<IpcResult>;
   closePanel(): Promise<IpcResult>;

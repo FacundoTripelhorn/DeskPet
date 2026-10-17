@@ -1,10 +1,19 @@
-import { assertEmpty, validateMove, validateOpen, validatePreviews, validatePrompt } from "./validate.mjs";
+import {
+  assertEmpty,
+  validateConversationRef,
+  validateMove,
+  validateOpen,
+  validatePreviews,
+  validatePrompt,
+  validateRename,
+} from "./validate.mjs";
 
 /**
  * Narrow action list for the Electron bridge.
  * The renderer never names a shell command, a filesystem path, or an ACP method.
  * Directory selection comes from the main-process folder dialog (`chooseDirectory`).
  * The Cursor session starts with the first `send-prompt`; there is no separate create action.
+ * Saved conversations are named by their DeskPet id only; the files stay in the main process.
  * `placePet` lets the main process clamp a drag target before it is stored.
  */
 const ACTIONS = new Set([
@@ -13,6 +22,10 @@ const ACTIONS = new Set([
   "pick-directory",
   "use-general-chat",
   "new-conversation",
+  "list-conversations",
+  "select-conversation",
+  "rename-conversation",
+  "delete-conversation",
   "send-prompt",
   "cancel",
   "set-panel-open",
@@ -52,6 +65,17 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case "new-conversation":
       assertEmpty(payload);
       return controller.newConversation();
+    case "list-conversations":
+      assertEmpty(payload);
+      return controller.loadHistory();
+    case "select-conversation":
+      return controller.selectConversation(validateConversationRef(payload, { allowNull: true }));
+    case "rename-conversation": {
+      const { id, title } = validateRename(payload);
+      return controller.renameConversation(id, title);
+    }
+    case "delete-conversation":
+      return controller.deleteConversation(validateConversationRef(payload));
     case "send-prompt": {
       let text;
       try {
