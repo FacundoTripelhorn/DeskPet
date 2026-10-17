@@ -158,8 +158,10 @@ test("browsing History during a running turn does not interrupt it", async () =>
     await first;
     const oldId = controller.snapshot().conversation.id;
     await controller.newConversation();
+    await controller.store.flush();
 
     const { running } = await firstMessage(controller, agent, "Second topic", "sess-2", 2);
+    running.catch(() => {});
     chunk(agent, "sess-2", "Part one");
     await waitFor(() => controller.snapshot().messages.some((message) => message.content === "Part one"), "stream");
     const adapter = controller.adapter;
