@@ -1,10 +1,10 @@
 # DeskPet — Interface Design (Hearth Balloon)
 
-**Status: accepted 2026-10-16.** This is the chosen design for the panel, the Quick Bubble, the desktop bubbles, and how they connect to Dinosaurio. It replaces the visual design of the first desktop slice. It does not change the provider boundary, the IPC security rules, or the agent states in `docs/PROJECT_BRIEF.md` and `docs/DECISIONS.md`.
+**Status: living design reference (D-016).** Hearth Balloon is the agreed visual direction for the panel, the Quick Bubble, the desktop bubbles, and how they connect to Dinosaurio. It can be refined during implementation. Feature issues (#12–#23) own acceptance criteria. Significant deviations should be documented and reviewed. Future functionality must not be presented as implemented. Final behavior must respect existing security and ACP architecture (D-004, D-006, D-011, D-012). This replaces the visual design of the first desktop slice. It does not change the provider boundary, the IPC security rules, or the agent states in `docs/PROJECT_BRIEF.md` and `docs/DECISIONS.md`.
 
 - **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, and a disconnect.
 - **Screens:** `docs/design/screens/`, every state in `day-*` and `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13).
-- **Character art:** the prototype and screens use the final Dinosaurio sheet (section 7). The app still ships the earlier sprites until build stage 10.
+- **Character art:** the prototype and screens use a design-reference Dinosaurio sheet (section 7). It is not an irrevocable approval of the current cuts or smoothing. Production quality is Issue #22. The app still ships the earlier sprites until that work lands.
 
 When this document and the prototype disagree, this document wins. When this document and a decision record disagree, the decision record wins and this document needs fixing.
 
@@ -142,7 +142,7 @@ The status line is a 7 px dot plus text. It updates once a second while a timer 
 | `stalled` | danger | No reply for a while · {context} | sleepy |
 | `error` | danger | Something went wrong | grumpy |
 | `disconnected` | danger | Disconnected | grumpy |
-| first run (6.9) | state | Setting up | neutral |
+| CLI or auth problem (6.9) | ok | Listening · {context} | neutral |
 
 `{context}` is `snapshot.context.label`: "General" for General chat, or the project folder name. Never a full path.
 
@@ -204,32 +204,31 @@ Opens above the chip. Rows: **General** ("No project. Good for quick questions."
 Choosing a different context:
 
 - Before the first message: changes the context (existing `pickDirectory` / `useGeneralChat`).
-- After the conversation has a session: starts a new conversation in that context, because a session's context is fixed (D-014). Until conversations are saved, confirm first, inline in the menu: "This clears the current conversation." The action is refused while a reply, a queued message or setup is pending, exactly as **New conversation** is today.
+- After the conversation has a session: starts a new conversation in that context, because a session's context is fixed (D-014). The previous conversation stays in local history (D-015). The action is refused while a reply, a queued message or session setup is pending, exactly as **New conversation** is today.
 
 ### 6.7 History (Ctrl+K)
 
 A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open. With several agents, history also lists every conversation's agent and an **Active now** group (13.4).
 
-**Depends on persistence** (Issue #7 phases 2 and 3). Until then the palette shows only **New conversation** and the current conversation, and the search field is hidden. Opening an old conversation shows its saved messages; continuing it uses `session/load` only where the agent advertises it, otherwise the conversation is read-only with a note: "This conversation can't continue. Start a new one to keep going."
+Local DeskPet history is persisted (D-015). Opening an old conversation shows those locally stored messages. That is not provider session restoration: continuing uses `session/load` only where the agent advertises it, and the UI does not call it yet (Issue #7 phase 3), so an old conversation is read-only with a note: "This conversation can't continue. Start a new one to keep going." Never say a conversation is saved or resumable in Cursor unless that capability exists.
 
 ### 6.8 Disconnected banner
 
-A full-width strip under the header: plug icon, "Cursor stopped unexpectedly. This conversation is saved.", and a **Reconnect** button. Day: `--dp-warn-text` background with `--dp-bg` text. Night: `--dp-warn-bg` background, `--dp-warn-text` text, `--dp-warn-line` bottom border. The conversation stays readable (D-014). Until conversations are saved, the text says "This conversation stays readable." instead of "saved".
+A full-width strip under the header: plug icon, "Cursor stopped unexpectedly. DeskPet kept this conversation locally. Reconnect starts a new Cursor session.", and a **Reconnect** button. Day: `--dp-warn-text` background with `--dp-bg` text. Night: `--dp-warn-bg` background, `--dp-warn-text` text, `--dp-warn-line` bottom border. Name the layer that actually exists: the conversation stays readable in memory, DeskPet keeps a local transcript (D-015), and Cursor does not restore the previous ACP session (`session/load` from the UI is still phase 3). Never say the conversation is saved or resumable in a way that implies Cursor will continue it.
 
 ### 6.9 First run
 
-Shown in the panel's message area on first launch, and whenever the CLI or login check fails before a conversation starts. The composer and hint line are hidden while it shows.
+Instant chat (D-014, Issue #16). There is no mandatory setup wizard. The user opens Dinosaurio and types immediately. The composer and hint line stay visible.
 
-1. Title "Hi, I'm Dinosaurio." and "I bring Cursor's agent to your desktop. Two quick checks and we can talk." (or "All set." when both pass).
-2. **Cursor CLI** card: found ("Found the `agent` command on this computer.") or missing ("Not found on this computer. Install the Cursor CLI, then check again." plus **Open Cursor's install guide**, which opens `https://cursor.com/docs/cli/installation` through the main process).
-3. **Signed in to Cursor** card: waits for the CLI, then signed in ("Your Cursor account is ready.") or not ("Not signed in. Open a terminal, run this, and follow its steps:" with `agent login` and **Copy**).
-4. **How I work** card: "Quick questions go in General, with no project. Pick a project from the chip when you want me to read or change code. I always ask before running a command." Drop the last sentence until 6.5 ships.
-5. **Check again** (calls `refreshStatus`), which becomes **Start chatting** when both checks pass.
-6. Footer: "Your Cursor login stays with Cursor. DeskPet never reads or stores it."
+CLI and login problems are contextual notes, never a gate:
 
-Cards use a 22 px numbered or ticked mark: `--dp-ok` when passed, `--dp-danger` with "!" when failed, `--dp-chip` while waiting. A `firstRunDone` flag in `userData` (next to the position file) stops it from showing again once both checks pass.
+- **Cursor CLI missing:** a note under the header: "Cursor CLI was not found on this computer. Install the Cursor CLI, then try again." plus **Open Cursor's install guide** (opens `https://cursor.com/docs/cli/installation` through the main process) and **Check again** (`refreshStatus`).
+- **Not signed in:** a note: "Not signed in to Cursor. In a terminal run `agent login`, then try again." with **Copy** and **Check again**.
+- Both notes can add: "Your Cursor login stays with Cursor. DeskPet never reads or stores it."
+- Sending while CLI or auth fails keeps the draft in the composer, shows the error, and starts no session (existing `restoreDraft`).
+- When both checks pass, no first-run UI: empty conversation and composer as usual.
 
-On the desktop, first launch shows the hello bubble: "Hi, I'm Dinosaurio. Click me to get set up."
+On the desktop, first launch may show the hello bubble: "Hi, I'm Dinosaurio. Click me to talk." Clicking it opens the Quick Bubble.
 
 ### 6.10 Quick Bubble
 
@@ -240,7 +239,7 @@ What clicking Dinosaurio opens.
 - **Grows into the panel:** when the reply has a code block or is longer than about 260 characters, the link reads **Continue in panel**. Clicking it, or clicking Dinosaurio again, hides the bubble and opens the panel on the same conversation. Code shows as "[code]" in the bubble.
 - **Permission:** the card's compact form (command, Allow once, Deny) appears inside the bubble with "Waiting for you".
 - The context chip in the bubble opens the panel with the context menu open.
-- Esc: stops a streaming reply, otherwise closes the bubble. Clicking outside closes it.
+- Esc: stops a streaming reply, otherwise closes the bubble. Clicking the desktop outside Dinosaurio and the Quick Bubble closes it without cancelling a running conversation.
 
 This needs new pet-window bridge calls (send, cancel, answer permission, open panel). They go through the same validation as the panel's IPC, and the pet window's preload exposes only those calls.
 
@@ -251,8 +250,8 @@ One at a time, highest priority first:
 | Bubble | When | Content | Click |
 |---|---|---|---|
 | Needs you | A permission waits and the panel is closed | Surprised face, question, context (and agent mark and name with several agents), compact card, **See details**, "Waiting for you" | Buttons answer that conversation; elsewhere opens the panel on it |
-| Problem | Disconnected or failed while the panel is closed | Warning icon, "Cursor stopped.", "Your conversation is saved. Click to reconnect." | Reconnects and opens the panel |
-| Hello | First run | Neutral face, "Hi, I'm Dinosaurio. Click me to get set up." | Opens setup |
+| Problem | Disconnected or failed while the panel is closed | Warning icon, "Cursor stopped.", "DeskPet kept this conversation locally. Click to reconnect. Cursor will not resume this session." | Reconnects and opens the panel |
+| Hello | First launch | Neutral face, "Hi, I'm Dinosaurio. Click me to talk." | Opens the Quick Bubble |
 | Reply ready | A reply finished while the panel is closed (existing preview) | Happy face, the first line of the reply (code removed), "Click to read" | Opens the panel |
 
 Esc on a Needs you bubble only hides it; it never answers. Desktop previews keep their existing off switch.
@@ -267,16 +266,18 @@ Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock pa
 
 ## 7. Dinosaurio in the interface
 
-### 7.1 The final art
+### 7.1 Design-reference sheet
 
-The final sheet (third revision, 2026-10-17) has idle (6 frames), walk (4), run (4), look (4), groom (4), stretch (4), lie down (4), sleep (4), play with a ball of yarn (4), eat and drink (4), work at the laptop (4), jump (4), error, worried and confused (4), and eight close-up expressions: neutral, happy, sleepy, curious, grumpy, surprised, blink and wink. Frames are cut from it, never redrawn. `docs/design/dinosaurio-frames.png` shows every frame and portrait with the state that uses it.
+The sprite sheet here is a design reference only. It is not an irrevocable approval of the current cuts or smoothing. Production quality is Issue #22. Final implementation must keep identity: green eyes, golden fur, blue collar, feline proportions, and crisp pixel art. No new artwork is introduced in this document.
+
+The third-revision sheet (2026-10-17) used for this reference has idle (6 frames), walk (4), run (4), look (4), groom (4), stretch (4), lie down (4), sleep (4), play with a ball of yarn (4), eat and drink (4), work at the laptop (4), jump (4), error, worried and confused (4), and eight close-up expressions: neutral, happy, sleepy, curious, grumpy, surprised, blink and wink. Frames in the prototype and screens are cut from it for direction, not as shipped production assets. `docs/design/dinosaurio-frames.png` shows every frame and portrait with the state that uses it.
 
 - **Background:** removed by un-mixing each edge pixel from the sheet's black, so there is no dark fringe on a light desktop. Labels and captions are dropped. Whiskers keep their light grey; the yarn, the food bowl and the laptop stay with their poses.
 - **Touching poses:** two look poses and the close-ups touch on the sheet. They are split along the darkest seam between them (outlines and background), so no pose loses anything visible.
 - **Scale:** the sheet's own. The 2× frames are the sheet's pixels unchanged; the 1× frames are a 2×2 area average of them. There is no other resampling.
 - **Frame:** still 208×109 at 1× (416×218 at 2×), so window geometry does not change. Every pose stands on row 104. Sitting poses centre their body on x 117; wide poses (walking, lying, the laptop) centre on the frame. A jump keeps its height above the ground from the sheet.
 - **Colour:** no white fur (checked: no fur pixel lighter than 225 on every channel). The collar's teal tag is part of the art.
-- **Draw at 1:1.** Use the 2× frames when `devicePixelRatio` is 1.5 or more, otherwise 1×. Draw them at the frame size with smoothing on, so 125% and 175% displays scale smoothly instead of in steps. The art is painted with soft shading, not on a hard pixel grid, so the earlier nearest-neighbour, integer-only rule no longer applies.
+- **Scale in this reference.** Use the 2× frames when `devicePixelRatio` is 1.5 or more, otherwise 1×. The prototype draws them at the frame size with smoothing on so 125% and 175% displays scale smoothly. That smoothing is a design experiment, not a locked rendering rule. Issue #22 decides whether production stays crisp nearest-neighbour / integer scale.
 
 ### 7.2 States
 
@@ -311,9 +312,9 @@ Portraits come from the close-ups, not from the body frames. One crop box is sha
 
 | Current state | Click does |
 |---|---|
-| First run not finished | Opens the panel on setup |
 | A permission waits | Opens the panel on the card |
-| Any bubble is showing | Hides it and opens the panel |
+| Hello bubble | Opens the Quick Bubble |
+| Any other bubble is showing | Hides it and opens the panel |
 | Panel open | Closes the panel |
 | Otherwise | Opens the Quick Bubble |
 
@@ -362,7 +363,7 @@ No bouncing, pulsing badges or attention loops. The pet's frame changes are the 
 - **Icons:** the set in section 5, as inline SVG components.
 - **Portraits:** the close-up crops in 7.3, generated at build time as PNGs with @2x.
 - **Tray icon:** the idle and needs-you portraits at 16, 20, 24 and 32 px, given to `nativeImage` as multiple representations so Windows picks a sharp one at every scale.
-- **Dinosaurio frames:** cut from the final sheet as in 7.1, 1× and 2×. `scripts/render-dinosaurio.mjs` and `docs/DINOSAURIO.md` describe the old 2×-grid concept sheet and change with stage 10.
+- **Dinosaurio frames:** cut from the design-reference sheet as in 7.1, 1× and 2×, for this spec only. `scripts/render-dinosaurio.mjs` and `docs/DINOSAURIO.md` describe the current app sprites. Production extraction is Issue #22.
 
 ## 12. Build stages
 
@@ -374,12 +375,12 @@ Each stage ships on its own and keeps the app working.
 | 2 | Panel shell: header with portrait and status line, tail, Dock/History/Close buttons, banner, Quit moved to the tray | Components; main sends the panel's side to the renderer for the tail (like `PetLayout`) | 1 |
 | 3 | Replies: Markdown subset, code blocks with Copy, step trail per message that folds when done | Renderer; controller attaches tool events to the current assistant message | 2 |
 | 4 | Composer: autosize, Enter to send, context chip and menu, queued message with Remove | Renderer; new queue-remove call in the controller and IPC | 2 |
-| 5 | First-run setup view and hello bubble | Renderer; `firstRunDone` flag in `userData`; external link via the main process | 2 |
+| 5 | Optional first-run help and connection diagnostics (Issue #16): contextual CLI/auth notes, hello bubble, composer always usable | Renderer; external link via the main process | 2 |
 | 6 | Quick Bubble and desktop bubbles in the pet window | New interaction logic; geometry constants; pet preload bridge calls; focus and passthrough handling | 3, 4 |
 | 7 | Permission card, needs-you states, tray face | Provider and architecture: interactive approval in `CursorAdapter`, request ids, IPC answer, `awaiting_approval` phase | 3, 6 |
-| 8 | History palette | Needs conversation persistence and `session/load` (Issue #7 phases 2 and 3) | 4 |
+| 8 | History palette | Local history exists (D-015). `session/load` from the UI remains Issue #7 phase 3 | 4 |
 | 9 | Docked panel | Main window bounds and geometry | 2 |
-| 10 | Final Dinosaurio art: frames, portraits, tray icon, clip changes | Assets and the sprite script; 1×/2× chosen by `devicePixelRatio`; `catalog.mjs` clips; sprite tests | — |
+| 10 | Production Dinosaurio art (Issue #22): frames, portraits, tray icon, clip changes | Assets and the sprite script; identity locked as in 7.1; cuts and smoothing are not pre-approved here | — |
 | 11 | Several agents: agent chip and menu, marks, history by agent and Active now, attention strip, per-agent setup, folder rule | Provider and architecture: a second adapter, several sessions in main, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter (D-007) |
 
 Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps D-006 and D-011: nothing is approved automatically, and there is no "always allow".
@@ -409,10 +410,10 @@ Where it appears: the header portrait's bottom-right corner (overlapping by 6 px
 The agent chip sits before the context chip in the composer (6.4). It opens a menu above the chips with one row per agent:
 
 - **Row:** mark, name, and one line about what it does, built from its capabilities: "Asks before commands. Queues messages while it works." for Cursor today.
-- **Not set up:** the row reads "{Name} **Set up…**" and "Not set up on this computer." Choosing it opens the first-run checks for that agent (13.7) instead of switching.
+- **Not set up:** the row reads "{Name} **Set up…**" and "Not set up on this computer." Choosing it shows that agent's contextual CLI/auth notes (13.7) and leaves the composer usable.
 - **Footer:** "Each conversation stays with one agent." before the first message; "Switching starts a new conversation with that agent." after it.
 
-Choosing another agent before the first message changes the draft conversation's agent. After it, it starts a new conversation with that agent in the same context and keeps your unsent text. Until conversations are saved, confirm first in the menu, as the context menu does (6.6). The same refusals apply as **New conversation**.
+Choosing another agent before the first message changes the draft conversation's agent. After it, it starts a new conversation with that agent in the same context and keeps your unsent text. The previous conversation stays in local history (D-015). The same refusals apply as **New conversation**.
 
 ### 13.4 History with several agents
 
@@ -442,11 +443,11 @@ The interface follows each session's reported capabilities and never fakes one.
 | Continue an old conversation | History opens it and you can keep going | Read-only with "This conversation can't continue. Start a new one to keep going." (6.7) |
 | Cancel | **Stop** and Esc stop the reply | No Stop button; Esc only closes |
 | Interactive approval | Permission card (6.5) | Step "Didn't run {command} · DeskPet doesn't approve {Agent} commands yet" |
-| Login check | First-run sign-in card (13.7) | Card says how to sign in, and **Check again** tests by starting a session |
+| Login check | Contextual sign-in note (13.7); composer stays usable | Note says how to sign in, and **Check again** tests by starting a session |
 
 ### 13.7 Setup for each agent
 
-First run (6.9) checks only the agents present. Each has its own two cards, the CLI and the sign-in, with its name in every line ("Signed in to Codex", "Your Codex login stays with Codex. DeskPet never reads or stores it."). **Set up…** in the agent menu opens the same view for one agent. An agent that fails its checks stays in the menu as not set up; it never blocks the others.
+First run (6.9) checks only the agents present. Each failed check is a contextual note, the CLI or the sign-in, with its name in every line ("Not signed in to Codex", "Your Codex login stays with Codex. DeskPet never reads or stores it."). **Set up…** in the agent menu shows the same notes for one agent and does not hide the composer. An agent that fails its checks stays in the menu as not set up; it never blocks the others or the composer.
 
 ### 13.8 Folder rule in the interface
 
@@ -458,7 +459,7 @@ Sending in a project folder where another conversation is already working or wai
 - Main process: several sessions at once, one adapter instance each, and the per-folder writer slot checked across all of them (D-009, D-011 reservations).
 - Snapshot: `agents` (id, name, mark letters, set up or not, capabilities) and `conversations` (id, agent id, context, title, state). The active conversation's full snapshot stays as it is.
 - IPC: switch the active conversation, start a conversation with a given agent and context, and answer a permission by conversation id. Same validation rules as today's calls (D-012).
-- Persistence and `session/load` (Issue #7 phases 2 and 3) for history to list conversations from other sessions.
+- Local history already exists (D-015). `session/load` from the UI (Issue #7 phase 3) is still required before an old conversation can continue with the provider.
 
 In the prototype, Codex and Claude Code are only example names and their capabilities are illustrative. It also runs one reply at a time; the app runs each session on its own.
 

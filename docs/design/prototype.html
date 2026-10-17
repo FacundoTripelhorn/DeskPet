@@ -90,6 +90,8 @@ body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--f-b);padding-left
 .dH .q{align-self:flex-end;max-width:84%;border:1.5px dashed color-mix(in srgb,var(--fur) 60%,transparent);color:var(--mut);border-radius:14px 14px 4px 14px;padding:7px 11px;background:var(--card2)}
 .dH .q small{display:flex;gap:6px;align-items:center;font-size:11px;margin-top:2px}
 .dH .note{display:flex;gap:8px;background:var(--warnbg);border:1px solid var(--warnline);color:var(--warnink);border-radius:10px;padding:8px 10px;font-size:12.5px}
+.dH .note .lk{font-family:inherit;font-size:12px;font-weight:600;color:var(--focus);background:none;border:0;padding:0;cursor:pointer}
+.dH .note .cmdline{display:inline-flex;gap:6px;align-items:center;margin-left:4px}
 .dH .banner{display:flex;gap:8px;align-items:center;background:var(--warnink);color:var(--bg);padding:9px 12px;font-size:12.5px}
 .dH .banner span.btn2{margin-left:auto;font-weight:600;font-size:12px;border-radius:7px;padding:5px 10px;background:var(--bg);color:var(--warnink)}
 .dH .cmp{margin:6px 10px 4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:9px 10px 8px}
@@ -250,6 +252,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--f-b);padding-left
 /* quick bubble */
 .qb{box-sizing:border-box;position:absolute;z-index:26;width:340px;background:#FFFBF5;color:#3A2E22;border-radius:16px;box-shadow:0 14px 34px rgba(20,12,2,.35),0 0 0 1px rgba(92,64,22,.14);font:13px/1.45 Figtree,"Segoe UI",sans-serif;padding:10px;display:flex;flex-direction:column;gap:8px}
 .qb::after{content:"";position:absolute;bottom:-8px;left:var(--tx,50%);margin-left:-8px;width:16px;height:16px;background:inherit;transform:rotate(45deg);box-shadow:3px 3px 3px rgba(20,12,2,.08)}
+.qb.below::after{top:-8px;bottom:auto;box-shadow:-2px -2px 3px rgba(20,12,2,.08)}
 .qb .row2{display:flex;gap:6px;align-items:center}
 .qb input{flex:1;border:0;outline:0;background:transparent;font:inherit;color:inherit;padding:2px 0}
 .qb input::placeholder{color:#A5947A}
@@ -268,7 +271,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--f-b);padding-left
 
 <div class="top">
   <h1>DeskPet · Hearth Balloon</h1>
-  <p>The approved DeskPet design, as a clickable reference with mock data and no Cursor connection. Click Dinosaurio to open the Quick Bubble; long answers grow into the panel. Day uses Hearth’s warm linen, night uses the deep navy palette. The cat is today’s sprites until the final art lands. <b>Agents</b> previews more than one agent: Cursor is the only real one today, and with One nothing about agents shows. Specification: <code>docs/DESIGN.md</code>.</p>
+  <p>Living design reference for Hearth Balloon (D-016): mock data, no Cursor connection. Click Dinosaurio to open the Quick Bubble; long answers grow into the panel. Day uses Hearth’s warm linen, night uses the deep navy palette. The cat art here is a design reference only; production quality is Issue #22. <b>Agents</b> previews more than one agent: Cursor is the only real one today, and with One nothing about agents shows. Specification: <code>docs/DESIGN.md</code>.</p>
   <div class="ctrls">
     <span><span class="lbl">Agents</span><span class="seg" id="segAgents"><button data-v="one" aria-pressed="false">One</button><button data-v="several" aria-pressed="true">Several</button></span></span>
     <span><span class="lbl">Mode</span><span class="seg" id="segMode"><button data-v="system" aria-pressed="true">System</button><button data-v="day" aria-pressed="false">Day</button><button data-v="night" aria-pressed="false">Night</button></span></span>
@@ -466,7 +469,6 @@ function petClip(){
   if (S.phase === 'working') return 'working';
   if (S.phase === 'waiting' || S.convs.some(c => c.bg && c.bg.state === 'waiting')) return meowed ? 'waiting' : 'meow';
   meowed = false;
-  if (S.setup) return 'waiting';
   if (S.phase === 'done') return 'completed';
   if (S.panel || (S.bubble && S.bubble.type === 'ask')) return 'waiting';
   return 'idle';
@@ -495,8 +497,17 @@ function layout(){
   if (!bb.hidden) {
     const b = catBody(); const cx = (b.l + b.r) / 2;
     const left = Math.max(8, Math.min(cx - 170, W - 348));
+    const height = bb.offsetHeight;
+    const workTop = 8;
+    const workBottom = H - TASK - 8;
+    const aboveTop = b.top - height - 12;
+    const belowTop = S.pet.y + 109 + 6;
+    const placeBelow = aboveTop < workTop;
+    let top = placeBelow ? belowTop : aboveTop;
+    top = Math.max(workTop, Math.min(top, workBottom - height));
+    bb.classList.toggle('below', placeBelow);
     bb.style.left = left + 'px';
-    bb.style.top = (b.top - bb.offsetHeight - 12) + 'px';
+    bb.style.top = top + 'px';
     bb.style.setProperty('--tx', Math.max(24, Math.min(cx - left, 316)) + 'px');
   }
 }
@@ -520,7 +531,6 @@ function face(){
 }
 function statusLine(){
   const pr = projName(currentProject());
-  if (S.setup) return ['a', 'Setting up'];
   if (S.disconnected) return ['e', 'Disconnected'];
   if (S.phase === 'waiting') { const p = S.run?.m.perm; const sec = p ? Math.round((Date.now() - p.since) / 1000) : 0; return ['a', `Needs you · ${pr} · ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`]; }
   if (S.phase === 'working') return ['w', `Working · ${pr} · ${Math.max(1, Math.round((Date.now() - S.workStart) / 1000))}s`];
@@ -559,7 +569,6 @@ function buildPanel(){
 }
 function refreshSend(){
   const s = $('#send'); if (!s) return;
-  if (S.setup) { s.className = 'send'; s.innerHTML = ic.send; s.disabled = true; $('#kbL').textContent = 'Finish setup to start chatting'; return; }
   const has = $('#ta').value.trim().length > 0;
   if (S.busy && !has) { s.className = 'send stop'; s.innerHTML = ic.stop; s.disabled = false; s.setAttribute('aria-label', 'Stop'); }
   else { s.className = 'send'; s.innerHTML = ic.send; s.disabled = !has || S.disconnected; s.setAttribute('aria-label', S.busy ? (agentOf(currentAgent()).steer ? 'Send now' : 'Queue message') : 'Send'); }
@@ -575,11 +584,13 @@ function refresh(){
   $('#achip').hidden = !S.multi; $('#achipMark').innerHTML = mark(currentAgent()); $('#achipName').textContent = agentOf(currentAgent()).name;
   const ow = othersWaiting()[0];
   $('#strip').innerHTML = ow ? `<button class="strip" data-goto="${ow.id}"><i></i>${S.multi ? mark(ow.agent) : ''}<span><b>${esc((S.multi ? agentOf(ow.agent).name + ' · ' : '') + projName(ow.project))}</b> needs you</span><span class="go">Open</span></button>` : '';
-  $('#banner').innerHTML = (S.note ? `<div class="note" style="margin:8px 12px 0">${ic.warn}<div>${S.note}</div></div>` : '') + (S.disconnected ? `<div class="banner">${ic.plug}<span>Cursor stopped unexpectedly. This conversation is saved.</span><button class="btn2" id="recon">Reconnect</button></div>` : '');
+  $('#banner').innerHTML = connNoteHtml() + (S.note ? `<div class="note" style="margin:8px 12px 0">${ic.warn}<div>${S.note}</div></div>` : '') + (S.disconnected ? `<div class="banner">${ic.plug}<span>Cursor stopped unexpectedly. DeskPet kept this conversation locally. Reconnect starts a new Cursor session.</span><button class="btn2" id="recon">Reconnect</button></div>` : '');
   if (S.disconnected) $('#recon').onclick = reconnect;
-  $('#ta').disabled = !!S.setup;
-  $('#cmp').hidden = !!S.setup; $('#panel .kb').hidden = !!S.setup;
-  $('#ta').placeholder = S.setup ? 'Finish setup first' : S.disconnected ? 'Reconnect to keep going' : S.busy ? 'Add another message…' : 'Message Dinosaurio';
+  const noteBtn = $('#banner [data-setup]');
+  if (noteBtn) $('#banner').onclick = e => { const a = e.target.closest('[data-setup]'); if (a) setupAction(a.dataset.setup); };
+  $('#ta').disabled = false;
+  $('#cmp').hidden = false; $('#panel .kb').hidden = false;
+  $('#ta').placeholder = S.disconnected ? 'Reconnect to keep going' : S.busy ? 'Add another message…' : 'Message Dinosaurio';
   renderMsgs(); refreshSend();
   $('#bPin').title = S.docked ? 'Undock' : 'Dock to screen edge';
   $('#bHist').classList.toggle('on', S.overlay === 'hist');
@@ -616,26 +627,18 @@ function botInner(m){
     + (m.streaming && !m.text && !pending ? '<p style="color:var(--mut)">Thinking<span class="caret"></span></p>' : '')
     + (m.stopped ? '<div class="stopped">Stopped. Nothing after this point was applied.</div>' : '');
 }
-function setupHtml(){
-  const u = S.setup; const chk = u.checking;
-  const cli = u.cli === 'ok'
-    ? `<li class="ok"><span class="mk">✓</span><div><b>Cursor CLI</b><small>Found the <code>agent</code> command on this computer.</small></div></li>`
-    : `<li class="bad"><span class="mk">!</span><div><b>Cursor CLI</b><small>Not found on this computer. Install the Cursor CLI, then check again.</small><button class="lk" data-setup="guide">Open Cursor’s install guide</button>${u.guide ? '<small>In the app this opens Cursor’s docs in your browser.</small>' : ''}</div></li>`;
-  const login = u.cli !== 'ok'
-    ? `<li class="wait"><span class="mk">2</span><div><b>Signed in to Cursor</b><small>Checked once the CLI is installed.</small></div></li>`
-    : u.login === 'ok'
-      ? `<li class="ok"><span class="mk">✓</span><div><b>Signed in to Cursor</b><small>Your Cursor account is ready.</small></div></li>`
-      : `<li class="bad"><span class="mk">!</span><div><b>Signed in to Cursor</b><small>Not signed in. Open a terminal, run this, and follow its steps:</small><span class="cmdline"><code>agent login</code><button class="lk" data-setup="copy">${u.copied ? 'Copied' : 'Copy'}</button></span></div></li>`;
-  const ready = u.cli === 'ok' && u.login === 'ok';
-  return `<div class="setup"><h4>Hi, I’m Dinosaurio.</h4>
-    <p class="lead">I bring Cursor’s agent to your desktop. ${ready ? 'All set.' : 'Two quick checks and we can talk.'}</p>
-    <ol class="checks">${cli}${login}
-      <li class="info"><span class="mk">3</span><div><b>How I work</b><small>Quick questions go in <b>General</b>, with no project. Pick a project from the chip when you want me to read or change code. I always ask before running a command.</small></div></li></ol>
-    <div class="setup-act">${ready ? '<button class="pa yes" data-setup="start">Start chatting</button>' : `<button class="pa yes" data-setup="check" ${chk ? 'disabled' : ''}>${chk ? ic.ring + ' Checking…' : 'Check again'}</button>`}</div>
-    <p class="fine">Your Cursor login stays with Cursor. DeskPet never reads or stores it.</p></div>`;
+function connBlocked(){
+  const u = S.setup; return !!(u && (u.cli !== 'ok' || u.login !== 'ok'));
+}
+function connNoteHtml(){
+  const u = S.setup; if (!connBlocked()) return '';
+  const chk = u.checking;
+  const body = u.cli !== 'ok'
+    ? `Cursor CLI was not found on this computer. Install the Cursor CLI, then try again.${u.guide ? ' In the app this opens Cursor’s docs in your browser.' : ''} <button class="lk" data-setup="guide">Open Cursor’s install guide</button>`
+    : `Not signed in to Cursor. In a terminal run <code>agent login</code>, then try again. <span class="cmdline"><code>agent login</code><button class="lk" data-setup="copy">${u.copied ? 'Copied' : 'Copy'}</button></span>`;
+  return `<div class="note" style="margin:8px 12px 0">${ic.warn}<div>${body}<div style="margin-top:6px"><button class="lk" data-setup="check" ${chk ? 'disabled' : ''}>${chk ? 'Checking…' : 'Check again'}</button> · You can still type. The draft stays if a send cannot start. Your Cursor login stays with Cursor.</div></div></div>`;
 }
 function msgsHtml(){
-  if (S.setup) return setupHtml();
   const c = conv();
   if (!c || !c.messages.length) {
     return `<div class="empty"><h4>What are we working on?</h4><p style="margin:0;color:var(--mut)">${currentProject() === 'general' ? 'Ask anything. Pick a project from the chip when you want me to look at code.' : 'I’ll work inside <b>' + esc(projName(currentProject())) + '</b>. Ask about the code, or ask me to change something.'}</p>
@@ -650,15 +653,15 @@ function msgsHtml(){
 }
 function renderMsgs(){
   const box = $('#msgs'); const keep = S.stick !== false;
-  const c = conv(); const sig = S.setup ? 'setup:' + JSON.stringify(S.setup) : c ? c.id + ':' + c.messages.length + ':' + c.messages.map(m => (m.queued ? 'q' : '') + (m.folded ? 'f' : '') + (m.stopped ? 's' : '') + (m.streaming ? 'w' : '') + (m.perm ? m.perm.state[0] : '')).join('') + ':' + S.busy : 'empty:' + currentProject();
+  const c = conv(); const sig = (connBlocked() ? 'conn:' + JSON.stringify(S.setup) + ':' : '') + (c ? c.id + ':' + c.messages.length + ':' + c.messages.map(m => (m.queued ? 'q' : '') + (m.folded ? 'f' : '') + (m.stopped ? 's' : '') + (m.streaming ? 'w' : '') + (m.perm ? m.perm.state[0] : '')).join('') + ':' + S.busy : 'empty:' + currentProject());
   const li = c ? c.messages.findIndex(m => m.role === 'bot' && m.streaming) : -1; const last = li >= 0 ? c.messages[li] : null;
-  if (!S.setup && box.dataset.sig === sig && last) {
+  if (box.dataset.sig === sig && last) {
     const el = box.querySelector(`.b[data-i="${li}"]`);
     if (el) { el.innerHTML = botInner(last); if (keep) box.scrollTop = box.scrollHeight; return; }
   }
   box.dataset.sig = sig;
   box.innerHTML = msgsHtml();
-  if (S.setup) { box.scrollTop = 0; return; }
+  if (connBlocked() && (!c || !c.messages.length)) { box.scrollTop = 0; return; }
   if (keep) box.scrollTop = box.scrollHeight;
 }
 function onMsgClick(e){
@@ -761,6 +764,7 @@ function ensureConv(text){
 }
 function submit(){
   const ta = $('#ta'); const text = ta.value.trim(); if (!text || S.disconnected) return;
+  if (connBlocked()) { S.note = S.setup.cli !== 'ok' ? 'Could not start Cursor: the CLI is missing. Your message stayed in the composer.' : 'Could not start Cursor: not signed in. Your message stayed in the composer.'; refresh(); return; }
   ta.value = ''; ta.style.height = 'auto'; S.stick = true;
   send(text);
 }
@@ -886,12 +890,11 @@ function reconnect(){ S.disconnected = false; S.phase = 'idle'; play(petClip());
 /* ---------------- first run ---------------- */
 function setupAction(a){
   const u = S.setup; if (!u) return;
-  if (a === 'guide') { u.guide = true; renderMsgs(); return; }
-  if (a === 'copy') { try { navigator.clipboard.writeText('agent login').catch(() => {}); } catch (_) {} u.copied = true; renderMsgs(); return; }
-  if (a === 'start') { S.setup = null; setImg($('#trayImg'), 'tray-idle'); play(petClip()); refresh(); $('#ta').focus(); return; }
+  if (a === 'guide') { u.guide = true; refresh(); return; }
+  if (a === 'copy') { try { navigator.clipboard.writeText('agent login').catch(() => {}); } catch (_) {} u.copied = true; refresh(); return; }
   if (a === 'check') {
-    u.checking = true; renderMsgs();
-    later(() => { if (u.cli !== 'ok') u.cli = 'ok'; else u.login = 'ok'; u.checking = false; u.copied = false; refresh(); }, 900);
+    u.checking = true; refresh();
+    later(() => { if (u.cli !== 'ok') u.cli = 'ok'; else u.login = 'ok'; u.checking = false; u.copied = false; if (u.cli === 'ok' && u.login === 'ok') S.setup = null; refresh(); }, 900);
   }
 }
 
@@ -932,9 +935,9 @@ function drawBubble(){
     el.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><img ${im('bub-meow')} style=\"width:26px;height:23px;flex:0 0 auto" alt="">${mark(c.agent)}<div><b>${esc(p.title)}</b> <span class="mut">· ${esc(agentOf(c.agent).name)} · ${esc(projName(c.project))}</span></div></div>`
       + permHtml(m, true) + `<div class="row2"><button class="lnk" data-goto="${c.id}">${ic.expand}See details</button><span class="mut" style="margin-left:auto">Waiting for you</span></div>`;
   } else if (b.type === 'hello') {
-    el.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><img ${im('bub-listen')} style=\"width:26px;height:23px;flex:0 0 auto" alt=""><div><b>Hi, I’m Dinosaurio.</b><br>Click me to get set up.</div></div>`;
+    el.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><img ${im('bub-listen')} style=\"width:26px;height:23px;flex:0 0 auto" alt=""><div><b>Hi, I’m Dinosaurio.</b><br>Click me to talk.</div></div>`;
   } else if (b.type === 'need') {
-    el.innerHTML = `<div style="display:flex;gap:8px;align-items:center">${ic.warn}<b>Cursor stopped.</b></div><div>Your conversation is saved. Click to reconnect.</div>`;
+    el.innerHTML = `<div style="display:flex;gap:8px;align-items:center">${ic.warn}<b>Cursor stopped.</b></div><div>DeskPet kept this conversation locally. Click to reconnect. Cursor will not resume this session.</div>`;
   }
   requestAnimationFrame(layout);
 }
@@ -954,6 +957,7 @@ function bubbleParts(m){
 function updateBubble(){ if (S.bubble && S.bubble.type === 'ask') drawBubble(); }
 function qsend(){
   const qin = $('#qin'); const text = qin.value.trim(); if (!text) return;
+  if (connBlocked()) { S.bubble.draft = text; S.note = S.setup.cli !== 'ok' ? 'Could not start Cursor: the CLI is missing. Your message stayed in the composer.' : 'Could not start Cursor: not signed in. Your message stayed in the composer.'; drawBubble(); return; }
   S.bubble.q = text; S.bubble.sent = true; S.bubble.draft = '';
   if (!conv()) S.draftProject = currentProject();
   if (S.disconnected) return;
@@ -964,7 +968,7 @@ $('#bubble').addEventListener('click', e => {
   const pb = e.target.closest('[data-perm]'); if (pb) { if (b.type === 'other') { const c = convById(b.id); hideBubble(); answerFor(c, pb.dataset.perm === 'allow'); } else answer(pb.dataset.perm === 'allow'); return; }
   const gt = e.target.closest('[data-goto]'); if (gt) { hideBubble(); switchTo(gt.dataset.goto); return; }
   if (e.target.closest('[data-open]')) { hideBubble(); openPanel(); return; }
-  if (b.type === 'hello') { hideBubble(); openPanel(); return; }
+  if (b.type === 'hello') { hideBubble(); showBubble({type:'ask', sent:false}); return; }
   if (e.target.closest('[data-qsend]')) { qsend(); return; }
   if (e.target.closest('[data-chip]')) { hideBubble(); openPanel(); openOverlay('ctx'); return; }
   if (b.type === 'ready') { hideBubble(); openPanel(); return; }
@@ -989,7 +993,8 @@ function clickCat(){
   if (S.bubble && S.bubble.type === 'ask') { hideBubble(); openPanel(); return; }
   if (S.bubble && S.bubble.type === 'ready') { hideBubble(); openPanel(); return; }
   if (S.bubble && S.bubble.type === 'need') { hideBubble(); openPanel(); return; }
-  if (S.setup || (S.run && S.run.m.perm && S.run.m.perm.state === 'pending')) { hideBubble(); openPanel(); return; }
+  if (S.bubble && S.bubble.type === 'hello') { hideBubble(); showBubble({type:'ask', sent:false}); return; }
+  if (S.run && S.run.m.perm && S.run.m.perm.state === 'pending') { hideBubble(); openPanel(); return; }
   if (S.bubble && S.bubble.type === 'other') { const id = S.bubble.id; hideBubble(); switchTo(id); return; }
   if (S.bubble) { hideBubble(); openPanel(); return; }
   if (S.click === 'bubble') showBubble({type:'ask', sent:false}); else openPanel();
@@ -1023,7 +1028,12 @@ $('#trayMenu').onclick = e => {
   if (t === 'new') { S.hidden = false; S.active = null; hideBubble(); openPanel(); }
   if (t === 'dock') { if (!S.panel) openPanel(); $('#bPin').click(); }
 };
-document.addEventListener('click', e => { if (!e.target.closest('#trayMenu') && !e.target.closest('#trayBtn')) $('#trayMenu').hidden = true; });
+document.addEventListener('click', e => {
+  if (!e.target.closest('#trayMenu') && !e.target.closest('#trayBtn')) $('#trayMenu').hidden = true;
+  if (!e.target.closest('.desktop')) return;
+  if (e.target.closest('#bubble') || e.target.closest('#pet') || e.target.closest('#panel')) return;
+  if (S.bubble && S.bubble.type === 'ask') hideBubble();
+});
 
 /* ---------------- keys ---------------- */
 document.addEventListener('keydown', e => {
