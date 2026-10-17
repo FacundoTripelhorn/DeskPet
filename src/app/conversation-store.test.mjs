@@ -417,6 +417,51 @@ test("120 conversations survive restart, another save, rename, delete, and index
   assert.equal(readJson(join(directory, `${ids[50]}.json`)).title, "Renamed fifty");
 });
 
+test("a later save during a write keeps the newest status in the file and index", async () => {
+  const directory = tempDir();
+  let releaseFirst;
+  let signalStart;
+  const started = new Promise((resolve) => {
+    signalStart = resolve;
+  });
+  const held = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+  let heldOnce = false;
+  const fs = {
+    ...fsPromises,
+    async writeFile(file, text, options) {
+      if (!heldOnce && String(file).includes(".tmp")) {
+        heldOnce = true;
+        signalStart();
+        await held;
+      }
+      return fsPromises.writeFile(file, text, options);
+    },
+  };
+  const store = new ConversationStore({ directory, fs });
+  await store.load();
+  const item = record({ status: "active", title: "Long job" });
+  const first = store.save(item, { immediate: true });
+  await started;
+  const second = store.save({
+    ...item,
+    status: "interrupted",
+    updatedAt: item.updatedAt + 50,
+    messages: [
+      ...item.messages,
+      { id: "a-int", role: "assistant", createdAt: item.createdAt + 20, content: "Partial", status: "interrupted" },
+    ],
+  }, { immediate: true });
+  releaseFirst();
+  await Promise.all([first, second]);
+  await store.close();
+  const saved = readJson(join(directory, `${item.id}.json`));
+  assert.equal(saved.status, "interrupted");
+  assert.equal(saved.messages.at(-1).status, "interrupted");
+  assert.equal(readJson(join(directory, INDEX_FILE)).conversations[0].status, "interrupted");
+});
+
 test("a failed write is reported, keeps the list, and is retried on the next save", async () => {
   const directory = tempDir();
   let failing = true;

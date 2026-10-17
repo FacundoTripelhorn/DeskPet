@@ -374,10 +374,13 @@ export class ConversationStore {
 
   async writeConversation(record) {
     if (!record?.id || !this.summaries.has(record.id)) return;
+    // A later save already queued a newer copy; do not write or index this snapshot.
+    if (this.pending.has(record.id)) return;
     const previous = this.transcripts.get(record.id) ?? await this.readForMerge(record.id);
     const combined = mergeTranscript(previous, record);
     const normalized = normalizeConversation(combined, { redact: true });
     if (!normalized || !this.summaries.has(normalized.id)) return;
+    if (this.pending.has(normalized.id)) return;
     const text = JSON.stringify(normalized);
     if (Buffer.byteLength(`${text}\n`, "utf8") > MAX_CONVERSATION_BYTES) {
       const error = new Error("Conversation is too large to save.");
@@ -385,6 +388,7 @@ export class ConversationStore {
       throw error;
     }
     await this.atomicWrite(this.fileFor(normalized.id), text);
+    if (this.pending.has(normalized.id)) return;
     this.transcripts.set(normalized.id, normalized);
     this.summaries.set(normalized.id, summarize(normalized));
   }
