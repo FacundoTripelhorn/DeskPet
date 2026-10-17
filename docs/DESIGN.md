@@ -368,7 +368,7 @@ Cursor is the only agent today, and adding another is not in the current milesto
 - **One Dinosaurio.** He is the companion for every agent. Agents are the tools he works through, so they get a name and a small mark, never a character, colour scheme or mascot of their own. His name stays in the header.
 - **A conversation is one agent, one context and one session.** Both the agent and the context are fixed once the conversation has a session (extends D-014). Before the first message, either can change freely.
 - **Several conversations can run at once,** each in its own session. The panel shows one of them at a time, the active one; switching changes which session you see and does not stop the others.
-- **One writer per folder (D-009).** At most one conversation that can change files runs in a given project folder at a time, whatever its agent. General chat never blocks: each agent's General chat gets its own folder, `<userData>/general-chat/<agent-id>` (*proposed*; it changes the D-014 path only when a second agent arrives).
+- **One writer per folder (D-009).** At most one conversation that can change files runs in a given project folder at a time, whatever its agent. General chat never blocks: each agent's General chat gets its own folder, `<userData>/general-chat/<agent-id>` (accepted 2026-10-17; Cursor keeps today's `<userData>/general-chat` until a second agent arrives, then moves to `general-chat/cursor`).
 - **Everything comes from normalized events and capabilities (D-004).** The renderer never reads a provider's own event format. When a capability is unknown, it is treated as unsupported.
 
 ### 13.2 Agent marks
@@ -443,4 +443,4 @@ In the prototype, Codex and Claude Code are only example names and their capabil
 - What Cursor does when a permission request is left unanswered for a long time. Not tested; the card says "Waiting for you" and makes no promise about how long.
 - Opening links from replies (needs a main-process call and an allow rule).
 - Settings panel contents: theme, desktop previews, shortcut, Dinosaurio size, and which agents are shown.
-- With several agents: per-agent General chat folders (13.1, proposed), and whether a read-only conversation may share a busy folder.
+- With several agents: whether a read-only conversation may share a busy folder.
