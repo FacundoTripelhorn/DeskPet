@@ -451,8 +451,21 @@ async function readScheme(browser, scheme) {
     ws.close();
     return evaluated.result.value;
   } finally {
-    try { process.kill(-proc.pid, "SIGKILL"); } catch { proc.kill("SIGKILL"); }
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      if (process.platform === "win32") proc.kill();
+      else process.kill(-proc.pid, "SIGKILL");
+    } catch {
+      try { proc.kill(); } catch { /* already exited */ }
+    }
+    // Edge on Windows keeps the profile locked briefly. A leftover temp dir is not a theme failure.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+    }
   }
 }
 
