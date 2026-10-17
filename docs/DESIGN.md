@@ -4,7 +4,7 @@
 
 - **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, and a disconnect.
 - **Screens:** `docs/design/screens/`, every state in `day-*` and `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13).
-- **Character art:** the prototype and screens use today's committed sprites. Final Dinosaurio art will replace them through `docs/DINOSAURIO.md`; nothing here depends on the exact frames except the portrait crops in section 7.
+- **Character art:** the prototype and screens use the final Dinosaurio sheet (section 7). The app still ships the earlier sprites until build stage 10.
 
 When this document and the prototype disagree, this document wins. When this document and a decision record disagree, the decision record wins and this document needs fixing.
 
@@ -132,17 +132,17 @@ The status line is a 7 px dot plus text. It updates once a second while a timer 
 
 | Situation (from the snapshot) | Dot | Text | Portrait |
 |---|---|---|---|
-| `setup` = `connecting` / `starting` | state | Connecting to Cursor… / Starting conversation… | listening |
-| idle, no messages yet | ok | Listening · {context} | listening |
-| idle, has messages | ok | Ready · {context} | listening |
-| `working` | fur, with a 3 px halo | Working · {context} · {seconds}s | working |
-| awaiting approval (new, see 6.5) | state, with halo | Needs you · {context} · {m:ss} | needs you |
-| `completed` | ok | Done · {context} | content |
-| `cancelled` | ok | Stopped · {context} | listening |
-| `stalled` | danger | No reply for a while · {context} | upset |
-| `error` | danger | Something went wrong | upset |
-| `disconnected` | danger | Disconnected | upset |
-| first run (6.9) | state | Setting up | listening |
+| `setup` = `connecting` / `starting` | state | Connecting to Cursor… / Starting conversation… | neutral |
+| idle, no messages yet | ok | Listening · {context} | neutral |
+| idle, has messages | ok | Ready · {context} | neutral |
+| `working` | fur, with a 3 px halo | Working · {context} · {seconds}s | curious |
+| awaiting approval (new, see 6.5) | state, with halo | Needs you · {context} · {m:ss} | surprised |
+| `completed` | ok | Done · {context} | happy |
+| `cancelled` | ok | Stopped · {context} | neutral |
+| `stalled` | danger | No reply for a while · {context} | sleepy |
+| `error` | danger | Something went wrong | grumpy |
+| `disconnected` | danger | Disconnected | grumpy |
+| first run (6.9) | state | Setting up | neutral |
 
 `{context}` is `snapshot.context.label`: "General" for General chat, or the project folder name. Never a full path.
 
@@ -193,7 +193,7 @@ Shown inside the reply when Cursor asks to run a command or make another change 
 - **Risky requests** (install, network, delete, or a write outside the conversation's folder) use the danger colour for the border and icon, and **Allow once** becomes outlined in danger instead of filled.
 - **Hint:** "Typing below won't answer this." Neither button takes focus by itself, and Enter in the composer never answers the card. Tab reaches both buttons.
 - **After a decision** the card disappears and the step trail records it: "Ran npm test · 42 passed" or "Didn't run npm test · you said no". Stop while a card is waiting denies it and records "· stopped".
-- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the needs-you face, and the pet plays `waiting`. If the panel is closed, the card also appears as a desktop bubble (6.11).
+- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet meows once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
 
 **Not built yet.** `CursorAdapter` rejects every permission today, and `manualAllowOnce` is not a working flow (D-011). This card needs: a request id on `permission_requested`, a new IPC call to answer it, an `awaiting_approval` panel phase (already listed in `docs/PROJECT_BRIEF.md`), and a tested answer to what happens if Cursor stops waiting. Until then, keep today's inline explanation that the request was rejected, styled as a step: "Didn't run npm test · DeskPet doesn't approve commands yet".
 
@@ -250,10 +250,10 @@ One at a time, highest priority first:
 
 | Bubble | When | Content | Click |
 |---|---|---|---|
-| Needs you | A permission waits and the panel is closed | Needs-you face, question, context (and agent mark and name with several agents), compact card, **See details**, "Waiting for you" | Buttons answer that conversation; elsewhere opens the panel on it |
+| Needs you | A permission waits and the panel is closed | Surprised face, question, context (and agent mark and name with several agents), compact card, **See details**, "Waiting for you" | Buttons answer that conversation; elsewhere opens the panel on it |
 | Problem | Disconnected or failed while the panel is closed | Warning icon, "Cursor stopped.", "Your conversation is saved. Click to reconnect." | Reconnects and opens the panel |
-| Hello | First run | Listening face, "Hi, I'm Dinosaurio. Click me to get set up." | Opens setup |
-| Reply ready | A reply finished while the panel is closed (existing preview) | Content face, the first line of the reply (code removed), "Click to read" | Opens the panel |
+| Hello | First run | Neutral face, "Hi, I'm Dinosaurio. Click me to get set up." | Opens setup |
+| Reply ready | A reply finished while the panel is closed (existing preview) | Happy face, the first line of the reply (code removed), "Click to read" | Opens the panel |
 
 Esc on a Needs you bubble only hides it; it never answers. Desktop previews keep their existing off switch.
 
@@ -263,23 +263,46 @@ The Dock button pins the panel to the screen edge nearest the cat, full work-are
 
 ### 6.13 Tray
 
-Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock panel to screen edge** / **Undock panel**, a divider, **Settings…** (later), **Quit DeskPet**. The panel no longer has a Quit button. The tray icon uses the needs-you face while a permission waits.
+Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock panel to screen edge** / **Undock panel**, a divider, **Settings…** (later), **Quit DeskPet**. The panel no longer has a Quit button. The tray icon uses the surprised face while a permission waits.
 
 ## 7. Dinosaurio in the interface
 
-| Agent state | Pet clip (existing) | Header portrait | Tray |
-|---|---|---|---|
-| idle, panel or bubble open | `waiting` | listening | idle |
-| idle, nothing open | `idle` and rest behaviours | listening | idle |
-| working | `working` | working | idle |
-| awaiting approval | `waiting` | needs you | needs you |
-| completed | `completed`, then idle | content | idle |
-| error, stalled, disconnected | `error` | upset | idle |
+### 7.1 The final art
 
-- **Portraits** are integer crops of the head from existing frames, shown at 1 CSS pixel per art pixel (52×46) centred in a 58×52 tile with `image-rendering: pixelated`. Never scale a portrait by a fractional amount. Today's crop boxes (x0, y0, x1, y1 in the 208×109 frame): listening `wait-1` (99,17,151,63), idle `idle-1` (97,20,149,66), working `work-1` (79,36,131,82), content `done-1` (107,19,159,65), upset `error-1` (113,61,165,107), needs you `emote-4` (92,55,144,101). They will change with the final art.
-- The emote frames are head-only. They are used as portraits only, never as a desktop pose, because a floating head on the desktop reads wrong.
-- History rows use the same portraits at 30×27 inside the row thumbnail. That size is an exception to the integer-crop rule until 2× art exists; render it with `image-rendering: pixelated`.
-- No LLM calls drive any of this. Every face follows a normalized session event.
+The final sheet (2026-10-16) has idle (6 frames), walk (4), look (4), groom (4), lie down (3), sleep (4), work at the laptop (2), done and meow (2), jump (3), and six close-up expressions: neutral, happy, sleepy, curious, grumpy and surprised. Frames are cut from it, never redrawn. `docs/design/dinosaurio-frames.png` shows every frame and portrait with the state that uses it.
+
+- **Background:** removed by un-mixing each edge pixel from the sheet's black, so there is no dark fringe on a light desktop. Labels and captions are dropped. Whiskers keep their light grey.
+- **Scale:** the sheet's own. The 2× frames are the sheet's pixels unchanged; the 1× frames are a 2×2 area average of them. There is no other resampling.
+- **Frame:** still 208×109 at 1× (416×218 at 2×), so window geometry does not change. Every pose stands on row 104. Sitting poses centre their body on x 117; wide poses (walking, lying, the laptop) centre on the frame. A jump keeps its height above the ground from the sheet.
+- **Colour:** no white fur (checked: no fur pixel lighter than 225 on every channel). The collar's teal tag is part of the art.
+- **Draw at 1:1.** Use the 2× frames when `devicePixelRatio` is 1.5 or more, otherwise 1×. Draw them at the frame size with smoothing on, so 125% and 175% displays scale smoothly instead of in steps. The art is painted with soft shading, not on a hard pixel grid, so the earlier nearest-neighbour, integer-only rule no longer applies.
+
+### 7.2 States
+
+| Agent state | Desktop pose | Header portrait | Tray |
+|---|---|---|---|
+| idle, panel or bubble open | look 1 (head tilted, listening) | neutral | neutral |
+| idle, nothing open | idle loop: the front pose held, with a blink, a glance aside, a look up and the rear view; rest behaviours walk, groom, look, lie down then sleep, and jump | neutral | neutral |
+| working | work 1 and 2 at the laptop | curious | neutral |
+| awaiting approval | the meow (done 2) once, then look 1 | surprised | surprised |
+| completed | done 1 (eyes closed, content) once, then idle | happy | neutral |
+| stalled | stays on the working pose | sleepy | neutral |
+| error, disconnected | lie down 2 (chin on paws) | grumpy | neutral |
+
+- The meow plays once when something needs you, not in a loop (section 9).
+- **Gaps in the sheet:** there is no error pose and no stretch or run. Error uses lie down 2 until there is one; stretch and run leave the rest behaviours.
+- No LLM calls drive any of this. Every pose and face follows a normalized session event.
+
+### 7.3 Portraits
+
+Portraits come from the six close-ups, not from the body frames. One crop box is shared by all six on the sheet's close-ups (156×140, the tile's aspect, from 4 px above the ear tips, centred on the head), so his head does not jump when the face changes. Each size is resampled once, at build time, with Lanczos on premultiplied alpha, and shown at exactly that size:
+
+| Use | Size (1×) | Also |
+|---|---|---|
+| Header portrait, fills the tile | 58×52 | @2x |
+| History rows | 30×27 | @2x |
+| Desktop and Quick Bubble faces | 26×23 | @2x |
+| Tray icon | 16, 20, 24, 32 square, from a tighter head crop | given to `nativeImage` as representations |
 
 ## 8. Interaction
 
@@ -318,6 +341,7 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Running step | 1 s spinner rotation | Static icon |
 | Status timer | text updates once a second | Same |
 | Dinosaurio | existing clips | Holds the first frame (existing) |
+| Something needs you | Dinosaurio meows once (1.4 s), then listens | Shows the listening pose |
 
 No bouncing, pulsing badges or attention loops. The pet's frame changes are the only ambient motion.
 
@@ -335,9 +359,9 @@ No bouncing, pulsing badges or attention loops. The pet's frame changes are the 
 
 - **Fonts:** Figtree (400, 500, 600, 700) and JetBrains Mono (400, 500) as `.woff2`, with their OFL licence files.
 - **Icons:** the set in section 5, as inline SVG components.
-- **Portraits:** generated from sprite frames by crop box, at build time or in the renderer. Add the boxes to `src/pet/catalog.mjs` so new art only changes data.
+- **Portraits:** the close-up crops in 7.3, generated at build time as PNGs with @2x.
 - **Tray icon:** the idle and needs-you portraits at 16, 20, 24 and 32 px, given to `nativeImage` as multiple representations so Windows picks a sharp one at every scale.
-- **Final Dinosaurio art:** pending. It goes through `docs/DINOSAURIO.md`.
+- **Dinosaurio frames:** cut from the final sheet as in 7.1, 1× and 2×. `scripts/render-dinosaurio.mjs` and `docs/DINOSAURIO.md` describe the old 2×-grid concept sheet and change with stage 10.
 
 ## 12. Build stages
 
@@ -354,7 +378,7 @@ Each stage ships on its own and keeps the app working.
 | 7 | Permission card, needs-you states, tray face | Provider and architecture: interactive approval in `CursorAdapter`, request ids, IPC answer, `awaiting_approval` phase | 3, 6 |
 | 8 | History palette | Needs conversation persistence and `session/load` (Issue #7 phases 2 and 3) | 4 |
 | 9 | Docked panel | Main window bounds and geometry | 2 |
-| 10 | Final Dinosaurio art and portrait boxes | Sprite regeneration; possibly 2× frames chosen by `devicePixelRatio` | art |
+| 10 | Final Dinosaurio art: frames, portraits, tray icon, clip changes | Assets and the sprite script; 1×/2× chosen by `devicePixelRatio`; `catalog.mjs` clips; sprite tests | — |
 | 11 | Several agents: agent chip and menu, marks, history by agent and Active now, attention strip, per-agent setup, folder rule | Provider and architecture: a second adapter, several sessions in main, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter (D-007) |
 
 Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps D-006 and D-011: nothing is approved automatically, and there is no "always allow".
@@ -439,7 +463,7 @@ In the prototype, Codex and Claude Code are only example names and their capabil
 
 ## 14. Open items
 
-- Final Dinosaurio art, and whether he is shown larger and sharp on 100–125% displays.
+- An error pose, and stretch and run, if the sheet gets them (7.2).
 - What Cursor does when a permission request is left unanswered for a long time. Not tested; the card says "Waiting for you" and makes no promise about how long.
 - Opening links from replies (needs a main-process call and an allow rule).
 - Settings panel contents: theme, desktop previews, shortcut, Dinosaurio size, and which agents are shown.
