@@ -193,7 +193,7 @@ Shown inside the reply when Cursor asks to run a command or make another change 
 - **Risky requests** (install, network, delete, or a write outside the conversation's folder) use the danger colour for the border and icon, and **Allow once** becomes outlined in danger instead of filled.
 - **Hint:** "Typing below won't answer this." Neither button takes focus by itself, and Enter in the composer never answers the card. Tab reaches both buttons.
 - **After a decision** the card disappears and the step trail records it: "Ran npm test · 42 passed" or "Didn't run npm test · you said no". Stop while a card is waiting denies it and records "· stopped".
-- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet calls once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
+- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet looks up once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
 
 **Not built yet.** `CursorAdapter` rejects every permission today, and `manualAllowOnce` is not a working flow (D-011). This card needs: a request id on `permission_requested`, a new IPC call to answer it, an `awaiting_approval` panel phase (already listed in `docs/PROJECT_BRIEF.md`), and a tested answer to what happens if Cursor stops waiting. Until then, keep today's inline explanation that the request was rejected, styled as a step: "Didn't run npm test · DeskPet doesn't approve commands yet".
 
@@ -269,10 +269,10 @@ Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock pa
 
 ### 7.1 The final art
 
-The final sheet (revised 2026-10-17) has idle (6 frames), walk (4), look (4), groom (4), stretch (3 drawn, labelled 4), lie down (3), sleep (4), work at the laptop (2), wait and attention (2), done (2), error (2), jump (3), and six close-up expressions: neutral, happy, sleepy, curious, grumpy and surprised. Frames are cut from it, never redrawn. `docs/design/dinosaurio-frames.png` shows every frame and portrait with the state that uses it.
+The final sheet (third revision, 2026-10-17) has idle (6 frames), walk (4), run (4), look (4), groom (4), stretch (4), lie down (4), sleep (4), play with a ball of yarn (4), eat and drink (4), work at the laptop (4), jump (4), error, worried and confused (4), and eight close-up expressions: neutral, happy, sleepy, curious, grumpy, surprised, blink and wink. Frames are cut from it, never redrawn. `docs/design/dinosaurio-frames.png` shows every frame and portrait with the state that uses it.
 
-- **Background:** removed by un-mixing each edge pixel from the sheet's black, so there is no dark fringe on a light desktop. Labels and captions are dropped. Whiskers keep their light grey; the error frames keep their scribble and question mark.
-- **Touching poses:** the lie-down and sleep poses overlap on the sheet. They are split along the darkest seam between them, so each keeps what is drawn in front and loses what the next one covers. Sleep 4 is missing part of its back that way and is not used.
+- **Background:** removed by un-mixing each edge pixel from the sheet's black, so there is no dark fringe on a light desktop. Labels and captions are dropped. Whiskers keep their light grey; the yarn, the food bowl and the laptop stay with their poses.
+- **Touching poses:** two look poses and the close-ups touch on the sheet. They are split along the darkest seam between them (outlines and background), so no pose loses anything visible.
 - **Scale:** the sheet's own. The 2× frames are the sheet's pixels unchanged; the 1× frames are a 2×2 area average of them. There is no other resampling.
 - **Frame:** still 208×109 at 1× (416×218 at 2×), so window geometry does not change. Every pose stands on row 104. Sitting poses centre their body on x 117; wide poses (walking, lying, the laptop) centre on the frame. A jump keeps its height above the ground from the sheet.
 - **Colour:** no white fur (checked: no fur pixel lighter than 225 on every channel). The collar's teal tag is part of the art.
@@ -282,21 +282,21 @@ The final sheet (revised 2026-10-17) has idle (6 frames), walk (4), look (4), gr
 
 | Agent state | Desktop pose | Header portrait | Tray |
 |---|---|---|---|
-| idle, panel or bubble open | wait 1 (sitting, attentive) | neutral | neutral |
-| idle, nothing open | idle loop: the front pose held, with a blink, a glance aside, a look up and the rear view; rest behaviours walk, groom, look, stretch, lie down then sleep (1–3), and jump | neutral | neutral |
-| working | work 1 and 2 at the laptop | curious | neutral |
-| awaiting approval | the attention call (wait 2) once, then wait 1 | surprised | surprised |
-| completed | done 2 (cheer) then done 1 (content), once, then idle | happy | neutral |
-| stalled | error 2 (puzzled, question mark) | sleepy | neutral |
-| error, disconnected | error 1 (grumpy, scribble) | grumpy | neutral |
+| idle, panel or bubble open | look 1 (sitting, attentive) | neutral | neutral |
+| idle, nothing open | idle loop: the front pose held, with a blink, a glance aside, a look up and the rear view; rest behaviours walk, run, look, groom, stretch, lie down then sleep, play, eat and drink, and jump | neutral | neutral |
+| working | work 1 to 4 at the laptop | curious | neutral |
+| awaiting approval | look 4 (looks up) once, then look 1 | surprised | surprised |
+| completed | idle 2 (eyes closed, content), then idle | happy | neutral |
+| stalled | error 3 (head tilted, confused) | sleepy | neutral |
+| error, disconnected | error 1 (worried, ears back) | grumpy | neutral |
 
-- The attention call plays once when something needs you, not in a loop (section 9).
-- Run has no frames, so it leaves the rest behaviours.
+- He looks up once when something needs you, not in a loop (section 9).
+- This sheet has no attention or done poses, so those states borrow look 4 and idle 2. Error 2 and 4, the blink and wink close-ups, and run, play and eat as reactions are not used yet.
 - No LLM calls drive any of this. Every pose and face follows a normalized session event.
 
 ### 7.3 Portraits
 
-Portraits come from the six close-ups, not from the body frames. One crop box is shared by all six on the sheet's close-ups (156×140, the tile's aspect, from 4 px above the ear tips, centred on the head), so his head does not jump when the face changes. Each size is resampled once, at build time, with Lanczos on premultiplied alpha, and shown at exactly that size:
+Portraits come from the close-ups, not from the body frames. One crop box is shared by all eight on the sheet's close-ups (156×140, the tile's aspect, from 4 px above the ear tips, centred on the head), so his head does not jump when the face changes. Each size is resampled once, at build time, with Lanczos on premultiplied alpha, and shown at exactly that size:
 
 | Use | Size (1×) | Also |
 |---|---|---|
@@ -342,7 +342,7 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Running step | 1 s spinner rotation | Static icon |
 | Status timer | text updates once a second | Same |
 | Dinosaurio | existing clips | Holds the first frame (existing) |
-| Something needs you | Dinosaurio calls once (1.4 s), then listens | Shows the listening pose |
+| Something needs you | Dinosaurio looks up once (1.4 s), then listens | Shows the listening pose |
 
 No bouncing, pulsing badges or attention loops. The pet's frame changes are the only ambient motion.
 
@@ -464,7 +464,7 @@ In the prototype, Codex and Claude Code are only example names and their capabil
 
 ## 14. Open items
 
-- A sheet with space between the lie-down and sleep poses would give clean frames for them, and a fourth sleep frame (7.1).
+- Dedicated attention and done poses, if the art gets them (7.2). Whether the header portrait should blink now and then (that would be motion outside the pet, section 9).
 - What Cursor does when a permission request is left unanswered for a long time. Not tested; the card says "Waiting for you" and makes no promise about how long.
 - Opening links from replies (needs a main-process call and an allow rule).
 - Settings panel contents: theme, desktop previews, shortcut, Dinosaurio size, and which agents are shown.
