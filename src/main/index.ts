@@ -16,7 +16,7 @@ import { DeskPetController } from "../app/controller.mjs";
 import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-store.mjs";
 import { generalChatDirectory } from "../app/general-chat.mjs";
 import { dispatchIpc } from "../app/ipc.mjs";
-import { panelBounds } from "../desktop/geometry.mjs";
+import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
 import {
@@ -184,7 +184,10 @@ function placePanel(): void {
   const cat = presence.catPosition();
   const area = cat ? presence.displayFor(cat)?.workArea : null;
   if (!cat || !area) return;
-  panelWindow.setBounds(panelBounds(cat, area, { width: PANEL_WIDTH, height: PANEL_HEIGHT }));
+  const layout = panelShellLayout(cat, area, { width: PANEL_WIDTH, height: PANEL_HEIGHT });
+  panelWindow.setBounds(layout.bounds);
+  // This is presentation-only, sent solely from main to the trusted panel.
+  panelWindow.webContents.send("deskpet:panel-layout", layout.tail);
 }
 
 function placePanelIfVisible(): void {
@@ -291,7 +294,10 @@ function createPanelWindow(): BrowserWindow {
   win.setAlwaysOnTop(true, TOPMOST_LEVEL);
   wireContents(win.webContents);
   win.webContents.on("did-finish-load", () => {
-    if (!win.isDestroyed()) win.webContents.send("deskpet:snapshot", controller.snapshot());
+    if (!win.isDestroyed()) {
+      win.webContents.send("deskpet:snapshot", controller.snapshot());
+      placePanel();
+    }
   });
   win.on("close", (event) => {
     if (quitting) return;
