@@ -107,6 +107,12 @@ export interface Snapshot {
   storageNotice: string | null;
 }
 
+/** Main-process-only layout of the panel's 14x24 decorative tail. */
+export interface PanelTailLayout {
+  edge: "left" | "right";
+  top: number;
+}
+
 /** Sent by the main process when the speech bubble placement changes. */
 export interface PetLayout {
   bubble: { placement: "above" | "below"; offsetX: number } | null;
@@ -132,6 +138,7 @@ export interface PetBridge {
 export interface PanelBridge {
   getSnapshot(): Promise<IpcResult>;
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
+  onLayout(callback: (layout: PanelTailLayout) => void): () => void;
   refreshStatus(): Promise<IpcResult>;
   pickDirectory(): Promise<IpcResult>;
   useGeneralChat(): Promise<IpcResult>;
