@@ -1,27 +1,25 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { headerMarkBox } from "../pet/catalog.mjs";
 import { composerState, restoreDraft } from "./composer.mjs";
-import { Dinosaurio } from "./Dinosaurio";
+import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
 import { contextText, displayed, leaveOptions, messageNote, relativeTime } from "./history.mjs";
-import type { ChatMessage, PanelPhase, Snapshot } from "./types";
+import type { ChatMessage, PanelPhase, PanelTailLayout, Snapshot } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
 const api = window.deskpetPanel;
-const headerMark = headerMarkBox();
 const GREETING = "What can I help you with?";
 
 const PHASE_LABEL: Record<PanelPhase, string> = {
-  idle: "Idle",
+  idle: "Listening",
   working: "Working",
-  completed: "Completed",
-  cancelled: "Cancelled",
+  completed: "Done",
+  cancelled: "Stopped",
   disconnected: "Disconnected",
-  error: "Error",
-  stalled: "Stalled",
+  error: "Something went wrong",
+  stalled: "No reply for a while",
 };
 
 function loginLabel(snapshot: Snapshot): string {
@@ -31,12 +29,12 @@ function loginLabel(snapshot: Snapshot): string {
   return snapshot.auth.reason || "Cursor CLI is not logged in. Run agent login, then check again.";
 }
 
-/** Setup and turn progress as one short line. Idle shows nothing. */
-function statusFor(snapshot: Snapshot): { text: string; tone: string } | null {
+/** One truthful, compact status from normalized events; no invented timer or approval. */
+function statusFor(snapshot: Snapshot): { text: string; tone: string } {
   if (snapshot.setup === "connecting") return { text: "Connecting to Cursor…", tone: "setup" };
   if (snapshot.setup === "starting") return { text: "Starting conversation…", tone: "setup" };
   const phase = snapshot.phase;
-  if (phase === "idle") return null;
+  if (phase === "idle") return { text: snapshot.messages.length ? "Ready" : "Listening", tone: "idle" };
   if (phase === "working") {
     const streaming = [...snapshot.messages].reverse().find((message) => message.role === "assistant" && message.status === "streaming");
     const thinking = !snapshot.activity && (!streaming || streaming.content.length === 0);
@@ -68,6 +66,7 @@ function Panel() {
   const [confirmNew, setConfirmNew] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [tail, setTail] = useState<PanelTailLayout | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const historyOpenRef = useRef(false);
@@ -81,7 +80,20 @@ function Panel() {
 
   useEffect(() => {
     if (!api) return undefined;
+    // Only the main process knows the authoritative position and screen work area.
+    return api.onLayout((next) => {
+      if ((next.edge === "left" || next.edge === "right") && Number.isFinite(next.top)) setTail(next);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!api) return undefined;
     const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setHistoryOpen(true);
+        return;
+      }
       if (event.key !== "Escape") return;
       if (historyOpenRef.current) setHistoryOpen(false);
       else void api.closePanel();
@@ -105,6 +117,10 @@ function Panel() {
   const shown = displayed(snapshot);
   const leave = leaveOptions(snapshot);
   const status = statusFor(snapshot);
+  const statusLabel = shown.readOnly ? "Saved conversation" : status.text;
+  const statusTone = shown.readOnly ? "saved" : status.tone;
+  const contextLabel = shown.readOnly ? shown.context.label : snapshot.context.label;
+  const headerContext = contextLabel === "General chat" ? "General" : contextLabel;
   const hasDetails = snapshot.tools.length > 0 || snapshot.permissions.length > 0;
   const shownError = actionError || snapshot.error;
   const statusError = snapshot.errorKind === "status" || !snapshot.cli.available || (snapshot.auth.checked && !snapshot.auth.authenticated);
@@ -232,18 +248,28 @@ function Panel() {
 
   return (
     <main className="panel-root">
+      {tail && (
+        <span className={`panel-tail panel-tail-${tail.edge}`} style={{ top: tail.top }} aria-hidden="true">
+          <svg width="14" height="24" viewBox="0 0 14 24" aria-hidden="true">
+            <path d="M14 0C10 7 5 10 0 12c5 2 10 5 14 12Z" />
+          </svg>
+        </span>
+      )}
       <section className="panel-card">
         <header className="panel-header">
-          <div className="panel-mark" aria-hidden="true" style={{ width: headerMark.width, height: headerMark.height }}>
-            <Dinosaurio animation={snapshot.pet} scale={headerMark.scale} />
-          </div>
+          <DinosaurioPortrait />
           <div className="panel-title">
             <h1>Dinosaurio</h1>
-            <p className="eyebrow">Golden cat</p>
+            <p className={`panel-header-status header-status-${statusTone}`} role="status" title={`${statusLabel} · ${headerContext}`}>
+              <span className="header-status-dot" aria-hidden="true" />
+              <span className="header-status-text">{statusLabel} · {headerContext}</span>
+            </p>
           </div>
           <button
             type="button"
-            className="quiet"
+            className="header-action"
+            aria-label="History"
+            title="Conversation history (Ctrl+K)"
             aria-expanded={historyOpen}
             aria-controls="history"
             onClick={() => {
@@ -252,18 +278,15 @@ function Panel() {
             }}
           >
             <Icon name="history" />
-            History
           </button>
-          <button type="button" className="quiet" onClick={() => void api?.closePanel()} title="Closes the panel. Dinosaurio stays.">
+          <button type="button" className="header-action" aria-label="Close panel" onClick={() => void api?.closePanel()} title="Close panel (Esc). Dinosaurio stays.">
             <Icon name="close" />
-            Close
           </button>
         </header>
 
-        {status && (!shown.readOnly || historyOpen) && (
+        {snapshot.activity && !shown.readOnly && (
           <div className="status-row" aria-live="polite">
-            <p className={`phase phase-${status.tone}`}>{status.text}</p>
-            {snapshot.activity && <p className="activity">{snapshot.activity}</p>}
+            <p className="activity">{snapshot.activity}</p>
           </div>
         )}
 
@@ -365,7 +388,7 @@ function Panel() {
                 <button type="button" className="primary" onClick={() => void onShow(null)}>New chat</button>
               )}
             </div>
-            <button type="button" className="quit" onClick={() => void api?.quit()}>Quit DeskPet</button>
+
           </section>
         ) : (
           <form
@@ -459,7 +482,7 @@ function Panel() {
                 Desktop previews
               </label>
             </details>
-            <button type="button" className="quit" onClick={() => void api?.quit()}>Quit DeskPet</button>
+
           </form>
         )}
       </section>
