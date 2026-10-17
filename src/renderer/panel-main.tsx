@@ -4,6 +4,7 @@ import { headerMarkBox } from "../pet/catalog.mjs";
 import { composerState, restoreDraft } from "./composer.mjs";
 import { Dinosaurio } from "./Dinosaurio";
 import { History } from "./HistoryPanel";
+import { Icon } from "./icons";
 import { contextText, displayed, leaveOptions, messageNote, relativeTime } from "./history.mjs";
 import type { ChatMessage, PanelPhase, Snapshot } from "./types";
 import { useSnapshot } from "./use-snapshot";
@@ -217,7 +218,10 @@ function Panel() {
 
   const errorRow = shownError && (
     <div className="error-row">
-      <p className="error-text">{shownError}</p>
+      <p className="error-text">
+        <Icon name="warning" />
+        <span>{shownError}</span>
+      </p>
       {statusError && !hasSession && !shown.readOnly && (
         <button type="button" className="small" onClick={() => void onCheck()} disabled={checking || settingUp}>
           {checking ? "Checking…" : "Check Cursor"}
@@ -247,9 +251,11 @@ function Panel() {
               setHistoryOpen((open) => !open);
             }}
           >
+            <Icon name="history" />
             History
           </button>
           <button type="button" className="quiet" onClick={() => void api?.closePanel()} title="Closes the panel. Dinosaurio stays.">
+            <Icon name="close" />
             Close
           </button>
         </header>
@@ -300,6 +306,7 @@ function Panel() {
                     {note && <span className="bubble-note">{note}</span>}
                     {message.role === "assistant" && message.content && (
                       <button type="button" className="copy" onClick={() => void onCopy(message)}>
+                        <Icon name="copy" />
                         {copiedId === message.id ? "Copied" : "Copy"}
                       </button>
                     )}
@@ -376,6 +383,7 @@ function Panel() {
                 </button>
               ) : snapshot.context.kind === "general" ? (
                 <button type="button" className="small quiet" onClick={() => void onPick()}>
+                  <Icon name="folder" />
                   Use a project folder
                 </button>
               ) : (

@@ -1,0 +1,19 @@
+DeskPet bundles these fonts unmodified and redistributes them with the app
+under the SIL Open Font License, Version 1.1. The license allows bundling
+with software. The fonts are not sold on their own. No derivative was made,
+so the reserved names Figtree and JetBrains Mono are used unchanged.
+
+Figtree
+  Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+  License: OFL-Figtree.txt
+  Files: Figtree-Regular.woff2 (400), Figtree-Medium.woff2 (500),
+         Figtree-SemiBold.woff2 (600), Figtree-Bold.woff2 (700)
+  Source: https://github.com/erikdkennedy/figtree fonts/webfonts
+
+JetBrains Mono
+  Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+  License: OFL-JetBrainsMono.txt
+  Files: JetBrainsMono-Regular.woff2 (400), JetBrainsMono-Medium.woff2
+  Source: https://github.com/JetBrains/JetBrainsMono fonts/webfonts
+  The upstream Medium file reports OS/2 usWeightClass 436. DeskPet's
+  @font-face declares font-weight 500 so a CSS request for 500 uses that cut.
