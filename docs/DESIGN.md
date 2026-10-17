@@ -1,0 +1,472 @@
+# DeskPet — Interface Design (Hearth Balloon)
+
+**Status: living design reference (D-016).** Hearth Balloon is the agreed visual direction for the panel, the Quick Bubble, the desktop bubbles, and how they connect to Dinosaurio. It can be refined during implementation. Feature issues (#12–#23) own acceptance criteria. Significant deviations should be documented and reviewed. Future functionality must not be presented as implemented. Final behavior must respect existing security and ACP architecture (D-004, D-006, D-011, D-012). This replaces the visual design of the first desktop slice. It does not change the provider boundary, the IPC security rules, or the agent states in `docs/PROJECT_BRIEF.md` and `docs/DECISIONS.md`.
+
+- **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, and a disconnect.
+- **Screens:** `docs/design/screens/`, every state in `day-*` and `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13).
+- **Character art:** the prototype and screens use a design-reference Dinosaurio sheet (section 7). It is not an irrevocable approval of the current cuts or smoothing. Production quality is Issue #22. The app still ships the earlier sprites until that work lands.
+
+When this document and the prototype disagree, this document wins. When this document and a decision record disagree, the decision record wins and this document needs fixing.
+
+---
+
+## 1. What the design is
+
+- **Dinosaurio is the way in.** Clicking him opens a small Quick Bubble above him. Short answers finish there. Long answers, code, history and settings open the panel.
+- **The panel belongs to him.** A soft tail on the panel points at his head, and his portrait in the header changes with the session.
+- **Replies read as prose.** Your messages are tinted bubbles. His replies are plain text with real code blocks. Tool steps sit inside the reply that caused them and fold to one line when the turn ends.
+- **He asks before running commands.** A permission request is a card inside the reply, with **Allow once** and **Deny**. It also reaches you on the desktop when the panel is closed.
+- **Warm by day, deep navy by night.** Day is Hearth's linen palette. Night uses the navy palette. Both follow Windows dark mode by default.
+- **Quiet on the desktop.** One bubble at a time, no badges, no counters, no motion that is not driven by a real session event.
+- **Ready for more agents.** Cursor is the only agent today. When a second one exists, each conversation belongs to one agent, and the same panel switches between their sessions (section 13). With one agent, none of that shows.
+
+## 2. Surfaces and windows
+
+| Surface | Window | Size (DIP) | Notes |
+|---|---|---|---|
+| Dinosaurio | pet window (existing) | frame 208×109 | Unchanged drag, passthrough and recovery (D-013). |
+| Quick Bubble | pet window | 340 wide, height to content, max 260 | Lives above the cat; flips below him when there is no room above. Replaces today's 220 px speech preview area. |
+| Desktop bubbles | pet window | 340 wide, height to content, max 120 | Reply ready, needs you, problem, hello. One at a time. |
+| Panel | panel window (existing) | 380×560 | Height clamps to the work area as `panelBounds` does today, minimum 420. |
+| Docked panel | panel window | 420 × work-area height | Pinned to the screen edge nearest the cat. The cat sits on its inner bottom corner. |
+
+### Placement
+
+- The panel opens to the right of the cat, or to his left when it does not fit, as `panelBounds` decides today. Its top aligns with the cat's head minus 64 px, clamped to the work area.
+- The tail (14×24) sits on the panel's edge facing the cat, at the height of the cat's head, clamped 24 px from the panel's top and 60 px from its bottom. When the panel flips sides, the tail flips. There is no tail when docked.
+- The Quick Bubble and desktop bubbles centre on the cat's body. Their pointer (a 16 px rotated square) points at the cat's head. Near a screen edge the bubble shifts sideways and the pointer stays over the cat, exactly as the speech bubble does today.
+- The cat never moves when a bubble or the panel opens (D-013 rule: the window is laid out around the cat).
+
+### Keyboard focus in the pet window
+
+The Quick Bubble needs typing. The pet window takes focus **only** after an explicit click on Dinosaurio or the bubble, never on its own. Passthrough turns off over the bubble's rectangle while it is open and back on when it closes. Esc and a click elsewhere close it.
+
+## 3. Colour tokens
+
+Use these names in `styles.css`. Every colour in the panel and bubbles comes from a token; no component uses a literal colour.
+
+| Token | Day | Night | Use |
+|---|---|---|---|
+| `--dp-bg` | `#F5EEE3` | `#111723` | Panel and bubble background |
+| `--dp-header` | `#ECE2D1` | `#182032` | Panel header, tail fill |
+| `--dp-line` | `#DDCFB8` | `#263043` | Borders and dividers |
+| `--dp-surface` | `#FFFBF5` | `#182032` | Composer, cards, Quick Bubble |
+| `--dp-surface-2` | `#FBF6EE` | `#151C2C` | Portrait tile, history list, suggestions |
+| `--dp-chip` | `#F1E8DA` | `#1F2940` | Context chip, inline code, hover |
+| `--dp-text` | `#3A2E22` | `#E6ECF5` | Body text |
+| `--dp-text-subtle` | `#6E5E48` | `#9AA6BA` | Status line, hints, placeholders, step trail |
+| `--dp-text-disabled` | `#A5947A` | `#67738A` | Disabled icons only. Never for readable text. |
+| `--dp-fur` | `#E39B3A` | `#F2AE4E` | Send button, paw icons, working dot |
+| `--dp-on-fur` | `#2B1A04` | `#21160A` | Icon on the send button |
+| `--dp-user` | `#F3D29C` | `#3A2D1B` | Your message bubble |
+| `--dp-on-user` | `#3B2608` | `#FCE3BD` | Text in your message bubble |
+| `--dp-state` | `#3D66B5` | `#7FA2F2` | "Needs you" dot, Allow once, focus ring, links |
+| `--dp-ok` | `#6E8B5A` | `#6CC08A` | Ready dot, project dot, passed setup checks |
+| `--dp-danger` | `#B3442C` | `#F0866A` | Errors, denied steps, risky permission |
+| `--dp-warn-bg` | `#F8E7DD` | `#3A1E1A` | Inline notes, disconnected banner (night) |
+| `--dp-warn-line` | `#EBC8B6` | `#5C2E25` | Their border |
+| `--dp-warn-text` | `#6B3524` | `#F6C2B4` | Their text; disconnected banner (day) background |
+| `--dp-code-bg` | `#FBF7F0` | `#0D1320` | Code blocks, command preview |
+| `--dp-code-line` | `#E3D6C1` | `#263043` | Their border |
+| `--dp-syn-keyword` | `#9B3F86` | `#D6A2F0` | Syntax: keywords |
+| `--dp-syn-string` | `#4F7A3A` | `#8FD3A4` | Syntax: strings, added lines |
+| `--dp-syn-function` | `#2F5FA8` | `#93B8FF` | Syntax: function names |
+| `--dp-syn-number` | `#B0601A` | `#F5B56A` | Syntax: numbers, running steps |
+| `--dp-syn-comment` | `#8E8272` | `#67738A` | Syntax: comments (italic) |
+| `--dp-shadow` | `0 18px 44px rgba(52,34,10,.28)` | `0 22px 50px rgba(0,0,0,.55)` | Panel and bubbles, plus a 1 px `--dp-line` ring |
+
+### Theme switching
+
+- Default is **System**: the renderer follows `prefers-color-scheme`, which Electron drives from Windows.
+- A later setting offers System, Day and Night by setting `nativeTheme.themeSource` to `system`, `light` or `dark` in the main process. Both windows follow, with no reload.
+- Night is not an inversion: the hierarchy is the same, only the palette changes.
+
+### Contrast (checked, WCAG 2.1)
+
+| Pair | Day | Night |
+|---|---|---|
+| `--dp-text` on `--dp-bg` | 11.4 | 15.1 |
+| `--dp-text-subtle` on `--dp-header` | 4.9 | 6.6 |
+| `--dp-text-subtle` on `--dp-bg` | 5.4 | 7.3 |
+| `--dp-on-user` on `--dp-user` | 9.9 | 10.7 |
+| `--dp-on-fur` on `--dp-fur` | 7.2 | 9.2 |
+| `--dp-bg` on `--dp-state` (Allow once) | 4.8 | 7.1 |
+| `--dp-danger` on `--dp-surface` | 5.4 | 6.4 |
+| `--dp-warn-text` on `--dp-warn-bg` | 8.1 | 9.6 |
+
+`--dp-text-disabled` is below 4.5 by design and is never used for text someone needs to read.
+
+## 4. Type
+
+- **UI and body:** Figtree 400, 500, 600, 700. Fallback `"Segoe UI Variable", "Segoe UI", system-ui, sans-serif`.
+- **Code, commands, file names:** JetBrains Mono 400, 500. Fallback `Consolas, ui-monospace, monospace`.
+- Both are SIL OFL 1.1. Bundle the `.woff2` files with the renderer and load them with `@font-face`. Do not load fonts from the network: the renderer's CSP and the local-first rule both forbid it.
+
+| Role | Size / line height | Weight |
+|---|---|---|
+| Empty state and setup title | 21 / 1.2 | 700 |
+| Name in header | 15 / 1.2 | 700 |
+| Body, messages, composer | 13.5 / 1.5 | 400 |
+| Secondary text, notes, permission explanation | 12.5 / 1.45 | 400 |
+| Status line, step trail | 12 / 1.4 | 400 |
+| Code | 11.5 / 1.55 | 400 |
+| Hints under the composer | 11 / 1.4 | 400 |
+| Group labels in lists (uppercase, +0.07em) | 10.5 | 700 |
+
+## 5. Spacing, shape, elevation
+
+- Base unit 4 px. Panel content padding 14 px; message gap 12 px; header padding 9 px 10 px; composer margin 6 px 10 px 4 px, padding 9 px 10 px 8 px.
+- Radius: panel 16, Quick Bubble 16, cards and code blocks 10–12, composer 14, buttons 8, chips 999, portrait tile 12. Your message: 14 14 4 14 (the small corner points at you).
+- Elevation: only the panel and bubbles have shadows (`--dp-shadow` plus a 1 px `--dp-line` ring). Nothing inside the panel has a shadow.
+- Icons: 16 px stroke icons, 1.5–1.8 stroke, round caps, drawn inline as SVG components. Set used: send, stop, history, close, pin (dock), chevron, copy, spinner, warning, plug, paperclip (later), plus, search, folder, paw, expand, terminal, blocked.
+
+## 6. Components
+
+The prototype's markup is a working reference for every component below.
+
+### 6.1 Panel header
+
+Portrait tile, name, status line, then three icon buttons: **Dock** (pin), **History** (Ctrl+K), **Close** (Esc). Icon buttons are 30×30 with a visible label in `title` and `aria-label`.
+
+The status line is a 7 px dot plus text. It updates once a second while a timer is shown.
+
+| Situation (from the snapshot) | Dot | Text | Portrait |
+|---|---|---|---|
+| `setup` = `connecting` / `starting` | state | Connecting to Cursor… / Starting conversation… | neutral |
+| idle, no messages yet | ok | Listening · {context} | neutral |
+| idle, has messages | ok | Ready · {context} | neutral |
+| `working` | fur, with a 3 px halo | Working · {context} · {seconds}s | curious |
+| awaiting approval (new, see 6.5) | state, with halo | Needs you · {context} · {m:ss} | surprised |
+| `completed` | ok | Done · {context} | happy |
+| `cancelled` | ok | Stopped · {context} | neutral |
+| `stalled` | danger | No reply for a while · {context} | sleepy |
+| `error` | danger | Something went wrong | grumpy |
+| `disconnected` | danger | Disconnected | grumpy |
+| CLI or auth problem (6.9) | ok | Listening · {context} | neutral |
+
+`{context}` is `snapshot.context.label`: "General" for General chat, or the project folder name. Never a full path.
+
+With several agents, the portrait carries the conversation's agent mark on its corner (13.2). The status line does not repeat the agent name, so it stays on one line. Texts that name Cursor here ("Connecting to Cursor…") use the conversation's agent name.
+
+### 6.2 Tail
+
+A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge (see section 2). It is decoration only: `aria-hidden`.
+
+### 6.3 Message list
+
+- **Your message:** right-aligned, max 84% wide, `--dp-user` background, padding 8 px 11 px.
+- **His reply:** full width, no bubble. Supports paragraphs, lists, inline code, and fenced code blocks. Links show as plain text for now; opening them needs a main-process IPC call that does not exist yet.
+- **Code block:** `--dp-code-bg`, 1 px `--dp-code-line`, radius 10. A bar on top shows the language and file name if given, and a **Copy** button that says **Copied** for 1.4 s. Code does not wrap; it scrolls sideways inside the block.
+- **Step trail:** each tool step is one line: a paw icon when done, a spinner when running, a blocked icon when denied or blocked. File names and commands are in mono. When the turn ends, the trail folds to one line, such as "Read 2 files, edited 1, ran 1 command · 7s". Clicking it expands the steps, and **Hide steps** folds them again. Steps belong to the reply that caused them, so the controller has to attach tool events to the current assistant message. Today they sit in a separate Activity list.
+- **Streaming:** text appears in place, with a 7 px block caret at the end. Before the first text arrives the reply shows "Thinking". Only the reply that is streaming re-renders; the rest of the list stays still, so clicks on Copy or a fold are never lost mid-stream.
+- **Queued message:** right-aligned, dashed `--dp-fur` outline at 60%, `--dp-surface-2` fill, with "Sends after this reply · Remove". Removing needs a new queue call; today `TurnQueue` only holds.
+- **Stopped:** a line under the reply: "Stopped. Nothing after this point was applied."
+- **Scrolling:** follows the reply only when you are within 48 px of the bottom. The layout check must run before paint (`useLayoutEffect`) so scrolling up during a reply holds your place.
+
+### 6.4 Composer
+
+- **Text area:** grows from 38 to 120 px, then scrolls. **Enter sends; Shift+Enter adds a line.** This replaces today's Ctrl+Enter.
+- **Placeholders:** "Message Dinosaurio" (idle), "Add another message…" (working), "Reconnect to keep going" (disconnected).
+- **Context chip:** a dot and the context label, with a chevron, at the bottom left. It opens the context menu (6.6).
+- **Agent chip:** only with several agents set up, before the context chip: the agent mark and name, with a chevron. It opens the agent menu (13.3).
+- **Send button:** 32 px circle on the right.
+
+| State | Button | Label |
+|---|---|---|
+| Empty text, idle | send icon on `--dp-chip`, disabled | Send |
+| Has text, idle | send icon on `--dp-fur` | Send |
+| Working, empty text | stop icon on `--dp-text` | Stop |
+| Working, has text | send icon on `--dp-fur` | Queue message, or Send now when the agent takes messages mid-reply (13.6) |
+
+- **Hint line** under the composer, left and right: "Enter to send · Shift+Enter new line" and "Ctrl K history". While working: "Esc stops Dinosaurio". While a permission is waiting: "Esc stops and denies".
+- No attachment button until attachments exist. Do not ship a disabled placeholder icon.
+- The draft survives closing the panel and switching conversations. An unsent message goes back into the composer (existing `restoreDraft`).
+
+### 6.5 Permission card
+
+Shown inside the reply when Cursor asks to run a command or make another change that needs approval.
+
+- **Header:** a terminal icon (or a warning icon when risky), the question ("Run a command?", "Install a package?", "Change a file outside the project?"), and the context label on the right.
+- **Command:** the exact command or target in mono on `--dp-code-bg`, wrapped, never truncated.
+- **Explanation:** one sentence on what it can touch, built from the request kind and the conversation's folder, for example "Runs the test script from package.json in ~\code\deskpet. It can read and change files in that folder." It must not claim the folder confines the agent.
+- **Actions:** **Allow once** (`--dp-state` filled) and **Deny** (outlined). There is never an "always allow" (D-011).
+- **Risky requests** (install, network, delete, or a write outside the conversation's folder) use the danger colour for the border and icon, and **Allow once** becomes outlined in danger instead of filled.
+- **Hint:** "Typing below won't answer this." Neither button takes focus by itself, and Enter in the composer never answers the card. Tab reaches both buttons.
+- **After a decision** the card disappears and the step trail records it: "Ran npm test · 42 passed" or "Didn't run npm test · you said no". Stop while a card is waiting denies it and records "· stopped".
+- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet looks up once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
+
+**Not built yet.** `CursorAdapter` rejects every permission today, and `manualAllowOnce` is not a working flow (D-011). This card needs: a request id on `permission_requested`, a new IPC call to answer it, an `awaiting_approval` panel phase (already listed in `docs/PROJECT_BRIEF.md`), and a tested answer to what happens if Cursor stops waiting. Until then, keep today's inline explanation that the request was rejected, styled as a step: "Didn't run npm test · DeskPet doesn't approve commands yet".
+
+### 6.6 Context menu
+
+Opens above the chip. Rows: **General** ("No project. Good for quick questions."), a divider, recent project folders (name plus path, "used 2 h ago"), then **Open a folder…**. A footer line: "Dinosaurio works inside the folder you pick. Cursor can still read some files outside it."
+
+Choosing a different context:
+
+- Before the first message: changes the context (existing `pickDirectory` / `useGeneralChat`).
+- After the conversation has a session: starts a new conversation in that context, because a session's context is fixed (D-014). The previous conversation stays in local history (D-015). The action is refused while a reply, a queued message or session setup is pending, exactly as **New conversation** is today.
+
+### 6.7 History (Ctrl+K)
+
+A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open. With several agents, history also lists every conversation's agent and an **Active now** group (13.4).
+
+Local DeskPet history is persisted (D-015). Opening an old conversation shows those locally stored messages. That is not provider session restoration: continuing uses `session/load` only where the agent advertises it, and the UI does not call it yet (Issue #7 phase 3), so an old conversation is read-only with a note: "This conversation can't continue. Start a new one to keep going." Never say a conversation is saved or resumable in Cursor unless that capability exists.
+
+### 6.8 Disconnected banner
+
+A full-width strip under the header: plug icon, "Cursor stopped unexpectedly. DeskPet kept this conversation locally. Reconnect starts a new Cursor session.", and a **Reconnect** button. Day: `--dp-warn-text` background with `--dp-bg` text. Night: `--dp-warn-bg` background, `--dp-warn-text` text, `--dp-warn-line` bottom border. Name the layer that actually exists: the conversation stays readable in memory, DeskPet keeps a local transcript (D-015), and Cursor does not restore the previous ACP session (`session/load` from the UI is still phase 3). Never say the conversation is saved or resumable in a way that implies Cursor will continue it.
+
+### 6.9 First run
+
+Instant chat (D-014, Issue #16). There is no mandatory setup wizard. The user opens Dinosaurio and types immediately. The composer and hint line stay visible.
+
+CLI and login problems are contextual notes, never a gate:
+
+- **Cursor CLI missing:** a note under the header: "Cursor CLI was not found on this computer. Install the Cursor CLI, then try again." plus **Open Cursor's install guide** (opens `https://cursor.com/docs/cli/installation` through the main process) and **Check again** (`refreshStatus`).
+- **Not signed in:** a note: "Not signed in to Cursor. In a terminal run `agent login`, then try again." with **Copy** and **Check again**.
+- Both notes can add: "Your Cursor login stays with Cursor. DeskPet never reads or stores it."
+- Sending while CLI or auth fails keeps the draft in the composer, shows the error, and starts no session (existing `restoreDraft`).
+- When both checks pass, no first-run UI: empty conversation and composer as usual.
+
+On the desktop, first launch may show the hello bubble: "Hi, I'm Dinosaurio. Click me to talk." Clicking it opens the Quick Bubble.
+
+### 6.10 Quick Bubble
+
+What clicking Dinosaurio opens.
+
+- **Empty:** one line, "Ask Dinosaurio…", the context chip, and a 28 px send button. Focused on open.
+- **Asked:** your question in subtle text, the current step (spinner or paw, plain text), the reply as it streams (clipped to about 7 lines), then **Open in panel** on the left and a hint on the right ("Esc stops" while streaming, "Type to reply" after). The input stays below for a follow-up.
+- **Grows into the panel:** when the reply has a code block or is longer than about 260 characters, the link reads **Continue in panel**. Clicking it, or clicking Dinosaurio again, hides the bubble and opens the panel on the same conversation. Code shows as "[code]" in the bubble.
+- **Permission:** the card's compact form (command, Allow once, Deny) appears inside the bubble with "Waiting for you".
+- The context chip in the bubble opens the panel with the context menu open.
+- Esc: stops a streaming reply, otherwise closes the bubble. Clicking the desktop outside Dinosaurio and the Quick Bubble closes it without cancelling a running conversation.
+
+This needs new pet-window bridge calls (send, cancel, answer permission, open panel). They go through the same validation as the panel's IPC, and the pet window's preload exposes only those calls.
+
+### 6.11 Desktop bubbles
+
+One at a time, highest priority first:
+
+| Bubble | When | Content | Click |
+|---|---|---|---|
+| Needs you | A permission waits and the panel is closed | Surprised face, question, context (and agent mark and name with several agents), compact card, **See details**, "Waiting for you" | Buttons answer that conversation; elsewhere opens the panel on it |
+| Problem | Disconnected or failed while the panel is closed | Warning icon, "Cursor stopped.", "DeskPet kept this conversation locally. Click to reconnect. Cursor will not resume this session." | Reconnects and opens the panel |
+| Hello | First launch | Neutral face, "Hi, I'm Dinosaurio. Click me to talk." | Opens the Quick Bubble |
+| Reply ready | A reply finished while the panel is closed (existing preview) | Happy face, the first line of the reply (code removed), "Click to read" | Opens the panel |
+
+Esc on a Needs you bubble only hides it; it never answers. Desktop previews keep their existing off switch.
+
+### 6.12 Docked panel
+
+The Dock button pins the panel to the screen edge nearest the cat, full work-area height, 420 wide, no radius on the screen side and no tail. The cat moves to sit on the panel's inner bottom corner and returns to his remembered spot on undock. Dragging the cat while docked does nothing. The tray menu has **Dock panel to screen edge** and **Undock panel**.
+
+### 6.13 Tray
+
+Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock panel to screen edge** / **Undock panel**, a divider, **Settings…** (later), **Quit DeskPet**. The panel no longer has a Quit button. The tray icon uses the surprised face while a permission waits.
+
+## 7. Dinosaurio in the interface
+
+### 7.1 Design-reference sheet
+
+The sprite sheet here is a design reference only. It is not an irrevocable approval of the current cuts or smoothing. Production quality is Issue #22. Final implementation must keep identity: green eyes, golden fur, blue collar, feline proportions, and crisp pixel art. No new artwork is introduced in this document.
+
+The third-revision sheet (2026-10-17) used for this reference has idle (6 frames), walk (4), run (4), look (4), groom (4), stretch (4), lie down (4), sleep (4), play with a ball of yarn (4), eat and drink (4), work at the laptop (4), jump (4), error, worried and confused (4), and eight close-up expressions: neutral, happy, sleepy, curious, grumpy, surprised, blink and wink. Frames in the prototype and screens are cut from it for direction, not as shipped production assets. `docs/design/dinosaurio-frames.png` shows every frame and portrait with the state that uses it.
+
+- **Background:** removed by un-mixing each edge pixel from the sheet's black, so there is no dark fringe on a light desktop. Labels and captions are dropped. Whiskers keep their light grey; the yarn, the food bowl and the laptop stay with their poses.
+- **Touching poses:** two look poses and the close-ups touch on the sheet. They are split along the darkest seam between them (outlines and background), so no pose loses anything visible.
+- **Scale:** the sheet's own. The 2× frames are the sheet's pixels unchanged; the 1× frames are a 2×2 area average of them. There is no other resampling.
+- **Frame:** still 208×109 at 1× (416×218 at 2×), so window geometry does not change. Every pose stands on row 104. Sitting poses centre their body on x 117; wide poses (walking, lying, the laptop) centre on the frame. A jump keeps its height above the ground from the sheet.
+- **Colour:** no white fur (checked: no fur pixel lighter than 225 on every channel). The collar's teal tag is part of the art.
+- **Scale in this reference.** Use the 2× frames when `devicePixelRatio` is 1.5 or more, otherwise 1×. The prototype draws them at the frame size with smoothing on so 125% and 175% displays scale smoothly. That smoothing is a design experiment, not a locked rendering rule. Issue #22 decides whether production stays crisp nearest-neighbour / integer scale.
+
+### 7.2 States
+
+| Agent state | Desktop pose | Header portrait | Tray |
+|---|---|---|---|
+| idle, panel or bubble open | look 1 (sitting, attentive) | neutral | neutral |
+| idle, nothing open | idle loop: the front pose held, with a blink, a glance aside, a look up and the rear view; rest behaviours walk, run, look, groom, stretch, lie down then sleep, play, eat and drink, and jump | neutral | neutral |
+| working | work 1 to 4 at the laptop | curious | neutral |
+| awaiting approval | look 4 (looks up) once, then look 1 | surprised | surprised |
+| completed | idle 2 (eyes closed, content), then idle | happy | neutral |
+| stalled | error 3 (head tilted, confused) | sleepy | neutral |
+| error, disconnected | error 1 (worried, ears back) | grumpy | neutral |
+
+- He looks up once when something needs you, not in a loop (section 9).
+- This sheet has no attention or done poses, so those states borrow look 4 and idle 2. Error 2 and 4, the blink and wink close-ups, and run, play and eat as reactions are not used yet.
+- No LLM calls drive any of this. Every pose and face follows a normalized session event.
+
+### 7.3 Portraits
+
+Portraits come from the close-ups, not from the body frames. One crop box is shared by all eight on the sheet's close-ups (156×140, the tile's aspect, from 4 px above the ear tips, centred on the head), so his head does not jump when the face changes. Each size is resampled once, at build time, with Lanczos on premultiplied alpha, and shown at exactly that size:
+
+| Use | Size (1×) | Also |
+|---|---|---|
+| Header portrait, fills the tile | 58×52 | @2x |
+| History rows | 30×27 | @2x |
+| Desktop and Quick Bubble faces | 26×23 | @2x |
+| Tray icon | 16, 20, 24, 32 square, from a tighter head crop | given to `nativeImage` as representations |
+
+## 8. Interaction
+
+### Clicking Dinosaurio
+
+| Current state | Click does |
+|---|---|
+| A permission waits | Opens the panel on the card |
+| Hello bubble | Opens the Quick Bubble |
+| Any other bubble is showing | Hides it and opens the panel |
+| Panel open | Closes the panel |
+| Otherwise | Opens the Quick Bubble |
+
+Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is focusable with Enter or Space as click.
+
+### Keys
+
+| Key | Where | Does |
+|---|---|---|
+| Enter | composer, Quick Bubble | Send (or queue while working) |
+| Shift+Enter | composer | New line |
+| Esc | in order | Closes the tray menu, then an open overlay, then stops a running reply (denying a waiting permission), then closes the bubble, then the panel |
+| Esc | Needs you bubble | Hides it only |
+| Ctrl+K | anywhere in DeskPet | Opens history (opens the panel first if needed) |
+| ↑ ↓ Enter | history | Move and open |
+| Tab | panel | Header buttons → messages (Copy, folds, permission buttons) → context chip → text area → send |
+
+## 9. Motion
+
+| Moment | Motion | Reduced motion |
+|---|---|---|
+| Panel opens | 140 ms fade and 6 px rise | Appears |
+| Panel closes | 100 ms fade | Disappears |
+| Bubble appears | 120 ms fade | Appears |
+| Streaming caret | 1 s step blink | Static block |
+| Running step | 1 s spinner rotation | Static icon |
+| Status timer | text updates once a second | Same |
+| Dinosaurio | existing clips | Holds the first frame (existing) |
+| Something needs you | Dinosaurio looks up once (1.4 s), then listens | Shows the listening pose |
+
+No bouncing, pulsing badges or attention loops. The pet's frame changes are the only ambient motion.
+
+## 10. Accessibility
+
+- Text contrast is at least 4.5:1 everywhere (section 3).
+- Focus ring: 2 px `--dp-state`, 2 px offset, on every interactive element.
+- The status line is `aria-live="polite"`. Streaming text is announced once per completed paragraph, not per delta.
+- State is always a word as well as a colour.
+- The permission card is `role="group"` labelled by its question. Its buttons have plain labels.
+- Hit targets are at least 28×28 (icon buttons 30, send 32).
+- Windows high contrast (`forced-colors: active`): keep borders on the panel, cards, composer and buttons so shapes survive when colours are replaced.
+
+## 11. Assets
+
+- **Fonts:** Figtree (400, 500, 600, 700) and JetBrains Mono (400, 500) as `.woff2`, with their OFL licence files.
+- **Icons:** the set in section 5, as inline SVG components.
+- **Portraits:** the close-up crops in 7.3, generated at build time as PNGs with @2x.
+- **Tray icon:** the idle and needs-you portraits at 16, 20, 24 and 32 px, given to `nativeImage` as multiple representations so Windows picks a sharp one at every scale.
+- **Dinosaurio frames:** cut from the design-reference sheet as in 7.1, 1× and 2×, for this spec only. `scripts/render-dinosaurio.mjs` and `docs/DINOSAURIO.md` describe the current app sprites. Production extraction is Issue #22.
+
+## 12. Build stages
+
+Each stage ships on its own and keeps the app working.
+
+| # | Stage | Kind of change | Depends on |
+|---|---|---|---|
+| 1 | Tokens, bundled fonts, day/night via `prefers-color-scheme` | CSS and assets only | — |
+| 2 | Panel shell: header with portrait and status line, tail, Dock/History/Close buttons, banner, Quit moved to the tray | Components; main sends the panel's side to the renderer for the tail (like `PetLayout`) | 1 |
+| 3 | Replies: Markdown subset, code blocks with Copy, step trail per message that folds when done | Renderer; controller attaches tool events to the current assistant message | 2 |
+| 4 | Composer: autosize, Enter to send, context chip and menu, queued message with Remove | Renderer; new queue-remove call in the controller and IPC | 2 |
+| 5 | Optional first-run help and connection diagnostics (Issue #16): contextual CLI/auth notes, hello bubble, composer always usable | Renderer; external link via the main process | 2 |
+| 6 | Quick Bubble and desktop bubbles in the pet window | New interaction logic; geometry constants; pet preload bridge calls; focus and passthrough handling | 3, 4 |
+| 7 | Permission card, needs-you states, tray face | Provider and architecture: interactive approval in `CursorAdapter`, request ids, IPC answer, `awaiting_approval` phase | 3, 6 |
+| 8 | History palette | Local history exists (D-015). `session/load` from the UI remains Issue #7 phase 3 | 4 |
+| 9 | Docked panel | Main window bounds and geometry | 2 |
+| 10 | Production Dinosaurio art (Issue #22): frames, portraits, tray icon, clip changes | Assets and the sprite script; identity locked as in 7.1; cuts and smoothing are not pre-approved here | — |
+| 11 | Several agents: agent chip and menu, marks, history by agent and Active now, attention strip, per-agent setup, folder rule | Provider and architecture: a second adapter, several sessions in main, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter (D-007) |
+
+Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps D-006 and D-011: nothing is approved automatically, and there is no "always allow".
+
+## 13. Several agents
+
+Cursor is the only agent today, and adding another is not in the current milestone (D-007, project rules). This section fixes how the interface grows when one is added, so stages 1–10 do not paint it into a corner. **With one agent set up, nothing in this section shows**, and screens 01–19 are exactly what ships.
+
+### 13.1 Model
+
+- **One Dinosaurio.** He is the companion for every agent. Agents are the tools he works through, so they get a name and a small mark, never a character, colour scheme or mascot of their own. His name stays in the header.
+- **A conversation is one agent, one context and one session.** Both the agent and the context are fixed once the conversation has a session (extends D-014). Before the first message, either can change freely.
+- **Several conversations can run at once,** each in its own session. The panel shows one of them at a time, the active one; switching changes which session you see and does not stop the others.
+- **One writer per folder (D-009).** At most one conversation that can change files runs in a given project folder at a time, whatever its agent. General chat never blocks: each agent's General chat gets its own folder, `<userData>/general-chat/<agent-id>` (accepted 2026-10-17; Cursor keeps today's `<userData>/general-chat` until a second agent arrives, then moves to `general-chat/cursor`).
+- **Everything comes from normalized events and capabilities (D-004).** The renderer never reads a provider's own event format. When a capability is unknown, it is treated as unsupported.
+
+### 13.2 Agent marks
+
+A two-letter monogram in a small tile: JetBrains Mono 700 at 9.5 px, `--dp-text` on `--dp-surface` with a 1 px `--dp-line` ring, radius 5, 16 px tall, at least 19 wide. The letters come from the adapter's metadata (Cursor `Cu`; examples `Cx` for Codex, `Cl` for Claude Code), not from a logo. No vendor logos or brand colours: the palette stays Hearth's, and nothing implies a partnership.
+
+The mark is decoration (`aria-hidden`). Wherever it appears, the agent's name is also in text or in the control's accessible name, for example the portrait's label "Dinosaurio, using Codex".
+
+Where it appears: the header portrait's bottom-right corner (overlapping by 6 px), the agent chip, the Quick Bubble's context chip (before the dot), history rows (on the thumbnail's corner, 17×13), history filter chips, the attention strip, and Needs you bubbles.
+
+### 13.3 Agent chip and menu
+
+The agent chip sits before the context chip in the composer (6.4). It opens a menu above the chips with one row per agent:
+
+- **Row:** mark, name, and one line about what it does, built from its capabilities: "Asks before commands. Queues messages while it works." for Cursor today.
+- **Not set up:** the row reads "{Name} **Set up…**" and "Not set up on this computer." Choosing it shows that agent's contextual CLI/auth notes (13.7) and leaves the composer usable.
+- **Footer:** "Each conversation stays with one agent." before the first message; "Switching starts a new conversation with that agent." after it.
+
+Choosing another agent before the first message changes the draft conversation's agent. After it, it starts a new conversation with that agent in the same context and keeps your unsent text. The previous conversation stays in local history (D-015). The same refusals apply as **New conversation**.
+
+### 13.4 History with several agents
+
+- **Filter chips:** All, then one per agent that is set up (mark and name), then projects and General. The row scrolls sideways when it overflows; no wrapping.
+- **Active now:** a group at the top, before Today, for conversations whose session is working or needs you. Each row's line starts with a state dot and word: "Needs you · Codex · dotfiles" or "Working · Cursor · deskpet". The thumbnail shows the matching portrait.
+- **Other rows:** "{agent} · {context} · {n} messages", with the agent mark on the thumbnail.
+- **New conversation** shows which agent and context it will use: "Cursor · General". With an agent filter on, it uses that agent.
+
+Opening a conversation that needs you puts its permission card in front of you.
+
+### 13.5 Attention across conversations
+
+One cat, many sessions, so his state is a summary.
+
+- **Pet, portrait and tray** show the highest-priority state across all conversations: needs you, then problem, then working, then done, then idle. The header portrait and status line always describe the active conversation.
+- **Attention strip:** when another conversation needs you or has a problem, a one-line strip sits under the header: a state dot, its agent mark, "**Codex · dotfiles** needs you" (or "stopped"), and **Open** on the right. Clicking it switches to that conversation. When several do, it reads "**2 conversations** need you" and opens history on Active now. It is `aria-live="polite"`.
+- **Desktop:** a Needs you bubble names the agent and context after the question. Its buttons answer that conversation without changing which one the panel shows. If several wait, the oldest shows first, and the next appears after you answer.
+- **Drafts** belong to their conversation. Switching keeps each one's unsent text.
+
+### 13.6 What each agent can do
+
+The interface follows each session's reported capabilities and never fakes one.
+
+| Capability | Supported | Not supported |
+|---|---|---|
+| Send mid-reply | While working, the send button reads **Send now**, the hint "Enter sends now · {Agent} takes it mid-reply", and the message shows "Sent mid-reply" under it | Queued message with "Sends after this reply" (6.3), as Cursor today (D-011) |
+| Continue an old conversation | History opens it and you can keep going | Read-only with "This conversation can't continue. Start a new one to keep going." (6.7) |
+| Cancel | **Stop** and Esc stop the reply | No Stop button; Esc only closes |
+| Interactive approval | Permission card (6.5) | Step "Didn't run {command} · DeskPet doesn't approve {Agent} commands yet" |
+| Login check | Contextual sign-in note (13.7); composer stays usable | Note says how to sign in, and **Check again** tests by starting a session |
+
+### 13.7 Setup for each agent
+
+First run (6.9) checks only the agents present. Each failed check is a contextual note, the CLI or the sign-in, with its name in every line ("Not signed in to Codex", "Your Codex login stays with Codex. DeskPet never reads or stores it."). **Set up…** in the agent menu shows the same notes for one agent and does not hide the composer. An agent that fails its checks stays in the menu as not set up; it never blocks the others or the composer.
+
+### 13.8 Folder rule in the interface
+
+Sending in a project folder where another conversation is already working or waiting is refused before anything starts. The message stays in the composer, and a note appears under the header: "**Codex** is already working in **dotfiles**. Wait for it to finish, or ask in General." The note clears when you switch or send again. A read-only mode that could share a folder is not designed.
+
+### 13.9 What the build needs
+
+- A second adapter that emits the same normalized events (D-004, D-007). Do not build a general provider layer before it exists.
+- Main process: several sessions at once, one adapter instance each, and the per-folder writer slot checked across all of them (D-009, D-011 reservations).
+- Snapshot: `agents` (id, name, mark letters, set up or not, capabilities) and `conversations` (id, agent id, context, title, state). The active conversation's full snapshot stays as it is.
+- IPC: switch the active conversation, start a conversation with a given agent and context, and answer a permission by conversation id. Same validation rules as today's calls (D-012).
+- Local history already exists (D-015). `session/load` from the UI (Issue #7 phase 3) is still required before an old conversation can continue with the provider.
+
+In the prototype, Codex and Claude Code are only example names and their capabilities are illustrative. It also runs one reply at a time; the app runs each session on its own.
+
+## 14. Open items
+
+- Dedicated attention and done poses, if the art gets them (7.2). Whether the header portrait should blink now and then (that would be motion outside the pet, section 9).
+- What Cursor does when a permission request is left unanswered for a long time. Not tested; the card says "Waiting for you" and makes no promise about how long.
+- Opening links from replies (needs a main-process call and an allow rule).
+- Settings panel contents: theme, desktop previews, shortcut, Dinosaurio size, and which agents are shown.
+- With several agents: whether a read-only conversation may share a busy folder.
