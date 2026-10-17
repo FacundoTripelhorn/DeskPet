@@ -2,8 +2,8 @@
 
 **Status: accepted 2026-10-16.** This is the chosen design for the panel, the Quick Bubble, the desktop bubbles, and how they connect to Dinosaurio. It replaces the visual design of the first desktop slice. It does not change the provider boundary, the IPC security rules, or the agent states in `docs/PROJECT_BRIEF.md` and `docs/DECISIONS.md`.
 
-- **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, and **Simulate** for first run, a permission request while the panel is closed, and a disconnect.
-- **Screens:** `docs/design/screens/`, every state in `day-*` and `night-*`.
+- **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, and a disconnect.
+- **Screens:** `docs/design/screens/`, every state in `day-*` and `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13).
 - **Character art:** the prototype and screens use today's committed sprites. Final Dinosaurio art will replace them through `docs/DINOSAURIO.md`; nothing here depends on the exact frames except the portrait crops in section 7.
 
 When this document and the prototype disagree, this document wins. When this document and a decision record disagree, the decision record wins and this document needs fixing.
@@ -18,6 +18,7 @@ When this document and the prototype disagree, this document wins. When this doc
 - **He asks before running commands.** A permission request is a card inside the reply, with **Allow once** and **Deny**. It also reaches you on the desktop when the panel is closed.
 - **Warm by day, deep navy by night.** Day is Hearth's linen palette. Night uses the navy palette. Both follow Windows dark mode by default.
 - **Quiet on the desktop.** One bubble at a time, no badges, no counters, no motion that is not driven by a real session event.
+- **Ready for more agents.** Cursor is the only agent today. When a second one exists, each conversation belongs to one agent, and the same panel switches between their sessions (section 13). With one agent, none of that shows.
 
 ## 2. Surfaces and windows
 
@@ -145,6 +146,8 @@ The status line is a 7 px dot plus text. It updates once a second while a timer 
 
 `{context}` is `snapshot.context.label`: "General" for General chat, or the project folder name. Never a full path.
 
+With several agents, the portrait carries the conversation's agent mark on its corner (13.2). The status line does not repeat the agent name, so it stays on one line. Texts that name Cursor here ("Connecting to Cursor…") use the conversation's agent name.
+
 ### 6.2 Tail
 
 A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge (see section 2). It is decoration only: `aria-hidden`.
@@ -165,6 +168,7 @@ A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge 
 - **Text area:** grows from 38 to 120 px, then scrolls. **Enter sends; Shift+Enter adds a line.** This replaces today's Ctrl+Enter.
 - **Placeholders:** "Message Dinosaurio" (idle), "Add another message…" (working), "Reconnect to keep going" (disconnected).
 - **Context chip:** a dot and the context label, with a chevron, at the bottom left. It opens the context menu (6.6).
+- **Agent chip:** only with several agents set up, before the context chip: the agent mark and name, with a chevron. It opens the agent menu (13.3).
 - **Send button:** 32 px circle on the right.
 
 | State | Button | Label |
@@ -172,7 +176,7 @@ A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge 
 | Empty text, idle | send icon on `--dp-chip`, disabled | Send |
 | Has text, idle | send icon on `--dp-fur` | Send |
 | Working, empty text | stop icon on `--dp-text` | Stop |
-| Working, has text | send icon on `--dp-fur` | Queue message |
+| Working, has text | send icon on `--dp-fur` | Queue message, or Send now when the agent takes messages mid-reply (13.6) |
 
 - **Hint line** under the composer, left and right: "Enter to send · Shift+Enter new line" and "Ctrl K history". While working: "Esc stops Dinosaurio". While a permission is waiting: "Esc stops and denies".
 - No attachment button until attachments exist. Do not ship a disabled placeholder icon.
@@ -204,7 +208,7 @@ Choosing a different context:
 
 ### 6.7 History (Ctrl+K)
 
-A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open.
+A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open. With several agents, history also lists every conversation's agent and an **Active now** group (13.4).
 
 **Depends on persistence** (Issue #7 phases 2 and 3). Until then the palette shows only **New conversation** and the current conversation, and the search field is hidden. Opening an old conversation shows its saved messages; continuing it uses `session/load` only where the agent advertises it, otherwise the conversation is read-only with a note: "This conversation can't continue. Start a new one to keep going."
 
@@ -246,7 +250,7 @@ One at a time, highest priority first:
 
 | Bubble | When | Content | Click |
 |---|---|---|---|
-| Needs you | A permission waits and the panel is closed | Needs-you face, question, context, compact card, **See details**, "Waiting for you" | Buttons answer; elsewhere opens the panel |
+| Needs you | A permission waits and the panel is closed | Needs-you face, question, context (and agent mark and name with several agents), compact card, **See details**, "Waiting for you" | Buttons answer that conversation; elsewhere opens the panel on it |
 | Problem | Disconnected or failed while the panel is closed | Warning icon, "Cursor stopped.", "Your conversation is saved. Click to reconnect." | Reconnects and opens the panel |
 | Hello | First run | Listening face, "Hi, I'm Dinosaurio. Click me to get set up." | Opens setup |
 | Reply ready | A reply finished while the panel is closed (existing preview) | Content face, the first line of the reply (code removed), "Click to read" | Opens the panel |
@@ -351,12 +355,92 @@ Each stage ships on its own and keeps the app working.
 | 8 | History palette | Needs conversation persistence and `session/load` (Issue #7 phases 2 and 3) | 4 |
 | 9 | Docked panel | Main window bounds and geometry | 2 |
 | 10 | Final Dinosaurio art and portrait boxes | Sprite regeneration; possibly 2× frames chosen by `devicePixelRatio` | art |
+| 11 | Several agents: agent chip and menu, marks, history by agent and Active now, attention strip, per-agent setup, folder rule | Provider and architecture: a second adapter, several sessions in main, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter (D-007) |
 
 Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps D-006 and D-011: nothing is approved automatically, and there is no "always allow".
 
-## 13. Open items
+## 13. Several agents
+
+Cursor is the only agent today, and adding another is not in the current milestone (D-007, project rules). This section fixes how the interface grows when one is added, so stages 1–10 do not paint it into a corner. **With one agent set up, nothing in this section shows**, and screens 01–19 are exactly what ships.
+
+### 13.1 Model
+
+- **One Dinosaurio.** He is the companion for every agent. Agents are the tools he works through, so they get a name and a small mark, never a character, colour scheme or mascot of their own. His name stays in the header.
+- **A conversation is one agent, one context and one session.** Both the agent and the context are fixed once the conversation has a session (extends D-014). Before the first message, either can change freely.
+- **Several conversations can run at once,** each in its own session. The panel shows one of them at a time, the active one; switching changes which session you see and does not stop the others.
+- **One writer per folder (D-009).** At most one conversation that can change files runs in a given project folder at a time, whatever its agent. General chat never blocks: each agent's General chat gets its own folder, `<userData>/general-chat/<agent-id>` (*proposed*; it changes the D-014 path only when a second agent arrives).
+- **Everything comes from normalized events and capabilities (D-004).** The renderer never reads a provider's own event format. When a capability is unknown, it is treated as unsupported.
+
+### 13.2 Agent marks
+
+A two-letter monogram in a small tile: JetBrains Mono 700 at 9.5 px, `--dp-text` on `--dp-surface` with a 1 px `--dp-line` ring, radius 5, 16 px tall, at least 19 wide. The letters come from the adapter's metadata (Cursor `Cu`; examples `Cx` for Codex, `Cl` for Claude Code), not from a logo. No vendor logos or brand colours: the palette stays Hearth's, and nothing implies a partnership.
+
+The mark is decoration (`aria-hidden`). Wherever it appears, the agent's name is also in text or in the control's accessible name, for example the portrait's label "Dinosaurio, using Codex".
+
+Where it appears: the header portrait's bottom-right corner (overlapping by 6 px), the agent chip, the Quick Bubble's context chip (before the dot), history rows (on the thumbnail's corner, 17×13), history filter chips, the attention strip, and Needs you bubbles.
+
+### 13.3 Agent chip and menu
+
+The agent chip sits before the context chip in the composer (6.4). It opens a menu above the chips with one row per agent:
+
+- **Row:** mark, name, and one line about what it does, built from its capabilities: "Asks before commands. Queues messages while it works." for Cursor today.
+- **Not set up:** the row reads "{Name} **Set up…**" and "Not set up on this computer." Choosing it opens the first-run checks for that agent (13.7) instead of switching.
+- **Footer:** "Each conversation stays with one agent." before the first message; "Switching starts a new conversation with that agent." after it.
+
+Choosing another agent before the first message changes the draft conversation's agent. After it, it starts a new conversation with that agent in the same context and keeps your unsent text. Until conversations are saved, confirm first in the menu, as the context menu does (6.6). The same refusals apply as **New conversation**.
+
+### 13.4 History with several agents
+
+- **Filter chips:** All, then one per agent that is set up (mark and name), then projects and General. The row scrolls sideways when it overflows; no wrapping.
+- **Active now:** a group at the top, before Today, for conversations whose session is working or needs you. Each row's line starts with a state dot and word: "Needs you · Codex · dotfiles" or "Working · Cursor · deskpet". The thumbnail shows the matching portrait.
+- **Other rows:** "{agent} · {context} · {n} messages", with the agent mark on the thumbnail.
+- **New conversation** shows which agent and context it will use: "Cursor · General". With an agent filter on, it uses that agent.
+
+Opening a conversation that needs you puts its permission card in front of you.
+
+### 13.5 Attention across conversations
+
+One cat, many sessions, so his state is a summary.
+
+- **Pet, portrait and tray** show the highest-priority state across all conversations: needs you, then problem, then working, then done, then idle. The header portrait and status line always describe the active conversation.
+- **Attention strip:** when another conversation needs you or has a problem, a one-line strip sits under the header: a state dot, its agent mark, "**Codex · dotfiles** needs you" (or "stopped"), and **Open** on the right. Clicking it switches to that conversation. When several do, it reads "**2 conversations** need you" and opens history on Active now. It is `aria-live="polite"`.
+- **Desktop:** a Needs you bubble names the agent and context after the question. Its buttons answer that conversation without changing which one the panel shows. If several wait, the oldest shows first, and the next appears after you answer.
+- **Drafts** belong to their conversation. Switching keeps each one's unsent text.
+
+### 13.6 What each agent can do
+
+The interface follows each session's reported capabilities and never fakes one.
+
+| Capability | Supported | Not supported |
+|---|---|---|
+| Send mid-reply | While working, the send button reads **Send now**, the hint "Enter sends now · {Agent} takes it mid-reply", and the message shows "Sent mid-reply" under it | Queued message with "Sends after this reply" (6.3), as Cursor today (D-011) |
+| Continue an old conversation | History opens it and you can keep going | Read-only with "This conversation can't continue. Start a new one to keep going." (6.7) |
+| Cancel | **Stop** and Esc stop the reply | No Stop button; Esc only closes |
+| Interactive approval | Permission card (6.5) | Step "Didn't run {command} · DeskPet doesn't approve {Agent} commands yet" |
+| Login check | First-run sign-in card (13.7) | Card says how to sign in, and **Check again** tests by starting a session |
+
+### 13.7 Setup for each agent
+
+First run (6.9) checks only the agents present. Each has its own two cards, the CLI and the sign-in, with its name in every line ("Signed in to Codex", "Your Codex login stays with Codex. DeskPet never reads or stores it."). **Set up…** in the agent menu opens the same view for one agent. An agent that fails its checks stays in the menu as not set up; it never blocks the others.
+
+### 13.8 Folder rule in the interface
+
+Sending in a project folder where another conversation is already working or waiting is refused before anything starts. The message stays in the composer, and a note appears under the header: "**Codex** is already working in **dotfiles**. Wait for it to finish, or ask in General." The note clears when you switch or send again. A read-only mode that could share a folder is not designed.
+
+### 13.9 What the build needs
+
+- A second adapter that emits the same normalized events (D-004, D-007). Do not build a general provider layer before it exists.
+- Main process: several sessions at once, one adapter instance each, and the per-folder writer slot checked across all of them (D-009, D-011 reservations).
+- Snapshot: `agents` (id, name, mark letters, set up or not, capabilities) and `conversations` (id, agent id, context, title, state). The active conversation's full snapshot stays as it is.
+- IPC: switch the active conversation, start a conversation with a given agent and context, and answer a permission by conversation id. Same validation rules as today's calls (D-012).
+- Persistence and `session/load` (Issue #7 phases 2 and 3) for history to list conversations from other sessions.
+
+In the prototype, Codex and Claude Code are only example names and their capabilities are illustrative. It also runs one reply at a time; the app runs each session on its own.
+
+## 14. Open items
 
 - Final Dinosaurio art, and whether he is shown larger and sharp on 100–125% displays.
 - What Cursor does when a permission request is left unanswered for a long time. Not tested; the card says "Waiting for you" and makes no promise about how long.
 - Opening links from replies (needs a main-process call and an allow rule).
-- Settings panel contents: theme, desktop previews, shortcut, Dinosaurio size.
+- Settings panel contents: theme, desktop previews, shortcut, Dinosaurio size, and which agents are shown.
+- With several agents: per-agent General chat folders (13.1, proposed), and whether a read-only conversation may share a busy folder.

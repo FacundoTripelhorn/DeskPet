@@ -231,6 +231,22 @@ body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--f-b);padding-left
 .dH .empty .sugg button{border:1px solid var(--line);background:var(--card2);border-radius:10px;padding:7px 10px;font:inherit;font-size:12.5px;color:var(--mut);text-align:left;cursor:pointer}
 .dH .empty .sugg button:hover{color:var(--ink);border-color:var(--fur)}
 .dH .stopped{font-size:12px;color:var(--mut)}
+/* agents: neutral monogram marks, no brand colours or logos */
+.am{display:inline-grid;place-items:center;min-width:19px;height:16px;padding:0 3px;box-sizing:border-box;border-radius:5px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:700 9.5px/1 "JetBrains Mono",monospace;letter-spacing:-.03em;flex:0 0 auto;vertical-align:middle}
+.dH .chip .am{margin-left:-3px}
+.dH .por{position:relative;overflow:visible} .dH .por img{border-radius:12px}
+.dH .am.on-por{position:absolute;right:-6px;bottom:-5px}
+.dH .pal .r .th{position:relative;overflow:visible} .dH .pal .r .th img{border-radius:7px}
+.dH .am.on-th{position:absolute;right:-6px;bottom:-5px;min-width:17px;height:13px;font-size:8.5px;border-radius:4px}
+.dH .pal .chips{overflow-x:auto;scrollbar-width:none;padding-bottom:4px} .dH .pal .chips::-webkit-scrollbar{display:none}
+.dH .pal .chips button{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.dH .pal .chips button .am{height:14px;min-width:17px;font-size:8.5px}
+.dH .live{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:0;background:var(--fur)} .dH .live.waiting{background:var(--fur);box-shadow:0 0 0 2px color-mix(in srgb,var(--fur) 30%,transparent)}
+.dH .strip{display:flex;align-items:center;gap:8px;width:calc(100% - 24px);margin:8px 12px 0;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:12.5px;cursor:pointer;text-align:left}
+.dH .strip>i{width:8px;height:8px;border-radius:50%;background:var(--fur);flex:0 0 auto;box-shadow:0 0 0 3px color-mix(in srgb,var(--fur) 25%,transparent)}
+.dH .strip .go{margin-left:auto;color:var(--focus);font-weight:600} .dH .strip:hover{border-color:var(--fur)}
+.dH .steered{align-self:flex-end;font-size:11px;color:var(--mut);margin-top:-6px}
+.dH .menu .mi[aria-disabled=true] b{color:var(--mut)} .setup-tag{font-weight:600;font-size:11px;color:var(--focus)}
 /* quick bubble */
 .qb{box-sizing:border-box;position:absolute;z-index:26;width:340px;background:#FFFBF5;color:#3A2E22;border-radius:16px;box-shadow:0 14px 34px rgba(20,12,2,.35),0 0 0 1px rgba(92,64,22,.14);font:13px/1.45 Figtree,"Segoe UI",sans-serif;padding:10px;display:flex;flex-direction:column;gap:8px}
 .qb::after{content:"";position:absolute;bottom:-8px;left:var(--tx,50%);margin-left:-8px;width:16px;height:16px;background:inherit;transform:rotate(45deg);box-shadow:3px 3px 3px rgba(20,12,2,.08)}
@@ -252,13 +268,14 @@ body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--f-b);padding-left
 
 <div class="top">
   <h1>DeskPet · Hearth Balloon</h1>
-  <p>The approved DeskPet design, as a clickable reference with mock data and no Cursor connection. Click Dinosaurio to open the Quick Bubble; long answers grow into the panel. Day uses Hearth’s warm linen, night uses the deep navy palette. The cat is today’s sprites until the final art lands. Specification: <code>docs/DESIGN.md</code>.</p>
+  <p>The approved DeskPet design, as a clickable reference with mock data and no Cursor connection. Click Dinosaurio to open the Quick Bubble; long answers grow into the panel. Day uses Hearth’s warm linen, night uses the deep navy palette. The cat is today’s sprites until the final art lands. <b>Agents</b> previews more than one agent: Cursor is the only real one today, and with One nothing about agents shows. Specification: <code>docs/DESIGN.md</code>.</p>
   <div class="ctrls">
+    <span><span class="lbl">Agents</span><span class="seg" id="segAgents"><button data-v="one" aria-pressed="false">One</button><button data-v="several" aria-pressed="true">Several</button></span></span>
     <span><span class="lbl">Mode</span><span class="seg" id="segMode"><button data-v="system" aria-pressed="true">System</button><button data-v="day" aria-pressed="false">Day</button><button data-v="night" aria-pressed="false">Night</button></span></span>
-    <span><span class="lbl">Simulate</span><button class="btn" id="simFirst">First run</button> <button class="btn" id="simAway">Ask while away</button> <button class="btn" id="simDisc">Cursor disconnects</button></span>
+    <span><span class="lbl">Simulate</span><button class="btn" id="simFirst">First run</button> <button class="btn" id="simAway">Ask while away</button> <button class="btn" id="simOther">Codex needs you</button> <button class="btn" id="simDisc">Cursor disconnects</button></span>
     <button class="btn" id="reset">Reset</button>
   </div>
-  <div class="tries"><span><b>Try:</b> click the cat</span><span>ask "why does the panel jump while scrolling?"</span><span>pick <b>deskpet</b>, then “run the tests” (he asks first)</span><span>“install zod” (a riskier ask)</span><span>send a second message while he works</span><span>Ctrl+K for history</span><span>the project chip</span><span>drag him to the left edge</span><span>the pin to dock</span><span>the tray icon</span></div>
+  <div class="tries"><span><b>Try:</b> click the cat</span><span>ask "why does the panel jump while scrolling?"</span><span>pick <b>deskpet</b>, then “run the tests” (he asks first)</span><span>“install zod” (a riskier ask)</span><span>send a second message while he works</span><span>Ctrl+K for history</span><span>the agent chip</span><span>“Codex needs you”, then the strip under the header</span><span>the project chip</span><span>drag him to the left edge</span><span>the pin to dock</span><span>the tray icon</span></div>
 </div>
 
 <div class="stage-wrap" id="wrap"><div class="stage" id="stage"><div class="desktop" id="desk">
@@ -341,6 +358,15 @@ const PROJECTS = [
   {id:'dotfiles', name:'dotfiles', path:'~\\code\\dotfiles'},
 ];
 const projName = id => (PROJECTS.find(p => p.id === id) || {name:id}).name;
+/* Agents. Codex and Claude Code are examples: their capabilities here are illustrative, not tested. */
+const AGENTS = [
+  {id:'cursor', name:'Cursor', mono:'Cu', ready:true, steer:false, note:'Asks before commands. Queues messages while it works.'},
+  {id:'codex', name:'Codex', mono:'Cx', ready:true, steer:true, note:'Example: takes a new message mid-reply.'},
+  {id:'claude', name:'Claude Code', mono:'Cl', ready:false, steer:false, note:'Not set up on this computer.'},
+];
+const agentOf = id => AGENTS.find(a => a.id === id) || AGENTS[0];
+const mark = (id, cls = '') => { const a = agentOf(id); return `<span class="am ${cls}" title="${esc(a.name)}" aria-hidden="true">${a.mono}</span>`; };
+const convById = id => S.convs.find(c => c.id === id) || null;
 let uid = 1;
 function seed(){
   return [
@@ -357,7 +383,10 @@ function seed(){
     {id:'c'+(uid++), title:'Release note, Spanish to English', project:'general', face:'done', when:'Yesterday', messages:[
       {role:'user', text:'Traducí: "Dinosaurio ahora recuerda dónde lo dejaste."'},
       {role:'bot', steps:[], text:'“Dinosaurio now remembers where you left him.”'}]},
-  ];
+    {id:'cx1', agent:'codex', title:'Update the dotfiles install script', project:'dotfiles', face:'done', when:'Today', messages:[
+      {role:'user', text:'Update install.ps1 so it links the new terminal settings, then check it on this laptop.'},
+      {role:'bot', steps:[{label:'Read <code>install.ps1</code>', st:'done'},{label:'Edited <code>install.ps1</code> <span style="color:var(--c-s)">+12</span> <span style="color:var(--bad)">−4</span>', st:'done'}], text:'', streaming:false}]},
+  ].map(c => ({agent:'cursor', ...c}));
 }
 function mock(text, project){
   const t = text.toLowerCase();
@@ -392,7 +421,8 @@ let S;
 function fresh(){
   S = { click:'bubble', style:'hearth', mode:S?.mode || 'system', convs:seed(), active:null, draftProject:'general',
     phase:'idle', panel:false, docked:false, hidden:false, busy:false, disconnected:false,
-    bubble:null, pet:{x:880, y:H - TASK - 109 - 6}, overlay:null, timers:[], workStart:0, histFilter:'all', histQuery:'', run:null, setup:null };
+    bubble:null, pet:{x:880, y:H - TASK - 109 - 6}, overlay:null, timers:[], workStart:0, histFilter:'all', histQuery:'', run:null, setup:null,
+    multi:S ? S.multi : true, draftAgent:'cursor', note:null, drafts:{} };
 }
 fresh();
 const darkQ = matchMedia('(prefers-color-scheme: dark)');
@@ -400,6 +430,8 @@ const night = () => S.mode === 'night' || (S.mode === 'system' && darkQ.matches)
 const skin = () => `sk sty-${S.style}${night() ? ' night' : ''}`;
 const conv = () => S.convs.find(c => c.id === S.active) || null;
 const currentProject = () => conv()?.project || S.draftProject;
+const currentAgent = () => conv()?.agent || S.draftAgent;
+const othersWaiting = () => S.convs.filter(c => c.bg && c.bg.state === 'waiting' && c.id !== S.active);
 
 /* ---------------- pet animation ---------------- */
 const CLIPS = {
@@ -429,7 +461,7 @@ function step(){
 function petClip(){
   if (S.disconnected || S.phase === 'error') return 'error';
   if (S.phase === 'working') return 'working';
-  if (S.phase === 'waiting' || S.setup) return 'waiting';
+  if (S.phase === 'waiting' || S.setup || S.convs.some(c => c.bg && c.bg.state === 'waiting')) return 'waiting';
   if (S.phase === 'done') return 'completed';
   if (S.panel || (S.bubble && S.bubble.type === 'ask')) return 'waiting';
   return 'idle';
@@ -495,16 +527,15 @@ function buildPanel(){
   p.innerHTML = `<div class="pn dH ${skin()}" style="position:absolute;inset:0">
     <svg class="tail" viewBox="0 0 14 24"></svg>
     <div class="clip">
-      <div class="hd"><div class="por"><img id="por" class="px" style="image-rendering:pixelated" alt=""></div>
+      <div class="hd"><div class="por"><img id="por" class="px" style="image-rendering:pixelated" alt=""><span id="porMark"></span></div>
         <div class="who"><b>Dinosaurio</b><span class="st" id="st"><i></i></span></div>
         <button class="ib" id="bPin" title="Dock to screen edge" aria-label="Dock to screen edge">${ic.pin}</button>
         <button class="ib" id="bHist" title="History (Ctrl+K)" aria-label="History">${ic.hist}</button>
         <button class="ib" id="bClose" title="Close (Esc)" aria-label="Close">${ic.x}</button></div>
-      <div id="banner"></div>
+      <div id="strip"></div><div id="banner"></div>
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <div class="cmp" id="cmp"><textarea class="ta" id="ta" rows="2" placeholder="Message Dinosaurio" aria-label="Message"></textarea>
-        <div class="row2"><button class="chip" id="chip"><i></i><span id="chipName"></span>${ic.chev}</button>
-        <span class="ib" style="width:26px;height:26px;opacity:.45" title="Attachments come later">${ic.clip}</span>
+        <div class="row2"><button class="chip" id="achip" aria-label="Agent"><span id="achipMark"></span><span id="achipName"></span>${ic.chev}</button><button class="chip" id="chip" aria-label="Project"><i></i><span id="chipName"></span>${ic.chev}</button>
         <button class="send" id="send" aria-label="Send">${ic.send}</button></div></div>
       <div class="kb"><span id="kbL"></span><span>Ctrl K history</span></div>
     </div><div id="ovl"></div></div>`;
@@ -512,6 +543,8 @@ function buildPanel(){
   $('#bHist').onclick = () => openOverlay('hist');
   $('#bPin').onclick = () => { S.docked = !S.docked; if (S.docked) { S.prevPet = {...S.pet}; S.pet = {x:W - 420 - 208 + 64, y:H - TASK - 109 - 2}; } else if (S.prevPet) S.pet = S.prevPet; layout(); refresh(); };
   $('#chip').onclick = () => openOverlay('ctx');
+  $('#achip').onclick = () => openOverlay('agent');
+  $('#strip').addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) switchTo(g.dataset.goto); });
   const ta = $('#ta');
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; refreshSend(); });
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
@@ -524,16 +557,20 @@ function refreshSend(){
   if (S.setup) { s.className = 'send'; s.innerHTML = ic.send; s.disabled = true; $('#kbL').textContent = 'Finish setup to start chatting'; return; }
   const has = $('#ta').value.trim().length > 0;
   if (S.busy && !has) { s.className = 'send stop'; s.innerHTML = ic.stop; s.disabled = false; s.setAttribute('aria-label', 'Stop'); }
-  else { s.className = 'send'; s.innerHTML = ic.send; s.disabled = !has || S.disconnected; s.setAttribute('aria-label', S.busy ? 'Queue message' : 'Send'); }
-  $('#kbL').textContent = S.busy ? (has ? 'Enter queues it for after this reply' : S.phase === 'waiting' ? 'Esc stops and denies' : 'Esc stops Dinosaurio') : 'Enter to send · Shift+Enter new line';
+  else { s.className = 'send'; s.innerHTML = ic.send; s.disabled = !has || S.disconnected; s.setAttribute('aria-label', S.busy ? (agentOf(currentAgent()).steer ? 'Send now' : 'Queue message') : 'Send'); }
+  $('#kbL').textContent = S.busy ? (has ? (agentOf(currentAgent()).steer ? `Enter sends now · ${agentOf(currentAgent()).name} takes it mid-reply` : 'Enter queues it for after this reply') : S.phase === 'waiting' ? 'Esc stops and denies' : 'Esc stops Dinosaurio') : 'Enter to send · Shift+Enter new line';
 }
 function refresh(){
   if (!$('#por')) return;
   $('#panel .dH').className = 'pn dH ' + skin(); layout();
   $('#por').src = SPR['head-' + face()];
+  $('#porMark').innerHTML = S.multi ? mark(currentAgent(), 'on-por') : '';
   const [dot, txt] = statusLine(); $('#st').innerHTML = `<i class="${dot}"></i>${txt}`;
   const pr = currentProject(); $('#chipName').textContent = projName(pr); $('#chip i').className = pr === 'general' ? 'g' : '';
-  $('#banner').innerHTML = S.disconnected ? `<div class="banner">${ic.plug}<span>Cursor stopped unexpectedly. This conversation is saved.</span><button class="btn2" id="recon">Reconnect</button></div>` : '';
+  $('#achip').hidden = !S.multi; $('#achipMark').innerHTML = mark(currentAgent()); $('#achipName').textContent = agentOf(currentAgent()).name;
+  const ow = othersWaiting()[0];
+  $('#strip').innerHTML = ow ? `<button class="strip" data-goto="${ow.id}"><i></i>${S.multi ? mark(ow.agent) : ''}<span><b>${esc((S.multi ? agentOf(ow.agent).name + ' · ' : '') + projName(ow.project))}</b> needs you</span><span class="go">Open</span></button>` : '';
+  $('#banner').innerHTML = (S.note ? `<div class="note" style="margin:8px 12px 0">${ic.warn}<div>${S.note}</div></div>` : '') + (S.disconnected ? `<div class="banner">${ic.plug}<span>Cursor stopped unexpectedly. This conversation is saved.</span><button class="btn2" id="recon">Reconnect</button></div>` : '');
   if (S.disconnected) $('#recon').onclick = reconnect;
   $('#ta').disabled = !!S.setup;
   $('#cmp').hidden = !!S.setup; $('#panel .kb').hidden = !!S.setup;
@@ -602,7 +639,7 @@ function msgsHtml(){
   return (c.note ? `<span class="newnote">${esc(c.note)}</span>` : '') + c.messages.map((m, i) => {
     if (m.role === 'user') return m.queued
       ? `<div class="q">${esc(m.text)}<small>${ic.hist} ${S.busy ? 'Sends after this reply' : 'Waiting'} · <button data-unqueue="${i}">Remove</button>${!S.busy ? ` · <button data-sendq="${i}">Send now</button>` : ''}</small></div>`
-      : `<div class="u">${esc(m.text)}</div>`;
+      : `<div class="u">${esc(m.text)}</div>${m.steered ? '<div class="steered">Sent mid-reply</div>' : ''}`;
     return `<div class="b" data-i="${i}">${botInner(m)}</div>`;
   }).join('');
 }
@@ -620,7 +657,7 @@ function renderMsgs(){
   if (keep) box.scrollTop = box.scrollHeight;
 }
 function onMsgClick(e){
-  const pa = e.target.closest('[data-perm]'); if (pa) { answer(pa.dataset.perm === 'allow'); return; }
+  const pa = e.target.closest('[data-perm]'); if (pa) { answerFor(conv(), pa.dataset.perm === 'allow'); return; }
   const su = e.target.closest('[data-setup]'); if (su) { setupAction(su.dataset.setup); return; }
   const f = e.target.closest('[data-fold]');
   if (f) { const i = +f.closest('.b').dataset.i; const m = conv().messages[i]; m.folded = f.dataset.fold === '1' ? false : true; renderMsgs(); return; }
@@ -644,7 +681,7 @@ function drawOverlay(){
   if (!S.overlay) { o.innerHTML = ''; return; }
   if (S.overlay === 'hist') {
     o.innerHTML = `<div class="scrim" data-scrim></div><div class="ovl pal" role="dialog" aria-label="Conversations"><div class="in">${ic.search}<input id="hq" placeholder="Search conversations…" value="${esc(S.histQuery)}" aria-label="Search conversations"><span class="kbd">Esc</span></div>
-      <div class="chips">${['all', 'deskpet', 'general', 'dotfiles'].map(f => `<button data-hf="${f}" class="${S.histFilter === f ? 'on' : ''}">${f === 'all' ? 'All' : projName(f)}</button>`).join('')}</div>
+      <div class="chips">${['all', ...(S.multi ? AGENTS.filter(a => a.ready).map(a => 'agent:' + a.id) : []), 'deskpet', 'general', 'dotfiles'].map(f => `<button data-hf="${f}" class="${S.histFilter === f ? 'on' : ''}">${f === 'all' ? 'All' : f.startsWith('agent:') ? mark(f.slice(6)) + ' ' + agentOf(f.slice(6)).name : projName(f)}</button>`).join('')}</div>
       <div class="list" id="hlist"></div><div class="ft"><span>↑↓ move</span><span>↵ open</span><span>Esc close</span></div></div>`;
     drawHist();
     const hq = $('#hq'); hq.focus(); hq.setSelectionRange(hq.value.length, hq.value.length);
@@ -654,6 +691,10 @@ function drawOverlay(){
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); k = Math.max(0, Math.min(items.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1))); items.forEach((x, j) => x.classList.toggle('on', j === k)); items[k]?.scrollIntoView({block:'nearest'}); }
       if (e.key === 'Enter') { e.preventDefault(); items[Math.max(0, k)]?.click(); }
     });
+  } else if (S.overlay === 'agent') {
+    const cur = currentAgent(); const started = conv() && conv().messages.length;
+    o.innerHTML = `<div class="scrim" data-scrim></div><div class="ovl menu" role="menu">${AGENTS.map(a => `<button class="mi ${a.id === cur ? 'on' : ''}" data-agent="${a.id}" role="menuitem" ${a.ready ? '' : 'aria-disabled="true"'}><span style="margin-top:2px">${mark(a.id)}</span><div><b>${esc(a.name)}${a.ready ? '' : ' <span class="setup-tag">Set up…</span>'}</b><small>${esc(a.note)}</small></div></button>`).join('')}
+      <div class="foot">${S.agentHelp ? 'In the app, Set up opens the same checks as first run, for that agent.' : started ? 'Switching starts a new conversation with that agent.' : 'Each conversation stays with one agent.'}</div></div>`;
   } else {
     const cur = currentProject();
     o.innerHTML = `<div class="scrim" data-scrim></div><div class="ovl menu" role="menu">${PROJECTS.map((p, i) => `${i === 1 ? '<hr>' : ''}<button class="mi ${p.id === cur ? 'on' : ''}" data-proj="${p.id}" role="menuitem"><span style="color:${p.id === 'general' ? 'var(--mut2)' : 'var(--moss)'};margin-top:3px">${ic.folder}</span><div><b>${esc(p.name)}</b><small>${esc(p.path)}</small></div></button>`).join('')}
@@ -664,13 +705,18 @@ function drawOverlay(){
 }
 function drawHist(){
   const q = S.histQuery.toLowerCase();
-  const list = S.convs.filter(c => (S.histFilter === 'all' || c.project === S.histFilter) && (!q || c.title.toLowerCase().includes(q)));
+  const f = S.histFilter;
+  const list = S.convs.filter(c => (S.multi || c.agent === 'cursor') && (f === 'all' || (f.startsWith('agent:') ? c.agent === f.slice(6) : c.project === f)) && (!q || c.title.toLowerCase().includes(q)));
+  const liveState = c => (S.run && S.run.c === c && S.busy) ? (S.phase === 'waiting' ? 'waiting' : 'working') : (c.bg ? c.bg.state : null);
+  const row = c => { const st = liveState(c); const where = (S.multi ? agentOf(c.agent).name + ' · ' : '') + projName(c.project);
+    return `<button class="r ${c.id === S.active ? 'on' : ''}" data-conv="${c.id}"><span class="th"><img src="${SPR['head-' + (st === 'waiting' ? 'meow' : st === 'working' ? 'work' : (c.face || 'idle'))]}" style="width:30px;height:27px;image-rendering:pixelated" alt="">${S.multi ? mark(c.agent, 'on-th') : ''}</span><div><b>${esc(c.title)}</b><small>${st ? `<span class="live ${st}"></span>${st === 'waiting' ? 'Needs you' : 'Working'} · ` : ''}${esc(where)}${st ? '' : ` · ${c.messages.length} messages`}</small></div></button>`; };
+  const fa = f.startsWith('agent:') ? f.slice(6) : currentAgent(), fp = f === 'all' || f.startsWith('agent:') ? currentProject() : f;
+  let html = `<div class="grp">Start</div><button class="r" data-new="1"><span class="th" style="display:grid;place-items:center;color:var(--fur)">${ic.plus}</span><div><b>New conversation</b><small>${esc((S.multi ? agentOf(fa).name + ' · ' : '') + projName(fp))}</small></div></button>`;
+  const live = list.filter(c => liveState(c));
+  if (live.length) html += `<div class="grp">Active now</div>` + live.map(row).join('');
   const groups = {};
-  list.forEach(c => (groups[c.when] = groups[c.when] || []).push(c));
-  let html = `<div class="grp">Start</div><button class="r" data-new="1"><span class="th" style="display:grid;place-items:center;color:var(--fur)">${ic.plus}</span><div><b>New conversation</b><small>${esc(projName(S.histFilter === 'all' ? currentProject() : S.histFilter))}</small></div></button>`;
-  Object.entries(groups).forEach(([g, cs]) => {
-    html += `<div class="grp">${g}</div>` + cs.map(c => `<button class="r ${c.id === S.active ? 'on' : ''}" data-conv="${c.id}"><span class="th"><img src="${SPR['head-' + (c.face || 'idle')]}" style="width:30px;height:27px;image-rendering:pixelated" alt=""></span><div><b>${esc(c.title)}</b><small>${esc(projName(c.project))} · ${c.messages.length} messages</small></div></button>`).join('');
-  });
+  list.filter(c => !liveState(c)).forEach(c => (groups[c.when] = groups[c.when] || []).push(c));
+  Object.entries(groups).forEach(([g, cs]) => { html += `<div class="grp">${g}</div>` + cs.map(row).join(''); });
   if (!list.length) html += `<div style="padding:10px 12px;color:var(--mut);font-size:12.5px">${q ? `Nothing matches “${esc(S.histQuery)}”.` : 'No conversations yet.'}</div>`;
   $('#hlist').innerHTML = html;
 }
@@ -678,9 +724,18 @@ function onOverlayClick(e){
   if (e.target.closest('[data-scrim]')) { S.overlay = null; drawOverlay(); return; }
   const hf = e.target.closest('[data-hf]'); if (hf) { S.histFilter = hf.dataset.hf; drawOverlay(); return; }
   const nw = e.target.closest('[data-new]');
-  if (nw) { S.active = null; if (S.histFilter !== 'all') S.draftProject = S.histFilter; S.overlay = null; drawOverlay(); refresh(); $('#ta').focus(); return; }
+  if (nw) { keepDraft(null); S.active = null; S.note = null; if (S.histFilter.startsWith('agent:')) S.draftAgent = S.histFilter.slice(6); else if (S.histFilter !== 'all') S.draftProject = S.histFilter; S.overlay = null; drawOverlay(); refresh(); $('#ta').focus(); return; }
   const cv = e.target.closest('[data-conv]');
-  if (cv) { S.active = cv.dataset.conv; S.stick = true; S.overlay = null; drawOverlay(); refresh(); $('#ta').focus(); return; }
+  if (cv) { switchTo(cv.dataset.conv); return; }
+  const ag = e.target.closest('[data-agent]');
+  if (ag) {
+    const a = agentOf(ag.dataset.agent);
+    if (!a.ready) { S.agentHelp = true; drawOverlay(); S.agentHelp = false; return; }
+    const c = conv();
+    if (c && c.messages.length && c.agent !== a.id) { S.active = null; S.draftAgent = a.id; S.draftProject = c.project; }
+    else if (c) c.agent = a.id; else S.draftAgent = a.id;
+    S.note = null; S.overlay = null; drawOverlay(); refresh(); $('#ta').focus(); return;
+  }
   const pj = e.target.closest('[data-proj]');
   if (pj) {
     let id = pj.dataset.proj;
@@ -696,7 +751,7 @@ function onOverlayClick(e){
 const later = (fn, ms) => { const t = setTimeout(fn, ms); S.timers.push(t); return t; };
 function ensureConv(text){
   let c = conv();
-  if (!c) { c = {id:'c' + (uid++), title:text.length > 46 ? text.slice(0, 44) + '…' : text, project:S.draftProject, face:'idle', when:'Today', messages:[]}; S.convs.unshift(c); S.active = c.id; }
+  if (!c) { c = {id:'c' + (uid++), agent:S.draftAgent, title:text.length > 46 ? text.slice(0, 44) + '…' : text, project:S.draftProject, face:'idle', when:'Today', messages:[]}; S.convs.unshift(c); S.active = c.id; }
   return c;
 }
 function submit(){
@@ -704,8 +759,17 @@ function submit(){
   ta.value = ''; ta.style.height = 'auto'; S.stick = true;
   send(text);
 }
+function busyElsewhere(project, agent){
+  if (project === 'general') return null;
+  return S.convs.find(o => o.project === project && o.id !== S.active && ((o.bg && o.bg.state) || (S.run && S.run.c === o && S.busy))) || null;
+}
 function send(text){
+  const other = busyElsewhere(currentProject(), currentAgent());
+  if (other) { S.note = `<b>${esc(agentOf(other.agent).name)}</b> is already working in <b>${esc(projName(other.project))}</b>. Wait for it to finish, or ask in General.`; $('#ta') && ($('#ta').value = text); refresh(); return; }
+  if (S.busy && S.run && S.run.c !== conv()) { S.note = 'In this prototype one reply runs at a time. In the app each agent works on its own.'; $('#ta').value = text; refresh(); return; }
+  S.note = null;
   const c = ensureConv(text);
+  if (S.busy && agentOf(c.agent).steer && S.run && S.run.c === c) { c.messages.push({role:'user', text, steered:true}); refresh(); updateBubble(); return; }
   if (S.busy) { c.messages.push({role:'user', text, queued:true}); refresh(); updateBubble(); return; }
   run(c, text);
 }
@@ -739,6 +803,28 @@ function streamText(){
     if (k < words.length) later(tick, 45); else finish(c, m);
   }, 250);
 }
+function keepDraft(next){ const ta = $('#ta'); if (!ta) return; S.drafts[S.active || 'new'] = ta.value; ta.value = S.drafts[next || 'new'] || ''; }
+function startTicker(){ const tk = setInterval(() => { if (!S.busy) return clearInterval(tk); const st = $('#st'); if (st) { const [d, x] = statusLine(); st.innerHTML = `<i class="${d}"></i>${x}`; } }, 1000); }
+function switchTo(id){
+  const c = convById(id); if (!c) return;
+  keepDraft(id);
+  S.active = id; S.stick = true; S.note = null; S.overlay = null;
+  if (c.bg && c.bg.state === 'waiting' && !S.busy) adopt(c);
+  drawOverlay(); if (!S.panel) openPanel(); else refresh();
+  $('#ta')?.focus();
+}
+/* The prototype runs one live turn at a time; a waiting conversation becomes the live one when you open it. */
+function adopt(c){
+  const m = [...c.messages].reverse().find(x => x.role === 'bot' && x.perm && x.perm.state === 'pending'); if (!m) return;
+  c.bg = null; m.streaming = true; S.active = c.id;
+  S.run = {c, m, text:'', queue:[{kind:'text'}]}; S.busy = true; S.phase = 'waiting'; S.workStart = Date.now();
+  startTicker(); play(petClip());
+}
+function answerFor(c, allow){
+  if (S.run && S.run.c === c) return answer(allow);
+  if (c && c.bg && c.bg.state === 'waiting' && !S.busy) { adopt(c); refresh(); return answer(allow); }
+  S.note = 'In this prototype one reply runs at a time, so finish or stop this one first. In the app each agent works on its own.'; refresh();
+}
 function askPermission(p){
   const r = S.run; r.m.perm = {...p, state:'pending', since:Date.now()};
   S.phase = 'waiting'; refresh();
@@ -750,8 +836,8 @@ function askPermission(p){
 function answer(allow){
   const r = S.run; if (!r || !r.m.perm || r.m.perm.state !== 'pending') return;
   const p = r.m.perm; p.state = allow ? 'allowed' : 'denied';
-  $('#trayImg').src = SPR['head-idle'];
-  if (S.bubble && S.bubble.type === 'perm') hideBubble();
+  if (!othersWaiting().length) $('#trayImg').src = SPR['head-idle'];
+  if (S.bubble && (S.bubble.type === 'perm' || S.bubble.type === 'other')) hideBubble();
   S.phase = 'working';
   if (allow) {
     r.m.steps.push({label:`Running <code>${esc(p.cmd)}</code> · allowed once`, st:'run'});
@@ -778,10 +864,10 @@ function stop(){
   const r = S.run;
   if (r && r.m.perm && r.m.perm.state === 'pending') {
     r.m.perm.state = 'denied'; r.m.steps.push({label:`Didn’t run <code>${esc(r.m.perm.cmd)}</code> · stopped`, st:'denied'});
-    $('#trayImg').src = SPR['head-idle']; if (S.bubble && S.bubble.type === 'perm') hideBubble();
+    if (!othersWaiting().length) $('#trayImg').src = SPR['head-idle']; if (S.bubble && S.bubble.type === 'perm') hideBubble();
   }
   S.run = null;
-  const c = conv(); const m = c && [...c.messages].reverse().find(x => x.role === 'bot');
+  const c = r ? r.c : conv(); const m = c && [...c.messages].reverse().find(x => x.role === 'bot');
   if (m && m.streaming) { m.streaming = false; m.stopped = true; m.steps.forEach(s => { if (s.st === 'run') s.st = 'done'; }); }
   S.busy = false; S.phase = 'idle'; play(petClip()); refresh(); updateBubble();
 }
@@ -823,7 +909,7 @@ function drawBubble(){
     el.dataset.sig = sig;
     const ans = m ? `<div class="mut" id="qq">${esc(b.q)}</div><div class="mut" id="qstep" style="display:flex;gap:6px;align-items:center">${parts.step}</div><div class="ans" id="qans">${parts.ans}</div>
         <div id="qperm">${parts.perm}</div><div class="row2"><button class="lnk" data-open id="qlnk">${parts.lnk}</button><span class="mut" id="qhint" style="margin-left:auto">${parts.hint}</span></div>` : '';
-    el.innerHTML = ans + `<div class="row2"><input id="qin" placeholder="${b.sent ? 'Reply…' : 'Ask Dinosaurio…'}" aria-label="Ask Dinosaurio"><button class="chip" data-chip style="border:0;cursor:pointer;font-family:inherit"><i class="${pr === 'general' ? '' : 'p'}"></i>${esc(projName(pr))}${ic.chev}</button><button class="send" data-qsend aria-label="Send">${ic.send}</button></div>`;
+    el.innerHTML = ans + `<div class="row2"><input id="qin" placeholder="${b.sent ? 'Reply…' : 'Ask Dinosaurio…'}" aria-label="Ask Dinosaurio"><button class="chip" data-chip style="border:0;cursor:pointer;font-family:inherit">${S.multi ? mark(currentAgent()) : ''}<i class="${pr === 'general' ? '' : 'p'}"></i>${esc(projName(pr))}${ic.chev}</button><button class="send" data-qsend aria-label="Send">${ic.send}</button></div>`;
     const qin = $('#qin'); qin.value = b.draft || ''; qin.focus();
     qin.oninput = () => b.draft = qin.value;
     qin.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); qsend(); } };
@@ -835,6 +921,11 @@ function drawBubble(){
     if (!p || p.state !== 'pending') { hideBubble(); return; }
     el.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><img src="${SPR['head-meow']}" style="width:26px;height:23px;image-rendering:pixelated;flex:0 0 auto" alt=""><div><b>${esc(p.title)}</b> <span class="mut">· ${esc(projName(S.run.c.project))}</span></div></div>`
       + permHtml(m, true) + `<div class="row2"><button class="lnk" data-open>${ic.expand}See details</button><span class="mut" style="margin-left:auto">Waiting for you</span></div>`;
+  } else if (b.type === 'other') {
+    const c = convById(b.id); const m = c && [...c.messages].reverse().find(x => x.perm && x.perm.state === 'pending'); const p = m && m.perm;
+    if (!p) { hideBubble(); return; }
+    el.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><img src="${SPR['head-meow']}" style="width:26px;height:23px;image-rendering:pixelated;flex:0 0 auto" alt="">${mark(c.agent)}<div><b>${esc(p.title)}</b> <span class="mut">· ${esc(agentOf(c.agent).name)} · ${esc(projName(c.project))}</span></div></div>`
+      + permHtml(m, true) + `<div class="row2"><button class="lnk" data-goto="${c.id}">${ic.expand}See details</button><span class="mut" style="margin-left:auto">Waiting for you</span></div>`;
   } else if (b.type === 'hello') {
     el.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><img src="${SPR['head-listen']}" style="width:26px;height:23px;image-rendering:pixelated;flex:0 0 auto" alt=""><div><b>Hi, I’m Dinosaurio.</b><br>Click me to get set up.</div></div>`;
   } else if (b.type === 'need') {
@@ -865,7 +956,8 @@ function qsend(){
 }
 $('#bubble').addEventListener('click', e => {
   const b = S.bubble; if (!b) return;
-  const pb = e.target.closest('[data-perm]'); if (pb) { answer(pb.dataset.perm === 'allow'); return; }
+  const pb = e.target.closest('[data-perm]'); if (pb) { if (b.type === 'other') { const c = convById(b.id); hideBubble(); answerFor(c, pb.dataset.perm === 'allow'); } else answer(pb.dataset.perm === 'allow'); return; }
+  const gt = e.target.closest('[data-goto]'); if (gt) { hideBubble(); switchTo(gt.dataset.goto); return; }
   if (e.target.closest('[data-open]')) { hideBubble(); openPanel(); return; }
   if (b.type === 'hello') { hideBubble(); openPanel(); return; }
   if (e.target.closest('[data-qsend]')) { qsend(); return; }
@@ -893,6 +985,7 @@ function clickCat(){
   if (S.bubble && S.bubble.type === 'ready') { hideBubble(); openPanel(); return; }
   if (S.bubble && S.bubble.type === 'need') { hideBubble(); openPanel(); return; }
   if (S.setup || (S.run && S.run.m.perm && S.run.m.perm.state === 'pending')) { hideBubble(); openPanel(); return; }
+  if (S.bubble && S.bubble.type === 'other') { const id = S.bubble.id; hideBubble(); switchTo(id); return; }
   if (S.bubble) { hideBubble(); openPanel(); return; }
   if (S.click === 'bubble') showBubble({type:'ask', sent:false}); else openPanel();
 }
@@ -933,7 +1026,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (!$('#trayMenu').hidden) { $('#trayMenu').hidden = true; return; }
     if (S.overlay) { S.overlay = null; drawOverlay(); $('#ta')?.focus(); return; }
-    if (S.bubble && S.bubble.type === 'perm') { hideBubble(); return; }
+    if (S.bubble && (S.bubble.type === 'perm' || S.bubble.type === 'other')) { hideBubble(); return; }
     if (S.busy && (S.panel || S.bubble)) { stop(); return; }
     if (S.bubble) { hideBubble(); return; }
     if (S.panel) { closePanel(); return; }
@@ -951,6 +1044,22 @@ darkQ.addEventListener('change', restyle);
 $('#simDisc').onclick = () => disconnect();
 function hardReset(){ S.timers.forEach(clearTimeout); const p = $('#panel'); p.innerHTML = ''; p.classList.add('closed'); $('#bubble').hidden = true; fresh(); clip = null; play('idle'); $('#trayImg').src = SPR['head-idle']; layout(); }
 $('#reset').onclick = hardReset;
+$('#simOther').onclick = () => {
+  if (!S.multi) { S.multi = true; [...$('#segAgents').children].forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'several')); }
+  if (S.setup) S.setup = null;
+  const c = convById('cx1'); if (!c) return;
+  let m = [...c.messages].reverse().find(x => x.role === 'bot');
+  if (!m || (m.perm && m.perm.state !== 'pending')) { c.messages.push({role:'user', text:'Check it once more.'}); m = {role:'bot', steps:[], text:'', streaming:false}; c.messages.push(m); }
+  m.perm = {title:'Run a command?', cmd:'pwsh ./install.ps1 -WhatIf', result:'14 files, 3 links, no errors', state:'pending', since:Date.now(),
+    why:'Runs <code>install.ps1</code> in <b>~\\code\\dotfiles</b> in preview mode, so nothing is copied. It can read files in that folder.',
+    textAllowed:'The preview copies 14 files and links 3, with no errors. The new terminal settings are linked. Run it without `-WhatIf` when you’re ready.',
+    textDenied:'Okay. The changes to `install.ps1` are in place; run `pwsh ./install.ps1 -WhatIf` yourself to preview them.'};
+  c.bg = {state:'waiting'}; c.face = 'done';
+  $('#trayImg').src = SPR['head-meow']; play(petClip());
+  if (S.panel) { if (S.active === c.id && !S.busy) adopt(c); refresh(); }
+  else showBubble({type:'other', id:c.id});
+};
+seg('#segAgents', 'agentsMode', () => { S.multi = S.agentsMode === 'several'; refresh(); drawOverlay(); if (S.bubble) drawBubble(); });
 $('#simFirst').onclick = () => { hardReset(); S.convs = []; S.setup = {cli:'missing', login:'no'}; showBubble({type:'hello'}); play(petClip()); };
 $('#simAway').onclick = () => {
   if (S.setup) S.setup = null;
