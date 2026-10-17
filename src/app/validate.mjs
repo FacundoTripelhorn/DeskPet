@@ -1,8 +1,38 @@
 import { statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { cleanTitle, isConversationId } from "./conversation-record.mjs";
 
 const MAX_PROMPT = 32_000;
 const MAX_COORD = 100_000;
+const MAX_TITLE_INPUT = 500;
+
+function exactObject(payload, keys, label) {
+  if (payload == null || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error(`${label} payload must be an object.`);
+  }
+  const actual = Object.keys(payload);
+  if (actual.length !== keys.length || !keys.every((key) => actual.includes(key))) {
+    throw new Error(`${label} payload only accepts ${keys.join(" and ")}.`);
+  }
+}
+
+/** A conversation is named only by its DeskPet id; never by a path. `null` means the active one. */
+export function validateConversationRef(payload, { allowNull = false } = {}) {
+  exactObject(payload, ["id"], "Conversation");
+  if (payload.id === null && allowNull) return null;
+  if (!isConversationId(payload.id)) throw new Error("Conversation id is invalid.");
+  return payload.id;
+}
+
+export function validateRename(payload) {
+  exactObject(payload, ["id", "title"], "Rename");
+  if (!isConversationId(payload.id)) throw new Error("Conversation id is invalid.");
+  if (typeof payload.title !== "string") throw new Error("Title must be a string.");
+  if (payload.title.length > MAX_TITLE_INPUT || payload.title.includes("\u0000")) throw new Error("Title is invalid.");
+  const title = cleanTitle(payload.title);
+  if (!title) throw new Error("Title is empty.");
+  return { id: payload.id, title };
+}
 
 export function assertEmpty(payload) {
   if (payload == null) return;

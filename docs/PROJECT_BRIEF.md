@@ -141,9 +141,10 @@ In this slice the user can:
 - see Cursor CLI availability and auth status;
 - type and send right away: the first message opens one Cursor session in General chat (an app-owned folder under `userData`), or in a project folder chosen beforehand;
 - send a prompt, watch streamed text and tool activity, and cancel the running turn;
-- see working, completed, cancelled, disconnected, and error states driven by normalized events.
+- see working, completed, cancelled, disconnected, and error states driven by normalized events;
+- keep conversations locally after a restart, browse them in History, rename or remove DeskPet's copy, and start a new chat without reconnecting Cursor.
 
-Still later: interactive permission approval, session restore, multiple sessions, SQLite, and other providers. Dinosaurio's desktop art is the 208×109 pixel-frame set sampled from the concept sheet.
+Still later: interactive permission approval, Cursor session restore (`session/load`), multiple write-capable sessions, SQLite, and other providers. Dinosaurio's desktop art is the 208×109 pixel-frame set sampled from the concept sheet.
 
 ## Security and costs
 

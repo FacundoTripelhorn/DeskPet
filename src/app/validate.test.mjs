@@ -3,7 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { validateDirectory, validateMove, validateOpen, validatePrompt } from "./validate.mjs";
+import { randomUUID } from "node:crypto";
+import { validateConversationRef, validateDirectory, validateMove, validateOpen, validatePrompt, validateRename } from "./validate.mjs";
 
 test("prompt validation accepts text and rejects everything else", () => {
   assert.equal(validatePrompt({ text: "  hello  " }), "hello");
@@ -30,6 +31,18 @@ test("panel open validation accepts only a boolean", () => {
   assert.equal(validateOpen({ open: false }), false);
   assert.throws(() => validateOpen({ open: "yes" }), /boolean/);
   assert.throws(() => validateOpen({ open: true, quit: true }), /only accepts open/);
+});
+
+test("conversation refs are UUIDs only, and rename titles are cleaned", () => {
+  const id = randomUUID();
+  assert.equal(validateConversationRef({ id }), id);
+  assert.equal(validateConversationRef({ id: null }, { allowNull: true }), null);
+  assert.throws(() => validateConversationRef({ id: null }), /invalid/);
+  assert.throws(() => validateConversationRef({ id: "C:\\\\Users\\\\me\\\\secrets.json" }), /invalid/);
+  assert.throws(() => validateConversationRef({ id, path: "/tmp" }), /only accepts id/);
+  assert.deepEqual(validateRename({ id, title: "  Weekly\nplan " }), { id, title: "Weekly plan" });
+  assert.throws(() => validateRename({ id, title: "   " }), /empty/);
+  assert.throws(() => validateRename({ id }), /only accepts id and title/);
 });
 
 test("directory validation accepts an existing absolute directory", () => {

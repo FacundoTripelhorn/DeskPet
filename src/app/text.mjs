@@ -1,12 +1,34 @@
 import { redact } from "../providers/cursor/connection.mjs";
 
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-const EMAIL_TAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*$/;
+// The lookbehind starts a match only at the beginning of a run, so a long run
+// without "@" is scanned once instead of once per character.
+const EMAIL = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const EMAIL_TAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*$/;
 const COMPLETE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
 export function redactTranscript(value) {
   const text = String(value ?? "").replaceAll("\u0000", "");
   return redact(text).replace(EMAIL, "[REDACTED]");
+}
+
+const STORAGE_PATTERNS = [
+  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, "[REDACTED PRIVATE KEY]"],
+  [/\bgithub_pat_[A-Za-z0-9_]{20,}/g, "[REDACTED]"],
+  [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, "[REDACTED]"],
+  [/\bsk-[A-Za-z0-9_-]{16,}/g, "[REDACTED]"],
+  [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED]"],
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[REDACTED]"],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/g, "[REDACTED]"],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[REDACTED]"],
+];
+
+/**
+ * Text written to the local conversation files. It adds a few well-known
+ * token shapes to the transcript redaction. Pattern matching cannot catch
+ * every secret, so a saved transcript can still contain sensitive text.
+ */
+export function redactForStorage(value) {
+  return STORAGE_PATTERNS.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), redactTranscript(value));
 }
 
 /**
