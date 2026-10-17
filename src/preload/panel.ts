@@ -8,6 +8,12 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     ipcRenderer.on("deskpet:snapshot", listener);
     return () => ipcRenderer.removeListener("deskpet:snapshot", listener);
   },
+  onLayout: (callback: (layout: unknown) => void) => {
+    if (typeof callback !== "function") return () => undefined;
+    const listener = (_event: IpcRendererEvent, layout: unknown) => callback(layout);
+    ipcRenderer.on("deskpet:panel-layout", listener);
+    return () => ipcRenderer.removeListener("deskpet:panel-layout", listener);
+  },
   refreshStatus: () => ipcRenderer.invoke("deskpet:refresh-status"),
   pickDirectory: () => ipcRenderer.invoke("deskpet:pick-directory"),
   useGeneralChat: () => ipcRenderer.invoke("deskpet:use-general-chat"),
