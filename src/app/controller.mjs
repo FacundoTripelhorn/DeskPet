@@ -11,6 +11,7 @@ import { redactTranscript, sanitizeUserText, streamingAssistantText, userInstruc
 import { validateDirectory, validateMove } from "./validate.mjs";
 
 const MAX_MESSAGE = 100_000;
+/** Live panel window only. The store keeps the complete transcript. */
 const MAX_MESSAGES = 80;
 const MAX_TOOLS = 40;
 const MAX_PERMISSIONS = 8;
@@ -714,7 +715,10 @@ export class DeskPetController {
     return this.snapshot();
   }
 
-  /** Record of the active conversation, or null while nothing has reached Cursor. */
+  /**
+   * Latest live window of the active conversation. The store merges this into
+   * the complete persisted transcript; it is not a full-history snapshot.
+   */
   activeRecord() {
     const conversation = this.conversation;
     const messages = this.messages.filter((message) => message.status !== "pending");
@@ -1108,6 +1112,7 @@ export class DeskPetController {
     return message;
   }
 
+  /** Drop older rows from the live panel only. Persisted history is not trimmed. */
   trimMessages() {
     if (this.messages.length > MAX_MESSAGES) {
       this.messages.splice(0, this.messages.length - MAX_MESSAGES);

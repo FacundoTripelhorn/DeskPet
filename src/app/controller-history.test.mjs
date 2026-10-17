@@ -491,3 +491,78 @@ test("typing before History finishes loading keeps the new conversation on scree
   assert.deepEqual(prompts(second.agent), ["Right away"]);
   await second.controller.shutdown();
 });
+
+async function completeTurn(controller, agent, text, sessionId, promptCount) {
+  const running = controller.sendPrompt(text);
+  await waitFor(() => prompts(agent).length === promptCount, `prompt ${promptCount}`);
+  await finishTurn(agent, sessionId, `Reply ${promptCount}`);
+  await running;
+}
+
+test("a conversation longer than the live window keeps every message after restart and New conversation", async () => {
+  const root = userData();
+  const { agent, controller, store } = setup(root);
+  let id;
+  try {
+    await controller.loadHistory();
+    const { running } = await firstMessage(controller, agent, "Message 1", "sess-long", 1);
+    await finishTurn(agent, "sess-long", "Reply 1");
+    await running;
+    for (let turn = 2; turn <= 61; turn += 1) {
+      await completeTurn(controller, agent, `Message ${turn}`, "sess-long", turn);
+    }
+    id = controller.snapshot().conversation.id;
+    const live = controller.snapshot();
+    assert.equal(live.messages.length, 80, "the live panel keeps a recent window");
+    assert.equal(live.history.items[0].messageCount, 122);
+    await store.flush();
+    const saved = conversationFile(root, id);
+    assert.equal(saved.messages.length, 122);
+    assert.deepEqual(saved.messages.slice(0, 4).map((message) => `${message.role}:${message.content}:${message.status}`), [
+      "user:Message 1:complete",
+      "assistant:Reply 1:complete",
+      "user:Message 2:complete",
+      "assistant:Reply 2:complete",
+    ]);
+    assert.equal(saved.messages[118].content, "Message 60");
+    assert.equal(saved.messages[119].content, "Reply 60");
+    assert.equal(saved.messages[120].content, "Message 61");
+    assert.equal(saved.messages[121].content, "Reply 61");
+    assert.equal(saved.messages.every((message, index) => index === 0 || message.createdAt >= saved.messages[index - 1].createdAt), true);
+
+    await completeTurn(controller, agent, "Message 62", "sess-long", 62);
+    await store.flush();
+    const afterSend = conversationFile(root, id);
+    assert.equal(afterSend.messages.length, 124);
+    assert.equal(afterSend.messages[0].content, "Message 1");
+    assert.equal(afterSend.messages[0].status, "complete");
+    assert.equal(afterSend.messages.at(-2).content, "Message 62");
+    assert.equal(afterSend.messages.at(-1).content, "Reply 62");
+
+    const fresh = await controller.newConversation();
+    await store.flush();
+    assert.equal(fresh.history.items.find((item) => item.id === id).messageCount, 124);
+    const viewed = await controller.selectConversation(id);
+    assert.equal(viewed.viewing.messages.length, 124);
+    assert.equal(viewed.viewing.messages[0].content, "Message 1");
+    assert.equal(viewed.viewing.messages[119].content, "Reply 60");
+    assert.equal(conversationFile(root, id).messages.length, 124);
+  } finally {
+    await controller.shutdown();
+  }
+
+  const second = setup(root);
+  const loaded = await second.controller.loadHistory();
+  assert.equal(loaded.viewing.id, id);
+  assert.equal(loaded.viewing.messages.length, 124);
+  assert.equal(loaded.viewing.messages[0].content, "Message 1");
+  assert.equal(loaded.viewing.messages[0].status, "complete");
+  assert.equal(loaded.history.items.find((item) => item.id === id).messageCount, 124);
+  await second.controller.selectConversation(null);
+  const { running: next } = await firstMessage(second.controller, second.agent, "A new chat", "sess-next", 1);
+  await finishTurn(second.agent, "sess-next", "New reply.");
+  await next;
+  assert.equal(conversationFile(root, id).messages.length, 124);
+  assert.equal(conversationFile(root, id).messages[0].content, "Message 1");
+  await second.controller.shutdown();
+});

@@ -59,11 +59,14 @@ Only these fields are written. Tool calls, tool input, permission requests, acti
 
 ## Limits
 
-- 100 conversations. Saving one more removes the oldest by last update (never the selected one or the one being saved).
-- 200 messages per file. The controller itself keeps the latest 80 messages of a conversation in memory, so that is what gets saved.
+Retention is explicit and non-destructive by default.
+
+- Conversations are not deleted automatically. There is no conversation-count cap. Startup and save never remove files to make room. The only delete is **Remove** in History, after confirmation, and it deletes only that conversation's file. Cursor sessions and project folders are never touched.
+- The persisted transcript is complete and in order. New messages append. A later save updates messages that share an id (for example a streaming reply becoming complete) and never overwrites the file with a shorter live window. Records this format already wrote stay readable.
+- The live panel keeps the latest 80 messages in memory so snapshots and token updates stay small. History and the file keep the full transcript. Streaming still batches writes (about once a second). The full file is serialized on those batched writes and on immediate flushes, not on every token.
 - 100,000 characters per message (the tail of an assistant reply, the start of a user message).
 - 80-character titles. Automatic titles are cut at a word boundary near 60 characters.
-- Files over 32 MB, and an index over 4 MB, are treated as damaged.
+- A conversation write over 32 MB is refused. The previous file stays, and the panel shows the save-failure notice. An existing conversation file over 32 MB is left on disk and left out of History; it is not deleted. The index may be up to 32 MB so a large History list stays readable. A damaged index is rebuilt from the conversation files and does not delete them.
 
 ## Writes
 

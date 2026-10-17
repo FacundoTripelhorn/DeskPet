@@ -4,9 +4,9 @@ import { join } from "node:path";
 import {
   CONVERSATION_VERSION,
   INDEX_VERSION,
-  MAX_STORED_MESSAGES,
   byRecent,
   isConversationId,
+  mergeTranscript,
   migrateConversation,
   normalizeConversation,
   parseIndex,
@@ -16,9 +16,8 @@ import {
 
 export const CONVERSATIONS_FOLDER = "conversations";
 export const INDEX_FILE = "index.json";
-export const MAX_CONVERSATIONS = 100;
 
-const MAX_INDEX_BYTES = 4 * 1024 * 1024;
+const MAX_INDEX_BYTES = 32 * 1024 * 1024;
 const MAX_CONVERSATION_BYTES = 32 * 1024 * 1024;
 const FILE_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/i;
 // Windows indexers and antivirus can hold a file for a moment; rename is retried briefly.
@@ -36,6 +35,8 @@ const wait = (ms) => new Promise((resolveWait) => {
  * goes to a temporary file and is renamed into place. Writes run one at a
  * time. Saves are batched: a streaming reply writes at most once per
  * `delayMs`, and `flush` writes everything that is waiting.
+ * Saves merge into the complete persisted transcript; a live window cannot
+ * replace it. Conversations are never deleted automatically.
  * The store never talks to Cursor and never throws on damaged files.
  */
 export class ConversationStore {
@@ -49,7 +50,6 @@ export class ConversationStore {
    *   log?: (message: string) => void,
    *   onWriteError?: (error: unknown) => void,
    *   onWriteOk?: () => void,
-   *   maxConversations?: number,
    *   retryDelay?: (ms: number) => Promise<void>,
    * }} options
    */
@@ -62,7 +62,6 @@ export class ConversationStore {
     log = () => {},
     onWriteError = () => {},
     onWriteOk = () => {},
-    maxConversations = MAX_CONVERSATIONS,
     retryDelay = wait,
   }) {
     if (typeof directory !== "string" || directory.length === 0) throw new Error("The conversation folder is not configured.");
@@ -74,9 +73,9 @@ export class ConversationStore {
     this.log = log;
     this.onWriteError = onWriteError;
     this.onWriteOk = onWriteOk;
-    this.maxConversations = maxConversations;
     this.retryDelay = retryDelay;
     this.summaries = new Map();
+    this.transcripts = new Map();
     this.selectedId = null;
     this.pending = new Map();
     this.indexDirty = false;
@@ -162,13 +161,13 @@ export class ConversationStore {
       if (!record) continue;
       const revived = reviveConversation(record);
       this.summaries.set(id, summarize(revived.record));
+      this.transcripts.set(id, revived.record);
       this.indexDirty = true;
       if (revived.changed) this.pending.set(id, revived.record);
     }
     const selected = index.record?.selectedId ?? null;
     this.selectedId = selected && this.summaries.has(selected) ? selected : null;
     if (this.selectedId !== selected) this.indexDirty = true;
-    this.prune(null);
     if (this.indexDirty || this.pending.size > 0) await this.flush();
     return { status, selectedId: this.selectedId, conversations: this.list() };
   }
@@ -220,8 +219,14 @@ export class ConversationStore {
         this.forget(id);
         return null;
       }
+      if (error?.code === "ETOOLARGE") {
+        this.log("A saved conversation is too large to open; it was left on disk and left out of History.");
+        this.forget(id);
+        this.skipped += 1;
+        return null;
+      }
       this.log(`A saved conversation is unusable (${error?.code ?? "error"}); it was left out of History.`);
-      if (error?.code === "EJSON" || error?.code === "ETOOLARGE") await this.moveAside(file);
+      if (error?.code === "EJSON") await this.moveAside(file);
       this.forget(id);
       this.skipped += 1;
       return null;
@@ -240,10 +245,12 @@ export class ConversationStore {
       this.skipped += 1;
       return null;
     }
+    this.transcripts.set(id, record);
     return record;
   }
 
   forget(id) {
+    this.transcripts.delete(id);
     if (this.summaries.delete(id)) this.indexDirty = true;
     if (this.selectedId === id) {
       this.selectedId = null;
@@ -281,11 +288,14 @@ export class ConversationStore {
     // Only the list entry is needed now; messages are checked and redacted when written.
     const head = normalizeConversation({ ...record, messages: [] });
     if (!head) return Promise.resolve();
-    const count = Array.isArray(record.messages) ? Math.min(record.messages.length, MAX_STORED_MESSAGES) : 0;
-    this.pending.set(head.id, record);
-    this.summaries.set(head.id, { ...summarize(head), messageCount: count });
+    const previous = this.pending.get(head.id) ?? this.transcripts.get(head.id);
+    const merged = mergeTranscript(previous, record);
+    const incomingCount = Array.isArray(record.messages) ? record.messages.length : 0;
+    const mergedCount = Array.isArray(merged.messages) ? merged.messages.length : incomingCount;
+    const knownCount = this.summaries.get(head.id)?.messageCount ?? 0;
+    this.pending.set(head.id, merged);
+    this.summaries.set(head.id, { ...summarize(head), messageCount: Math.max(mergedCount, knownCount) });
     this.indexDirty = true;
-    this.prune(head.id);
     if (immediate) return this.flush();
     this.arm();
     return Promise.resolve();
@@ -363,9 +373,48 @@ export class ConversationStore {
   }
 
   async writeConversation(record) {
-    const normalized = normalizeConversation(record, { redact: true });
+    if (!record?.id || !this.summaries.has(record.id)) return;
+    const previous = this.transcripts.get(record.id) ?? await this.readForMerge(record.id);
+    const combined = mergeTranscript(previous, record);
+    const normalized = normalizeConversation(combined, { redact: true });
     if (!normalized || !this.summaries.has(normalized.id)) return;
-    await this.atomicWrite(this.fileFor(normalized.id), JSON.stringify(normalized));
+    const text = JSON.stringify(normalized);
+    if (Buffer.byteLength(`${text}\n`, "utf8") > MAX_CONVERSATION_BYTES) {
+      const error = new Error("Conversation is too large to save.");
+      error.code = "ETOOLARGE";
+      throw error;
+    }
+    await this.atomicWrite(this.fileFor(normalized.id), text);
+    this.transcripts.set(normalized.id, normalized);
+    this.summaries.set(normalized.id, summarize(normalized));
+  }
+
+  /**
+   * Read the file so a later window can merge into it. Missing is empty
+   * history for this id. A newer or unreadable file is not overwritten.
+   */
+  async readForMerge(id) {
+    const file = this.fileFor(id);
+    let parsed;
+    try {
+      parsed = await this.readJson(file, MAX_CONVERSATION_BYTES);
+    } catch (error) {
+      if (error?.code === "ENOENT") return null;
+      throw error;
+    }
+    if (typeof parsed?.version === "number" && parsed.version > CONVERSATION_VERSION) {
+      const error = new Error("A saved conversation comes from a newer DeskPet.");
+      error.code = "ENEWER";
+      throw error;
+    }
+    const record = normalizeConversation(migrateConversation(parsed));
+    if (!record || record.id !== id) {
+      const error = new Error("A saved conversation has an unexpected shape.");
+      error.code = "EINVALID";
+      throw error;
+    }
+    this.transcripts.set(id, record);
+    return record;
   }
 
   async writeIndex() {
@@ -451,19 +500,6 @@ export class ConversationStore {
       }
       return true;
     });
-  }
-
-  /** Keep at most `maxConversations`. The oldest are removed first; `keep` and the selection stay. */
-  prune(keep) {
-    if (this.summaries.size <= this.maxConversations) return;
-    const oldest = [...this.summaries.values()].sort(byRecent).reverse();
-    let extra = this.summaries.size - this.maxConversations;
-    for (const summary of oldest) {
-      if (extra <= 0) break;
-      if (summary.id === keep || summary.id === this.selectedId) continue;
-      extra -= 1;
-      void this.remove(summary.id).catch(() => {});
-    }
   }
 
   async close() {

@@ -3,7 +3,6 @@ import { redactForStorage } from "./text.mjs";
 
 export const CONVERSATION_VERSION = 1;
 export const INDEX_VERSION = 1;
-export const MAX_STORED_MESSAGES = 200;
 export const MAX_STORED_CONTENT = 100_000;
 export const MAX_TITLE = 80;
 export const DEFAULT_TITLE = "New conversation";
@@ -93,7 +92,7 @@ export function normalizeConversation(value, { redact = false } = {}) {
   if (value.provider !== "cursor") return null;
   const createdAt = finite(value.createdAt) ? value.createdAt : 0;
   const updatedAt = finite(value.updatedAt) ? Math.max(value.updatedAt, createdAt) : createdAt;
-  const rawMessages = Array.isArray(value.messages) ? value.messages.slice(-MAX_STORED_MESSAGES) : [];
+  const rawMessages = Array.isArray(value.messages) ? value.messages : [];
   const messages = [];
   for (const [index, item] of rawMessages.entries()) {
     const message = normalizeMessage(item, index, createdAt, redact);
@@ -129,6 +128,40 @@ export function normalizeConversation(value, { redact = false } = {}) {
 export function migrateConversation(value) {
   if (value?.version === CONVERSATION_VERSION) return value;
   return null;
+}
+
+/**
+ * Combine a stored transcript with a later snapshot of the same conversation.
+ * Incoming messages with a known id replace that row (status, text, timestamps).
+ * New ids are appended in incoming order. Messages that exist only in
+ * `previous` stay, so a live window cannot erase earlier history.
+ */
+export function mergeTranscript(previous, incoming) {
+  if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return previous ?? incoming;
+  if (previous?.id && incoming.id && previous.id !== incoming.id) return incoming;
+  const incomingMessages = Array.isArray(incoming.messages) ? incoming.messages : [];
+  const previousMessages = Array.isArray(previous?.messages) ? previous.messages : [];
+  if (previousMessages.length === 0) return incoming;
+
+  const merged = [];
+  const indexById = new Map();
+  for (const message of previousMessages) {
+    if (message && typeof message === "object" && typeof message.id === "string" && message.id) {
+      indexById.set(message.id, merged.length);
+    }
+    merged.push(message);
+  }
+  for (const message of incomingMessages) {
+    const id = message && typeof message === "object" && typeof message.id === "string" ? message.id : "";
+    const index = id ? indexById.get(id) : undefined;
+    if (index === undefined) {
+      if (id) indexById.set(id, merged.length);
+      merged.push(message);
+    } else {
+      merged[index] = message;
+    }
+  }
+  return { ...incoming, messages: merged };
 }
 
 function inFlight(message) {

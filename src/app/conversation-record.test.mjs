@@ -5,6 +5,7 @@ import {
   DEFAULT_TITLE,
   cleanTitle,
   isConversationId,
+  mergeTranscript,
   migrateConversation,
   normalizeConversation,
   reviveConversation,
@@ -68,6 +69,56 @@ test("only version 1 files are read; a newer version is not migrated down", () =
   assert.equal(migrateConversation({ ...base, version: 2 }), null);
   assert.equal(normalizeConversation({ ...base, version: 0 }), null);
   assert.equal(normalizeConversation({ ...base, provider: "claude" }), null);
+});
+
+test("normalizeConversation keeps a long transcript in order", () => {
+  const messages = Array.from({ length: 210 }, (_, index) => ({
+    id: `m${index + 1}`,
+    role: index % 2 ? "assistant" : "user",
+    createdAt: index,
+    content: `message ${index + 1}`,
+    status: "complete",
+  }));
+  const record = normalizeConversation({
+    version: 1,
+    id: randomUUID(),
+    provider: "cursor",
+    title: "Long",
+    createdAt: 1,
+    status: "ended",
+    messages,
+  });
+  assert.equal(record.messages.length, 210);
+  assert.equal(record.messages[0].id, "m1");
+  assert.equal(record.messages[119].content, "message 120");
+  assert.equal(record.messages.at(-1).id, "m210");
+});
+
+test("mergeTranscript appends new ids and never drops earlier messages", () => {
+  const previous = {
+    id: "11111111-1111-4111-8111-111111111111",
+    messages: [
+      { id: "m1", role: "user", content: "one", status: "complete" },
+      { id: "m2", role: "assistant", content: "two", status: "streaming" },
+    ],
+  };
+  const incoming = {
+    id: previous.id,
+    title: "Kept",
+    status: "active",
+    messages: [
+      { id: "m2", role: "assistant", content: "two plus", status: "complete" },
+      { id: "m3", role: "user", content: "three", status: "complete" },
+    ],
+  };
+  const merged = mergeTranscript(previous, incoming);
+  assert.deepEqual(merged.messages.map((message) => [message.id, message.status, message.content]), [
+    ["m1", "complete", "one"],
+    ["m2", "complete", "two plus"],
+    ["m3", "complete", "three"],
+  ]);
+  assert.equal(merged.title, "Kept");
+  assert.equal(mergeTranscript({ id: "other", messages: previous.messages }, incoming), incoming);
 });
 
 test("reviving a finished conversation changes nothing", () => {

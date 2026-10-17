@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, promises as fsPromises, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
-import { MAX_STORED_CONTENT, MAX_STORED_MESSAGES } from "./conversation-record.mjs";
+import { MAX_STORED_CONTENT } from "./conversation-record.mjs";
 import { ConversationStore, INDEX_FILE } from "./conversation-store.mjs";
+
+const GENERAL_CWD = resolve("/data/deskpet/general-chat");
+const PROJECT_CWD = resolve("/work/site");
 
 function tempDir() {
   return join(mkdtempSync(join(tmpdir(), "deskpet-history-")), "conversations");
@@ -20,7 +23,7 @@ function record(overrides = {}) {
     titleSource: "auto",
     provider: "cursor",
     providerSessionId: "sess-1",
-    context: { kind: "general", cwd: "/data/deskpet/general-chat", label: "General chat" },
+    context: { kind: "general", cwd: GENERAL_CWD, label: "General chat" },
     createdAt,
     updatedAt: createdAt + 10,
     status: "ended",
@@ -99,7 +102,7 @@ test("saved conversations survive a restart in last-updated order with their met
     createdAt: 5_000,
     title: "Newer",
     providerSessionId: "sess-2",
-    context: { kind: "project", cwd: "/work/site", label: "site" },
+    context: { kind: "project", cwd: PROJECT_CWD, label: "site" },
   });
   await first.save(older, { immediate: true });
   await first.save(newer, { immediate: true });
@@ -115,7 +118,7 @@ test("saved conversations survive a restart in last-updated order with their met
   assert.equal("cwd" in loaded.conversations[0].context, false);
   const reread = await second.read(newer.id);
   assert.equal(reread.providerSessionId, "sess-2");
-  assert.deepEqual(reread.context, { kind: "project", cwd: "/work/site", label: "site" });
+  assert.deepEqual(reread.context, { kind: "project", cwd: PROJECT_CWD, label: "site" });
   assert.deepEqual(reread.messages.map((message) => [message.role, message.content, message.status]), [
     ["user", "Plan the week", "complete"],
     ["assistant", "Sure.", "complete"],
@@ -302,37 +305,116 @@ test("only documented fields are written, and known secret shapes are redacted o
   assert.deepEqual(Object.keys(saved.messages[0]).sort(), ["content", "createdAt", "id", "role", "status"]);
 });
 
-test("history size, message count, content, and title are bounded", async () => {
+function manyMessages(count, start = 0) {
+  return Array.from({ length: count }, (_, offset) => {
+    const index = start + offset;
+    return {
+      id: `m${index}`,
+      role: index % 2 ? "assistant" : "user",
+      createdAt: index,
+      content: `message ${index}`,
+      status: "complete",
+    };
+  });
+}
+
+test("a later live window appends and never replaces earlier messages", async () => {
   const directory = tempDir();
-  const store = new ConversationStore({ directory, maxConversations: 3 });
+  const store = new ConversationStore({ directory });
   await store.load();
-  const messages = Array.from({ length: MAX_STORED_MESSAGES + 5 }, (_, index) => ({
-    id: `m${index}`,
-    role: index % 2 ? "assistant" : "user",
-    createdAt: index,
-    content: index === MAX_STORED_MESSAGES + 4 ? "y".repeat(MAX_STORED_CONTENT + 50) : `message ${index}`,
-    status: "complete",
-  }));
+  const item = record({ messages: manyMessages(80), createdAt: 1 });
+  await store.save(item, { immediate: true });
+  for (let total = 90; total <= 220; total += 10) {
+    await store.save({
+      ...item,
+      updatedAt: total,
+      messages: manyMessages(80, total - 80),
+    }, { immediate: true });
+  }
+  const saved = readJson(join(directory, `${item.id}.json`));
+  assert.equal(saved.messages.length, 220);
+  assert.equal(saved.messages[0].id, "m0");
+  assert.equal(saved.messages[0].content, "message 0");
+  assert.equal(saved.messages[119].id, "m119");
+  assert.equal(saved.messages.at(-1).id, "m219");
+  assert.equal(store.list()[0].messageCount, 220);
+
+  await store.close();
+  const reopened = new ConversationStore({ directory });
+  await reopened.load();
+  const reread = await reopened.read(item.id);
+  assert.equal(reread.messages.length, 220);
+  assert.equal(reread.messages[0].id, "m0");
+  await reopened.save({
+    ...item,
+    updatedAt: 300,
+    messages: manyMessages(80, 140),
+  }, { immediate: true });
+  const after = readJson(join(directory, `${item.id}.json`));
+  assert.equal(after.messages.length, 220, "another windowed save does not erase earlier messages");
+  assert.equal(after.messages[0].id, "m0");
+  assert.equal(after.messages.at(-1).id, "m219");
+});
+
+test("title and per-message content stay bounded without dropping messages", async () => {
+  const directory = tempDir();
+  const store = new ConversationStore({ directory });
+  await store.load();
+  const messages = manyMessages(205);
+  messages[204] = { ...messages[204], content: "y".repeat(MAX_STORED_CONTENT + 50) };
   const big = record({ title: "t".repeat(300), messages, createdAt: 50_000 });
   await store.save(big, { immediate: true });
   const saved = readJson(join(directory, `${big.id}.json`));
-  assert.equal(saved.messages.length, MAX_STORED_MESSAGES);
-  assert.equal(saved.messages[0].id, "m5");
+  assert.equal(saved.messages.length, 205);
+  assert.equal(saved.messages[0].id, "m0");
   assert.equal(saved.messages.at(-1).content.length, MAX_STORED_CONTENT);
   assert.ok(saved.title.length <= 80);
+});
 
+test("120 conversations survive restart, another save, rename, delete, and index recovery", async () => {
+  const directory = tempDir();
+  const first = new ConversationStore({ directory });
+  await first.load();
   const ids = [];
-  for (let index = 0; index < 4; index += 1) {
-    const item = record({ createdAt: 1_000 + index });
+  for (let index = 0; index < 120; index += 1) {
+    const item = record({ createdAt: 1_000 + index, title: `Chat ${index}` });
     ids.push(item.id);
-    await store.save(item, { immediate: true });
+    await first.save(item, { immediate: true });
   }
-  await store.flush();
-  await store.chain;
-  assert.equal(store.list().length, 3);
-  assert.equal(store.has(big.id), true, "the newest conversations stay");
-  assert.equal(existsSync(join(directory, `${ids[0]}.json`)), false);
-  assert.equal(existsSync(join(directory, `${ids[1]}.json`)), false);
+  await first.close();
+
+  const second = new ConversationStore({ directory });
+  const loaded = await second.load();
+  assert.equal(loaded.conversations.length, 120);
+  for (const id of ids) {
+    assert.equal(second.has(id), true);
+    assert.equal(existsSync(join(directory, `${id}.json`)), true);
+  }
+
+  const extra = record({ createdAt: 10_000, title: "Extra" });
+  await second.save(extra, { immediate: true });
+  assert.equal(second.list().length, 121);
+  for (const id of ids) assert.equal(second.has(id), true, "saving another conversation does not delete any of the 120");
+
+  await second.rename(ids[50], "Renamed fifty");
+  await second.remove(ids[10]);
+  assert.equal(second.has(ids[10]), false);
+  assert.equal(second.has(ids[50]), true);
+  assert.equal(readJson(join(directory, `${ids[50]}.json`)).title, "Renamed fifty");
+  assert.equal(existsSync(join(directory, `${ids[10]}.json`)), false);
+  assert.equal(existsSync(join(directory, `${ids[0]}.json`)), true);
+  assert.equal(second.list().length, 120);
+  await second.close();
+
+  writeFileSync(join(directory, INDEX_FILE), "{\"version\":1,\"conversations\":[{\"id\":");
+  const recovered = new ConversationStore({ directory });
+  const again = await recovered.load();
+  assert.equal(again.status, "recovered");
+  assert.equal(again.conversations.length, 120);
+  assert.equal(recovered.has(ids[10]), false);
+  assert.equal(existsSync(join(directory, `${ids[0]}.json`)), true);
+  assert.equal(existsSync(join(directory, `${ids[10]}.json`)), false);
+  assert.equal(readJson(join(directory, `${ids[50]}.json`)).title, "Renamed fifty");
 });
 
 test("a failed write is reported, keeps the list, and is retried on the next save", async () => {
