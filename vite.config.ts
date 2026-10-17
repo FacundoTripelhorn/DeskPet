@@ -9,6 +9,10 @@ export default defineConfig({
   build: {
     outDir: resolve("dist/renderer"),
     emptyOutDir: true,
+    assetsInlineLimit(filePath) {
+      if (filePath.endsWith(".woff2")) return false;
+      return undefined;
+    },
     rollupOptions: {
       input: {
         pet: resolve("src/renderer/pet.html"),

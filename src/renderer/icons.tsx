@@ -1,0 +1,48 @@
+import type { ReactNode, SVGProps } from "react";
+
+/**
+ * 16px stroke icons from the Hearth Balloon set.
+ * Only the controls the current panel already has are included.
+ */
+const ICONS = {
+  history: (
+    <>
+      <path d="M2.5 8a5.5 5.5 0 1 0 1.7-4" />
+      <path d="M2.5 2.5v2.5H5" />
+      <path d="M8 5v3l2 1.5" />
+    </>
+  ),
+  close: <path d="m4 4 8 8M12 4l-8 8" />,
+  copy: (
+    <>
+      <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" />
+      <path d="M11 3.5V3a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1v6.5a1 1 0 0 0 1 1H4" />
+    </>
+  ),
+  warning: (
+    <>
+      <path d="M8 2 1.5 13.5h13z" />
+      <path d="M8 6.5v3" />
+      <path d="M8 11.6v.1" />
+    </>
+  ),
+  folder: <path d="M1.8 4.2a1 1 0 0 1 1-1h3.4l1.5 1.6h5.5a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z" />,
+} satisfies Record<string, ReactNode>;
+
+export type IconName = keyof typeof ICONS;
+
+export function Icon({ name, className, ...props }: { name: IconName } & Omit<SVGProps<SVGSVGElement>, "name">) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="16"
+      height="16"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+      className={className ? `dp-icon ${className}` : "dp-icon"}
+    >
+      {ICONS[name]}
+    </svg>
+  );
+}
