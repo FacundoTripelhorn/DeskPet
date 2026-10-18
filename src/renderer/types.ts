@@ -138,6 +138,8 @@ export interface PetBridge {
 export interface PanelBridge {
   getSnapshot(): Promise<IpcResult>;
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
+  /** Open existing local History after the global History shortcut summons the panel. */
+  onOpenHistory(callback: () => void): () => void;
   onLayout(callback: (layout: PanelTailLayout) => void): () => void;
   refreshStatus(): Promise<IpcResult>;
   pickDirectory(): Promise<IpcResult>;
