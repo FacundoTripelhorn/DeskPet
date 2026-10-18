@@ -22,6 +22,10 @@ import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
 import {
   DEFAULT_SUMMON_SHORTCUT,
   SUMMON_SHORTCUT_ENV,
+  DEFAULT_HISTORY_SHORTCUT,
+  HISTORY_SHORTCUT_ENV,
+  historyShortcutSetting,
+  registerHistoryShortcut,
   registerSummonShortcut,
   shortcutLabel,
   summonShortcutSetting,
@@ -104,6 +108,8 @@ let panelWindow: BrowserWindow | null = null;
 let presence: PetPresence | null = null;
 let tray: DeskPetTray | null = null;
 let shortcutState: { registered: boolean; accelerator: string | null } | null = null;
+let historyShortcutState: { registered: boolean; accelerator: string | null } | null = null;
+let historyOpenPending = false;
 let petTopmost: ReturnType<typeof watchTopmost> | null = null;
 let panelTopmost: ReturnType<typeof watchTopmost> | null = null;
 let quitting = false;
@@ -297,6 +303,7 @@ function createPanelWindow(): BrowserWindow {
     if (!win.isDestroyed()) {
       win.webContents.send("deskpet:snapshot", controller.snapshot());
       placePanel();
+      if (historyOpenPending) notifyOpenHistory();
     }
   });
   win.on("close", (event) => {
@@ -510,6 +517,22 @@ async function openConversation(source: string): Promise<void> {
   showPanel();
 }
 
+/** Send the intent to the trusted panel; preload buffers it until React subscribes. */
+function notifyOpenHistory(): void {
+  if (!panelWindow || panelWindow.isDestroyed()) return;
+  if (panelWindow.webContents.isLoadingMainFrame()) {
+    historyOpenPending = true;
+    return;
+  }
+  historyOpenPending = false;
+  panelWindow.webContents.send("deskpet:open-history");
+}
+
+async function openHistoryFromShortcut(): Promise<void> {
+  await openConversation("history-shortcut");
+  if (!quitting) notifyOpenHistory();
+}
+
 function resetPetPosition(): void {
   if (quitting || !presence) return;
   presence.reset();
@@ -526,6 +549,20 @@ function installShortcut(): void {
     globalShortcut,
     accelerator: setting.accelerator,
     onPress: () => void toggleFromShortcut(),
+    log: presenceLog,
+  });
+
+  // Ctrl+K remains local to the panel: registering it globally would consume
+  // common shortcuts in Cursor, browsers and every other application.
+  const historySetting = historyShortcutSetting(process.env);
+  if (historySetting.source === "invalid") {
+    presenceLog(`${HISTORY_SHORTCUT_ENV} is not usable; using ${DEFAULT_HISTORY_SHORTCUT}.`);
+  }
+  if (historySetting.source === "disabled") presenceLog("Global History shortcut is off. The tray can still open the conversation.");
+  historyShortcutState = registerHistoryShortcut({
+    globalShortcut,
+    accelerator: historySetting.accelerator,
+    onPress: () => void openHistoryFromShortcut(),
     log: presenceLog,
   });
 }
@@ -549,7 +586,9 @@ function installTray(): void {
 
 async function releaseDesktopPresence(): Promise<void> {
   unregisterSummonShortcut(globalShortcut, shortcutState);
+  unregisterSummonShortcut(globalShortcut, historyShortcutState);
   shortcutState = null;
+  historyShortcutState = null;
   tray?.destroy();
   tray = null;
   petTopmost?.dispose();
@@ -616,7 +655,7 @@ async function start(): Promise<void> {
   presenceLog(`Always-on-top level ${TOPMOST_LEVEL}; saved position ${saved.status}; hidden=${presence.isHidden()}.`);
   installShortcut();
   installTray();
-  if (presence.isHidden() && !tray && !shortcutState?.registered) {
+  if (presence.isHidden() && !tray && !shortcutState?.registered && !historyShortcutState?.registered) {
     presence.forgetHidden("there is no tray icon or shortcut to bring him back");
   }
   await Promise.all([loadPage(petWindow, "pet"), loadPage(panelWindow, "panel")]);
