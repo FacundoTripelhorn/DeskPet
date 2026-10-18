@@ -126,7 +126,7 @@ The prototype's markup is a working reference for every component below.
 
 ### 6.1 Panel header
 
-Portrait tile, name, status line, then three icon buttons: **Dock** (pin), **History** (Ctrl+K), **Close** (Esc). Icon buttons are 30×30 with a visible label in `title` and `aria-label`.
+Portrait tile, name, status line, then icon actions. In this stage, **History** (Ctrl+K while the panel is focused; Ctrl+Alt+Shift+H globally) and **Close** (Esc) use 30×30 controls with `title` and `aria-label`. The Dock icon waits for Issue #21.
 
 The status line is a 7 px dot plus text. It updates once a second while a timer is shown.
 
@@ -206,7 +206,7 @@ Choosing a different context:
 - Before the first message: changes the context (existing `pickDirectory` / `useGeneralChat`).
 - After the conversation has a session: starts a new conversation in that context, because a session's context is fixed (D-014). The previous conversation stays in local history (D-015). The action is refused while a reply, a queued message or session setup is pending, exactly as **New conversation** is today.
 
-### 6.7 History (Ctrl+K)
+### 6.7 History (Ctrl+K in the panel; Ctrl+Alt+Shift+H globally)
 
 A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open. With several agents, history also lists every conversation's agent and an **Active now** group (13.4).
 
@@ -328,7 +328,8 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Shift+Enter | composer | New line |
 | Esc | in order | Closes the tray menu, then an open overlay, then stops a running reply (denying a waiting permission), then closes the bubble, then the panel |
 | Esc | Needs you bubble | Hides it only |
-| Ctrl+K | anywhere in DeskPet | Opens history (opens the panel first if needed) |
+| Ctrl+K | focused conversation panel | Opens the existing History view; never intercepts Ctrl+K in other applications |
+| Ctrl+Alt+Shift+H | global (if not already reserved by another app) | Shows Dinosaurio and opens the panel directly in History, even when hidden; can be changed or disabled with `DESKPET_HISTORY_SHORTCUT` |
 | ↑ ↓ Enter | history | Move and open |
 | Tab | panel | Header buttons → messages (Copy, folds, permission buttons) → context chip → text area → send |
 
