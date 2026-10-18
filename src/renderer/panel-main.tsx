@@ -88,6 +88,14 @@ function Panel() {
 
   useEffect(() => {
     if (!api) return undefined;
+    return api.onOpenHistory(() => {
+      setConfirmNew(false);
+      setHistoryOpen(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!api) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -269,7 +277,7 @@ function Panel() {
             type="button"
             className="header-action"
             aria-label="History"
-            title="Conversation history (Ctrl+K)"
+            title="History: Ctrl+K here, Ctrl+Alt+Shift+H from anywhere"
             aria-expanded={historyOpen}
             aria-controls="history"
             onClick={() => {
