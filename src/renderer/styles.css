@@ -1198,7 +1198,7 @@ button.header-action[aria-expanded="true"] {
   font-weight: 700;
 }
 
-.dp-step-completed .dp-step-symbol { color: var(--dp-ok); }
+.dp-step-completed .dp-step-symbol { color: var(--dp-text); }
 .dp-step-denied .dp-step-symbol,
 .dp-step-error .dp-step-symbol { color: var(--dp-danger); }
 
