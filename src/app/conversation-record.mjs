@@ -185,7 +185,7 @@ export function mergeTranscript(previous, incoming) {
   const removed = new Set([
     ...(Array.isArray(previous?.removedMessageIds) ? previous.removedMessageIds : []),
     ...(Array.isArray(incoming.removedMessageIds) ? incoming.removedMessageIds : []),
-  ].filter(isConversationId).slice(0, 100));
+  ].filter(isConversationId));
   const incomingMessages = (Array.isArray(incoming.messages) ? incoming.messages : [])
     .filter((message) => !removed.has(message?.id));
   const previousMessages = (Array.isArray(previous?.messages) ? previous.messages : [])
