@@ -375,6 +375,16 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, "use-general-chat", payload),
     },
     {
+      channel: "deskpet:switch-project-context",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "switch-project-context", payload, { chooseDirectory }),
+    },
+    {
+      channel: "deskpet:switch-general-context",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "switch-general-context", payload),
+    },
+    {
       channel: "deskpet:new-conversation",
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, "new-conversation", payload),
@@ -408,6 +418,11 @@ function installHandlers(): void {
       channel: "deskpet:cancel",
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, "cancel", payload),
+    },
+    {
+      channel: "deskpet:remove-queued",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "remove-queued", payload),
     },
     {
       channel: "deskpet:close-panel",
