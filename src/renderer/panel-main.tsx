@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { composerState, resizeComposer, restoreDraft } from "./composer.mjs";
+import { copyText } from "./clipboard";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { PanelSettings } from "./PanelSettings";
 import { RichMessage } from "./RichMessage";
@@ -36,21 +37,6 @@ function statusFor(snapshot: Snapshot): { text: string; tone: string } {
     return { text: thinking ? "Thinking…" : PHASE_LABEL.working, tone: "working" };
   }
   return { text: PHASE_LABEL[phase], tone: phase };
-}
-
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return;
-  } catch {
-    // The sandboxed page may not have clipboard permission.
-  }
-  const area = document.createElement("textarea");
-  area.value = text;
-  document.body.appendChild(area);
-  area.select();
-  document.execCommand("copy");
-  area.remove();
 }
 
 function Panel() {
@@ -249,8 +235,7 @@ function Panel() {
   }
 
   async function onCopy(message: ChatMessage) {
-    await copyText(message.content);
-    setCopiedId(message.id);
+    if (await copyText(message.content)) setCopiedId(message.id);
   }
 
   const confirmRow = confirmNew && (
