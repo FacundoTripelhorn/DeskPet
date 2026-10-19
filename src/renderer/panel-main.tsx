@@ -1,7 +1,8 @@
-import { StrictMode, useEffect, useRef, useState } from "react";
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { composerState, restoreDraft } from "./composer.mjs";
+import { composerState, resizeComposer, restoreDraft } from "./composer.mjs";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
+import { PanelSettings } from "./PanelSettings";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
 import { contextText, displayed, leaveOptions, messageNote, relativeTime } from "./history.mjs";
@@ -21,13 +22,6 @@ const PHASE_LABEL: Record<PanelPhase, string> = {
   error: "Something went wrong",
   stalled: "No reply for a while",
 };
-
-function loginLabel(snapshot: Snapshot): string {
-  if (!snapshot.cli.available) return "Unavailable until the Cursor CLI is installed.";
-  if (!snapshot.auth.checked) return "Checked when you send your first message.";
-  if (snapshot.auth.authenticated) return "Logged in with Cursor.";
-  return snapshot.auth.reason || "Cursor CLI is not logged in. Run agent login, then check again.";
-}
 
 /** One truthful, compact status from normalized events; no invented timer or approval. */
 function statusFor(snapshot: Snapshot): { text: string; tone: string } {
@@ -65,12 +59,20 @@ function Panel() {
   const [checking, setChecking] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [tail, setTail] = useState<PanelTailLayout | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottom = useRef(true);
   const historyOpenRef = useRef(false);
   historyOpenRef.current = historyOpen;
+  const settingsOpenRef = useRef(false);
+  settingsOpenRef.current = settingsOpen;
+
+  useLayoutEffect(() => {
+    if (composerRef.current) resizeComposer(composerRef.current);
+  }, [text, historyOpen, settingsOpen, snapshot?.viewing?.id]);
 
   useEffect(() => {
     const node = chatRef.current;
@@ -90,6 +92,7 @@ function Panel() {
     if (!api) return undefined;
     return api.onOpenHistory(() => {
       setConfirmNew(false);
+      setSettingsOpen(false);
       setHistoryOpen(true);
     });
   }, []);
@@ -99,11 +102,13 @@ function Panel() {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        setSettingsOpen(false);
         setHistoryOpen(true);
         return;
       }
       if (event.key !== "Escape") return;
-      if (historyOpenRef.current) setHistoryOpen(false);
+      if (settingsOpenRef.current) setSettingsOpen(false);
+      else if (historyOpenRef.current) setHistoryOpen(false);
       else void api.closePanel();
     };
     window.addEventListener("keydown", onKey);
@@ -121,7 +126,7 @@ function Panel() {
     );
   }
 
-  const { active, hasSession, ended, running, settingUp, started, canSend, sendLabel, canStartNew } = composerState(snapshot, text);
+  const { hasSession, ended, running, settingUp, started, canSend, sendLabel, canStartNew } = composerState(snapshot, text);
   const shown = displayed(snapshot);
   const leave = leaveOptions(snapshot);
   const status = statusFor(snapshot);
@@ -129,7 +134,6 @@ function Panel() {
   const statusTone = shown.readOnly ? "saved" : status.tone;
   const contextLabel = shown.readOnly ? shown.context.label : snapshot.context.label;
   const headerContext = contextLabel === "General chat" ? "General" : contextLabel;
-  const hasDetails = snapshot.tools.length > 0 || snapshot.permissions.length > 0;
   const shownError = actionError || snapshot.error;
   const statusError = snapshot.errorKind === "status" || !snapshot.cli.available || (snapshot.auth.checked && !snapshot.auth.authenticated);
   const placeholder = ended ? "Start a new conversation to keep talking" : "Message Dinosaurio";
@@ -165,7 +169,10 @@ function Panel() {
     setActionError(null);
     const result = await api?.newConversation();
     if (result && !result.ok) setActionError(result.error ?? "Could not start a new conversation.");
-    else setHistoryOpen(false);
+    else {
+      setHistoryOpen(false);
+      setSettingsOpen(false);
+    }
   }
 
   /** One obvious way to an empty chat. Ending a started conversation asks first. */
@@ -181,7 +188,10 @@ function Panel() {
     stickToBottom.current = true;
     const result = await api?.selectConversation(id);
     if (result && !result.ok) setActionError(result.error ?? "Could not open that conversation.");
-    else setHistoryOpen(false);
+    else {
+      setHistoryOpen(false);
+      setSettingsOpen(false);
+    }
   }
 
   async function onRename(id: string, title: string): Promise<boolean> {
@@ -282,10 +292,25 @@ function Panel() {
             aria-controls="history"
             onClick={() => {
               setConfirmNew(false);
+              setSettingsOpen(false);
               setHistoryOpen((open) => !open);
             }}
           >
             <Icon name="history" />
+          </button>
+          <button
+            type="button"
+            className="header-action"
+            aria-label="Settings and diagnostics"
+            aria-expanded={settingsOpen}
+            aria-controls="panel-settings"
+            title="Settings, Cursor diagnostics, and permission information"
+            onClick={() => {
+              setHistoryOpen(false);
+              setSettingsOpen((open) => !open);
+            }}
+          >
+            <Icon name="settings" />
           </button>
           <button type="button" className="header-action" aria-label="Close panel" onClick={() => void api?.closePanel()} title="Close panel (Esc). Dinosaurio stays.">
             <Icon name="close" />
@@ -298,7 +323,18 @@ function Panel() {
           </div>
         )}
 
-        {historyOpen ? (
+        {settingsOpen ? (
+          <div className="panel-scroll panel-settings-scroll">
+            <PanelSettings
+              snapshot={snapshot}
+              checking={checking}
+              onCheck={() => void onCheck()}
+              onClose={() => setSettingsOpen(false)}
+              onDesktopPreviews={(enabled) => void api?.setDesktopPreviews(enabled)}
+            />
+            {shownError && errorRow}
+          </div>
+        ) : historyOpen ? (
           <div className="panel-scroll">
             <History
               snapshot={snapshot}
@@ -346,32 +382,6 @@ function Panel() {
               })}
             </div>
 
-            {hasDetails && !shown.readOnly && (
-              <details className="activity-details">
-                <summary>Activity details</summary>
-                {snapshot.permissions.length > 0 && (
-                  <ul className="notices">
-                    {snapshot.permissions.map((notice, index) => (
-                      <li key={`${notice.title}-${index}`}>
-                        <strong>{notice.decision === "reject" ? "Permission rejected" : "Permission not approved"}</strong>
-                        <span>{notice.kind ? `${notice.kind}: ` : ""}{notice.title}</span>
-                        <p>{notice.explanation}</p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {snapshot.tools.length > 0 && (
-                  <ul className="tools">
-                    {snapshot.tools.map((tool) => (
-                      <li key={tool.id}>
-                        <span>{tool.status || "tool"}</span>
-                        {tool.title}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </details>
-            )}
             {snapshot.queueNote && !shown.readOnly && <p className="note">{snapshot.queueNote}</p>}
             {(shown.readOnly ? actionError : shownError) && errorRow}
           </div>
@@ -379,7 +389,7 @@ function Panel() {
 
         {snapshot.storageNotice && <p className="note storage-note" role="status">{snapshot.storageNotice}</p>}
 
-        {historyOpen ? null : shown.readOnly ? (
+        {historyOpen || settingsOpen ? null : shown.readOnly ? (
           <section className="composer readonly-bar" aria-label="Saved conversation">
             <p className="note readonly-note">{shown.note}</p>
             {(running || settingUp) && <p className="note">Your current conversation is still running. Viewing History does not interrupt it.</p>}
@@ -400,97 +410,57 @@ function Panel() {
           </section>
         ) : (
           <form
-            className="composer"
+            className="composer composer-compact"
             onSubmit={(event) => {
               event.preventDefault();
               void onSend();
             }}
           >
-            <div className="context-row">
-              <span className={`context-chip context-${snapshot.context.kind}`}>{contextText(snapshot.context)}</span>
+            <div className="composer-entry">
+              <textarea
+                ref={composerRef}
+                rows={1}
+                value={text}
+                placeholder={placeholder}
+                disabled={ended}
+                autoFocus
+                aria-label="Message"
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    void onSend();
+                  }
+                }}
+              />
+              <button type="submit" className="primary composer-send" disabled={!canSend}>{sendLabel}</button>
+              {running && (
+                <button type="button" className="composer-stop" onClick={() => void onCancel()} aria-label="Cancel current reply">
+                  Stop
+                </button>
+              )}
+            </div>
+            <div className="context-row composer-meta">
+              <span className={`context-chip context-${snapshot.context.kind}`} title={snapshot.context.label}>
+                {contextText(snapshot.context)}
+              </span>
               {started ? (
                 <button type="button" className="small quiet" onClick={() => setConfirmNew(true)} disabled={!canStartNew}>
-                  New conversation
+                  New chat
                 </button>
               ) : snapshot.context.kind === "general" ? (
                 <button type="button" className="small quiet" onClick={() => void onPick()}>
                   <Icon name="folder" />
-                  Use a project folder
+                  Project
                 </button>
               ) : (
                 <span className="context-actions">
                   <button type="button" className="small quiet" onClick={() => void onPick()}>Change</button>
-                  <button type="button" className="small quiet" onClick={() => void onGeneral()}>General chat</button>
+                  <button type="button" className="small quiet" onClick={() => void onGeneral()}>General</button>
                 </span>
               )}
             </div>
             {confirmRow}
-            <textarea
-              value={text}
-              placeholder={placeholder}
-              disabled={ended}
-              autoFocus
-              aria-label="Message"
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-                  event.preventDefault();
-                  void onSend();
-                }
-              }}
-            />
-            <div className="row">
-              <button type="submit" className="primary" disabled={!canSend}>{sendLabel}</button>
-              <button type="button" onClick={() => void onCancel()} disabled={!running}>Cancel</button>
-            </div>
-            <p className="fine-print">
-              Permissions are rejected automatically. Some reads still run without asking, including outside this folder.
-            </p>
-            <details className="session-details">
-              <summary>Session details</summary>
-              <dl className="facts">
-                <div>
-                  <dt>Cursor CLI</dt>
-                  <dd>{snapshot.cli.detail}</dd>
-                </div>
-                <div>
-                  <dt>Login</dt>
-                  <dd>{loginLabel(snapshot)}</dd>
-                </div>
-                <div>
-                  <dt>Folder</dt>
-                  <dd title={snapshot.projectDirectory ?? ""}>
-                    {snapshot.projectDirectory ?? "General chat uses a DeskPet folder in its app data. It is not a confinement boundary."}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Session</dt>
-                  <dd>
-                    {active
-                      ? "Open"
-                      : ended
-                        ? "Ended"
-                        : settingUp
-                          ? "Starting"
-                          : "Starts with your first message. One Cursor session at a time."}
-                  </dd>
-                </div>
-              </dl>
-              <div className="row">
-                <button type="button" onClick={() => void onCheck()} disabled={checking || settingUp}>
-                  {checking ? "Checking…" : "Check Cursor"}
-                </button>
-              </div>
-              <label className="preview-toggle">
-                <input
-                  type="checkbox"
-                  checked={snapshot.desktopPreviews}
-                  onChange={(event) => void api?.setDesktopPreviews(event.target.checked)}
-                />
-                Desktop previews
-              </label>
-            </details>
-
           </form>
         )}
       </section>
