@@ -1,5 +1,7 @@
 export const DEFAULT_SUMMON_SHORTCUT = "Control+Alt+Shift+D";
 export const SUMMON_SHORTCUT_ENV = "DESKPET_SUMMON_SHORTCUT";
+export const DEFAULT_HISTORY_SHORTCUT = "Control+Alt+Shift+H";
+export const HISTORY_SHORTCUT_ENV = "DESKPET_HISTORY_SHORTCUT";
 
 const DISABLED = /^(off|none|disabled?|false)$/i;
 const ACCELERATOR = /^[\x21-\x7e]{1,64}$/;
@@ -10,13 +12,22 @@ const ACCELERATOR = /^[\x21-\x7e]{1,64}$/;
  * characters, or an overlong value fall back to the default. Electron parses
  * the rest when it registers the shortcut.
  */
-export function summonShortcutSetting(env = process.env) {
-  const raw = env?.[SUMMON_SHORTCUT_ENV];
-  if (raw == null) return { accelerator: DEFAULT_SUMMON_SHORTCUT, source: "default" };
+function shortcutSetting(env, key, fallback) {
+  const raw = env?.[key];
+  if (raw == null) return { accelerator: fallback, source: "default" };
   const value = String(raw).trim();
   if (value === "" || DISABLED.test(value)) return { accelerator: null, source: "disabled" };
-  if (!ACCELERATOR.test(value)) return { accelerator: DEFAULT_SUMMON_SHORTCUT, source: "invalid" };
+  if (!ACCELERATOR.test(value)) return { accelerator: fallback, source: "invalid" };
   return { accelerator: value, source: "env" };
+}
+
+export function summonShortcutSetting(env = process.env) {
+  return shortcutSetting(env, SUMMON_SHORTCUT_ENV, DEFAULT_SUMMON_SHORTCUT);
+}
+
+/** Separate global shortcut; Ctrl+K stays app-local to avoid hijacking other apps. */
+export function historyShortcutSetting(env = process.env) {
+  return shortcutSetting(env, HISTORY_SHORTCUT_ENV, DEFAULT_HISTORY_SHORTCUT);
 }
 
 /** Short label for the tray tooltip, e.g. Ctrl+Alt+Shift+D. */
@@ -41,7 +52,7 @@ export function shortcutLabel(accelerator) {
  * }} options
  * @returns {{ registered: boolean, accelerator: string | null, reason: string | null }}
  */
-export function registerSummonShortcut({ globalShortcut, accelerator, onPress, log = () => {} }) {
+function registerNamedShortcut({ globalShortcut, accelerator, onPress, log = () => {}, name }) {
   if (!accelerator) return { registered: false, accelerator: null, reason: "disabled" };
   let registered = false;
   try {
@@ -49,11 +60,11 @@ export function registerSummonShortcut({ globalShortcut, accelerator, onPress, l
       try {
         onPress();
       } catch (error) {
-        log(`Summon shortcut handler failed: ${error?.message ?? error}`);
+        log(`${name} shortcut handler failed: ${error?.message ?? error}`);
       }
     }) === true;
   } catch (error) {
-    log(`Summon shortcut ${accelerator} is not a valid accelerator (${error?.message ?? error}). Use the tray icon instead.`);
+    log(`${name} shortcut ${accelerator} is not a valid accelerator (${error?.message ?? error}). Use the tray icon instead.`);
     return { registered: false, accelerator, reason: "invalid" };
   }
   if (registered) {
@@ -64,11 +75,19 @@ export function registerSummonShortcut({ globalShortcut, accelerator, onPress, l
     }
   }
   if (!registered) {
-    log(`Summon shortcut ${accelerator} is unavailable; another app may own it. Use the tray icon instead.`);
+    log(`${name} shortcut ${accelerator} is unavailable; another app may own it. Use the tray icon instead.`);
     return { registered: false, accelerator, reason: "unavailable" };
   }
-  log(`Summon shortcut ${accelerator} is registered.`);
+  log(`${name} shortcut ${accelerator} is registered.`);
   return { registered: true, accelerator, reason: null };
+}
+
+export function registerSummonShortcut(options) {
+  return registerNamedShortcut({ ...options, name: "Summon" });
+}
+
+export function registerHistoryShortcut(options) {
+  return registerNamedShortcut({ ...options, name: "History" });
 }
 
 export function unregisterSummonShortcut(globalShortcut, state) {

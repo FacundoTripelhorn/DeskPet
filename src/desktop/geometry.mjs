@@ -205,17 +205,36 @@ export function petLayout(cat, { bubble = false, workArea = null } = {}) {
   };
 }
 
-/** Conversation panel beside the cat, inside the work area of the cat's display. */
-export function panelBounds(cat, workArea, { width, height: preferred, gap = 10, minHeight = 420 }) {
+/**
+ * Layout for the transparent panel window in Electron DIP coordinates.
+ * The existing 14px panel-root padding is reserved for the decorative tail;
+ * the tail is never drawn outside BrowserWindow bounds, where it would clip.
+ * Both the renderer and geometry tests consume this single placement decision.
+ */
+export function panelShellLayout(cat, workArea, { width: desiredWidth, height: preferred, gap = 10, minHeight = 420 }) {
+  const width = Math.min(desiredWidth, Math.max(1, workArea.width));
   const height = Math.min(preferred, Math.max(Math.min(minHeight, workArea.height), workArea.height - 16));
   const right = workArea.x + workArea.width;
   const bottom = workArea.y + workArea.height;
-  let x = cat.x + FRAME_WIDTH + PET_SIDE_PAD + gap;
-  if (x + width > right) x = cat.x - PET_SIDE_PAD - gap - width;
-  x = Math.max(workArea.x, Math.min(x, right - width));
-  let y = Math.min(cat.y - PET_TOP_PAD, bottom - height);
-  y = Math.max(workArea.y, y);
-  return { x: Math.round(x), y: Math.round(y), width, height };
+  const head = { x: cat.x + CAT_BODY.x + CAT_BODY.width / 2, y: cat.y + 34 };
+  const besideRight = cat.x + FRAME_WIDTH + PET_SIDE_PAD + gap;
+  const besideLeft = cat.x - PET_SIDE_PAD - gap - width;
+  const preferredX = besideRight + width <= right ? besideRight : besideLeft;
+  const x = clamp(preferredX, workArea.x, right - width);
+  // Align near the head, then clamp inside this display's usable area.
+  const y = clamp(head.y - 64, workArea.y, bottom - height);
+  const edge = x + width / 2 >= head.x ? "left" : "right";
+  // The tail is 14x24. Its center aims at the head, inside the panel window.
+  const top = clamp(head.y - y - 12, 24, Math.max(24, height - 60));
+  return {
+    bounds: { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) },
+    tail: { edge, top: Math.round(top) },
+  };
+}
+
+/** Backward-compatible panel geometry helper, used by existing placement tests. */
+export function panelBounds(cat, workArea, options) {
+  return panelShellLayout(cat, workArea, options).bounds;
 }
 
 /**

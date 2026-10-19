@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
+// Main can open the panel before React subscribes, so hold the one-shot intent.
+let openHistoryPending = false;
+const historyListeners = new Set<() => void>();
+ipcRenderer.on("deskpet:open-history", () => {
+  if (historyListeners.size === 0) openHistoryPending = true;
+  for (const callback of historyListeners) callback();
+});
+
 contextBridge.exposeInMainWorld("deskpetPanel", {
   getSnapshot: () => ipcRenderer.invoke("deskpet:get-snapshot"),
   onSnapshot: (callback: (snapshot: unknown) => void) => {
@@ -7,6 +15,21 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     const listener = (_event: IpcRendererEvent, snapshot: unknown) => callback(snapshot);
     ipcRenderer.on("deskpet:snapshot", listener);
     return () => ipcRenderer.removeListener("deskpet:snapshot", listener);
+  },
+  onLayout: (callback: (layout: unknown) => void) => {
+    if (typeof callback !== "function") return () => undefined;
+    const listener = (_event: IpcRendererEvent, layout: unknown) => callback(layout);
+    ipcRenderer.on("deskpet:panel-layout", listener);
+    return () => ipcRenderer.removeListener("deskpet:panel-layout", listener);
+  },
+  onOpenHistory: (callback: () => void) => {
+    if (typeof callback !== "function") return () => undefined;
+    historyListeners.add(callback);
+    if (openHistoryPending) {
+      openHistoryPending = false;
+      callback();
+    }
+    return () => historyListeners.delete(callback);
   },
   refreshStatus: () => ipcRenderer.invoke("deskpet:refresh-status"),
   pickDirectory: () => ipcRenderer.invoke("deskpet:pick-directory"),

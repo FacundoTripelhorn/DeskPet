@@ -20,6 +20,7 @@ import {
   isReachable,
   nearestReachable,
   panelBounds,
+  panelShellLayout,
   petLayout,
   relativeIn,
   resolvePlacement,
@@ -243,4 +244,65 @@ test("the conversation panel opens beside the cat on the cat's monitor", () => {
   const short = display(5, 0, 0, 1024, 400, { taskbar: 0 });
   const squeezed = panelBounds({ x: 300, y: 200 }, short.workArea, PANEL);
   assert.ok(containsRect(short.workArea, squeezed), JSON.stringify(squeezed));
+});
+
+
+test("Hearth Balloon tail follows the side of the cat without leaving the panel window", () => {
+  const middle = { x: 600, y: 600 };
+  const right = panelShellLayout(middle, PRIMARY.workArea, PANEL);
+  assert.equal(right.tail.edge, "left", "cat is left of the panel");
+  assert.ok(right.bounds.x > middle.x + FRAME_WIDTH);
+  assert.ok(containsRect(PRIMARY.workArea, right.bounds));
+  assert.ok(right.tail.top >= 24 && right.tail.top + 24 <= right.bounds.height);
+  assert.deepEqual(panelBounds(middle, PRIMARY.workArea, PANEL), right.bounds);
+
+  const catAtRight = defaultCatPosition(PRIMARY.workArea);
+  const left = panelShellLayout(catAtRight, PRIMARY.workArea, PANEL);
+  assert.equal(left.tail.edge, "right", "cat is right of the panel");
+  assert.ok(left.bounds.x + left.bounds.width < catAtRight.x);
+  assert.ok(containsRect(PRIMARY.workArea, left.bounds));
+
+  // The coordinate passed in is never changed when opening or moving the panel.
+  assert.deepEqual(middle, { x: 600, y: 600 });
+});
+
+test("panel tail clamps at upper and lower edges and follows the head where possible", () => {
+  const area = PRIMARY.workArea;
+  for (const cat of [{ x: 650, y: -CAT_BODY.y }, { x: 650, y: 960 }]) {
+    const { bounds, tail } = panelShellLayout(cat, area, PANEL);
+    assert.ok(containsRect(area, bounds));
+    assert.ok(tail.top >= 24 && tail.top <= bounds.height - 60);
+    assert.ok(tail.top + 24 <= bounds.height);
+  }
+  const center = panelShellLayout({ x: 650, y: 500 }, area, PANEL);
+  const wantedHeadY = 500 + 34;
+  assert.ok(Math.abs(center.bounds.y + center.tail.top + 12 - wantedHeadY) <= 1);
+});
+
+test("panel shell works on a negative-coordinate monitor, HiDPI and constrained work areas", () => {
+  const negative = panelShellLayout({ x: -1400, y: 200 }, LEFT.workArea, PANEL);
+  assert.ok(containsRect(LEFT.workArea, negative.bounds), JSON.stringify(negative));
+
+  const hiDpi = display(4, 1920, -120, 1200, 750, { taskbar: 42, scaleFactor: 1.5 });
+  const dpi = panelShellLayout({ x: 2700, y: 480 }, hiDpi.workArea, PANEL);
+  assert.ok(containsRect(hiDpi.workArea, dpi.bounds));
+  assert.equal(dpi.bounds.width, PANEL.width, "Electron geometry stays in DIP, not multiplied by scale factor");
+
+  const short = display(5, 100, 100, 320, 350, { taskbar: 0 });
+  const squeezed = panelShellLayout({ x: 250, y: 200 }, short.workArea, PANEL);
+  assert.ok(containsRect(short.workArea, squeezed.bounds));
+  assert.equal(squeezed.bounds.width, 320);
+  assert.ok(squeezed.bounds.height <= short.workArea.height);
+  assert.ok(Number.isFinite(squeezed.tail.top));
+});
+
+test("the tail can relocate after a display change without moving Dinosaurio", () => {
+  const cat = { x: 1200, y: 600 };
+  const before = panelShellLayout(cat, PRIMARY.workArea, PANEL);
+  const resized = display(1, 0, 0, 1440, 900);
+  const after = panelShellLayout(cat, resized.workArea, PANEL);
+  assert.equal(before.tail.edge, "left");
+  assert.equal(after.tail.edge, "right");
+  assert.deepEqual(cat, { x: 1200, y: 600 });
+  assert.ok(containsRect(resized.workArea, after.bounds));
 });

@@ -27,6 +27,12 @@ const ICONS = {
     </>
   ),
   folder: <path d="M1.8 4.2a1 1 0 0 1 1-1h3.4l1.5 1.6h5.5a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z" />,
+  settings: (
+    <>
+      <path d="M6.6 1.8h2.8l.4 1.4 1.2.6 1.3-.5 1.4 2.4-1 1 .1 1.4 1 1-1.4 2.4-1.3-.5-1.2.6-.4 1.4H6.6l-.4-1.4-1.2-.6-1.3.5-1.4-2.4 1-1-.1-1.4-1-1 1.4-2.4 1.3.5 1.2-.6z" />
+      <circle cx="8" cy="8" r="2" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof ICONS;

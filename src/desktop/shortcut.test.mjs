@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_SUMMON_SHORTCUT,
+  DEFAULT_HISTORY_SHORTCUT,
+  historyShortcutSetting,
+  registerHistoryShortcut,
   registerSummonShortcut,
   shortcutLabel,
   summonShortcutSetting,
@@ -108,4 +111,54 @@ test("handler errors are contained and unregister runs once on shutdown", () => 
   assert.deepEqual(shortcuts.unregistered, [DEFAULT_SUMMON_SHORTCUT]);
   const throwing = fakeShortcuts({ unregister: () => { throw new Error("already gone"); } });
   assert.equal(unregisterSummonShortcut(throwing, state), false);
+});
+
+test("History uses a safe global chord instead of stealing Ctrl+K from other apps", () => {
+  assert.equal(DEFAULT_HISTORY_SHORTCUT, "Control+Alt+Shift+H");
+  assert.notEqual(DEFAULT_HISTORY_SHORTCUT, "Control+K");
+  assert.deepEqual(historyShortcutSetting({}), { accelerator: DEFAULT_HISTORY_SHORTCUT, source: "default" });
+  assert.deepEqual(historyShortcutSetting({ DESKPET_HISTORY_SHORTCUT: "off" }), { accelerator: null, source: "disabled" });
+  assert.deepEqual(historyShortcutSetting({ DESKPET_HISTORY_SHORTCUT: "Control+Alt+Shift+J" }), {
+    accelerator: "Control+Alt+Shift+J", source: "env",
+  });
+  assert.equal(historyShortcutSetting({ DESKPET_HISTORY_SHORTCUT: "Ctrl + K" }).source, "invalid");
+});
+
+test("global History shortcut can open a hidden panel and is cleaned up separately from summon", () => {
+  const shortcuts = fakeShortcuts();
+  let summons = 0;
+  let historyOpen = 0;
+  const summon = registerSummonShortcut({
+    globalShortcut: shortcuts,
+    accelerator: DEFAULT_SUMMON_SHORTCUT,
+    onPress: () => { summons++; },
+  });
+  const history = registerHistoryShortcut({
+    globalShortcut: shortcuts,
+    accelerator: DEFAULT_HISTORY_SHORTCUT,
+    onPress: () => { historyOpen++; },
+  });
+  assert.equal(history.registered, true);
+  assert.equal(summon.registered, true);
+  shortcuts.handlers.get(DEFAULT_HISTORY_SHORTCUT)();
+  assert.equal(historyOpen, 1);
+  assert.equal(summons, 0);
+  assert.equal(unregisterSummonShortcut(shortcuts, history), true);
+  assert.equal(unregisterSummonShortcut(shortcuts, summon), true);
+  assert.deepEqual(shortcuts.unregistered, [DEFAULT_HISTORY_SHORTCUT, DEFAULT_SUMMON_SHORTCUT]);
+});
+
+test("unavailable global History shortcut does not block the separate summon shortcut", () => {
+  const shortcuts = fakeShortcuts({ register: (accelerator) => accelerator !== DEFAULT_HISTORY_SHORTCUT });
+  const logs = [];
+  const history = registerHistoryShortcut({
+    globalShortcut: shortcuts,
+    accelerator: DEFAULT_HISTORY_SHORTCUT,
+    onPress: () => {},
+    log: (line) => logs.push(line),
+  });
+  assert.equal(history.registered, false);
+  assert.equal(history.reason, "unavailable");
+  assert.match(logs.at(-1), /History shortcut.*unavailable/);
+  assert.equal(registerSummonShortcut({ globalShortcut: shortcuts, accelerator: DEFAULT_SUMMON_SHORTCUT, onPress: () => {} }).registered, true);
 });
