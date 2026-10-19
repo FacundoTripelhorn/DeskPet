@@ -1030,3 +1030,187 @@ button.header-action[aria-expanded="true"] {
 .settings-safety .muted {
   color: var(--dp-warn-text);
 }
+
+
+/* Hearth UI 03: technical replies are prose, not large assistant bubbles. */
+.chat .bubble-user {
+  max-width: 84%;
+  padding: 8px 11px;
+}
+
+.chat .bubble-assistant:not(.bubble-greeting) {
+  align-self: stretch;
+  max-width: 100%;
+  padding: 0 1px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.dp-markdown {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: calc(var(--dp-space) * 2);
+  overflow-wrap: anywhere;
+}
+
+.dp-markdown p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: var(--dp-type-body-leading);
+}
+
+.dp-markdown h3,
+.dp-markdown h4,
+.dp-markdown h5 {
+  margin: calc(var(--dp-space) + 1px) 0 0;
+  line-height: var(--dp-type-title-leading);
+  font-weight: 700;
+  color: var(--dp-text);
+}
+
+.dp-markdown h3 { font-size: var(--dp-type-title-size); }
+.dp-markdown h4,
+.dp-markdown h5 { font-size: var(--dp-type-body-size); }
+
+.dp-markdown ol,
+.dp-markdown ul {
+  margin: 0;
+  padding-left: calc(var(--dp-space) * 5);
+}
+
+.dp-markdown li {
+  margin: calc(var(--dp-space) / 2) 0;
+  white-space: pre-wrap;
+}
+
+.dp-markdown blockquote {
+  margin: 0;
+  padding: var(--dp-space) calc(var(--dp-space) * 2);
+  border-left: 3px solid var(--dp-state);
+  color: var(--dp-text-subtle);
+  white-space: pre-wrap;
+}
+
+.dp-inline-code {
+  font-family: var(--dp-font-mono);
+  font-size: var(--dp-type-code-size);
+  background: var(--dp-code-bg);
+  border: 1px solid var(--dp-code-line);
+  border-radius: calc(var(--dp-space) / 2);
+  padding: 0 calc(var(--dp-space) / 2);
+  overflow-wrap: anywhere;
+}
+
+.dp-code-block {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--dp-code-line);
+  border-radius: var(--dp-radius-code);
+  overflow: hidden;
+  background: var(--dp-code-bg);
+  color: var(--dp-text);
+}
+
+.dp-code-head {
+  display: flex;
+  align-items: center;
+  gap: var(--dp-space);
+  justify-content: space-between;
+  padding: calc(var(--dp-space) / 2) calc(var(--dp-space) * 2);
+  border-bottom: 1px solid var(--dp-code-line);
+}
+
+.dp-code-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--dp-font-mono);
+  font-size: var(--dp-type-hint-size);
+  color: var(--dp-text-subtle);
+}
+
+.dp-code-block pre {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: pre;
+  word-break: normal;
+  margin: 0;
+  padding: calc(var(--dp-space) * 2);
+  font: var(--dp-type-code-size)/var(--dp-type-code-leading) var(--dp-font-mono);
+  tab-size: 2;
+}
+
+.dp-code-block pre code {
+  font: inherit;
+  white-space: inherit;
+}
+
+.dp-thinking {
+  color: var(--dp-text-subtle);
+  font-style: italic;
+}
+
+.dp-stream-caret {
+  display: inline-block;
+  width: var(--dp-status-dot);
+  height: 0.95em;
+  vertical-align: text-bottom;
+  background: var(--dp-fur);
+  margin-left: var(--dp-space);
+}
+
+.dp-step-trail {
+  margin-top: calc(var(--dp-space) * 2);
+  border-top: 1px solid var(--dp-line);
+  padding-top: var(--dp-space);
+  font-size: var(--dp-type-status-size);
+  color: var(--dp-text-subtle);
+}
+
+.dp-step-trail summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--dp-text-subtle);
+}
+
+.dp-step-trail ul {
+  margin: calc(var(--dp-space) * 2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--dp-space);
+}
+
+.dp-step {
+  display: flex;
+  gap: calc(var(--dp-space) + 2px);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+.dp-step-symbol {
+  flex: 0 0 12px;
+  color: var(--dp-state);
+  font-weight: 700;
+}
+
+.dp-step-completed .dp-step-symbol { color: var(--dp-ok); }
+.dp-step-denied .dp-step-symbol,
+.dp-step-error .dp-step-symbol { color: var(--dp-danger); }
+
+.dp-step-state {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: var(--dp-type-hint-size);
+}
+
+@media (forced-colors: active) {
+  .dp-code-block,
+  .dp-inline-code,
+  .dp-step-trail { border-color: CanvasText; }
+  .dp-step-symbol { color: CanvasText; }
+}
