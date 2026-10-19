@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { loginLabel } from "./panel-settings.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const panel = readFileSync(path.join(here, "panel-main.tsx"), "utf8");
+const settings = readFileSync(path.join(here, "PanelSettings.tsx"), "utf8");
+const css = readFileSync(path.join(here, "styles.css"), "utf8");
+
+test("compact composer leaves diagnostics outside the permanent reading layout", () => {
+  assert.match(panel, /className="composer composer-compact"/);
+  assert.match(panel, /className="composer-entry"/);
+  assert.match(panel, /<textarea[\s\S]*?ref=\{composerRef\}[\s\S]*?rows=\{1\}/);
+  assert.match(panel, /useLayoutEffect\([\s\S]*?resizeComposer\(composerRef\.current\)/);
+  assert.match(panel, /ResizeObserver/);
+  assert.doesNotMatch(panel, /<details className="session-details">/);
+  assert.doesNotMatch(panel, /Permissions are rejected automatically/);
+  assert.match(panel, /settingsOpen \? \(/);
+  assert.match(panel, /aria-label="Settings and diagnostics"/);
+  assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*min-height:\s*38px;[^}]*max-height:\s*112px/s);
+  assert.match(css, /\.panel-scroll\.panel-settings-scroll\s*\{\s*overflow-y:\s*auto;/);
+  assert.match(css, /\.chat\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
+});
+
+test("settings preserves real controls, CLI diagnostics and security warnings", () => {
+  assert.match(settings, /checked=\{snapshot\.desktopPreviews\}/);
+  assert.match(settings, /onDesktopPreviews\(event\.target\.checked\)/);
+  assert.match(settings, /\{snapshot\.cli\.detail\}/);
+  assert.match(settings, /\{loginLabel\(snapshot\)\}/);
+  assert.match(settings, /onCheck/);
+  assert.match(settings, /snapshot\.permissions/);
+  assert.match(settings, /Permissions are rejected automatically/);
+  assert.match(settings, /Some reads can still run without asking/);
+  assert.doesNotMatch(settings, /Allow once|Approve all|nativeTheme\.themeSource/);
+});
+
+test("settings diagnostics distinguish missing CLI and authentication without guessing", () => {
+  const snap = { cli: { available: false }, auth: { checked: false, authenticated: false } };
+  assert.match(loginLabel(snap), /Unavailable/);
+  snap.cli.available = true;
+  assert.match(loginLabel(snap), /first message/);
+  snap.auth.checked = true;
+  assert.match(loginLabel(snap), /agent login/);
+  snap.auth.authenticated = true;
+  assert.match(loginLabel(snap), /Logged in/);
+});
