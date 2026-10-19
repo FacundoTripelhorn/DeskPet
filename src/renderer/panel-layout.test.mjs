@@ -47,3 +47,13 @@ test("settings diagnostics distinguish missing CLI and authentication without gu
   snap.auth.authenticated = true;
   assert.match(loginLabel(snap), /Logged in/);
 });
+
+test("changing conversations and project context shows truthful progress", () => {
+  assert.match(panel, /navigationLabel \?\? \(shown\.readOnly/);
+  assert.match(panel, /navigate\("Choosing project…", \(\) => api\?\.pickDirectory\(\)/);
+  assert.match(panel, /navigate\("Switching to General…", \(\) => api\?\.useGeneralChat\(\)/);
+  assert.match(panel, /navigate\("Starting a new chat…", \(\) => api\?\.newConversation\(\)/);
+  assert.match(panel, /"Loading conversation…"/);
+  assert.match(panel, /role="status"/);
+  assert.match(panel, /finally \{\s*navigationBusy\.current = false;\s*setNavigationLabel\(null\)/s);
+});
