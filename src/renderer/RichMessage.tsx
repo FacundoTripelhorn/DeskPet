@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { Icon } from "./icons";
 import { copyText } from "./clipboard";
+import { stepLabel, stepSymbol } from "./step-status.mjs";
 import { parseMarkdown } from "./safe-markdown.mjs";
 import { messageNote } from "./history.mjs";
 import type { ChatMessage, MessageStep } from "./types";
@@ -94,16 +95,17 @@ function StepTrail({ steps, working }: { steps: MessageStep[]; working: boolean 
   if (!steps.length) return null;
   const denied = steps.filter((step) => step.status === "denied").length;
   const done = steps.filter((step) => step.status === "completed").length;
-  const title = `${steps.length} step${steps.length === 1 ? "" : "s"} · ${done} done${denied ? ` · ${denied} denied` : ""}`;
+  const cancelled = steps.filter((step) => step.status === "cancelled").length;
+  const title = `${steps.length} step${steps.length === 1 ? "" : "s"} · ${done} done${denied ? ` · ${denied} denied` : ""}${cancelled ? ` · ${cancelled} cancelled` : ""}`;
   return (
     <details className="dp-step-trail" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
       <summary>{title}</summary>
       <ul>
         {steps.map((step) => (
           <li key={step.id} className={`dp-step dp-step-${step.status}`}>
-            <span className="dp-step-symbol" aria-hidden="true">{step.status === "completed" ? "✓" : step.status === "denied" || step.status === "error" ? "×" : "·"}</span>
+            <span className="dp-step-symbol" aria-hidden="true">{stepSymbol(step.status)}</span>
             <span>{step.title}</span>
-            <span className="dp-step-state">{step.status === "in_progress" ? "Running" : step.status === "completed" ? "Done" : step.status === "denied" ? "Denied" : step.status === "error" ? "Error" : "Updated"}</span>
+            <span className="dp-step-state">{stepLabel(step.status)}</span>
           </li>
         ))}
       </ul>
