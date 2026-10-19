@@ -5,6 +5,7 @@ import {
   validateOpen,
   validatePreviews,
   validatePrompt,
+  validateQueuedMessageRef,
   validateRename,
 } from "./validate.mjs";
 
@@ -20,6 +21,8 @@ const ACTIONS = new Set([
   "get-snapshot",
   "refresh-status",
   "pick-directory",
+  "switch-project-context",
+  "switch-general-context",
   "use-general-chat",
   "new-conversation",
   "list-conversations",
@@ -27,6 +30,7 @@ const ACTIONS = new Set([
   "rename-conversation",
   "delete-conversation",
   "send-prompt",
+  "remove-queued",
   "cancel",
   "set-panel-open",
   "set-desktop-previews",
@@ -62,6 +66,18 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case "use-general-chat":
       assertEmpty(payload);
       return controller.useGeneralChat();
+    case "switch-project-context": {
+      assertEmpty(payload);
+      if (typeof deps.chooseDirectory !== "function") throw new Error("Directory selection is unavailable.");
+      // Refuse busy transitions before opening a native picker.
+      controller.assertConversationIdle();
+      const selected = await deps.chooseDirectory();
+      if (!selected) return controller.snapshot();
+      return controller.switchContext(selected);
+    }
+    case "switch-general-context":
+      assertEmpty(payload);
+      return controller.switchContext(null);
     case "new-conversation":
       assertEmpty(payload);
       return controller.newConversation();
@@ -89,6 +105,8 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case "cancel":
       assertEmpty(payload);
       return controller.cancel();
+    case "remove-queued":
+      return controller.removeQueuedMessage(validateQueuedMessageRef(payload));
     case "set-panel-open":
       controller.setPanelOpen(validateOpen(payload));
       return controller.snapshot();
