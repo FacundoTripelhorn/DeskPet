@@ -8,6 +8,13 @@ export interface SessionRecord {
   active: boolean;
 }
 
+export interface MessageStep {
+  id: string;
+  title: string;
+  kind: string;
+  status: "in_progress" | "completed" | "denied" | "error" | "updated" | "cancelled";
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -19,6 +26,8 @@ export interface ChatMessage {
    * means DeskPet stopped before the reply finished.
    */
   status: "pending" | "queued" | "unsent" | "streaming" | "complete" | "cancelled" | "error" | "interrupted";
+  /** Minimal, redacted events bound to this assistant reply; no raw tool input. */
+  steps?: MessageStep[];
 }
 
 export type ConversationStatus = "active" | "ended" | "interrupted";
