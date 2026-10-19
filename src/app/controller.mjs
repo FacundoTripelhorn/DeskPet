@@ -345,6 +345,21 @@ export class DeskPetController {
   }
 
   /**
+   * Explicitly confirmed context switch: old session stays intact when busy,
+   * and its transcript is saved before starting a new, empty conversation.
+   * Only main-process-selected directories are accepted by the IPC boundary.
+   */
+  async switchContext(directory) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    const next = directory == null ? null : validateDirectory(directory);
+    if (next === this.projectDirectory) return this.snapshot();
+    this.assertConversationIdle();
+    if (this.conversationStarted()) await this.newConversation();
+    if (next) return this.setProjectDirectory(next);
+    return this.useGeneralChat();
+  }
+
+  /**
    * The working directory for the current conversation: the selected project,
    * or the general-chat folder under userData. Never a temp dir or the app folder.
    */
@@ -554,7 +569,7 @@ export class DeskPetController {
     this.publish();
     try {
       // Resolves when the turn ends, or right away when the message is queued.
-      const result = await this.queue.submit(session.providerSessionId, text);
+      const result = await this.queue.submit(session.providerSessionId, text, undefined, message.id);
       if (result?.queued) {
         this.queued = result.position;
         if (message.status === "complete") {
@@ -797,6 +812,22 @@ export class DeskPetController {
 
   oldestQueued() {
     return this.messages.find((message) => message.role === "user" && message.status === "queued") ?? null;
+  }
+
+  /** Remove only a pending queued message; a drained/started turn cannot be unsent. */
+  removeQueuedMessage(id) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    const message = this.messages.find((row) => row.id === id && row.role === "user" && row.status === "queued");
+    if (!message || !this.queue?.removePending(id)) {
+      throw new Error("This message is no longer waiting to send.");
+    }
+    this.removeMessage(id);
+    this.queued = this.queue.pending.length;
+    this.queueNote = this.queued ? "Waiting to send. Mid-turn steering is not available." : null;
+    this.touch();
+    this.persist(true);
+    this.publish();
+    return this.snapshot();
   }
 
   noteSaveFailed() {
