@@ -195,7 +195,21 @@ test("create and cancel a Cursor turn through the app controller", async () => {
     assert.equal(controller.snapshot().pet, "working");
     assert.equal(controller.snapshot().phase, "working");
     assert.equal(controller.snapshot().tools[0].title, "Read README.md");
+    const reply = controller.snapshot().messages.find((item) => item.role === "assistant");
+    assert.deepEqual(reply.steps, [{ id: "read-1", title: "Read README.md", kind: "read", status: "in_progress" }]);
     assert.equal(JSON.stringify(controller.snapshot()).includes("rawInput"), false);
+
+    // Real Cursor ACP sends status-only updates without title or kind.
+    agent.notify("session/update", {
+      sessionId: "sess-1",
+      update: { sessionUpdate: "tool_call_update", toolCallId: "read-1", status: "completed" },
+    });
+    await waitFor(() => controller.snapshot().tools[0]?.status === "completed");
+    assert.equal(controller.snapshot().tools[0].title, "Read README.md");
+    assert.equal(controller.snapshot().tools[0].kind, "read");
+    assert.deepEqual(controller.snapshot().messages.find((item) => item.role === "assistant").steps, [
+      { id: "read-1", title: "Read README.md", kind: "read", status: "completed" },
+    ]);
 
     const queued = await controller.sendPrompt("Second, later");
     assert.equal(queued.queued, 1);

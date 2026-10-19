@@ -1,11 +1,13 @@
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { composerState, resizeComposer, restoreDraft } from "./composer.mjs";
+import { copyText } from "./clipboard";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { PanelSettings } from "./PanelSettings";
+import { RichMessage } from "./RichMessage";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
-import { contextText, displayed, leaveOptions, messageNote, relativeTime } from "./history.mjs";
+import { contextText, displayed, leaveOptions, relativeTime } from "./history.mjs";
 import type { ChatMessage, PanelPhase, PanelTailLayout, Snapshot } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
@@ -37,26 +39,12 @@ function statusFor(snapshot: Snapshot): { text: string; tone: string } {
   return { text: PHASE_LABEL[phase], tone: phase };
 }
 
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return;
-  } catch {
-    // The sandboxed page may not have clipboard permission.
-  }
-  const area = document.createElement("textarea");
-  area.value = text;
-  document.body.appendChild(area);
-  area.select();
-  document.execCommand("copy");
-  area.remove();
-}
-
 function Panel() {
   const snapshot = useSnapshot(api);
   const [text, setText] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [navigationLabel, setNavigationLabel] = useState<string | null>(null);
   const [confirmNew, setConfirmNew] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -65,6 +53,7 @@ function Panel() {
   const chatRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottom = useRef(true);
+  const navigationBusy = useRef(false);
   const historyOpenRef = useRef(false);
   historyOpenRef.current = historyOpen;
   const settingsOpenRef = useRef(false);
@@ -74,7 +63,7 @@ function Panel() {
     if (composerRef.current) resizeComposer(composerRef.current);
   }, [text, historyOpen, settingsOpen, snapshot?.viewing?.id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = chatRef.current;
     if (!node || !stickToBottom.current) return;
     node.scrollTop = node.scrollHeight;
@@ -142,8 +131,8 @@ function Panel() {
   const shown = displayed(snapshot);
   const leave = leaveOptions(snapshot);
   const status = statusFor(snapshot);
-  const statusLabel = shown.readOnly ? "Saved conversation" : status.text;
-  const statusTone = shown.readOnly ? "saved" : status.tone;
+  const statusLabel = navigationLabel ?? (shown.readOnly ? "Saved conversation" : status.text);
+  const statusTone = navigationLabel ? "setup" : shown.readOnly ? "saved" : status.tone;
   const contextLabel = shown.readOnly ? shown.context.label : snapshot.context.label;
   const headerContext = contextLabel === "General chat" ? "General" : contextLabel;
   const shownError = actionError || snapshot.error;
@@ -164,24 +153,43 @@ function Panel() {
     if (result && !result.ok) setActionError(result.error ?? "Could not check Cursor.");
   }
 
-  async function onPick() {
+  /** Honest feedback during potentially slow IPC or native folder selection. */
+  async function navigate(
+    label: string,
+    operation: () => Promise<{ ok: boolean; error?: string }> | undefined,
+    failure: string,
+  ): Promise<boolean> {
+    if (navigationBusy.current) return false;
+    navigationBusy.current = true;
+    setNavigationLabel(label);
     setActionError(null);
-    const result = await api?.pickDirectory();
-    if (result && !result.ok) setActionError(result.error ?? "Could not choose a folder.");
+    try {
+      const result = await operation();
+      if (!result?.ok) {
+        setActionError(result?.error ?? failure);
+        return false;
+      }
+      return true;
+    } catch {
+      setActionError(failure);
+      return false;
+    } finally {
+      navigationBusy.current = false;
+      setNavigationLabel(null);
+    }
+  }
+
+  async function onPick() {
+    await navigate("Choosing project…", () => api?.pickDirectory(), "Could not choose a folder.");
   }
 
   async function onGeneral() {
-    setActionError(null);
-    const result = await api?.useGeneralChat();
-    if (result && !result.ok) setActionError(result.error ?? "Could not switch to General chat.");
+    await navigate("Switching to General…", () => api?.useGeneralChat(), "Could not switch to General chat.");
   }
 
   async function onNewConversation() {
     setConfirmNew(false);
-    setActionError(null);
-    const result = await api?.newConversation();
-    if (result && !result.ok) setActionError(result.error ?? "Could not start a new conversation.");
-    else {
+    if (await navigate("Starting a new chat…", () => api?.newConversation(), "Could not start a new conversation.")) {
       setHistoryOpen(false);
       setSettingsOpen(false);
     }
@@ -195,12 +203,10 @@ function Panel() {
   }
 
   async function onShow(id: string | null) {
-    setActionError(null);
     setConfirmNew(false);
-    stickToBottom.current = true;
-    const result = await api?.selectConversation(id);
-    if (result && !result.ok) setActionError(result.error ?? "Could not open that conversation.");
-    else {
+    const label = id === null ? "Returning to chat…" : "Loading conversation…";
+    if (await navigate(label, () => api?.selectConversation(id), "Could not open that conversation.")) {
+      stickToBottom.current = true;
       setHistoryOpen(false);
       setSettingsOpen(false);
     }
@@ -248,8 +254,7 @@ function Panel() {
   }
 
   async function onCopy(message: ChatMessage) {
-    await copyText(message.content);
-    setCopiedId(message.id);
+    if (await copyText(message.content)) setCopiedId(message.id);
   }
 
   const confirmRow = confirmNew && (
@@ -329,12 +334,6 @@ function Panel() {
           </button>
         </header>
 
-        {snapshot.activity && !shown.readOnly && (
-          <div className="status-row" aria-live="polite">
-            <p className="activity">{snapshot.activity}</p>
-          </div>
-        )}
-
         {settingsOpen ? (
           <div className="panel-scroll panel-settings-scroll">
             <PanelSettings
@@ -377,21 +376,14 @@ function Panel() {
                   <p>{GREETING}</p>
                 </article>
               )}
-              {shown.messages.map((message: ChatMessage) => {
-                const note = messageNote(message);
-                return (
-                  <article key={message.id} className={`bubble bubble-${message.role} bubble-${message.status}`}>
-                    {message.content && <p>{message.content}</p>}
-                    {note && <span className="bubble-note">{note}</span>}
-                    {message.role === "assistant" && message.content && (
-                      <button type="button" className="copy" onClick={() => void onCopy(message)}>
-                        <Icon name="copy" />
-                        {copiedId === message.id ? "Copied" : "Copy"}
-                      </button>
-                    )}
-                  </article>
-                );
-              })}
+              {shown.messages.map((message: ChatMessage) => (
+                <RichMessage
+                  key={message.id}
+                  message={message}
+                  copied={copiedId === message.id}
+                  onCopy={(item) => void onCopy(item)}
+                />
+              ))}
             </div>
 
             {snapshot.queueNote && !shown.readOnly && <p className="note">{snapshot.queueNote}</p>}

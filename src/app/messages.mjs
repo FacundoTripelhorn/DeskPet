@@ -4,8 +4,34 @@ const PREVIEW_LIMIT = 90;
  * Short desktop preview of a real assistant message.
  * The text is only a trimmed excerpt. It never adds a greeting or other dialogue.
  */
+/** A desktop bubble is a short plain-text preview, never a Markdown renderer. */
+function readablePreview(content) {
+  const lines = String(content ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].trim();
+    if (!line || /^`{3,}/.test(line)) continue;
+    if (/^\|?\s*:?-{3,}:?(?:\s*\|\s*:?-{3,}:?)+\s*\|?$/.test(line)) continue;
+    // Skip table column names when followed by the Markdown separator row.
+    if (line.includes("|") && /^\|?\s*:?-{3,}/.test((lines[i + 1] ?? "").trim())) continue;
+    if (/^\|/.test(line) || /\s\|\s/.test(line)) {
+      const cells = line.replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((cell) => cell.trim());
+      if (cells.length >= 2) line = cells.filter(Boolean).join(" · ");
+    }
+    line = line.replace(/^#{1,6}\s+/, "").replace(/^>\s+/, "").replace(/^(?:[-*+] |\d+\. )/, "");
+    line = line.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+    line = line.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+    line = line.replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (_match, a, b) => a ?? b);
+    line = line.replace(/\*([^*]+)\*|_([^_]+)_/g, (_match, a, b) => a ?? b);
+    line = line.replace(/`([^`]+)`/g, "$1");
+    if (line) out.push(line);
+    if (out.join(" ").length > PREVIEW_LIMIT + 40) break;
+  }
+  return out.join(" ").replace(/\s+/g, " ").trim();
+}
+
 export function speechPreviewText(content) {
-  const text = String(content ?? "").replace(/\s+/g, " ").trim();
+  const text = readablePreview(content);
   if (!text) return "";
   if (text.length <= PREVIEW_LIMIT) return text;
   const cut = text.slice(0, PREVIEW_LIMIT - 1).trimEnd();

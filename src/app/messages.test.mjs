@@ -25,3 +25,18 @@ test("activity labels come from tool and permission events only", () => {
   assert.equal(activityLabel({ type: "run_completed" }), null);
   assert.equal(activityLabel(null), null);
 });
+
+test("desktop preview removes raw Markdown table syntax instead of showing pipes", () => {
+  const table = "| Script | Command | What the README says |\n|---|---|---|\n| dev | `node scripts/dev.mjs` | Starts Vite |\n| build | `npm run build` | Production build |";
+  const preview = speechPreviewText(table);
+  assert.ok(preview.startsWith("dev · node scripts/dev.mjs · Starts Vite"), preview);
+  assert.ok(!preview.includes("|---|"));
+  assert.ok(!preview.includes("`"));
+  assert.ok(preview.length <= 90);
+});
+
+test("desktop preview strips formatting but retains real assistant words", () => {
+  assert.equal(speechPreviewText("## Heading\n\n**Important**: use `npm test`"), "Heading Important: use npm test");
+  assert.equal(speechPreviewText("- First\n- Second"), "First Second");
+  assert.equal(speechPreviewText("Review [docs](https://example.org)"), "Review docs");
+});
