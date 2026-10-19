@@ -18,14 +18,34 @@ const ASSISTANT_STATUSES = new Set(["streaming", "complete", "cancelled", "error
 const STEP_STATUSES = new Set(["in_progress", "completed", "denied", "error", "updated", "cancelled"]);
 const MAX_STEPS = 40;
 
-/** Only safe, redacted display metadata is allowed into a stored transcript. */
+/**
+ * ACP titles are untrusted: an execute title can literally be a command with
+ * private paths/credentials. Even read/edit titles can contain sensitive data.
+ * Store only generic *kind-derived* descriptions; keep richer live details in
+ * memory while the active session runs. Never serialize arbitrary ACP strings.
+ */
+const STORED_STEP_LABELS = Object.freeze({
+  read: "Read files",
+  search: "Searched files",
+  edit: "Edited files",
+  delete: "Deleted files",
+  move: "Moved files",
+  execute: "Command",
+  fetch: "Fetched data",
+  think: "Thought",
+  switch_mode: "Switched mode",
+  other: "Tool",
+});
+
+/** Only allowlisted, privacy-safe tool metadata enters the local transcript. */
 function normalizeSteps(value) {
   if (!Array.isArray(value)) return [];
   const steps = [];
   for (const [index, step] of value.slice(0, MAX_STEPS).entries()) {
     if (!step || typeof step !== "object" || Array.isArray(step)) continue;
-    const title = redactForStorage(oneLine(step.title)).slice(0, 160) || "Tool";
-    const kind = redactForStorage(oneLine(step.kind)).slice(0, 40);
+    const rawKind = oneLine(step.kind).toLowerCase();
+    const kind = Object.hasOwn(STORED_STEP_LABELS, rawKind) ? rawKind : "other";
+    const title = STORED_STEP_LABELS[kind];
     // ACP tool-call identifiers have no meaning across restarts; never persist
     // a provider-controlled identifier that could include sensitive text.
     const id = `step-${index}`;
