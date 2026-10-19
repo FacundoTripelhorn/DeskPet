@@ -25,6 +25,38 @@ export function parseInline(value) {
   return tokens;
 }
 
+/** Split pipe table rows, respecting escaped pipes and inline code. */
+function tableCells(line) {
+  const raw = line.trim();
+  const cells = [];
+  let current = "";
+  let inCode = false;
+  let separators = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const char = raw[i];
+    if (char === "\\" && raw[i + 1] === "|") { current += "|"; i++; }
+    else if (char === "`") { inCode = !inCode; current += char; }
+    else if (char === "|" && !inCode) { cells.push(current.trim()); current = ""; separators++; }
+    else current += char;
+  }
+  cells.push(current.trim());
+  if (raw.startsWith("|")) cells.shift();
+  if (raw.endsWith("|")) cells.pop();
+  return separators ? cells : null;
+}
+
+function tableStart(lines, index) {
+  if (index + 1 >= lines.length) return null;
+  const headers = tableCells(lines[index]);
+  const marks = tableCells(lines[index + 1]);
+  if (!headers || !marks || headers.length < 2 || headers.length > 12
+    || marks.length !== headers.length || !marks.every((cell) => /^:?-{3,}:?$/.test(cell))) return null;
+  return {
+    headers: headers.map(parseInline),
+    align: marks.map((cell) => cell.startsWith(":") && cell.endsWith(":") ? "center"
+      : cell.endsWith(":") ? "right" : "left"),
+  };
+}
 /** Stable blocks for completed and incremental streamed replies. */
 export function parseMarkdown(source) {
   const lines = String(source ?? "").replace(/\r\n?/g, "\n").split("\n");
@@ -42,6 +74,19 @@ export function parseMarkdown(source) {
       while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i++]);
       if (i < lines.length) i++;
       blocks.push({ type: "code", language: (info[0] ?? "").slice(0, 40), filename: (info[1] ?? "").slice(0, 120), text: code.join("\n") });
+      continue;
+    }
+    const table = tableStart(lines, i);
+    if (table) {
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim()) {
+        const cells = tableCells(lines[i]);
+        if (!cells) break;
+        rows.push(Array.from({ length: table.headers.length }, (_, col) => parseInline(cells[col] ?? "")));
+        i++;
+      }
+      blocks.push({ type: "table", ...table, rows });
       continue;
     }
     const heading = line.match(/^(#{1,3})\s+(.+)$/);
@@ -71,7 +116,7 @@ export function parseMarkdown(source) {
     }
     const paragraph = [line];
     i++;
-    while (i < lines.length && lines[i].trim() && !special(lines[i])) paragraph.push(lines[i++]);
+    while (i < lines.length && lines[i].trim() && !special(lines[i]) && !tableStart(lines, i)) paragraph.push(lines[i++]);
     blocks.push({ type: "paragraph", inline: parseInline(paragraph.join("\n")) });
   }
   return blocks;
