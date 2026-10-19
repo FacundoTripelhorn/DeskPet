@@ -195,6 +195,8 @@ test("create and cancel a Cursor turn through the app controller", async () => {
     assert.equal(controller.snapshot().pet, "working");
     assert.equal(controller.snapshot().phase, "working");
     assert.equal(controller.snapshot().tools[0].title, "Read README.md");
+    const reply = controller.snapshot().messages.find((item) => item.role === "assistant");
+    assert.deepEqual(reply.steps, [{ id: "read-1", title: "Read README.md", kind: "read", status: "in_progress" }]);
     assert.equal(JSON.stringify(controller.snapshot()).includes("rawInput"), false);
 
     const queued = await controller.sendPrompt("Second, later");
