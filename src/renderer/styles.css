@@ -1271,3 +1271,116 @@ button.header-action[aria-expanded="true"] {
   .dp-table th,
   .dp-table td { border-color: CanvasText; }
 }
+
+/* Hearth UI 04: functional context picker above a compact one-line composer. */
+.composer-context { position: relative; min-width: 0; }
+
+button.context-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dp-space);
+  padding: 2px 7px;
+  max-width: 45%;
+  min-height: 24px;
+  border: 1px solid var(--dp-line);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  text-align: left;
+  font-weight: 600;
+  font-size: var(--dp-type-status-size);
+}
+
+button.context-trigger:hover,
+button.context-trigger[aria-expanded="true"] {
+  background: var(--dp-header);
+  border-color: var(--dp-state);
+}
+
+.composer-hint {
+  display: block;
+  min-width: 0;
+  font-size: var(--dp-type-hint-size);
+  color: var(--dp-text-subtle);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.context-menu {
+  position: absolute;
+  z-index: 12;
+  bottom: calc(100% + 9px);
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: var(--dp-space);
+  padding: calc(var(--dp-space) * 2);
+  background: var(--dp-surface);
+  color: var(--dp-text);
+  border: 1px solid var(--dp-line);
+  border-radius: var(--dp-radius-card);
+  box-shadow: var(--dp-shadow);
+}
+
+.context-menu-heading {
+  margin: 0;
+  padding: 2px 6px;
+  font-size: var(--dp-type-status-size);
+  font-weight: 700;
+}
+
+button.context-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  text-align: left;
+  width: 100%;
+  background: var(--dp-surface);
+  border: 1px solid transparent;
+  color: var(--dp-text);
+  border-radius: var(--dp-radius-button);
+  padding: 8px;
+}
+
+button.context-option small {
+  width: 100%;
+  font-size: var(--dp-type-hint-size);
+  color: var(--dp-text-subtle);
+}
+
+button.context-option[aria-current="true"] {
+  background: var(--dp-chip);
+}
+
+button.context-option:hover:not(:disabled),
+button.context-option:focus-visible {
+  border-color: var(--dp-state);
+}
+
+.context-menu-note,
+.context-menu-confirm p {
+  margin: 0;
+  padding: 3px 6px;
+  font-size: var(--dp-type-status-size);
+  color: var(--dp-text-subtle);
+  line-height: var(--dp-type-status-leading);
+}
+
+.context-menu-confirm .row { margin-top: var(--dp-space); }
+.queued-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  margin-top: var(--dp-space);
+}
+.queued-message-actions button { padding: 2px 6px; }
+
+@media (forced-colors: active) {
+  .context-menu, button.context-option, button.context-trigger {
+    border-color: CanvasText;
+  }
+}
