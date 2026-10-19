@@ -1453,3 +1453,68 @@ test("a follow-up sent during the first lazily started turn is queued and delive
     await controller.shutdown();
   }
 });
+
+
+test("Remove queued drops exactly one waiting prompt without cancelling the active turn", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    const { running } = await startGeneralSession(controller, agent, "Main task");
+    const first = await controller.sendPrompt("Remove this");
+    const second = await controller.sendPrompt("Keep this");
+    assert.equal(second.queued, 2);
+    const firstId = first.messages.find((m) => m.role === "user" && m.content === "Remove this").id;
+    const removed = await dispatchIpc(controller, "remove-queued", { id: firstId });
+    assert.equal(removed.queued, 1);
+    assert.deepEqual(userTexts(removed), ["Main task", "Keep this"]);
+    assert.equal(countMethod(agent, "session/cancel"), 0, "removing an instruction must not cancel Cursor");
+    await assert.rejects(dispatchIpc(controller, "remove-queued", { id: firstId }), /no longer waiting/);
+    const activeId = removed.messages.find((m) => m.role === "user" && m.content === "Main task").id;
+    await assert.rejects(dispatchIpc(controller, "remove-queued", { id: activeId }), /no longer waiting/);
+
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 2);
+    assert.deepEqual(prompts(agent), ["Main task", "Keep this"]);
+    await assert.rejects(dispatchIpc(controller, "remove-queued", {
+      id: second.messages.find((m) => m.role === "user" && m.content === "Keep this").id,
+    }), /no longer waiting/, "once drained, a queued prompt cannot be unsent");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
+    await waitFor(() => controller.snapshot().queued === 0);
+    assert.equal(controller.snapshot().queueNote, null);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("confirmed context switches start a new local conversation only when idle", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const project = mkdtempSync(join(tmpdir(), "deskpet-context-switch-"));
+  let dialogs = 0;
+  try {
+    const { running } = await startGeneralSession(controller, agent, "Saved question");
+    await assert.rejects(dispatchIpc(controller, "switch-project-context", undefined, {
+      chooseDirectory: async () => { dialogs++; return project; },
+    }), /Wait for the reply/);
+    assert.equal(dialogs, 0, "never show the picker during a running turn");
+    assert.equal(controller.snapshot().context.kind, "general");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
+    const previous = controller.snapshot().conversation.id;
+    const cancelled = await dispatchIpc(controller, "switch-project-context", undefined, { chooseDirectory: async () => null });
+    assert.equal(cancelled.conversation.id, previous, "folder picker cancellation must not end session");
+    const selected = await dispatchIpc(controller, "switch-project-context", undefined, { chooseDirectory: async () => project });
+    assert.equal(selected.context.kind, "project");
+    assert.equal(selected.sessions.length, 0);
+    assert.notEqual(selected.conversation.id, previous);
+    assert.equal(selected.history.items.some((item) => item.id === previous), true);
+    assert.equal(countMethod(agent, "session/load"), 0);
+    const back = await dispatchIpc(controller, "switch-general-context", undefined);
+    assert.equal(back.context.kind, "general");
+    assert.equal(back.sessions.length, 0);
+    assert.equal(back.conversation.id, selected.conversation.id, "empty draft reused");
+  } finally {
+    await controller.shutdown();
+  }
+});
