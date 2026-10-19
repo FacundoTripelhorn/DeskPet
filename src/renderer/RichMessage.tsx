@@ -113,7 +113,13 @@ function StepTrail({ steps, working }: { steps: MessageStep[]; working: boolean 
   );
 }
 
-function Message({ message, onCopy, copied }: { message: ChatMessage; onCopy(message: ChatMessage): void; copied: boolean }) {
+function Message({ message, onCopy, copied, onRemoveQueued, removingQueued }: {
+  message: ChatMessage;
+  onCopy(message: ChatMessage): void;
+  copied: boolean;
+  onRemoveQueued(id: string): void;
+  removingQueued: boolean;
+}) {
   const isAssistant = message.role === "assistant";
   const note = messageNote(message);
   const working = message.status === "streaming";
@@ -126,7 +132,15 @@ function Message({ message, onCopy, copied }: { message: ChatMessage; onCopy(mes
           {working && <span className="dp-stream-caret" aria-hidden="true" />}
         </>
       ) : message.content ? <p>{message.content}</p> : null}
-      {note && <span className="bubble-note">{note}</span>}
+      {message.role === "user" && message.status === "queued" ? (
+        <div className="queued-message-actions">
+          <span className="bubble-note">Sends after this reply</span>
+          <button type="button" className="small quiet" disabled={removingQueued}
+            onClick={() => onRemoveQueued(message.id)} aria-label="Remove queued message">
+            {removingQueued ? "Removing…" : "Remove"}
+          </button>
+        </div>
+      ) : note ? <span className="bubble-note">{note}</span> : null}
       {isAssistant && message.content && (
         <button type="button" className="copy" onClick={() => onCopy(message)}>
           <Icon name="copy" /> {copied ? "Copied" : "Copy"}
@@ -149,5 +163,6 @@ function equalSteps(a?: MessageStep[], b?: MessageStep[]) {
 export const RichMessage = memo(Message, (a, b) =>
   a.message.id === b.message.id && a.message.role === b.message.role
   && a.message.content === b.message.content && a.message.status === b.message.status
-  && a.copied === b.copied && equalSteps(a.message.steps, b.message.steps),
+  && a.copied === b.copied && a.removingQueued === b.removingQueued
+  && equalSteps(a.message.steps, b.message.steps),
 );
