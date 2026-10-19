@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { composerState, restoreDraft } from "./composer.mjs";
+import { composerState, resizeComposer, restoreDraft } from "./composer.mjs";
 
 function snapshot(overrides = {}) {
   return { sessions: [], setup: null, phase: "idle", queued: 0, ...overrides };
@@ -50,4 +50,21 @@ test("a failed setup puts the draft back without dropping newer text", () => {
   assert.equal(restoreDraft("", "Hello Dinosaurio"), "Hello Dinosaurio");
   assert.equal(restoreDraft("  ", "Hello Dinosaurio"), "Hello Dinosaurio");
   assert.equal(restoreDraft("typed later", "Hello Dinosaurio"), "Hello Dinosaurio\ntyped later");
+});
+
+test("composer grows only when the draft requires it, caps at 112 DIP, and shrinks again", () => {
+  let height = 38;
+  const textarea = { style: {}, get scrollHeight() { return height; } };
+  resizeComposer(textarea);
+  assert.equal(textarea.style.height, "38px");
+  height = 82;
+  resizeComposer(textarea);
+  assert.equal(textarea.style.height, "82px");
+  height = 500;
+  resizeComposer(textarea);
+  assert.equal(textarea.style.height, "112px");
+  height = 28;
+  resizeComposer(textarea);
+  assert.equal(textarea.style.height, "38px");
+  assert.doesNotThrow(() => resizeComposer(null));
 });
