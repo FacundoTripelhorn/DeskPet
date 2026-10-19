@@ -50,10 +50,21 @@ test("settings diagnostics distinguish missing CLI and authentication without gu
 
 test("changing conversations and project context shows truthful progress", () => {
   assert.match(panel, /navigationLabel \?\? \(shown\.readOnly/);
-  assert.match(panel, /navigate\("Choosing project…", \(\) => api\?\.pickDirectory\(\)/);
-  assert.match(panel, /navigate\("Switching to General…", \(\) => api\?\.useGeneralChat\(\)/);
+  assert.match(panel, /navigate\("Choosing project…", \(\) => api\?\.switchProjectContext\(\)/);
+  assert.match(panel, /navigate\("Switching to General…", \(\) => api\?\.switchGeneralContext\(\)/);
   assert.match(panel, /navigate\("Starting a new chat…", \(\) => api\?\.newConversation\(\)/);
   assert.match(panel, /"Loading conversation…"/);
   assert.match(panel, /role="status"/);
   assert.match(panel, /finally \{\s*navigationBusy\.current = false;\s*setNavigationLabel\(null\)/s);
+});
+test("Issue 15 has real queued removal, context confirmation and Enter send", () => {
+  assert.match(panel, /shouldSendOnKey\(event\)/);
+  assert.match(panel, /sendLock\.current/);
+  assert.match(panel, /aria-label="Choose conversation context"/);
+  assert.match(panel, /contextChangeNeedsConfirmation\(snapshot\)/);
+  assert.match(panel, /"switchProjectContext"|"switchProjectContext\(\)"/);
+  assert.match(panel, /switchGeneralContext\(\)/);
+  assert.match(panel, /onRemoveQueued=\{\(id\) => void onRemoveQueued\(id\)\}/);
+  assert.match(panel, /api\?\.removeQueued\(id\)/);
+  assert.match(panel, /Start new chat/);
 });
