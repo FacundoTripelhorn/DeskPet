@@ -186,3 +186,22 @@ test("ACP command titles and unknown kinds are never stored, including without r
     assert.equal(record.messages[0].steps.length, 4);
   }
 });
+
+
+test("mergeTranscript only removes explicitly identified queued messages", () => {
+  const id = randomUUID(), removedId = randomUUID();
+  const previous = { id, messages: [
+    { id: randomUUID(), role: "user", content: "Start", status: "complete" },
+    { id: removedId, role: "user", content: "Cancelled queued draft", status: "queued" },
+  ] };
+  const incoming = { ...previous, messages: [previous.messages[0]], removedMessageIds: [removedId] };
+  const merged = mergeTranscript(previous, incoming);
+  assert.deepEqual(merged.messages.map((m) => m.content), ["Start"]);
+  assert.deepEqual(merged.removedMessageIds, [removedId]);
+  const next = mergeTranscript(previous, merged);
+  assert.deepEqual(next.messages.map((m) => m.content), ["Start"]);
+  const intact = mergeTranscript(previous, { ...incoming, removedMessageIds: [] });
+  assert.equal(intact.messages.length, 2, "ordinary rolling-window merges still preserve history");
+  const invalid = mergeTranscript(previous, { ...incoming, removedMessageIds: ["../index", null, "invalid"] });
+  assert.equal(invalid.messages.length, 2);
+});
