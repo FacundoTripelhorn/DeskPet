@@ -205,3 +205,23 @@ test("mergeTranscript only removes explicitly identified queued messages", () =>
   const invalid = mergeTranscript(previous, { ...incoming, removedMessageIds: ["../index", null, "invalid"] });
   assert.equal(invalid.messages.length, 2);
 });
+
+
+test("every removed queued UUID remains excluded after more than 100 removals", () => {
+  const conversationId = randomUUID();
+  const keep = { id: randomUUID(), role: "user", content: "Keep", status: "complete" };
+  const queued = Array.from({ length: 151 }, (_, index) => ({
+    id: randomUUID(), role: "user", content: `Queue ${index}`, status: "queued",
+  }));
+  const previous = { id: conversationId, messages: [keep, ...queued] };
+  const incoming = {
+    id: conversationId, messages: [keep], removedMessageIds: queued.map((m) => m.id),
+  };
+  const merged = mergeTranscript(previous, incoming);
+  assert.deepEqual(merged.messages.map((m) => m.content), ["Keep"]);
+  assert.equal(merged.removedMessageIds.length, 151);
+  // A delayed write from an older snapshot must not resurrect the 101st/151st.
+  const again = mergeTranscript(previous, merged);
+  assert.deepEqual(again.messages.map((m) => m.content), ["Keep"]);
+  assert.equal(again.removedMessageIds.at(-1), queued.at(-1).id);
+});
