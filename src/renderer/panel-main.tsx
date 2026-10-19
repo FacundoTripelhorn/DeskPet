@@ -78,7 +78,19 @@ function Panel() {
     const node = chatRef.current;
     if (!node || !stickToBottom.current) return;
     node.scrollTop = node.scrollHeight;
-  }, [snapshot?.messages, snapshot?.activity, snapshot?.viewing?.id, historyOpen]);
+  }, [snapshot?.messages, snapshot?.activity, snapshot?.viewing?.id, historyOpen, settingsOpen]);
+
+  // Resizing the composer changes the remaining chat height. Keep the latest
+  // reply visible only when the reader was already following the bottom.
+  useEffect(() => {
+    const node = chatRef.current;
+    if (!node) return undefined;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.current) node.scrollTop = node.scrollHeight;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [historyOpen, settingsOpen, snapshot?.viewing?.id]);
 
   useEffect(() => {
     if (!api) return undefined;
