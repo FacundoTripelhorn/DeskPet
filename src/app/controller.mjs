@@ -113,6 +113,7 @@ export class DeskPetController {
     this.phase = "idle";
     this.pet = "idle";
     this.messages = [];
+    this.removedMessageIds = new Set();
     this.assistantRaw = "";
     this.activity = null;
     this.speechPreview = null;
@@ -752,6 +753,7 @@ export class DeskPetController {
       updatedAt: conversation.updatedAt ?? conversation.createdAt,
       status: conversation.status,
       messages: messages.map((message) => ({ ...message })),
+      ...(this.removedMessageIds.size ? { removedMessageIds: [...this.removedMessageIds] } : {}),
     };
   }
 
@@ -822,6 +824,7 @@ export class DeskPetController {
       throw new Error("This message is no longer waiting to send.");
     }
     this.removeMessage(id);
+    this.removedMessageIds.add(id);
     this.queued = this.queue.pending.length;
     this.queueNote = this.queued ? "Waiting to send. Mid-turn steering is not available." : null;
     this.touch();
@@ -854,6 +857,7 @@ export class DeskPetController {
     for (const session of this.sessions) session.active = false;
     this.sessions = [];
     this.messages = [];
+    this.removedMessageIds.clear();
     this.assistantRaw = "";
     this.activity = null;
     this.clearSpeechPreview();
