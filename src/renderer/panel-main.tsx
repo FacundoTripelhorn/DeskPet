@@ -3,9 +3,10 @@ import { createRoot } from "react-dom/client";
 import { composerState, resizeComposer, restoreDraft } from "./composer.mjs";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { PanelSettings } from "./PanelSettings";
+import { RichMessage } from "./RichMessage";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
-import { contextText, displayed, leaveOptions, messageNote, relativeTime } from "./history.mjs";
+import { contextText, displayed, leaveOptions, relativeTime } from "./history.mjs";
 import type { ChatMessage, PanelPhase, PanelTailLayout, Snapshot } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
@@ -74,7 +75,7 @@ function Panel() {
     if (composerRef.current) resizeComposer(composerRef.current);
   }, [text, historyOpen, settingsOpen, snapshot?.viewing?.id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = chatRef.current;
     if (!node || !stickToBottom.current) return;
     node.scrollTop = node.scrollHeight;
@@ -329,12 +330,6 @@ function Panel() {
           </button>
         </header>
 
-        {snapshot.activity && !shown.readOnly && (
-          <div className="status-row" aria-live="polite">
-            <p className="activity">{snapshot.activity}</p>
-          </div>
-        )}
-
         {settingsOpen ? (
           <div className="panel-scroll panel-settings-scroll">
             <PanelSettings
@@ -377,21 +372,14 @@ function Panel() {
                   <p>{GREETING}</p>
                 </article>
               )}
-              {shown.messages.map((message: ChatMessage) => {
-                const note = messageNote(message);
-                return (
-                  <article key={message.id} className={`bubble bubble-${message.role} bubble-${message.status}`}>
-                    {message.content && <p>{message.content}</p>}
-                    {note && <span className="bubble-note">{note}</span>}
-                    {message.role === "assistant" && message.content && (
-                      <button type="button" className="copy" onClick={() => void onCopy(message)}>
-                        <Icon name="copy" />
-                        {copiedId === message.id ? "Copied" : "Copy"}
-                      </button>
-                    )}
-                  </article>
-                );
-              })}
+              {shown.messages.map((message: ChatMessage) => (
+                <RichMessage
+                  key={message.id}
+                  message={message}
+                  copied={copiedId === message.id}
+                  onCopy={(item) => void onCopy(item)}
+                />
+              ))}
             </div>
 
             {snapshot.queueNote && !shown.readOnly && <p className="note">{snapshot.queueNote}</p>}
