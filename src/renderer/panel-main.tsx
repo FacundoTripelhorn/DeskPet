@@ -299,7 +299,7 @@ function Panel() {
 
   async function onSend() {
     const outgoing = text;
-    if (sendLock.current || !canSend || !outgoing.trim()) return;
+    if (sendLock.current || navigationBusy.current || contextConfirm || !canSend || !outgoing.trim()) return;
     sendLock.current = true;
     setText("");
     setActionError(null);
@@ -525,7 +525,7 @@ function Panel() {
                   }
                 }}
               />
-              <button type="submit" className="primary composer-send" disabled={!canSend}>{sendLabel}</button>
+              <button type="submit" className="primary composer-send" disabled={!canSend || Boolean(navigationLabel) || Boolean(contextConfirm)}>{sendLabel}</button>
               {running && (
                 <button type="button" className="composer-stop" onClick={() => void onCancel()} aria-label="Cancel current reply">
                   Stop
