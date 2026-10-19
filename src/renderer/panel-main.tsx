@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { composerState, resizeComposer, restoreDraft } from "./composer.mjs";
+import { composerState, contextChangeNeedsConfirmation, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { copyText } from "./clipboard";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { PanelSettings } from "./PanelSettings";
@@ -46,18 +46,47 @@ function Panel() {
   const [checking, setChecking] = useState(false);
   const [navigationLabel, setNavigationLabel] = useState<string | null>(null);
   const [confirmNew, setConfirmNew] = useState(false);
+  const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const [contextConfirm, setContextConfirm] = useState<"general" | "project" | null>(null);
+  const [removingQueuedId, setRemovingQueuedId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [tail, setTail] = useState<PanelTailLayout | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
+  const contextTriggerRef = useRef<HTMLButtonElement>(null);
+  const sendLock = useRef(false);
+  const removingQueued = useRef(new Set<string>());
   const stickToBottom = useRef(true);
   const navigationBusy = useRef(false);
   const historyOpenRef = useRef(false);
   historyOpenRef.current = historyOpen;
   const settingsOpenRef = useRef(false);
   settingsOpenRef.current = settingsOpen;
+  const contextOpenRef = useRef(false);
+  contextOpenRef.current = contextMenuOpen;
+
+  // Release the synchronous double-send guard after React commits new draft.
+  useEffect(() => { sendLock.current = false; }, [text]);
+
+  useEffect(() => {
+    if (!contextMenuOpen) return undefined;
+    const focus = requestAnimationFrame(() => contextMenuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus());
+    const closeOutside = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Node && contextMenuRef.current?.contains(target)) return;
+      if (target instanceof Node && contextTriggerRef.current?.contains(target)) return;
+      setContextMenuOpen(false);
+      setContextConfirm(null);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => {
+      cancelAnimationFrame(focus);
+      document.removeEventListener("pointerdown", closeOutside);
+    };
+  }, [contextMenuOpen]);
 
   useLayoutEffect(() => {
     if (composerRef.current) resizeComposer(composerRef.current);
@@ -94,6 +123,8 @@ function Panel() {
     return api.onOpenHistory(() => {
       setConfirmNew(false);
       setSettingsOpen(false);
+      setContextMenuOpen(false);
+      setContextConfirm(null);
       setHistoryOpen(true);
     });
   }, []);
@@ -104,11 +135,18 @@ function Panel() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setSettingsOpen(false);
+        setContextMenuOpen(false);
+        setContextConfirm(null);
         setHistoryOpen(true);
         return;
       }
       if (event.key !== "Escape") return;
-      if (settingsOpenRef.current) setSettingsOpen(false);
+      if (contextOpenRef.current) {
+        event.preventDefault();
+        setContextMenuOpen(false);
+        setContextConfirm(null);
+        contextTriggerRef.current?.focus();
+      } else if (settingsOpenRef.current) setSettingsOpen(false);
       else if (historyOpenRef.current) setHistoryOpen(false);
       else void api.closePanel();
     };
@@ -137,7 +175,9 @@ function Panel() {
   const headerContext = contextLabel === "General chat" ? "General" : contextLabel;
   const shownError = actionError || snapshot.error;
   const statusError = snapshot.errorKind === "status" || !snapshot.cli.available || (snapshot.auth.checked && !snapshot.auth.authenticated);
-  const placeholder = ended ? "Start a new conversation to keep talking" : "Message Dinosaurio";
+  const placeholder = ended ? "Start a new conversation to keep talking"
+    : running ? "Add another message…" : "Message Dinosaurio";
+  const contextBusy = settingUp || running || snapshot.queued > 0 || Boolean(navigationLabel);
 
   function onChatScroll() {
     const node = chatRef.current;
@@ -180,11 +220,36 @@ function Panel() {
   }
 
   async function onPick() {
-    await navigate("Choosing project…", () => api?.pickDirectory(), "Could not choose a folder.");
+    if (await navigate("Choosing project…", () => api?.switchProjectContext(), "Could not choose or switch to that folder.")) {
+      setContextMenuOpen(false);
+      setContextConfirm(null);
+    }
   }
 
   async function onGeneral() {
-    await navigate("Switching to General…", () => api?.useGeneralChat(), "Could not switch to General chat.");
+    if (await navigate("Switching to General…", () => api?.switchGeneralContext(), "Could not switch to General chat.")) {
+      setContextMenuOpen(false);
+      setContextConfirm(null);
+    }
+  }
+
+  function requestContext(kind: "general" | "project") {
+    if (contextBusy) return;
+    if (kind === "general" && snapshot?.context.kind === "general") {
+      setContextMenuOpen(false);
+      return;
+    }
+    if (contextChangeNeedsConfirmation(snapshot)) {
+      setContextConfirm(kind);
+    } else if (kind === "project") void onPick();
+    else void onGeneral();
+  }
+
+  function applyContextConfirmation() {
+    const kind = contextConfirm;
+    setContextConfirm(null);
+    if (kind === "project") void onPick();
+    else if (kind === "general") void onGeneral();
   }
 
   async function onNewConversation() {
@@ -234,7 +299,8 @@ function Panel() {
 
   async function onSend() {
     const outgoing = text;
-    if (!canSend || !outgoing.trim()) return;
+    if (sendLock.current || !canSend || !outgoing.trim()) return;
+    sendLock.current = true;
     setText("");
     setActionError(null);
     setConfirmNew(false);
@@ -244,6 +310,22 @@ function Panel() {
     if (result && !result.ok) {
       if (result.unsent) setText((current) => restoreDraft(current, outgoing));
       setActionError(result.error ?? "Could not send the message.");
+    }
+  }
+
+  async function onRemoveQueued(id: string) {
+    if (removingQueued.current.has(id)) return;
+    removingQueued.current.add(id);
+    setRemovingQueuedId(id);
+    setActionError(null);
+    try {
+      const result = await api?.removeQueued(id);
+      if (!result?.ok) setActionError(result?.error ?? "The message could not be removed from the queue.");
+    } catch {
+      setActionError("The message could not be removed from the queue.");
+    } finally {
+      removingQueued.current.delete(id);
+      setRemovingQueuedId(null);
     }
   }
 
@@ -310,6 +392,8 @@ function Panel() {
             onClick={() => {
               setConfirmNew(false);
               setSettingsOpen(false);
+              setContextMenuOpen(false);
+              setContextConfirm(null);
               setHistoryOpen((open) => !open);
             }}
           >
@@ -324,6 +408,8 @@ function Panel() {
             title="Settings, Cursor diagnostics, and permission information"
             onClick={() => {
               setHistoryOpen(false);
+              setContextMenuOpen(false);
+              setContextConfirm(null);
               setSettingsOpen((open) => !open);
             }}
           >
@@ -382,6 +468,8 @@ function Panel() {
                   message={message}
                   copied={copiedId === message.id}
                   onCopy={(item) => void onCopy(item)}
+                  onRemoveQueued={(id) => void onRemoveQueued(id)}
+                  removingQueued={removingQueuedId === message.id}
                 />
               ))}
             </div>
@@ -431,7 +519,7 @@ function Panel() {
                 aria-label="Message"
                 onChange={(event) => setText(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                  if (shouldSendOnKey(event)) {
                     event.preventDefault();
                     void onSend();
                   }
@@ -444,25 +532,55 @@ function Panel() {
                 </button>
               )}
             </div>
-            <div className="context-row composer-meta">
-              <span className={`context-chip context-${snapshot.context.kind}`} title={snapshot.context.label}>
-                {contextText(snapshot.context)}
-              </span>
-              {started ? (
-                <button type="button" className="small quiet" onClick={() => setConfirmNew(true)} disabled={!canStartNew}>
-                  New chat
-                </button>
-              ) : snapshot.context.kind === "general" ? (
-                <button type="button" className="small quiet" onClick={() => void onPick()}>
-                  <Icon name="folder" />
-                  Project
-                </button>
-              ) : (
-                <span className="context-actions">
-                  <button type="button" className="small quiet" onClick={() => void onPick()}>Change</button>
-                  <button type="button" className="small quiet" onClick={() => void onGeneral()}>General</button>
-                </span>
+            <div className="composer-context">
+              {contextMenuOpen && (
+                <div className="context-menu" ref={contextMenuRef} id="context-menu" role="group" aria-label="Conversation context">
+                  <p className="context-menu-heading">Conversation context</p>
+                  {contextConfirm ? (
+                    <div className="context-menu-confirm" role="alertdialog" aria-label="Confirm context change">
+                      <p>Switching context starts a new conversation. Your previous conversation remains in local History.</p>
+                      <div className="row">
+                        <button type="button" className="primary small" onClick={applyContextConfirmation}>Start new chat</button>
+                        <button type="button" className="small quiet" onClick={() => setContextConfirm(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <button type="button" className="context-option" disabled={contextBusy}
+                        onClick={() => requestContext("general")} aria-current={snapshot.context.kind === "general" ? "true" : undefined}>
+                        General <small>Quick questions, no selected project</small>
+                      </button>
+                      <button type="button" className="context-option" disabled={contextBusy}
+                        onClick={() => requestContext("project")}>
+                        <Icon name="folder" /> Open a project folder…
+                      </button>
+                      <p className="context-menu-note">{contextBusy
+                        ? "Finish or cancel the current reply before changing context."
+                        : "Selecting a folder sets context, not a filesystem sandbox."}</p>
+                    </>
+                  )}
+                </div>
               )}
+              <div className="context-row composer-meta">
+                <button
+                  ref={contextTriggerRef}
+                  type="button"
+                  className={`context-chip context-${snapshot.context.kind} context-trigger`}
+                  aria-label="Choose conversation context"
+                  aria-expanded={contextMenuOpen}
+                  aria-controls="context-menu"
+                  title={snapshot.context.label}
+                  onClick={() => { setContextConfirm(null); setContextMenuOpen((open) => !open); }}
+                >
+                  {contextText(snapshot.context)} <span aria-hidden="true">⌃</span>
+                </button>
+                <span className="composer-hint">Enter send · Shift+Enter newline</span>
+                {started && (
+                  <button type="button" className="small quiet" onClick={() => setConfirmNew(true)} disabled={!canStartNew}>
+                    New chat
+                  </button>
+                )}
+              </div>
             </div>
             {confirmRow}
           </form>
