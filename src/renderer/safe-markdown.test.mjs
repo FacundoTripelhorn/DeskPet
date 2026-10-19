@@ -51,7 +51,7 @@ test("Markdown cannot execute HTML, load remote images, or produce clickable lin
   assert.equal(parseInline('[safe](https://example.com)')[0].text, "safe");
   const component = readFileSync(join(here, "RichMessage.tsx"), "utf8");
   assert.doesNotMatch(component, /dangerouslySetInnerHTML|<a\b|<img\b|<iframe\b|DOMParser|innerHTML/);
-  assert.match(component, /navigator\.clipboard\.writeText\(block\.text\)/);
+  assert.match(component, /copyText\(block\.text\)/);
   assert.match(component, /memo\(Message/);
 });
 
