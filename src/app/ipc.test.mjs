@@ -161,3 +161,14 @@ test("snapshot and cancel actions do not accept a payload", async () => {
   const snapshot = await dispatchIpc(app, "get-snapshot", undefined);
   assert.equal(snapshot.cli.available, false);
 });
+
+test("remove-queued and context switching routes reject untrusted renderer payloads", async () => {
+  const app = controller();
+  await assert.rejects(dispatchIpc(app, "remove-queued", { id: "bad" }), /id is invalid/);
+  await assert.rejects(dispatchIpc(app, "remove-queued", { id: "11111111-1111-4111-8111-111111111111", text: "unsafe" }), /only accepts id/);
+  await assert.rejects(dispatchIpc(app, "remove-queued", { id: "11111111-1111-4111-8111-111111111111" }), /no longer waiting/);
+  await assert.rejects(dispatchIpc(app, "switch-general-context", { cwd: "/" }), /does not accept input/);
+  await assert.rejects(dispatchIpc(app, "switch-project-context", { cwd: "/tmp" }, { chooseDirectory: () => "/" }), /does not accept input/);
+  const selected = await dispatchIpc(app, "switch-project-context", undefined, { chooseDirectory: async () => null });
+  assert.equal(selected.context.kind, "general");
+});
