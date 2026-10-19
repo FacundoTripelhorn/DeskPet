@@ -61,3 +61,47 @@ test("large transcripts parse deterministically without dropping lines", () => {
   assert.equal(blocks.length, 1);
   assert.ok(blocks[0].inline[0].text.includes("line 2999"));
 });
+
+test("pipe tables render as structured accessible data, even without a blank line", () => {
+  const source = "These are the scripts:\n| Script | Command | README says |\n| :--- | ---: | :---: |\n| dev | `node scripts/dev.mjs` | Starts Vite |\n| build | `npm run build` | Local production |";
+  const blocks = parseMarkdown(source);
+  assert.deepEqual(blocks.map((block) => block.type), ["paragraph", "table"]);
+  const table = blocks[1];
+  assert.equal(table.headers.length, 3);
+  assert.equal(table.rows.length, 2);
+  assert.deepEqual(table.align, ["left", "right", "center"]);
+  assert.equal(table.headers[0][0].text, "Script");
+  assert.deepEqual(table.rows[0][1], [{ type: "code", text: "node scripts/dev.mjs" }]);
+});
+
+test("table parser respects pipes inside code spans and escaped pipes", () => {
+  const source = "| Expression | Result |\n| --- | --- |\n| `a|b` | code |\n| a \\| b | literal |";
+  const blocks = parseMarkdown(source);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].type, "table");
+  assert.deepEqual(blocks[0].rows[0][0], [{ type: "code", text: "a|b" }]);
+  assert.deepEqual(blocks[0].rows[1][0], [{ type: "text", text: "a | b" }]);
+});
+
+test("incomplete streaming tables keep their cells and invalid dividers stay prose", () => {
+  const current = parseMarkdown("| Key | Description |\n| --- | --- |\n| value |");
+  assert.equal(current[0].type, "table");
+  assert.equal(current[0].rows[0].length, 2);
+  assert.equal(current[0].rows[0][0][0].text, "value");
+  assert.deepEqual(current[0].rows[0][1], [{ type: "text", text: "" }]);
+  const invalid = parseMarkdown("| header | another |\n| -- | --- |\n| one | two |");
+  assert.equal(invalid[0].type, "paragraph");
+});
+
+test("table content is inert React text; wide tables are constrained by CSS", () => {
+  const blocks = parseMarkdown("| Name | Payload |\n| --- | --- |\n| <script>alert(1)</script> | [click](javascript:alert(1)) |");
+  assert.equal(blocks[0].type, "table");
+  assert.deepEqual(blocks[0].rows[0][0], [{ type: "text", text: "<script>alert(1)</script>" }]);
+  assert.equal(blocks[0].rows[0][1][0].type, "text");
+  const component = readFileSync(join(here, "RichMessage.tsx"), "utf8");
+  const styles = readFileSync(join(here, "styles.css"), "utf8");
+  assert.match(component, /<table className="dp-table">/);
+  assert.match(component, /scope="col"/);
+  assert.match(styles, /\.dp-table-scroll\s*\{[^}]*overflow-x:\s*auto/s);
+  assert.doesNotMatch(component, /dangerouslySetInnerHTML|DOMParser/);
+});
