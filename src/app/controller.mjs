@@ -780,6 +780,10 @@ export class DeskPetController {
       streaming.content = redactTranscript(this.assistantRaw);
       if (streaming.content.length > MAX_MESSAGE) streaming.content = streaming.content.slice(streaming.content.length - MAX_MESSAGE);
       streaming.status = "interrupted";
+      if (streaming.steps) streaming.steps = streaming.steps.map((step) => ({
+        ...step,
+        status: step.status === "in_progress" ? "updated" : step.status,
+      }));
       this.assistantRaw = "";
     }
     this.markWaitingUnsent();
