@@ -165,6 +165,9 @@ A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge 
 
 ### 6.4 Composer
 
+**Stage-2 Windows usability feedback (Issue #13):** the 380×560 panel must prioritize the scrollable conversation. Its composer is a compact single-line entry that grows only while typing (up to ~112 DIP), with Send/Stop beside the text field and context/new-chat actions in a small secondary row. Technical session diagnostics, activity history and the current desktop-preview option live behind the header's Settings & diagnostics action, not in a permanently tall composer. The existing Ctrl+Enter send behavior remains until Issue #15; no unfinished theme or notification preferences are presented as functional. Persistent unread replies are separately tracked in Issue #26.
+
+
 - **Text area:** grows from 38 to 120 px, then scrolls. **Enter sends; Shift+Enter adds a line.** This replaces today's Ctrl+Enter.
 - **Placeholders:** "Message Dinosaurio" (idle), "Add another message…" (working), "Reconnect to keep going" (disconnected).
 - **Context chip:** a dot and the context label, with a chevron, at the bottom left. It opens the context menu (6.6).
