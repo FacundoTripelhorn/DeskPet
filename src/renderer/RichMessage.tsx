@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { Icon } from "./icons";
+import { copyText } from "./clipboard";
 import { parseMarkdown } from "./safe-markdown.mjs";
 import { messageNote } from "./history.mjs";
 import type { ChatMessage, MessageStep } from "./types";
@@ -29,13 +30,7 @@ function CodeBlock({ block }: { block: Extract<MarkdownBlock, { type: "code" }> 
     return () => window.clearTimeout(timer);
   }, [copied]);
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(block.text);
-      setCopied(true);
-    } catch {
-      // Do not pretend clipboard succeeded.
-      setCopied(false);
-    }
+    setCopied(await copyText(block.text));
   }
   return (
     <section className="dp-code-block" aria-label={block.language ? `${block.language} code` : "Code block"}>
