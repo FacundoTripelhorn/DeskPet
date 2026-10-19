@@ -97,7 +97,8 @@ test("interrupted and unsent messages are labelled and kept visible", () => {
     { role: "assistant", content: "", status: "streaming" },
     { role: "assistant", content: "", status: "interrupted" },
   ]);
-  assert.deepEqual(shown.map((message) => message.status), ["interrupted"]);
+  // An empty streaming reply is now visible immediately as "Thinking…".
+  assert.deepEqual(shown.map((message) => message.status), ["streaming", "interrupted"]);
 });
 
 test("the read-only view cannot send and always offers a way to a new chat", () => {
