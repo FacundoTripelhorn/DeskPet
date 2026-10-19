@@ -150,8 +150,39 @@ test("normalized assistant steps survive local History without raw command paylo
     ],
   }, { redact: true });
   assert.deepEqual(record.messages[0].steps.map((s) => s.status), ["completed", "denied", "updated"]);
-  assert.match(record.messages[0].steps[1].title, /REDACTED/);
+  assert.deepEqual(record.messages[0].steps.map((s) => [s.id, s.title, s.kind]), [
+    ["step-0", "Read files", "read"],
+    ["step-1", "Command", "execute"],
+    ["step-2", "Tool", "other"],
+  ]);
   assert.equal(record.messages[1].steps, undefined);
   const serialized = JSON.stringify(record);
-  assert.doesNotMatch(serialized, /do-not-store|rawInput|rm -rf|nested|hidden|command/);
+  assert.doesNotMatch(serialized, /do-not-store|rawInput|rm -rf|nested|hidden|sk-1234567890|Read README\.md/);
+});
+
+test("ACP command titles and unknown kinds are never stored, including without redact option", () => {
+  const dangerous = [
+    { id: "exec", kind: "execute", status: "completed",
+      title: "curl -H 'Authorization: secret-custom-token' https://private.example -o C:\\\\Users\\\\Secret\\\\key.txt" },
+    { id: "unknown", kind: "shell -c whoami", title: "Command with unexpected credentials", status: "denied" },
+    { id: "file", kind: "read", title: "Read C:\\\\Users\\\\Secret\\\\private.md", status: "completed" },
+    { id: "mutation", kind: "edit", title: "Write private production env", status: "error" },
+  ];
+  for (const redact of [true, false]) {
+    const record = normalizeConversation({
+      version: 1, id: randomUUID(), provider: "cursor", status: "ended",
+      messages: [{ id: "m", role: "assistant", status: "complete", content: "Done", steps: dangerous }],
+    }, { redact });
+    assert.deepEqual(record.messages[0].steps.map((step) => [step.id, step.title, step.kind]), [
+      ["step-0", "Command", "execute"],
+      ["step-1", "Tool", "other"],
+      ["step-2", "Read files", "read"],
+      ["step-3", "Edited files", "edit"],
+    ]);
+    const serialized = JSON.stringify(record);
+    for (const secret of ["Authorization", "secret-custom-token", "private.example", "private.md", "production env", "whoami", "Secret"]) {
+      assert.equal(serialized.includes(secret), false, `leaked ${secret}`);
+    }
+    assert.equal(record.messages[0].steps.length, 4);
+  }
 });
