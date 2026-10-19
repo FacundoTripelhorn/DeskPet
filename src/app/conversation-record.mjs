@@ -179,9 +179,19 @@ export function migrateConversation(value) {
 export function mergeTranscript(previous, incoming) {
   if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return previous ?? incoming;
   if (previous?.id && incoming.id && previous.id !== incoming.id) return incoming;
-  const incomingMessages = Array.isArray(incoming.messages) ? incoming.messages : [];
-  const previousMessages = Array.isArray(previous?.messages) ? previous.messages : [];
-  if (previousMessages.length === 0) return incoming;
+  // Explicit, UUID-scoped removals are transient merge instructions only.
+  // They prevent a queued instruction removed by the user from resurfacing
+  // during a later merge/flush of the complete local conversation transcript.
+  const removed = new Set([
+    ...(Array.isArray(previous?.removedMessageIds) ? previous.removedMessageIds : []),
+    ...(Array.isArray(incoming.removedMessageIds) ? incoming.removedMessageIds : []),
+  ].filter(isConversationId).slice(0, 100));
+  const incomingMessages = (Array.isArray(incoming.messages) ? incoming.messages : [])
+    .filter((message) => !removed.has(message?.id));
+  const previousMessages = (Array.isArray(previous?.messages) ? previous.messages : [])
+    .filter((message) => !removed.has(message?.id));
+  const removal = removed.size ? { removedMessageIds: [...removed] } : {};
+  if (previousMessages.length === 0) return { ...incoming, ...removal, messages: incomingMessages };
 
   const merged = [];
   const indexById = new Map();
@@ -201,7 +211,7 @@ export function mergeTranscript(previous, incoming) {
       merged[index] = message;
     }
   }
-  return { ...incoming, messages: merged };
+  return { ...incoming, ...removal, messages: merged };
 }
 
 function inFlight(message) {
