@@ -96,9 +96,14 @@ test("interrupted and unsent messages are labelled and kept visible", () => {
   const shown = visibleMessages([
     { role: "assistant", content: "", status: "streaming" },
     { role: "assistant", content: "", status: "interrupted" },
+    { role: "assistant", content: "", status: "cancelled" },
+    { role: "assistant", content: "", status: "error" },
+    { role: "assistant", content: "", status: "complete" },
   ]);
-  // An empty streaming reply is now visible immediately as "Thinking…".
-  assert.deepEqual(shown.map((message) => message.status), ["streaming", "interrupted"]);
+  // Empty in-flight and failed replies remain visible, including saved History.
+  assert.deepEqual(shown.map((message) => message.status), ["streaming", "interrupted", "cancelled", "error"]);
+  assert.equal(messageNote({ status: "cancelled" }), "Stopped");
+  assert.equal(messageNote({ status: "error" }), "The reply did not finish");
 });
 
 test("the read-only view cannot send and always offers a way to a new chat", () => {
