@@ -15,6 +15,22 @@ const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const STATUSES = new Set(["active", "ended", "interrupted"]);
 const USER_STATUSES = new Set(["pending", "queued", "complete", "unsent"]);
 const ASSISTANT_STATUSES = new Set(["streaming", "complete", "cancelled", "error", "interrupted"]);
+const STEP_STATUSES = new Set(["in_progress", "completed", "denied", "error", "updated", "cancelled"]);
+const MAX_STEPS = 40;
+
+/** Only safe, redacted display metadata is allowed into a stored transcript. */
+function normalizeSteps(value) {
+  if (!Array.isArray(value)) return [];
+  const steps = [];
+  for (const [index, step] of value.slice(0, MAX_STEPS).entries()) {
+    if (!step || typeof step !== "object" || Array.isArray(step)) continue;
+    const title = redactForStorage(oneLine(step.title)).slice(0, 160) || "Tool";
+    const kind = redactForStorage(oneLine(step.kind)).slice(0, 40);
+    const id = typeof step.id === "string" && step.id.length <= MAX_ID ? step.id : `step-${index}`;
+    steps.push({ id, title, kind, status: STEP_STATUSES.has(step.status) ? step.status : "updated" });
+  }
+  return steps;
+}
 
 /** Conversation ids are random UUIDs. They are also file names, so nothing else is accepted. */
 export function isConversationId(value) {
@@ -77,12 +93,14 @@ function normalizeMessage(value, index, fallbackTime, redactContent) {
       : content.slice(0, MAX_STORED_CONTENT);
   }
   const id = typeof value.id === "string" && value.id.length > 0 && value.id.length <= MAX_ID ? value.id : `message-${index + 1}`;
-  return { id, role, createdAt: finite(value.createdAt) ? value.createdAt : fallbackTime, content, status };
+  const steps = role === "assistant" ? normalizeSteps(value.steps) : [];
+  return { id, role, createdAt: finite(value.createdAt) ? value.createdAt : fallbackTime, content, status, ...(steps.length ? { steps } : {}) };
 }
 
 /**
- * Validates a conversation and keeps only the documented fields, so tool
- * input, permissions, and anything else in memory never reach the file.
+ * Validates a conversation and keeps only the documented fields, including
+ * bounded redacted step metadata. Raw tool input, full permissions, and all
+ * unrecognized fields are never written to disk.
  * Returns null for anything that is not a usable version 1 conversation.
  */
 export function normalizeConversation(value, { redact = false } = {}) {
