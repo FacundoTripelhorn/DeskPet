@@ -1214,3 +1214,58 @@ button.header-action[aria-expanded="true"] {
   .dp-step-trail { border-color: CanvasText; }
   .dp-step-symbol { color: CanvasText; }
 }
+
+/* Readable GFM tables in a 380-DIP Hearth Balloon: never widen the panel. */
+.dp-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--dp-code-line);
+  border-radius: var(--dp-radius-code);
+  scrollbar-gutter: stable;
+}
+
+.dp-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: var(--dp-type-secondary-size);
+  line-height: var(--dp-type-body-leading);
+  color: var(--dp-text);
+}
+
+.dp-table th,
+.dp-table td {
+  min-width: 72px;
+  max-width: 260px;
+  padding: calc(var(--dp-space) * 2);
+  border-right: 1px solid var(--dp-code-line);
+  border-bottom: 1px solid var(--dp-code-line);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.dp-table tr > :last-child { border-right: 0; }
+.dp-table tbody tr:last-child > * { border-bottom: 0; }
+
+.dp-table th {
+  background: var(--dp-surface-2);
+  font-weight: 700;
+}
+
+.dp-table td {
+  background: var(--dp-surface);
+}
+
+.dp-table-scroll:focus-visible {
+  outline: var(--dp-focus-width) solid var(--dp-state);
+  outline-offset: var(--dp-focus-offset);
+}
+
+@media (forced-colors: active) {
+  .dp-table-scroll,
+  .dp-table th,
+  .dp-table td { border-color: CanvasText; }
+}
