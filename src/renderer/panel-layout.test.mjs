@@ -62,7 +62,7 @@ test("Issue 15 has real queued removal, context confirmation and Enter send", ()
   assert.match(panel, /sendLock\.current/);
   assert.match(panel, /aria-label="Choose conversation context"/);
   assert.match(panel, /contextChangeNeedsConfirmation\(snapshot\)/);
-  assert.match(panel, /"switchProjectContext"|"switchProjectContext\(\)"/);
+  assert.match(panel, /api\?\.switchProjectContext\(\)/);
   assert.match(panel, /switchGeneralContext\(\)/);
   assert.match(panel, /onRemoveQueued=\{\(id\) => void onRemoveQueued\(id\)\}/);
   assert.match(panel, /api\?\.removeQueued\(id\)/);
