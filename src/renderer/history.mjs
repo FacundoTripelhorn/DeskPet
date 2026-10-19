@@ -44,11 +44,15 @@ export function messageNote(message) {
   if (message.status === "queued") return "Queued";
   if (message.status === "unsent") return "Not sent";
   if (message.status === "interrupted") return "Interrupted before the reply finished";
+  if (message.status === "cancelled") return "Stopped";
+  if (message.status === "error") return "The reply did not finish";
   return null;
 }
 
 export function visibleMessages(messages) {
-  return messages.filter((message) => message.role === "user" || message.content.length > 0 || message.status === "interrupted");
+  return messages.filter((message) => message.role === "user" || message.content.length > 0
+    || message.status === "streaming" || message.status === "interrupted"
+    || (message.steps?.length ?? 0) > 0);
 }
 
 /** The conversation on screen: a saved one (read-only) or the active one. */
