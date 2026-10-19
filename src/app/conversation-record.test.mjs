@@ -133,3 +133,25 @@ test("reviving a finished conversation changes nothing", () => {
   assert.equal(revived.changed, false);
   assert.equal(revived.record, record);
 });
+
+
+test("normalized assistant steps survive local History without raw command payloads", () => {
+  const record = normalizeConversation({
+    version: 1, id: randomUUID(), provider: "cursor", status: "ended",
+    messages: [
+      { id: "m1", role: "assistant", createdAt: 10, content: "Done", status: "complete",
+        steps: [
+          { id: "tool-1", title: "Read README.md", kind: "read", status: "completed", rawInput: { secret: "do-not-store" } },
+          { id: "tool-2", title: "sk-123456789012345678901234", kind: "execute", status: "denied", command: "rm -rf /" },
+          { id: "bad", title: "Unclear", status: "unknown", nested: { secret: "hidden" } },
+        ],
+      },
+      { id: "m2", role: "user", createdAt: 11, content: "thanks", status: "complete", steps: [{ id: "no", title: "Never" }] },
+    ],
+  }, { redact: true });
+  assert.deepEqual(record.messages[0].steps.map((s) => s.status), ["completed", "denied", "updated"]);
+  assert.match(record.messages[0].steps[1].title, /REDACTED/);
+  assert.equal(record.messages[1].steps, undefined);
+  const serialized = JSON.stringify(record);
+  assert.doesNotMatch(serialized, /do-not-store|rawInput|rm -rf|nested|hidden|command/);
+});
