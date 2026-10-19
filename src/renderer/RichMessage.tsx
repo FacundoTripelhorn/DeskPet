@@ -9,7 +9,8 @@ type InlineToken = { type: string; text: string };
 type MarkdownBlock =
   | { type: "code"; language: string; filename: string; text: string }
   | { type: "paragraph" | "heading" | "quote"; level?: number; inline: InlineToken[] }
-  | { type: "list"; ordered: boolean; items: InlineToken[][] };
+  | { type: "list"; ordered: boolean; items: InlineToken[][] }
+  | { type: "table"; headers: InlineToken[][]; align: Array<"left" | "center" | "right">; rows: InlineToken[][][] };
 
 function Inline({ tokens }: { tokens: InlineToken[] }) {
   return <>{tokens.map((token, index) => {
@@ -52,6 +53,25 @@ function MarkdownContent({ text }: { text: string }) {
       {blocks.map((block, index) => {
         switch (block.type) {
           case "code": return <CodeBlock key={index} block={block} />;
+          case "table":
+            return (
+              <div key={index} className="dp-table-scroll" tabIndex={0} role="region" aria-label="Scrollable Markdown table">
+                <table className="dp-table">
+                  <thead><tr>{block.headers.map((head, col) =>
+                    <th key={col} scope="col" style={{ textAlign: block.align[col] }}>
+                      <Inline tokens={head} />
+                    </th>,
+                  )}</tr></thead>
+                  <tbody>{block.rows.map((row, rowIndex) =>
+                    <tr key={rowIndex}>{row.map((cell, col) =>
+                      <td key={col} style={{ textAlign: block.align[col] }}>
+                        <Inline tokens={cell} />
+                      </td>,
+                    )}</tr>,
+                  )}</tbody>
+                </table>
+              </div>
+            );
           case "heading": {
             const Heading = (`h${Math.min(4, block.level! + 2)}`) as "h3" | "h4";
             return <Heading key={index}><Inline tokens={block.inline} /></Heading>;
