@@ -51,7 +51,7 @@ export function messageNote(message) {
 
 export function visibleMessages(messages) {
   return messages.filter((message) => message.role === "user" || message.content.length > 0
-    || message.status === "streaming" || message.status === "interrupted"
+    || ["streaming", "interrupted", "cancelled", "error"].includes(message.status)
     || (message.steps?.length ?? 0) > 0);
 }
 
