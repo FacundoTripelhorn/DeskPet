@@ -537,3 +537,29 @@ test("a briefly locked file is renamed after a retry", async () => {
   assert.deepEqual(errors, []);
   assert.equal(readJson(join(directory, `${item.id}.json`)).id, item.id);
 });
+
+
+test("removed queued message stays deleted after flush, reopen and subsequent saves", async () => {
+  const directory = tempDir();
+  const store = new ConversationStore({ directory, delayMs: 10 });
+  const before = record({ messages: [
+    { id: "first", role: "user", createdAt: 1000, content: "First", status: "complete" },
+    { id: "queued", role: "user", createdAt: 1001, content: "Don't send", status: "queued" },
+  ] });
+  // Use real UUIDs for the queue removal capability.
+  before.messages[1].id = randomUUID();
+  const removed = before.messages[1].id;
+  await store.save(before, { immediate: true });
+  await store.save({ ...before, messages: [before.messages[0]], removedMessageIds: [removed] }, { immediate: true });
+  await store.save({ ...before, messages: [before.messages[0]], removedMessageIds: [removed] }, { immediate: true });
+  await store.flush();
+  await store.close();
+  const written = JSON.parse(readFileSync(join(directory, `${before.id}.json`), "utf8"));
+  assert.deepEqual(written.messages.map((m) => m.content), ["First"]);
+  assert.equal("removedMessageIds" in written, false, "merge tombstones never appear in the saved JSON");
+  const fresh = new ConversationStore({ directory });
+  await fresh.load();
+  const loaded = await fresh.read(before.id);
+  assert.deepEqual(loaded.messages.map((m) => m.content), ["First"]);
+  await fresh.close();
+});
