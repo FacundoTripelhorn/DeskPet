@@ -1194,27 +1194,34 @@ export class DeskPetController {
 
   upsertTool(event) {
     const id = sanitizeUserText(event.toolCallId || "") || `tool-${this.tools.length + 1}`;
-    const next = {
-      id,
-      title: sanitizeUserText(event.title || event.kind || "Tool") || "Tool",
-      kind: sanitizeUserText(event.kind || ""),
-      status: sanitizeUserText(event.status || ""),
-    };
     const index = this.tools.findIndex((tool) => tool.id === id);
-    if (index === -1) this.tools.push(next);
-    else this.tools[index] = { ...this.tools[index], ...next };
+    const previous = index === -1 ? null : this.tools[index];
+
+    // ACP tool_call_update commonly provides only id + status. Do not erase
+    // the earlier call title/kind with placeholder values during that update.
+    const incomingTitle = sanitizeUserText(event.title || "");
+    const incomingKind = sanitizeUserText(event.kind || "");
+    const incomingStatus = sanitizeUserText(event.status || "");
+    const merged = {
+      id,
+      title: incomingTitle || previous?.title || incomingKind || "Tool",
+      kind: incomingKind || previous?.kind || "",
+      status: incomingStatus || previous?.status || "",
+    };
+    if (index === -1) this.tools.push(merged);
+    else this.tools[index] = merged;
     if (this.tools.length > MAX_TOOLS) this.tools.splice(0, this.tools.length - MAX_TOOLS);
 
     // Events are attached to their streaming assistant reply, not a global list.
     const reply = this.streamingAssistant();
     if (!reply) return;
     reply.steps ??= [];
-    const raw = String(next.status).toLowerCase();
+    const raw = merged.status.toLowerCase();
     const status = raw === "completed" || raw === "complete" || raw === "success" ? "completed"
       : raw === "in_progress" || raw === "running" || raw === "pending" ? "in_progress"
         : raw === "failed" || raw === "error" ? "error"
           : raw === "cancelled" ? "cancelled" : "updated";
-    const step = { id, title: next.title, kind: next.kind, status };
+    const step = { id, title: merged.title, kind: merged.kind, status };
     const at = reply.steps.findIndex((entry) => entry.id === id);
     if (at < 0) reply.steps.push(step);
     else reply.steps[at] = step;
