@@ -1201,6 +1201,8 @@ button.header-action[aria-expanded="true"] {
 .dp-step-completed .dp-step-symbol { color: var(--dp-text); }
 .dp-step-denied .dp-step-symbol,
 .dp-step-error .dp-step-symbol { color: var(--dp-danger); }
+.dp-step-cancelled .dp-step-symbol,
+.dp-step-cancelled .dp-step-state { color: var(--dp-text-subtle); }
 
 .dp-step-state {
   margin-left: auto;
