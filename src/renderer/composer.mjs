@@ -43,3 +43,18 @@ export function resizeComposer(textarea) {
   const next = Math.min(112, Math.max(38, textarea.scrollHeight));
   textarea.style.height = `${next}px`;
 }
+
+/**
+ * IME composition and Shift+Enter must not submit. Ctrl+Enter remains supported
+ * for people who already use the old shortcut, but plain Enter is the default.
+ */
+export function shouldSendOnKey(event) {
+  return event?.key === "Enter" && !event.shiftKey && !event.altKey
+    && !event.isComposing && !event.nativeEvent?.isComposing
+    && event.keyCode !== 229 && event.nativeEvent?.keyCode !== 229;
+}
+
+/** A context change needs explicit confirmation once a Cursor session exists. */
+export function contextChangeNeedsConfirmation(snapshot) {
+  return Boolean(snapshot?.sessions?.length || snapshot?.setup);
+}
