@@ -165,7 +165,7 @@ export class DeskPetController {
       activeSessionId: active?.deskpetSessionId ?? null,
       phase: this.phase,
       pet: this.pet,
-      messages: this.messages.map((message) => ({ ...message })),
+      messages: this.messages.map((message) => ({ ...message, ...(message.steps ? { steps: message.steps.map((step) => ({ ...step })) } : {}) })),
       activity: this.activity,
       speechPreview: this.speechPreview ? { ...this.speechPreview } : null,
       desktopPreviews: this.desktopPreviews === true,
@@ -940,6 +940,7 @@ export class DeskPetController {
       case "tool_updated":
         this.upsertTool(event);
         this.activity = activityLabel(event);
+        this.persist(false);
         break;
       case "permission_requested":
         this.activity = activityLabel(event);
@@ -959,6 +960,19 @@ export class DeskPetController {
           explanation: permissionExplanation(event.decision || pending?.decision),
         });
         if (this.permissions.length > MAX_PERMISSIONS) this.permissions.shift();
+        // Persist only the actual denied decision, not the request payload.
+        const reply = this.streamingAssistant();
+        if (reply) {
+          reply.steps ??= [];
+          reply.steps.push({
+            id: `permission-${reply.steps.length}`,
+            title: sanitizeUserText(pending?.title || "Tool") || "Tool",
+            kind: sanitizeUserText(pending?.kind || ""),
+            status: "denied",
+          });
+          if (reply.steps.length > MAX_TOOLS) reply.steps.shift();
+          this.persist(false);
+        }
         this.activity = this.activityFromTools();
         break;
       }
@@ -1109,6 +1123,11 @@ export class DeskPetController {
     }
     this.assistantRaw = "";
     message.status = status;
+    // Missing tool-finish events are not evidence of successful operations.
+    if (message.steps) message.steps = message.steps.map((step) => ({
+      ...step,
+      status: step.status === "in_progress" ? "updated" : step.status,
+    }));
     return message;
   }
 
@@ -1181,5 +1200,20 @@ export class DeskPetController {
     if (index === -1) this.tools.push(next);
     else this.tools[index] = { ...this.tools[index], ...next };
     if (this.tools.length > MAX_TOOLS) this.tools.splice(0, this.tools.length - MAX_TOOLS);
+
+    // Events are attached to their streaming assistant reply, not a global list.
+    const reply = this.streamingAssistant();
+    if (!reply) return;
+    reply.steps ??= [];
+    const raw = String(next.status).toLowerCase();
+    const status = raw === "completed" || raw === "complete" || raw === "success" ? "completed"
+      : raw === "in_progress" || raw === "running" || raw === "pending" ? "in_progress"
+        : raw === "failed" || raw === "error" ? "error"
+          : raw === "cancelled" ? "cancelled" : "updated";
+    const step = { id, title: next.title, kind: next.kind, status };
+    const at = reply.steps.findIndex((entry) => entry.id === id);
+    if (at < 0) reply.steps.push(step);
+    else reply.steps[at] = step;
+    if (reply.steps.length > MAX_TOOLS) reply.steps.splice(0, reply.steps.length - MAX_TOOLS);
   }
 }
