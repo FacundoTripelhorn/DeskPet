@@ -26,7 +26,9 @@ function normalizeSteps(value) {
     if (!step || typeof step !== "object" || Array.isArray(step)) continue;
     const title = redactForStorage(oneLine(step.title)).slice(0, 160) || "Tool";
     const kind = redactForStorage(oneLine(step.kind)).slice(0, 40);
-    const id = typeof step.id === "string" && step.id.length <= MAX_ID ? step.id : `step-${index}`;
+    // ACP tool-call identifiers have no meaning across restarts; never persist
+    // a provider-controlled identifier that could include sensitive text.
+    const id = `step-${index}`;
     steps.push({ id, title, kind, status: STEP_STATUSES.has(step.status) ? step.status : "updated" });
   }
   return steps;
