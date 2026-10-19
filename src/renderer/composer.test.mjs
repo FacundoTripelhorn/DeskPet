@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { composerState, resizeComposer, restoreDraft } from "./composer.mjs";
+import { composerState, contextChangeNeedsConfirmation, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 
 function snapshot(overrides = {}) {
   return { sessions: [], setup: null, phase: "idle", queued: 0, ...overrides };
@@ -67,4 +67,24 @@ test("composer grows only when the draft requires it, caps at 112 DIP, and shrin
   resizeComposer(textarea);
   assert.equal(textarea.style.height, "38px");
   assert.doesNotThrow(() => resizeComposer(null));
+});
+
+test("Enter sends, Shift+Enter adds a newline, and IME composition never sends", () => {
+  const key = (overrides = {}) => ({ key: "Enter", shiftKey: false, altKey: false, isComposing: false,
+    nativeEvent: { isComposing: false, keyCode: 13 }, keyCode: 13, ...overrides });
+  assert.equal(shouldSendOnKey(key()), true);
+  assert.equal(shouldSendOnKey(key({ shiftKey: true })), false);
+  assert.equal(shouldSendOnKey(key({ altKey: true })), false);
+  assert.equal(shouldSendOnKey(key({ isComposing: true })), false);
+  assert.equal(shouldSendOnKey(key({ nativeEvent: { isComposing: true } })), false);
+  assert.equal(shouldSendOnKey(key({ keyCode: 229 })), false);
+  assert.equal(shouldSendOnKey(key({ nativeEvent: { keyCode: 229 } })), false);
+  assert.equal(shouldSendOnKey(key({ key: "a" })), false);
+  assert.equal(shouldSendOnKey(null), false);
+});
+
+test("changing the context of a started conversation requires confirmation", () => {
+  assert.equal(contextChangeNeedsConfirmation(snapshot()), false);
+  assert.equal(contextChangeNeedsConfirmation(snapshot({ sessions: [open] })), true);
+  assert.equal(contextChangeNeedsConfirmation(snapshot({ setup: "starting" })), true);
 });
