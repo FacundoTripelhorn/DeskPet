@@ -112,6 +112,12 @@ test("error text that names a local place is detected on Windows, UNC and POSIX"
     "failed at file://server/share/path",
     "failed at FILE:///C:/Users/Jane Doe/My Documents/x.json",
     "failed at file:///C:\\Users\\alice\\x",
+    "failed at ./private/key.json",
+    "failed at ../customer/project.json",
+    "failed at .\\private\\key.json",
+    "failed at ..\\customer\\project.json",
+    "open './secret/a b.txt' denied",
+    "(../up/one)",
   ]) {
     assert.equal(hasLocalPath(sample), true, sample);
   }
@@ -123,6 +129,9 @@ test("ordinary diagnostics and URLs are not mistaken for paths", () => {
     "see https://example.com/profile:/docs/page and http://localhost:3000/api/v1/x",
     "unable to read file: permission denied",
     "your profile: incomplete",
+    "see https://example.com/../x and https://example.com/./y",
+    "version 1.0/2 and ratio 3./4",
+    "use . / to separate",
     "read/write access and/or application/json",
     "Timeout waiting for session/prompt after 1500ms",
     "agent acp exited code=1 signal=SIGTERM",
@@ -152,6 +161,7 @@ test("a message that names a place is replaced whole, so no part of the path can
     "bad C:\\Users\\Jane Doe\\AppData\\Local\\Cursor\\agent.exe failed",
     "could not run /home/Jane Doe/.local/bin/agent now",
     "failed at file:///Users/alice/private/project.json",
+    "failed at ../customer/project.json",
   ]) {
     const shown = safeDiagnostic(sample, fallback, JANE);
     assert.equal(shown, fallback);

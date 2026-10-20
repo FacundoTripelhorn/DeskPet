@@ -298,7 +298,9 @@ export class CursorAdapter {
 
   assertGeneration(generation, action) {
     if (this.generation !== generation) {
-      throw new Error(`Cursor ACP process ended during ${action}`);
+      const error = new Error(`Cursor ACP process ended during ${action}`);
+      error.transportError = true;
+      throw error;
     }
   }
 

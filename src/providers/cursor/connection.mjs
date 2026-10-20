@@ -11,6 +11,15 @@ export function redact(value) {
   return SECRET_PATTERNS.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text);
 }
 
+/**
+ * Mark an error as the process or pipe failing (exit, spawn failure, timeout),
+ * as opposed to the agent answering a request with a JSON-RPC error.
+ */
+function transportFailure(error) {
+  if (error && typeof error === "object") error.transportError = true;
+  return error;
+}
+
 export class AcpConnection {
   constructor({ cwd, spawnImpl = spawnCursorAgent, timeoutMs = 180_000, onUnexpectedExit = null } = {}) {
     this.cwd = cwd;
@@ -154,6 +163,7 @@ export class AcpConnection {
   }
 
   notifyLoss(error) {
+    transportFailure(error);
     this.dead = true;
     this.failPending(error);
     if (this.expectingExit || this.lossNotified) return;
@@ -231,14 +241,14 @@ export class AcpConnection {
 
   request(method, params, timeoutMs = this.timeoutMs, options = {}) {
     if (this.closed || this.dead) {
-      return Promise.reject(new Error("Cursor ACP process is not running"));
+      return Promise.reject(transportFailure(new Error("Cursor ACP process is not running")));
     }
     let child;
     try {
       this.start();
       child = this.child;
     } catch (error) {
-      return Promise.reject(error);
+      return Promise.reject(transportFailure(error));
     }
 
     const id = this.nextId++;
@@ -271,7 +281,7 @@ export class AcpConnection {
             return;
           }
           this.pending.delete(id);
-          finish(rejectResult, new Error(`Timeout waiting for ${method} after ${timeoutMs}ms`));
+          finish(rejectResult, transportFailure(new Error(`Timeout waiting for ${method} after ${timeoutMs}ms`)));
           if (!this.dead && !this.closed) {
             try {
               child.kill();
@@ -298,6 +308,7 @@ export class AcpConnection {
           // A JSON-RPC error object is the agent answering "no". An Error is the
           // process or the pipe failing, which says nothing about the request.
           if (!(error instanceof Error)) failure.rpcError = true;
+          else if (error.transportError === true) failure.transportError = true;
           finish(rejectResult, failure);
         },
       });
@@ -332,7 +343,7 @@ export class AcpConnection {
   writeLine(child, message) {
     const stdin = child?.stdin;
     if (!stdin || stdin.destroyed || stdin.writable === false) {
-      throw new Error("Cursor ACP process is not running");
+      throw transportFailure(new Error("Cursor ACP process is not running"));
     }
     stdin.write(`${JSON.stringify(message)}\n`);
   }

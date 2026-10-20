@@ -47,6 +47,8 @@ const PATH_MARKERS = [
   // A slash that is not part of a URL or a word, followed by a folder: /home/name
   /(?<![\w:./~-])\/[^\s/]+\//,
   /~[\\/]/,
+  // ./private/key.json, ../customer/project.json (backslash forms are caught above)
+  /(?:^|[\s"'`(=:,[{<])\.{1,2}\/[^\s/]/,
   /%[A-Za-z_]+%/, // %USERPROFILE%
   /\$\{?HOME\b/,
 ];

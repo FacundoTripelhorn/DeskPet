@@ -596,3 +596,83 @@ test("a launcher error with a long, spaced folder name is replaced whole", () =>
   assert.equal(detail, "Cursor CLI could not be launched.");
   for (const word of ["Top", "Very", "Folder", "secret"]) assert.ok(!detail.includes(word));
 });
+
+test("Cursor exiting while the conversation starts is a connection failure, and the retry sends once", async () => {
+  const agent = createFakeAgent();
+  const { controller } = make(agent);
+  try {
+    const panel = panelComposer(controller);
+    panel.state.text = "Start a session";
+    const first = panel.send();
+    await handshakeOnce(agent);
+    await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+    agent.exit(1);
+    const outcome = await first;
+    assert.equal(outcome.restore, true);
+    assert.equal(panel.state.text, "Start a session");
+
+    const broken = controller.snapshot();
+    assert.equal(broken.auth.reasonCode, "connection-failed");
+    assert.equal(broken.errorKind, "status");
+    assert.equal(broken.phase, "idle");
+    assert.equal(broken.setup, null);
+    assert.equal(broken.sessions.length, 0);
+    assert.equal(broken.messages.length, 0);
+    assert.equal(connectionNotice(broken).kind, "connection-failed");
+    assert.equal(panelStatus(broken).text, "Connection failed");
+
+    const retry = panel.send();
+    await handshakeOnce(agent, { init: 2, auth: 2 });
+    await waitFor(() => countMethod(agent, "session/new") === 2, "session/new again");
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-2" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1, "session/prompt");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await retry;
+    assert.equal(agent.spawnCount, 2);
+    assert.deepEqual(prompts(agent), ["Start a session"]);
+    assert.deepEqual(userMessages(controller.snapshot()), ["Start a session"]);
+    assert.equal(connectionNotice(controller.snapshot()), null);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("Cursor not answering session/new in time is a connection failure", async () => {
+  const agent = createFakeAgent();
+  const { controller } = make(agent, { overrides: { timeoutMs: 300 } });
+  try {
+    const first = controller.sendPrompt("Hi");
+    const caught = first.then(() => null, (error) => error);
+    await handshakeOnce(agent);
+    await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+    const error = await caught;
+    assert.equal(error.unsent, true);
+    const broken = controller.snapshot();
+    assert.equal(broken.auth.reasonCode, "connection-failed");
+    assert.equal(connectionNotice(broken).kind, "connection-failed");
+    assert.equal(broken.phase, "idle");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("the agent refusing session/new stays a run error, not a connection problem", async () => {
+  const agent = createFakeAgent();
+  const { controller } = make(agent);
+  try {
+    const first = controller.sendPrompt("Hi");
+    const caught = first.then(() => null, (error) => error);
+    await handshakeOnce(agent);
+    await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+    respond(agent, lastMessage(agent, "session/new").id, { error: { message: "quota exceeded" } });
+    const error = await caught;
+    assert.equal(error.unsent, true);
+    const after = controller.snapshot();
+    assert.equal(after.errorKind, "run");
+    assert.equal(after.auth.authenticated, true);
+    assert.equal(connectionNotice(after), null);
+    assert.equal(after.error, "quota exceeded");
+  } finally {
+    await controller.shutdown();
+  }
+});

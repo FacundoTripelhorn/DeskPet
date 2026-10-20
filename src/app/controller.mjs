@@ -547,7 +547,15 @@ export class DeskPetController {
       if (this.closed) throw new Error("DeskPet is shutting down.");
       this.setup = "starting";
       this.publish();
-      const created = await adapter.createSession({ cwd });
+      let created;
+      try {
+        created = await adapter.createSession({ cwd });
+      } catch (error) {
+        // Cursor exiting or not answering is a connection problem. The agent
+        // refusing session/new, or a cancelled start, stays a run error.
+        if (error?.transportError === true && !this.closed) throw this.connectionFailure(error);
+        throw error;
+      }
       if (this.closed || this.adapter !== adapter) throw new Error("The Cursor session was closed before it could be used.");
       const session = {
         deskpetSessionId: randomUUID(),
