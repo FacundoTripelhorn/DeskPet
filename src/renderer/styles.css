@@ -886,77 +886,100 @@ button.header-action[aria-expanded="true"] {
 }
 
 
-/* Compact reading-first layout from real Windows day/night smoke feedback.
-   Do not shrink message text: reduce persistent input/diagnostic chrome. */
+/* Hearth composer: dedicated text area above a stable action toolbar.
+   Typing more lines changes only the text area, never the actions. */
 .composer-compact {
-  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2 + 2px) calc(var(--dp-space) + 1px);
+  position: relative;
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 2 + 2px);
+  background: var(--dp-bg);
 }
 
 .composer-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: calc(var(--dp-space) + 2px);
+  display: block;
   min-width: 0;
 }
 
 .composer-compact .composer-entry textarea {
-  min-width: 0;
+  display: block;
   width: 100%;
-  height: 38px;
-  min-height: 38px;
-  max-height: 112px;
-  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2);
+  min-width: 0;
+  height: 56px;
+  min-height: 56px;
+  max-height: 128px;
+  padding: calc(var(--dp-space) * 3);
+  border-bottom: 0;
+  border-radius: var(--dp-radius-card) var(--dp-radius-card) 0 0;
+  background: var(--dp-surface);
+  color: var(--dp-text);
+  font-size: var(--dp-type-body-size);
   line-height: var(--dp-type-body-leading);
   overflow-y: auto;
 }
 
+.composer-compact .composer-entry textarea:focus-visible {
+  outline-offset: -3px;
+}
+
+.composer-compact .composer-context {
+  position: static;
+  min-width: 0;
+  padding: calc(var(--dp-space) + 1px) calc(var(--dp-space) * 2);
+  border: var(--dp-border) solid var(--dp-line);
+  border-top: 0;
+  border-radius: 0 0 var(--dp-radius-card) var(--dp-radius-card);
+  background: var(--dp-surface);
+}
+
+.composer-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  min-width: 0;
+}
+
 .composer-actions {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--dp-space);
   flex: 0 0 auto;
 }
 
-.composer-entry .composer-send,
-.composer-entry .composer-stop {
+.composer-actions .composer-send,
+.composer-actions .composer-stop {
   flex: 0 0 auto;
-  min-width: 52px;
-  height: 38px;
-  min-height: 38px;
-  padding: 0 calc(var(--dp-space) * 2);
+  min-width: 61px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 calc(var(--dp-space) * 3);
   line-height: var(--dp-type-status-leading);
   white-space: nowrap;
   font-size: var(--dp-type-status-size);
-  font-weight: 600;
+  font-weight: 700;
 }
 
-.composer-entry .composer-stop {
+.composer-actions .composer-stop {
   background: var(--dp-surface);
   border-color: var(--dp-danger);
   color: var(--dp-danger);
 }
 
 .composer-compact .composer-meta {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
   margin: calc(var(--dp-space) + 1px) 0 0;
-  gap: 2px var(--dp-space);
-  min-height: 23px;
-}
-
-.composer-compact .composer-meta .context-chip {
-  justify-self: start;
-  min-width: 0;
-  max-width: 100%;
+  gap: var(--dp-space);
+  min-height: 22px;
 }
 
 .composer-compact .composer-meta button.small {
+  flex: 0 0 auto;
   padding: 2px calc(var(--dp-space) + 1px);
-  white-space: nowrap;
   font-weight: 600;
   color: var(--dp-text);
+  white-space: nowrap;
 }
 
 .composer-compact .confirm-row {
@@ -1284,17 +1307,21 @@ button.header-action[aria-expanded="true"] {
   .dp-table td { border-color: CanvasText; }
 }
 
-/* Hearth UI 04: functional context picker above a compact one-line composer. */
+/* Hearth UI 04: functional context picker above the stacked composer. */
 .composer-context { position: relative; min-width: 0; }
 
 button.context-trigger {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: var(--dp-space);
-  padding: 2px 7px;
+  min-width: 0;
   max-width: 100%;
-  min-height: 24px;
+  min-height: 30px;
+  padding: 3px 9px;
   border: 1px solid var(--dp-line);
+  background: var(--dp-chip);
+  color: var(--dp-text);
   white-space: nowrap;
   overflow: hidden;
   text-align: left;
@@ -1321,11 +1348,11 @@ button.context-trigger[aria-expanded="true"] {
 
 .composer-hint {
   display: block;
-  grid-column: 1 / -1;
+  flex: 1 1 auto;
   min-width: 0;
   font-size: var(--dp-type-status-size);
   line-height: var(--dp-type-status-leading);
-  color: var(--dp-text);
+  color: var(--dp-text-subtle);
   text-align: left;
   white-space: normal;
 }
@@ -1334,8 +1361,8 @@ button.context-trigger[aria-expanded="true"] {
   position: absolute;
   z-index: 12;
   bottom: calc(100% + 9px);
-  left: 0;
-  right: 0;
+  left: calc(var(--dp-space) * 2 + 2px);
+  right: calc(var(--dp-space) * 2 + 2px);
   display: grid;
   gap: var(--dp-space);
   padding: calc(var(--dp-space) * 2);
