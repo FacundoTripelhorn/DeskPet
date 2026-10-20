@@ -40,6 +40,7 @@ export function sanitizeUserText(value) {
 }
 
 const PATH_MARKERS = [
+  /\bfile:[\\/]/i, // file:///Users/name/x, file:/home/name/x, file://server/share
   /(?<![A-Za-z0-9])[A-Za-z]:[\\/]/, // C:\ or C:/
   /\\\\[^\s\\]/, // \\server\share
   /[\w.)]\\[\w.]/, // folder\file
