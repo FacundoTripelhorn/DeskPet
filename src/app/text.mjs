@@ -39,22 +39,54 @@ export function sanitizeUserText(value) {
   return redactTranscript(value).replace(/\s+/g, " ").trim().slice(0, 500);
 }
 
-const WINDOWS_PATH = /(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'<>|*?]*/g;
-const UNC_PATH = /\\\\[^\s"'<>|*?\\]+(?:\\[^\s"'<>|*?\\]*)*/g;
+// A folder name can hold spaces ("Jane Doe"), so a path segment may be up to four
+// words, as long as a separator follows it. The last segment ends at a space,
+// because words after it are usually the message ("... agent.cmd ENOENT").
+const WORD = String.raw`[^\\/\s"'<>|*?:]+`;
+const SEGMENT = String.raw`${WORD}(?: ${WORD}){0,3}`;
+const LAST = String.raw`[^\\/\s"'<>|*?:]*`;
+const QUOTED_PATH = /(["'`])(?:(?:[A-Za-z]:[\\/]|\\\\)[^"'`\r\n]*|\/(?:[^"'`\r\n/]+\/)+[^"'`\r\n]*)\1/g;
+const UNC_PATH = new RegExp(String.raw`\\\\(?:${SEGMENT}[\\/])+${LAST}`, "g");
+const WINDOWS_PATH = new RegExp(String.raw`(?<![A-Za-z0-9])[A-Za-z]:[\\/](?:${SEGMENT}[\\/])*${LAST}`, "g");
 // A path starts at a slash that is not part of a URL, a word, or a longer path.
-const POSIX_PATH = /(?<![\w:./~-])\/(?:[\w.@+~-]+\/)+[\w.@+~-]*/g;
+const POSIX_PATH = new RegExp(String.raw`(?<![\w:./~-])\/(?:${SEGMENT}\/)+${LAST}`, "g");
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 /**
  * Replace local file-system paths with `<path>`. A path can carry a user name,
- * so diagnostics about the CLI install show the fact, not the location.
- * This is for setup diagnostics only: tool steps keep the file names they report.
- * A path with a space ends at the space; the rest is a plain word.
+ * so diagnostics about the CLI, the handshake and session start show the fact,
+ * not the location. This is for setup diagnostics only: tool steps keep the
+ * file names they report.
+ *
+ * Quoted paths are replaced whole, whatever they contain. `identity` is the
+ * running user's home folder and user name; they are removed wherever they
+ * appear as a path, which covers a profile folder with spaces or a last folder
+ * name that has a space in it.
+ *
+ * @param {unknown} value
+ * @param {{ home?: string, user?: string }} [identity]
  */
-export function redactPaths(value) {
-  return String(value ?? "")
+export function redactPaths(value, identity = {}) {
+  let text = String(value ?? "");
+  const home = typeof identity.home === "string" ? identity.home.replace(/[\\/]+$/, "") : "";
+  if (home.length > 3) {
+    const pattern = home.split(/[\\/]+/).map(escapeRegex).join("[\\\\/]+");
+    text = text.replace(new RegExp(String.raw`${pattern}(?:[\\/](?:${SEGMENT}[\\/])*${LAST})?`, "gi"), "<path>");
+  }
+  text = text
+    .replace(QUOTED_PATH, "$1<path>$1")
     .replace(UNC_PATH, "<path>")
     .replace(WINDOWS_PATH, "<path>")
     .replace(POSIX_PATH, "<path>");
+  // Whatever name is left inside a path-like fragment the patterns did not cover.
+  const user = typeof identity.user === "string" ? identity.user.trim() : "";
+  if (user.length >= 3) {
+    text = text.replace(new RegExp(`(?<=[\\\\/])${escapeRegex(user)}(?=[\\\\/"'\`\\s]|$)`, "gi"), "<user>");
+  }
+  return text;
 }
 
 /**

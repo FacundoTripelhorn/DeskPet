@@ -522,3 +522,47 @@ test("a login the agent refuses stays a sign-in problem and shows no local path"
     await controller.shutdown();
   }
 });
+
+test("a session/new failure carrying a local path reaches neither the snapshot nor the unsent error", async () => {
+  const agent = createFakeAgent();
+  const { controller } = make(agent, {
+    overrides: { localIdentity: { home: "C:\\Users\\Jane Doe", user: "Jane Doe" } },
+  });
+  try {
+    const first = controller.sendPrompt("Hi");
+    const caught = first.then(() => null, (error) => error);
+    await handshakeOnce(agent);
+    await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+    respond(agent, lastMessage(agent, "session/new").id, {
+      error: { message: "cannot create C:\\Users\\Jane Doe\\AppData\\Local\\Cursor\\sessions and /home/Jane Doe/.cache/x" },
+    });
+    const error = await caught;
+    assert.equal(error.unsent, true);
+    const text = `${error.message} ${JSON.stringify(controller.snapshot())}`;
+    for (const secret of ["Jane", "Doe", "AppData", ".cache"]) assert.ok(!text.includes(secret), `leaks ${secret}: ${text}`);
+    assert.match(error.message, /cannot create/);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a failed turn and a login refusal hide a profile folder that has spaces", async () => {
+  const agent = createFakeAgent();
+  const { controller } = make(agent, {
+    overrides: { localIdentity: { home: "C:\\Users\\Jane Doe", user: "Jane Doe" } },
+  });
+  try {
+    const running = controller.sendPrompt("Hi");
+    running.catch(() => {});
+    await handshakeOnce(agent);
+    await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1, "session/prompt");
+    respond(agent, lastMessage(agent, "session/prompt").id, { error: { message: "turn died in C:\\Users\\Jane Doe" } });
+    await running.catch(() => {});
+    const text = JSON.stringify(controller.snapshot());
+    assert.ok(!text.includes("Jane") && !text.includes("Doe"), text);
+  } finally {
+    await controller.shutdown();
+  }
+});

@@ -107,3 +107,38 @@ test("path redaction leaves URLs, words with slashes and plain text alone", () =
   assert.equal(redactPaths(null), "");
   assert.equal(redactPaths(undefined), "");
 });
+
+test("folder names with spaces do not leak through Windows, UNC or POSIX paths", () => {
+  const leaks = (text) => /Jane|Doe|AppData|Cursor\\|\.local/.test(text);
+  for (const sample of [
+    "bad C:\\Users\\Jane Doe\\AppData\\Local\\Cursor\\agent.exe failed",
+    "bad C:/Users/Jane Doe/AppData/Local/Cursor/agent.exe failed",
+    "share \\\\server\\Jane Doe\\AppData\\bin is unreachable",
+    "could not run /home/Jane Doe/.local/bin/agent now",
+    "ENOENT: no such file or directory, open 'C:\\Users\\Jane Doe\\AppData\\x.json'",
+    'cannot read "/home/Jane Doe/notes/a b.txt"',
+  ]) {
+    assert.ok(!leaks(redactPaths(sample)), `${sample} -> ${redactPaths(sample)}`);
+  }
+  assert.equal(redactPaths("spawn C:\\Users\\Jane Doe\\agent.cmd ENOENT"), "spawn <path> ENOENT");
+  assert.equal(redactPaths("open 'C:\\Users\\Jane Doe' denied"), "open '<path>' denied");
+});
+
+test("the running user's home folder and name are removed even as the last, spaced segment", () => {
+  const identity = { home: "C:\\Users\\Jane Doe", user: "Jane Doe" };
+  assert.equal(redactPaths("cannot open C:\\Users\\Jane Doe", identity), "cannot open <path>");
+  assert.equal(redactPaths("cannot open c:/users/jane doe/x.txt failed", identity), "cannot open <path> failed");
+  assert.equal(redactPaths("in /Users/alice/code then alice said", { home: "/Users/alice", user: "alice" }), "in <path> then alice said");
+  assert.equal(redactPaths("owner \\\\fs\\home\\Jane Doe\\x", { user: "Jane Doe" }), "owner <path>");
+  assert.equal(redactPaths("plain Jane Doe text", identity), "plain Jane Doe text", "a bare name outside a path is left alone");
+});
+
+test("path redaction stays linear on adversarial input and keeps URLs", () => {
+  const started = Date.now();
+  redactPaths(`C:\\${"a ".repeat(50_000)}`);
+  redactPaths(`/${"a/".repeat(50_000)}`);
+  redactPaths(`\\\\${"a b ".repeat(30_000)}`);
+  redactPaths("x".repeat(200_000));
+  assert.ok(Date.now() - started < 1_500);
+  assert.equal(redactPaths("see https://cursor.com/docs/my guide/page"), "see https://cursor.com/docs/my guide/page");
+});

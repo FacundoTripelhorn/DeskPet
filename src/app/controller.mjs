@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { homedir, userInfo } from "node:os";
 import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
@@ -27,7 +28,15 @@ export function permissionExplanation(decision) {
   return "DeskPet did not grant this permission. Interactive approval is not available, and the selected folder is not a confinement boundary.";
 }
 
-function mapAuth(auth) {
+/** The running user's home folder and name, so diagnostics can hide them even when they hold spaces. */
+function localIdentity() {
+  const identity = {};
+  try { identity.home = homedir(); } catch { /* no home folder to hide */ }
+  try { identity.user = userInfo().username; } catch { /* no user name to hide */ }
+  return identity;
+}
+
+function mapAuth(auth, identity) {
   const method = auth?.method === "cursor_login" ? "cursor_login" : null;
   if (auth?.authenticated === true) {
     return { checked: true, authenticated: true, method, reasonCode: null, reason: null };
@@ -35,7 +44,7 @@ function mapAuth(auth) {
   const reasonCode = auth?.reason === "terminal-login-required" ? "terminal-login-required" : "not-authenticated";
   const reason = reasonCode === "terminal-login-required"
     ? "Cursor needs you to run agent login in a terminal."
-    : sanitizeUserText(redactPaths(auth?.reason)) || "Cursor CLI is not logged in. Run agent login, then check again.";
+    : sanitizeUserText(redactPaths(auth?.reason, identity)) || "Cursor CLI is not logged in. Run agent login, then check again.";
   return { checked: true, authenticated: false, method, reasonCode, reason };
 }
 
@@ -123,6 +132,7 @@ export class DeskPetController {
      * still wanted, so a missing store or a failed load never shows help by surprise.
      */
     this.firstRunStore = options.firstRunStore ?? null;
+    this.identity = options.localIdentity ?? localIdentity();
     this.helpDismissed = true;
     this.previewMs = options.previewMs ?? 8_000;
     this.previewTimer = null;
@@ -262,7 +272,7 @@ export class DeskPetController {
         ? "Cursor CLI (agent) was not found on PATH."
         : /Refusing to install software/i.test(message)
           ? "Cursor CLI was found, but its install looks incomplete."
-          : sanitizeUserText(redactPaths(message)) || "Cursor CLI could not be launched.";
+          : this.diagnosticText(message) || "Cursor CLI could not be launched.";
       return { available: false, detail };
     }
   }
@@ -402,10 +412,10 @@ export class DeskPetController {
         // A first message is already connecting; it reads login itself.
         if (this.sessionInit) return null;
         if (this.adapter?.sessionId || this.adapter?.busy || this.adapter?.sessionReservation) {
-          return mapAuth(this.adapter.auth);
+          return mapAuth(this.adapter.auth, this.identity);
         }
         const adapter = await this.openAdapter(this.contextDirectory());
-        return mapAuth(await adapter.recheckAuth());
+        return mapAuth(await adapter.recheckAuth(), this.identity);
       });
       if (next) {
         this.auth = next;
@@ -420,12 +430,17 @@ export class DeskPetController {
         authenticated: false,
         method: null,
         reasonCode: "connection-failed",
-        reason: sanitizeUserText(redactPaths(error.message)) || "Cursor CLI could not be checked.",
+        reason: this.diagnosticText(error.message) || "Cursor CLI could not be checked.",
       };
       this.noteStatusError(this.auth.reason);
     }
     this.publish();
     return this.snapshot();
+  }
+
+  /** Error text that reaches the renderer or the unsent IPC error: one line, no secrets, no local paths. */
+  diagnosticText(value) {
+    return sanitizeUserText(redactPaths(value, this.identity));
   }
 
   /**
@@ -434,7 +449,7 @@ export class DeskPetController {
    * says nothing about whether you are signed in.
    */
   connectionFailure(error) {
-    const reason = sanitizeUserText(redactPaths(error?.message)) || "Cursor could not be reached.";
+    const reason = this.diagnosticText(error?.message) || "Cursor could not be reached.";
     this.auth = { checked: true, authenticated: false, method: null, reasonCode: "connection-failed", reason };
     const failure = new Error(reason);
     failure.statusError = true;
@@ -521,7 +536,7 @@ export class DeskPetController {
         } catch (error) {
           throw this.connectionFailure(error);
         }
-        this.auth = mapAuth(status);
+        this.auth = mapAuth(status, this.identity);
         return opened;
       });
       if (!this.auth.authenticated) {
@@ -565,7 +580,7 @@ export class DeskPetController {
       return session;
     } catch (error) {
       this.setup = null;
-      const message = sanitizeUserText(error?.message) || "Could not start a Cursor conversation.";
+      const message = this.diagnosticText(error?.message) || "Could not start a Cursor conversation.";
       if (error?.statusError === true) this.noteStatusError(message);
       else this.noteRunError(message);
       this.publish();
@@ -641,9 +656,9 @@ export class DeskPetController {
       this.publish();
       return this.snapshot();
     } catch (error) {
-      if (error?.reported !== true) this.noteRunError(sanitizeUserText(error.message));
+      if (error?.reported !== true) this.noteRunError(this.diagnosticText(error.message));
       this.publish();
-      throw new Error(sanitizeUserText(error.message));
+      throw new Error(this.diagnosticText(error.message));
     }
   }
 
@@ -1111,7 +1126,7 @@ export class DeskPetController {
       }
       case "run_stalled":
         this.activity = null;
-        this.noteRunError(sanitizeUserText(event.message || "The Cursor turn stalled. The session is still open. Cancel to stop the turn."));
+        this.noteRunError(this.diagnosticText(event.message || "The Cursor turn stalled. The session is still open. Cancel to stop the turn."));
         break;
       case "run_resumed":
         this.error = null;
@@ -1138,7 +1153,7 @@ export class DeskPetController {
       case "run_failed":
         this.finishAssistant("error");
         this.activity = null;
-        this.noteRunError(sanitizeUserText(event.message || "The Cursor turn failed."));
+        this.noteRunError(this.diagnosticText(event.message || "The Cursor turn failed."));
         this.touch();
         this.persist(true);
         break;
@@ -1146,7 +1161,7 @@ export class DeskPetController {
         this.finishAssistant("error");
         this.activity = null;
         for (const session of this.sessions) session.active = false;
-        this.noteRunError(sanitizeUserText(event.message || "Cursor disconnected."));
+        this.noteRunError(this.diagnosticText(event.message || "Cursor disconnected."));
         this.queued = 0;
         if (!this.closed && this.conversation.status === "active") {
           this.markWaitingUnsent();
