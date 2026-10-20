@@ -893,16 +893,16 @@ button.header-action[aria-expanded="true"] {
 }
 
 .composer-entry {
-  display: flex;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
   gap: calc(var(--dp-space) + 2px);
   min-width: 0;
 }
 
 .composer-compact .composer-entry textarea {
-  flex: 1 1 0;
   min-width: 0;
-  width: auto;
+  width: 100%;
   height: 38px;
   min-height: 38px;
   max-height: 112px;
@@ -911,13 +911,24 @@ button.header-action[aria-expanded="true"] {
   overflow-y: auto;
 }
 
+.composer-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--dp-space);
+  flex: 0 0 auto;
+}
+
 .composer-entry .composer-send,
 .composer-entry .composer-stop {
   flex: 0 0 auto;
-  min-height: 36px;
-  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2);
+  min-width: 52px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 calc(var(--dp-space) * 2);
+  line-height: var(--dp-type-status-leading);
   white-space: nowrap;
   font-size: var(--dp-type-status-size);
+  font-weight: 600;
 }
 
 .composer-entry .composer-stop {
@@ -927,24 +938,25 @@ button.header-action[aria-expanded="true"] {
 }
 
 .composer-compact .composer-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   margin: calc(var(--dp-space) + 1px) 0 0;
-  gap: var(--dp-space);
-  flex-wrap: nowrap;
+  gap: 2px var(--dp-space);
   min-height: 23px;
 }
 
 .composer-compact .composer-meta .context-chip {
-  flex: 0 1 auto;
-  max-width: 51%;
-}
-
-.composer-compact .composer-meta .context-actions {
-  flex: 0 0 auto;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .composer-compact .composer-meta button.small {
   padding: 2px calc(var(--dp-space) + 1px);
   white-space: nowrap;
+  font-weight: 600;
+  color: var(--dp-text);
 }
 
 .composer-compact .confirm-row {
@@ -1280,15 +1292,25 @@ button.context-trigger {
   align-items: center;
   gap: var(--dp-space);
   padding: 2px 7px;
-  max-width: 45%;
+  max-width: 100%;
   min-height: 24px;
   border: 1px solid var(--dp-line);
-  text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
   text-align: left;
   font-weight: 600;
   font-size: var(--dp-type-status-size);
+}
+
+.context-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-trigger-chevron {
+  flex: 0 0 auto;
 }
 
 button.context-trigger:hover,
@@ -1299,13 +1321,13 @@ button.context-trigger[aria-expanded="true"] {
 
 .composer-hint {
   display: block;
+  grid-column: 1 / -1;
   min-width: 0;
-  font-size: var(--dp-type-hint-size);
-  color: var(--dp-text-subtle);
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: var(--dp-type-status-size);
+  line-height: var(--dp-type-status-leading);
+  color: var(--dp-text);
+  text-align: left;
+  white-space: normal;
 }
 
 .context-menu {
