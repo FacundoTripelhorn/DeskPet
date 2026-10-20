@@ -525,12 +525,14 @@ function Panel() {
                   }
                 }}
               />
-              <button type="submit" className="primary composer-send" disabled={!canSend || Boolean(navigationLabel) || Boolean(contextConfirm)}>{sendLabel}</button>
-              {running && (
-                <button type="button" className="composer-stop" onClick={() => void onCancel()} aria-label="Cancel current reply">
-                  Stop
-                </button>
-              )}
+              <div className="composer-actions">
+                <button type="submit" className="primary composer-send" disabled={!canSend || Boolean(navigationLabel) || Boolean(contextConfirm)}>{sendLabel}</button>
+                {running && (
+                  <button type="button" className="composer-stop" onClick={() => void onCancel()} aria-label="Cancel current reply">
+                    Stop
+                  </button>
+                )}
+              </div>
             </div>
             <div className="composer-context">
               {contextMenuOpen && (
@@ -572,14 +574,15 @@ function Panel() {
                   title={snapshot.context.label}
                   onClick={() => { setContextConfirm(null); setContextMenuOpen((open) => !open); }}
                 >
-                  {contextText(snapshot.context)} <span aria-hidden="true">⌃</span>
+                  <span className="context-trigger-label">{contextText(snapshot.context)}</span>
+                  <span className="context-trigger-chevron" aria-hidden="true">⌃</span>
                 </button>
-                <span className="composer-hint">Enter send · Shift+Enter newline</span>
                 {started && (
                   <button type="button" className="small quiet" onClick={() => setConfirmNew(true)} disabled={!canStartNew}>
                     New chat
                   </button>
                 )}
+                <span className="composer-hint">Enter to send · Shift+Enter for a new line</span>
               </div>
             </div>
             {confirmRow}
