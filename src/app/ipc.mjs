@@ -15,6 +15,9 @@ import {
  */
 export const CURSOR_INSTALL_GUIDE_URL = "https://cursor.com/docs/cli/installation";
 
+/** What the panel shows when the browser cannot be opened. The OS error text is never returned or logged. */
+export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
+
 /**
  * Narrow action list for the Electron bridge.
  * The renderer never names a shell command, a filesystem path, or an ACP method.
@@ -128,7 +131,18 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case "open-install-guide":
       assertEmpty(payload);
       if (typeof deps.openInstallGuide !== "function") throw new Error("Opening the install guide is unavailable.");
-      await deps.openInstallGuide();
+      try {
+        await deps.openInstallGuide();
+      } catch (error) {
+        // The OS message can name a browser path or a user folder; keep at most its code.
+        const code = typeof error?.code === "string" && /^E[A-Z0-9_]{1,30}$/.test(error.code) ? ` (${error.code})` : "";
+        try {
+          deps.log?.(`Opening the install guide failed${code}.`);
+        } catch {
+          // Logging must never change the result.
+        }
+        throw new Error(INSTALL_GUIDE_FAILED);
+      }
       return controller.snapshot();
     case "move-pet": {
       const requested = validateMove(payload);

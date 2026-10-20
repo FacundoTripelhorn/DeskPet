@@ -456,6 +456,7 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, "open-install-guide", payload, {
         // The address is a constant. Nothing from the page can choose where the browser goes.
         openInstallGuide: () => shell.openExternal(CURSOR_INSTALL_GUIDE_URL),
+        log: (message: string) => console.info(`DeskPet: ${message}`),
       }),
     },
     {

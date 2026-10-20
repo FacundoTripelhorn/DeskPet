@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DeskPetController } from "./controller.mjs";
-import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc, knownIpcActions } from "./ipc.mjs";
+import { CURSOR_INSTALL_GUIDE_URL, INSTALL_GUIDE_FAILED, dispatchIpc, knownIpcActions } from "./ipc.mjs";
 
 function controller() {
   return new DeskPetController({
@@ -207,4 +207,60 @@ test("dismissing the help through IPC works without Cursor and refuses once Desk
   assert.equal(dismissed.sessions.length, 0);
   await app.shutdown();
   await assert.rejects(dispatchIpc(app, "dismiss-first-run-help", undefined), /shutting down/);
+});
+
+test("a successful install-guide call opens Cursor's fixed address and returns the snapshot", async () => {
+  const app = controller();
+  assert.equal(CURSOR_INSTALL_GUIDE_URL, "https://cursor.com/docs/cli/installation");
+  const opened = [];
+  // The main process wires this to shell.openExternal(CURSOR_INSTALL_GUIDE_URL); see first-run-layout.test.mjs.
+  const snapshot = await dispatchIpc(app, "open-install-guide", undefined, {
+    openInstallGuide: async (...args) => { opened.push(args.length ? args : CURSOR_INSTALL_GUIDE_URL); },
+  });
+  assert.deepEqual(opened, [CURSOR_INSTALL_GUIDE_URL]);
+  assert.deepEqual(snapshot, app.snapshot());
+  assert.equal(snapshot.sessions.length, 0);
+});
+
+test("an install-guide failure returns a fixed message and never the OS error text", async () => {
+  const failures = [
+    { error: Object.assign(new Error("cannot open C:\\Users\\Jane Doe\\browser.exe"), { code: "ENOENT" }), secret: ["Jane", "browser.exe", "Users"], code: "ENOENT" },
+    { error: new Error("xdg-open failed: /home/alice/.local/bin/xdg-open exited 3"), secret: ["alice", ".local", "xdg-open"], code: null },
+    { error: Object.assign(new Error("launch failed for me@example.com with token sk-abcdefghijklmnopqrstu"), { code: "token sk-abc" }), secret: ["me@example.com", "sk-abcdefghijklmnopqrstu", "token"], code: null },
+    { error: new Error("No application is associated with this link"), secret: ["No application", "associated"], code: null },
+    { error: "a thrown string C:\\Users\\Jane Doe", secret: ["Jane"], code: null, sync: true },
+  ];
+  const originalConsole = { error: console.error, info: console.info, warn: console.warn, log: console.log };
+  const consoleLines = [];
+  for (const name of Object.keys(originalConsole)) console[name] = (...args) => consoleLines.push(args.join(" "));
+  try {
+    for (const { error, secret, code, sync } of failures) {
+      const app = controller();
+      const logs = [];
+      const result = await dispatchIpc(app, "open-install-guide", undefined, {
+        openInstallGuide: sync ? () => { throw error; } : async () => { throw error; },
+        log: (line) => logs.push(line),
+      }).then(() => null, (thrown) => thrown);
+      assert.ok(result instanceof Error);
+      assert.equal(result.message, INSTALL_GUIDE_FAILED);
+      assert.equal(result.cause, undefined, "the original error is not attached");
+      assert.deepEqual(logs, [`Opening the install guide failed${code ? ` (${code})` : ""}.`]);
+      const visible = `${result.message} ${String(result)} ${JSON.stringify(result)} ${logs.join(" ")} ${consoleLines.join(" ")}`;
+      for (const word of secret) assert.ok(!visible.includes(word), `leaks "${word}": ${visible}`);
+    }
+  } finally {
+    Object.assign(console, originalConsole);
+  }
+  assert.deepEqual(consoleLines, [], "dispatch writes nothing to the console itself");
+});
+
+test("a failing logger cannot change the install-guide result", async () => {
+  const app = controller();
+  await assert.rejects(
+    dispatchIpc(app, "open-install-guide", undefined, {
+      openInstallGuide: async () => { throw new Error("boom C:\\Users\\Jane Doe"); },
+      log: () => { throw new Error("log broke"); },
+    }),
+    (error) => error.message === INSTALL_GUIDE_FAILED,
+  );
 });
