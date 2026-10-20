@@ -58,3 +58,24 @@ export function shouldSendOnKey(event) {
 export function contextChangeNeedsConfirmation(snapshot) {
   return Boolean(snapshot?.sessions?.length || snapshot?.setup);
 }
+
+/** Explain why the project picker is unavailable rather than burying the reason under disabled choices. */
+export function contextSwitchNotice(snapshot, navigating = false) {
+  if (navigating) return {
+    title: "Please wait",
+    detail: "Another action is finishing. You can switch projects when it completes.",
+  };
+  if (snapshot?.setup) return {
+    title: "Conversation is starting",
+    detail: "Wait until the Cursor session finishes starting before switching projects.",
+  };
+  if (snapshot?.phase === "working" || snapshot?.phase === "stalled") return {
+    title: "Can't switch projects during a reply",
+    detail: "Dinosaurio is still working. Wait for the reply to finish, or use Stop in the chat before switching projects.",
+  };
+  if (snapshot?.queued > 0) return {
+    title: "Messages are still queued",
+    detail: "Wait for queued messages to finish, or remove them from the chat before switching projects.",
+  };
+  return null;
+}
