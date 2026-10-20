@@ -34,13 +34,13 @@ export function restoreDraft(current, outgoing) {
 
 /**
  * Keep the composer one line until a draft actually needs more room.
- * Scroll after 112 DIP instead of taking over the conversation viewport.
+ * Scroll after 128 DIP instead of taking over the conversation viewport.
  * The renderer calls this after draft changes (including failed-send restores).
  */
 export function resizeComposer(textarea) {
   if (!textarea) return;
   textarea.style.height = "auto";
-  const next = Math.min(112, Math.max(38, textarea.scrollHeight));
+  const next = Math.min(128, Math.max(56, textarea.scrollHeight));
   textarea.style.height = `${next}px`;
 }
 
