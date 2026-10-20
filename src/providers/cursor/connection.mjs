@@ -294,7 +294,11 @@ export class AcpConnection {
         resolve: (result) => finish(resolveResult, result),
         reject: (error) => {
           const messageText = error?.message || JSON.stringify(error);
-          finish(rejectResult, new Error(redact(messageText)));
+          const failure = new Error(redact(messageText));
+          // A JSON-RPC error object is the agent answering "no". An Error is the
+          // process or the pipe failing, which says nothing about the request.
+          if (!(error instanceof Error)) failure.rpcError = true;
+          finish(rejectResult, failure);
         },
       });
       try {

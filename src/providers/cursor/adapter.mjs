@@ -348,6 +348,9 @@ export class CursorAdapter {
       await this.connection.request("authenticate", { methodId: "cursor_login" }, 60_000);
       return { authenticated: true, method: "cursor_login" };
     } catch (error) {
+      // Only the agent rejecting the login means "not signed in". A process that
+      // exited or a request that timed out is a connection failure.
+      if (error?.rpcError !== true) throw error;
       return { authenticated: false, method: "cursor_login", reason: error.message };
     }
   }

@@ -35,7 +35,7 @@ function mapAuth(auth) {
   const reasonCode = auth?.reason === "terminal-login-required" ? "terminal-login-required" : "not-authenticated";
   const reason = reasonCode === "terminal-login-required"
     ? "Cursor needs you to run agent login in a terminal."
-    : sanitizeUserText(auth?.reason) || "Cursor CLI is not logged in. Run agent login, then check again.";
+    : sanitizeUserText(redactPaths(auth?.reason)) || "Cursor CLI is not logged in. Run agent login, then check again.";
   return { checked: true, authenticated: false, method, reasonCode, reason };
 }
 

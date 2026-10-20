@@ -485,3 +485,40 @@ test("opening the panel, switching views and checking status never open a conver
     await controller.shutdown();
   }
 });
+
+test("Cursor exiting while it checks the login is a connection failure, not a sign-in problem", async () => {
+  const agent = createFakeAgent();
+  const { controller } = make(agent);
+  try {
+    const first = controller.sendPrompt("Hi");
+    first.catch(() => {});
+    await waitFor(() => countMethod(agent, "initialize") === 1, "initialize");
+    agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+    await waitFor(() => countMethod(agent, "authenticate") === 1, "authenticate");
+    agent.exit(1);
+    await assert.rejects(first, (error) => error.unsent === true);
+    const broken = controller.snapshot();
+    assert.equal(broken.auth.reasonCode, "connection-failed");
+    assert.equal(connectionNotice(broken).kind, "connection-failed");
+    assert.equal(broken.phase, "idle");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a login the agent refuses stays a sign-in problem and shows no local path", async () => {
+  const agent = createFakeAgent();
+  const { controller } = make(agent);
+  try {
+    const first = controller.sendPrompt("Hi");
+    first.catch(() => {});
+    await handshakeOnce(agent, { authError: { message: "bad C:\\Users\\private-name\\auth state" } });
+    await assert.rejects(first, (error) => error.unsent === true);
+    const blocked = controller.snapshot();
+    assert.equal(blocked.auth.reasonCode, "not-authenticated");
+    assert.equal(connectionNotice(blocked).kind, "login-required");
+    assert.ok(!JSON.stringify(blocked).includes("private-name"), "the refusal text must not carry a path");
+  } finally {
+    await controller.shutdown();
+  }
+});
