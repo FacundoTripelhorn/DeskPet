@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { redactForStorage, redactPaths, redactTranscript, streamingAssistantText, userInstructionText } from "./text.mjs";
+import { hasLocalPath, redactForStorage, redactTranscript, safeDiagnostic, streamingAssistantText, userInstructionText } from "./text.mjs";
 
 test("a user instruction keeps line breaks and is not cut at 500 characters", () => {
   const prompt = `Line one stays.\n\n${"Keep this sentence intact. ".repeat(30)}\nLast line stays.`;
@@ -92,53 +92,76 @@ test("storage redaction adds common token shapes and keeps ordinary text", () =>
   assert.equal(redactForStorage("Ask about the skeleton sketch."), "Ask about the skeleton sketch.");
 });
 
-test("setup diagnostics hide local paths and user names but keep the message", () => {
-  assert.equal(redactPaths("spawn C:\\Users\\private-name\\AppData\\agent.cmd ENOENT"), "spawn <path> ENOENT");
-  assert.equal(redactPaths("open D:/work/private-name/agent.exe failed"), "open <path> failed");
-  assert.equal(redactPaths("share \\\\server\\private-name\\bin is unreachable"), "share <path> is unreachable");
-  assert.equal(redactPaths("could not run /home/private-name/.local/bin/agent"), "could not run <path>");
-  assert.equal(redactPaths("see ~/notes for details"), "see ~/notes for details");
-});
+const JANE = { home: "C:\\Users\\Jane Doe", user: "Jane Doe" };
 
-test("path redaction leaves URLs, words with slashes and plain text alone", () => {
-  assert.equal(redactPaths("Install: https://cursor.com/docs/cli/installation"), "Install: https://cursor.com/docs/cli/installation");
-  assert.equal(redactPaths("read/write access"), "read/write access");
-  assert.equal(redactPaths("a and/or b"), "a and/or b");
-  assert.equal(redactPaths(null), "");
-  assert.equal(redactPaths(undefined), "");
-});
-
-test("folder names with spaces do not leak through Windows, UNC or POSIX paths", () => {
-  const leaks = (text) => /Jane|Doe|AppData|Cursor\\|\.local/.test(text);
+test("error text that names a local place is detected on Windows, UNC and POSIX", () => {
   for (const sample of [
-    "bad C:\\Users\\Jane Doe\\AppData\\Local\\Cursor\\agent.exe failed",
-    "bad C:/Users/Jane Doe/AppData/Local/Cursor/agent.exe failed",
-    "share \\\\server\\Jane Doe\\AppData\\bin is unreachable",
-    "could not run /home/Jane Doe/.local/bin/agent now",
+    "spawn C:\\Users\\private-name\\AppData\\agent.cmd ENOENT",
+    "open D:/work/private-name/agent.exe failed",
+    "share \\\\server\\private-name\\bin is unreachable",
+    "could not run /home/private-name/.local/bin/agent",
+    "cannot open C:\\Users\\Jane Doe\\My Documents",
+    "C:\\Top\\My Very Long Folder Name Here\\secret\\file.txt",
     "ENOENT: no such file or directory, open 'C:\\Users\\Jane Doe\\AppData\\x.json'",
     'cannot read "/home/Jane Doe/notes/a b.txt"',
+    "failed in %USERPROFILE% today",
+    "see ~/notes/x and ~\\notes",
+    "relative folder\\file.txt missing",
   ]) {
-    assert.ok(!leaks(redactPaths(sample)), `${sample} -> ${redactPaths(sample)}`);
+    assert.equal(hasLocalPath(sample), true, sample);
   }
-  assert.equal(redactPaths("spawn C:\\Users\\Jane Doe\\agent.cmd ENOENT"), "spawn <path> ENOENT");
-  assert.equal(redactPaths("open 'C:\\Users\\Jane Doe' denied"), "open '<path>' denied");
 });
 
-test("the running user's home folder and name are removed even as the last, spaced segment", () => {
-  const identity = { home: "C:\\Users\\Jane Doe", user: "Jane Doe" };
-  assert.equal(redactPaths("cannot open C:\\Users\\Jane Doe", identity), "cannot open <path>");
-  assert.equal(redactPaths("cannot open c:/users/jane doe/x.txt failed", identity), "cannot open <path> failed");
-  assert.equal(redactPaths("in /Users/alice/code then alice said", { home: "/Users/alice", user: "alice" }), "in <path> then alice said");
-  assert.equal(redactPaths("owner \\\\fs\\home\\Jane Doe\\x", { user: "Jane Doe" }), "owner <path>");
-  assert.equal(redactPaths("plain Jane Doe text", identity), "plain Jane Doe text", "a bare name outside a path is left alone");
+test("ordinary diagnostics and URLs are not mistaken for paths", () => {
+  for (const sample of [
+    "Install: https://cursor.com/docs/cli/installation",
+    "read/write access and/or application/json",
+    "Timeout waiting for session/prompt after 1500ms",
+    "agent acp exited code=1 signal=SIGTERM",
+    "Cursor CLI is not logged in. Run agent login, then check again.",
+    "initialize exploded",
+    "",
+  ]) {
+    assert.equal(hasLocalPath(sample), false, sample);
+  }
+  assert.equal(hasLocalPath(null), false);
+  assert.equal(hasLocalPath(undefined), false);
 });
 
-test("path redaction stays linear on adversarial input and keeps URLs", () => {
+test("the running user's home folder and name count as a path even in plain prose", () => {
+  assert.equal(hasLocalPath("cannot open C:\\Users\\Jane Doe", JANE), true);
+  assert.equal(hasLocalPath("cannot open c:/users/jane doe", JANE), true);
+  assert.equal(hasLocalPath("owner \\fs\\home\\Jane Doe", { user: "Jane Doe" }), true);
+  assert.equal(hasLocalPath("plain Jane Doe text", JANE), false, "a bare name is not a location");
+  assert.equal(hasLocalPath("in /Users/alice then", { home: "/Users/alice", user: "alice" }), true);
+});
+
+test("a message that names a place is replaced whole, so no part of the path can leak", () => {
+  const fallback = "Cursor could not be reached.";
+  for (const sample of [
+    "cannot open C:\\Users\\Jane Doe\\My Documents",
+    "C:\\Top\\My Very Long Folder Name Here\\secret\\file.txt",
+    "bad C:\\Users\\Jane Doe\\AppData\\Local\\Cursor\\agent.exe failed",
+    "could not run /home/Jane Doe/.local/bin/agent now",
+  ]) {
+    const shown = safeDiagnostic(sample, fallback, JANE);
+    assert.equal(shown, fallback);
+  }
+});
+
+test("a safe message is kept, shortened to one line, and secrets are still redacted", () => {
+  assert.equal(safeDiagnostic("initialize exploded", "x"), "initialize exploded");
+  assert.equal(safeDiagnostic("line one\nline two", "x"), "line one line two");
+  assert.equal(safeDiagnostic("failed for me@example.com", "x"), "failed for [REDACTED]");
+  assert.equal(safeDiagnostic("", "fallback"), "fallback");
+  assert.equal(safeDiagnostic(undefined, "fallback"), "fallback");
+});
+
+test("path detection stays linear on adversarial input", () => {
   const started = Date.now();
-  redactPaths(`C:\\${"a ".repeat(50_000)}`);
-  redactPaths(`/${"a/".repeat(50_000)}`);
-  redactPaths(`\\\\${"a b ".repeat(30_000)}`);
-  redactPaths("x".repeat(200_000));
+  hasLocalPath(`C:\\${"a ".repeat(50_000)}`);
+  hasLocalPath(`/${"a/".repeat(50_000)}`);
+  hasLocalPath("x".repeat(200_000), JANE);
+  hasLocalPath("\\".repeat(50_000));
   assert.ok(Date.now() - started < 1_500);
-  assert.equal(redactPaths("see https://cursor.com/docs/my guide/page"), "see https://cursor.com/docs/my guide/page");
 });

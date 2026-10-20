@@ -534,13 +534,14 @@ test("a session/new failure carrying a local path reaches neither the snapshot n
     await handshakeOnce(agent);
     await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
     respond(agent, lastMessage(agent, "session/new").id, {
-      error: { message: "cannot create C:\\Users\\Jane Doe\\AppData\\Local\\Cursor\\sessions and /home/Jane Doe/.cache/x" },
+      error: { message: "cannot create C:\\Users\\Jane Doe\\My Documents" },
     });
     const error = await caught;
     assert.equal(error.unsent, true);
     const text = `${error.message} ${JSON.stringify(controller.snapshot())}`;
-    for (const secret of ["Jane", "Doe", "AppData", ".cache"]) assert.ok(!text.includes(secret), `leaks ${secret}: ${text}`);
-    assert.match(error.message, /cannot create/);
+    for (const secret of ["Jane", "Doe", "My Documents", "Users"]) assert.ok(!text.includes(secret), `leaks ${secret}: ${text}`);
+    assert.equal(error.message, "Could not start a Cursor conversation.", "a message that names a place is replaced by a fixed one");
+    assert.equal(controller.snapshot().error, "Could not start a Cursor conversation.");
   } finally {
     await controller.shutdown();
   }
@@ -565,4 +566,33 @@ test("a failed turn and a login refusal hide a profile folder that has spaces", 
   } finally {
     await controller.shutdown();
   }
+});
+
+test("a message without any place in it is still shown as Cursor wrote it", async () => {
+  const agent = createFakeAgent();
+  const { controller } = make(agent);
+  try {
+    const first = controller.sendPrompt("Hi");
+    const caught = first.then(() => null, (error) => error);
+    await handshakeOnce(agent);
+    await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+    respond(agent, lastMessage(agent, "session/new").id, { error: { message: "quota exceeded for this plan" } });
+    const error = await caught;
+    assert.equal(error.unsent, true);
+    assert.equal(error.message, "quota exceeded for this plan");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a launcher error with a long, spaced folder name is replaced whole", () => {
+  const controller = new DeskPetController({
+    resolveLaunch: () => { throw new Error("spawn C:\\Top\\My Very Long Folder Name Here\\secret\\agent.cmd ENOENT"); },
+    spawnImpl: () => { throw new Error("must not spawn"); },
+    generalChatDirectory: join(userData(), "general-chat"),
+    localIdentity: {},
+  });
+  const detail = controller.snapshot().cli.detail;
+  assert.equal(detail, "Cursor CLI could not be launched.");
+  for (const word of ["Top", "Very", "Folder", "secret"]) assert.ok(!detail.includes(word));
 });
