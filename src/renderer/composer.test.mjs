@@ -52,20 +52,20 @@ test("a failed setup puts the draft back without dropping newer text", () => {
   assert.equal(restoreDraft("typed later", "Hello Dinosaurio"), "Hello Dinosaurio\ntyped later");
 });
 
-test("composer grows only when the draft requires it, caps at 112 DIP, and shrinks again", () => {
+test("stacked composer grows without moving the toolbar, caps at 128 DIP, and shrinks again", () => {
   let height = 38;
   const textarea = { style: {}, get scrollHeight() { return height; } };
   resizeComposer(textarea);
-  assert.equal(textarea.style.height, "38px");
+  assert.equal(textarea.style.height, "56px");
   height = 82;
   resizeComposer(textarea);
   assert.equal(textarea.style.height, "82px");
   height = 500;
   resizeComposer(textarea);
-  assert.equal(textarea.style.height, "112px");
+  assert.equal(textarea.style.height, "128px");
   height = 28;
   resizeComposer(textarea);
-  assert.equal(textarea.style.height, "38px");
+  assert.equal(textarea.style.height, "56px");
   assert.doesNotThrow(() => resizeComposer(null));
 });
 
