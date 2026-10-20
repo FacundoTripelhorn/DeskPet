@@ -55,7 +55,7 @@ test("a connection failure is not described as a sign-in problem", () => {
   const notice = connectionNotice(snapshot({ auth: auth("connection-failed", "Cursor exited before it was ready.") }));
   assert.equal(notice.kind, "connection-failed");
   assert.deepEqual(notice.actions, ["check"]);
-  assert.equal(notice.detail, "Cursor exited before it was ready.");
+  assert.equal("detail" in notice, false, "the notice prints only its own wording");
   assert.doesNotMatch(`${notice.title} ${notice.body}`, /sign in|login|log in/i);
 });
 

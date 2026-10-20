@@ -1490,14 +1490,6 @@ button.context-option:focus-visible {
   font-weight: 700;
 }
 
-.conn-notice-detail {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
-}
-
 .conn-notice-actions {
   display: flex;
   flex-wrap: wrap;

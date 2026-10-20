@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DeskPetController } from "./controller.mjs";
+import { DIAGNOSTIC, DeskPetController } from "./controller.mjs";
 import { FIRST_RUN_FILE, FirstRunStore } from "./first-run-store.mjs";
 import { createFakeAgent, countMethod, INIT_RESULT, lastMessage, prompts, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
@@ -525,9 +525,7 @@ test("a login the agent refuses stays a sign-in problem and shows no local path"
 
 test("a session/new failure carrying a local path reaches neither the snapshot nor the unsent error", async () => {
   const agent = createFakeAgent();
-  const { controller } = make(agent, {
-    overrides: { localIdentity: { home: "C:\\Users\\Jane Doe", user: "Jane Doe" } },
-  });
+  const { controller } = make(agent);
   try {
     const first = controller.sendPrompt("Hi");
     const caught = first.then(() => null, (error) => error);
@@ -549,9 +547,7 @@ test("a session/new failure carrying a local path reaches neither the snapshot n
 
 test("a failed turn and a login refusal hide a profile folder that has spaces", async () => {
   const agent = createFakeAgent();
-  const { controller } = make(agent, {
-    overrides: { localIdentity: { home: "C:\\Users\\Jane Doe", user: "Jane Doe" } },
-  });
+  const { controller } = make(agent);
   try {
     const running = controller.sendPrompt("Hi");
     running.catch(() => {});
@@ -568,29 +564,11 @@ test("a failed turn and a login refusal hide a profile folder that has spaces", 
   }
 });
 
-test("a message without any place in it is still shown as Cursor wrote it", async () => {
-  const agent = createFakeAgent();
-  const { controller } = make(agent);
-  try {
-    const first = controller.sendPrompt("Hi");
-    const caught = first.then(() => null, (error) => error);
-    await handshakeOnce(agent);
-    await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
-    respond(agent, lastMessage(agent, "session/new").id, { error: { message: "quota exceeded for this plan" } });
-    const error = await caught;
-    assert.equal(error.unsent, true);
-    assert.equal(error.message, "quota exceeded for this plan");
-  } finally {
-    await controller.shutdown();
-  }
-});
-
 test("a launcher error with a long, spaced folder name is replaced whole", () => {
   const controller = new DeskPetController({
     resolveLaunch: () => { throw new Error("spawn C:\\Top\\My Very Long Folder Name Here\\secret\\agent.cmd ENOENT"); },
     spawnImpl: () => { throw new Error("must not spawn"); },
     generalChatDirectory: join(userData(), "general-chat"),
-    localIdentity: {},
   });
   const detail = controller.snapshot().cli.detail;
   assert.equal(detail, "Cursor CLI could not be launched.");
@@ -671,8 +649,203 @@ test("the agent refusing session/new stays a run error, not a connection problem
     assert.equal(after.errorKind, "run");
     assert.equal(after.auth.authenticated, true);
     assert.equal(connectionNotice(after), null);
-    assert.equal(after.error, "quota exceeded");
+    assert.equal(after.error, DIAGNOSTIC.sessionStart, "Cursor's own text is not forwarded");
   } finally {
     await controller.shutdown();
+  }
+});
+
+const PRIVATE_SAMPLES = [
+  "cannot open src/app/key.pem",
+  "failed reading config/private.json",
+  "failed at ./private/key.json",
+  "failed at ../customer/project.json",
+  "bad C:\\Users\\Jane Doe\\My Documents\\notes.txt",
+  "share \\\\server\\Jane Doe\\x",
+  "failed at file:///Users/alice/private/project.json",
+  "see https://internal.example.com/team/alice?token=abc for alice@example.com",
+];
+const PRIVATE_WORDS = ["key.pem", "config/private", "private/key", "customer", "Jane", "alice", "internal.example", "token"];
+
+function assertNoProviderText(label, ...values) {
+  const text = values.map((value) => (typeof value === "string" ? value : JSON.stringify(value))).join(" ");
+  for (const word of PRIVATE_WORDS) assert.ok(!text.includes(word), `${label} leaks "${word}": ${text}`);
+}
+
+test("no text from Cursor reaches the panel at any setup step, whatever it contains", async () => {
+  for (const sample of PRIVATE_SAMPLES) {
+    // initialize refused
+    {
+      const agent = createFakeAgent();
+      const { controller } = make(agent);
+      const error = controller.sendPrompt("Hi").then(() => null, (e) => e);
+      await handshakeOnce(agent, { initError: { message: sample } });
+      const failure = await error;
+      assert.equal(failure.message, DIAGNOSTIC.unreachable);
+      assertNoProviderText("initialize", failure.message, controller.snapshot());
+      await controller.shutdown();
+    }
+    // login refused
+    {
+      const agent = createFakeAgent();
+      const { controller } = make(agent);
+      const error = controller.sendPrompt("Hi").then(() => null, (e) => e);
+      await handshakeOnce(agent, { authError: { message: sample } });
+      const failure = await error;
+      assert.equal(failure.message, DIAGNOSTIC.notLoggedIn);
+      assertNoProviderText("authenticate", failure.message, controller.snapshot());
+      await controller.shutdown();
+    }
+    // session/new refused
+    {
+      const agent = createFakeAgent();
+      const { controller } = make(agent);
+      const error = controller.sendPrompt("Hi").then(() => null, (e) => e);
+      await handshakeOnce(agent);
+      await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+      respond(agent, lastMessage(agent, "session/new").id, { error: { message: sample } });
+      const failure = await error;
+      assert.equal(failure.message, DIAGNOSTIC.sessionStart);
+      assertNoProviderText("session/new", failure.message, controller.snapshot());
+      await controller.shutdown();
+    }
+  }
+});
+
+test("no text from Cursor or the OS reaches the panel when a turn, a check or the launcher fails", async () => {
+  const sample = PRIVATE_SAMPLES.join(" | ");
+  {
+    const agent = createFakeAgent();
+    const { controller } = make(agent);
+    const running = controller.sendPrompt("Hi").then(() => null, (e) => e);
+    await handshakeOnce(agent);
+    await finishTurnWithError(agent, sample);
+    const failure = await running;
+    assert.equal(failure.message, DIAGNOSTIC.turnFailed);
+    assertNoProviderText("turn", failure.message, controller.snapshot());
+    await controller.shutdown();
+  }
+  {
+    const controller = new DeskPetController({
+      resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
+      spawnImpl: () => { throw Object.assign(new Error(`spawn ${sample} ENOENT`), { code: "ENOENT" }); },
+      generalChatDirectory: join(userData(), "general-chat"),
+    });
+    const checked = await controller.refreshStatus();
+    assert.equal(checked.auth.reason, DIAGNOSTIC.cliCheck);
+    assertNoProviderText("status check", checked);
+    await controller.shutdown();
+  }
+  {
+    const controller = new DeskPetController({
+      resolveLaunch: () => { throw new Error(`cannot resolve ${sample}`); },
+      spawnImpl: () => { throw new Error("must not spawn"); },
+      generalChatDirectory: join(userData(), "general-chat"),
+    });
+    assert.equal(controller.snapshot().cli.detail, DIAGNOSTIC.cliLaunch);
+    assertNoProviderText("launcher", controller.snapshot());
+    await controller.shutdown();
+  }
+});
+
+async function finishTurnWithError(agent, message) {
+  await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+  agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+  await waitFor(() => countMethod(agent, "session/prompt") === 1, "session/prompt");
+  respond(agent, lastMessage(agent, "session/prompt").id, { error: { message } });
+}
+
+test("the main-process log names the failure kind and a system code, never the message", async () => {
+  const lines = [];
+  const controller = new DeskPetController({
+    resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
+    spawnImpl: () => { throw Object.assign(new Error("spawn C:\\Users\\Jane Doe\\agent.cmd ENOENT"), { code: "ENOENT" }); },
+    generalChatDirectory: join(userData(), "general-chat"),
+    log: (line) => lines.push(line),
+  });
+  try {
+    await controller.refreshStatus();
+    assert.deepEqual(lines, ["Cursor status check: connection failed (ENOENT)."]);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a known stop reason is explained, and an unknown one is not echoed", async () => {
+  for (const [stopReason, expected] of [
+    ["max_tokens", "The reply reached Cursor's length limit."],
+    ["refusal", "Cursor declined to continue this request."],
+    ["constructor", DIAGNOSTIC.turnFailed],
+    ["C:\\Users\\Jane Doe", DIAGNOSTIC.turnFailed],
+  ]) {
+    const agent = createFakeAgent();
+    const { controller } = make(agent);
+    const running = controller.sendPrompt("Hi").then(() => null, (e) => e);
+    await handshakeOnce(agent);
+    await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+    await waitFor(() => countMethod(agent, "session/prompt") === 1, "session/prompt");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason });
+    await running;
+    assert.equal(controller.snapshot().error, expected, stopReason);
+    await controller.shutdown();
+  }
+});
+
+test("quitting right after the first conversation starts still saves the first-run preference", async () => {
+  const dir = userData();
+  const file = join(dir, FIRST_RUN_FILE);
+  const { promises: realFs } = await import("node:fs");
+  let releaseRename;
+  const renameGate = new Promise((resolveGate) => { releaseRename = resolveGate; });
+  const slowFs = { ...realFs, rename: async (from, to) => { await renameGate; return realFs.rename(from, to); } };
+  slowFs.stat = realFs.stat; slowFs.readFile = realFs.readFile; slowFs.writeFile = realFs.writeFile; slowFs.mkdir = realFs.mkdir;
+  const agent = createFakeAgent();
+  const controller = new DeskPetController({
+    timeoutMs: 1500,
+    resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
+    spawnImpl: () => agent.spawn(),
+    generalChatDirectory: join(dir, "general-chat"),
+    firstRunStore: new FirstRunStore({ file, fs: slowFs }),
+  });
+  await controller.loadFirstRun();
+  const running = controller.sendPrompt("Hi").catch(() => {});
+  await handshakeOnce(agent);
+  await waitFor(() => countMethod(agent, "session/new") === 1, "session/new");
+  agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
+  await waitFor(() => controller.snapshot().sessions.length === 1, "session open");
+  assert.equal(existsSync(file), false, "the write is still waiting");
+
+  let finished = false;
+  const quitting = controller.shutdown().then(() => { finished = true; });
+  await new Promise((resolveWait) => setTimeout(resolveWait, 30));
+  assert.equal(finished, false, "shutdown waits for the pending preference write");
+  releaseRename();
+  await quitting;
+  await running;
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { version: 1, helpDismissed: true });
+});
+
+test("a first-run write that never finishes cannot stop DeskPet from quitting", async () => {
+  const hanging = { save: () => new Promise(() => {}), load: async () => ({ status: "missing", record: null }) };
+  const agent = createFakeAgent();
+  const controller = new DeskPetController({
+    timeoutMs: 1500,
+    resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
+    spawnImpl: () => agent.spawn(),
+    generalChatDirectory: join(userData(), "general-chat"),
+    firstRunStore: hanging,
+    shutdownWaitMs: 50,
+  });
+  await controller.loadFirstRun();
+  void controller.dismissFirstRunHelp();
+  // Electron keeps its event loop alive; the shutdown timer itself is unref'd.
+  const keepAlive = setInterval(() => {}, 10);
+  try {
+    const started = Date.now();
+    await controller.shutdown();
+    assert.ok(Date.now() - started < 1_000, "shutdown is bounded");
+  } finally {
+    clearInterval(keepAlive);
   }
 });

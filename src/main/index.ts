@@ -109,6 +109,7 @@ const controller = new DeskPetController({
   generalChatDirectory: () => generalChatDirectory(app.getPath("userData")),
   conversationStore,
   firstRunStore,
+  log: (message: string) => console.info(`DeskPet Cursor: ${message}`),
 });
 let petWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;

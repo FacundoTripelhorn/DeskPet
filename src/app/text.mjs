@@ -39,65 +39,6 @@ export function sanitizeUserText(value) {
   return redactTranscript(value).replace(/\s+/g, " ").trim().slice(0, 500);
 }
 
-const PATH_MARKERS = [
-  /\bfile:[\\/]/i, // file:///Users/name/x, file:/home/name/x, file://server/share
-  /(?<![A-Za-z0-9])[A-Za-z]:[\\/]/, // C:\ or C:/
-  /\\\\[^\s\\]/, // \\server\share
-  /[\w.)]\\[\w.]/, // folder\file
-  // A slash that is not part of a URL or a word, followed by a folder: /home/name
-  /(?<![\w:./~-])\/[^\s/]+\//,
-  /~[\\/]/,
-  // ./private/key.json, ../customer/project.json (backslash forms are caught above)
-  /(?:^|[\s"'`(=:,[{<])\.{1,2}\/[^\s/]/,
-  /%[A-Za-z_]+%/, // %USERPROFILE%
-  /\$\{?HOME\b/,
-];
-
-function escapeRegex(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Whether error text appears to name a place on this computer.
- *
- * Telling a path from the words around it is not reliable: a folder can be
- * called "My Very Long Folder Name", and the last folder can be followed by a
- * sentence. So callers do not try to cut a path out of a message. When this
- * returns true, they show a fixed message instead (see `safeDiagnostic`).
- * It errs toward true; losing an error's detail is better than showing a user
- * name or a folder.
- *
- * @param {unknown} value
- * @param {{ home?: string, user?: string }} [identity] the running user's home folder and name
- */
-export function hasLocalPath(value, identity = {}) {
-  const text = String(value ?? "");
-  if (PATH_MARKERS.some((marker) => marker.test(text))) return true;
-  const home = typeof identity.home === "string" ? identity.home.replace(/[\\/]+$/, "") : "";
-  if (home.length > 3) {
-    const pattern = home.split(/[\\/]+/).map(escapeRegex).join("[\\\\/]+");
-    if (new RegExp(pattern, "i").test(text)) return true;
-  }
-  const user = typeof identity.user === "string" ? identity.user.trim() : "";
-  if (user.length >= 3 && new RegExp(String.raw`(?<=[\\/])${escapeRegex(user)}(?=[\\/"'\s]|$)`, "i").test(text)) return true;
-  return false;
-}
-
-/**
- * Error text from Cursor, the operating system or the launcher, made safe for the
- * renderer: one bounded line with secrets redacted, or `fallback` when it appears
- * to name a local file or folder. A fixed message cannot leak a path.
- *
- * @param {unknown} value
- * @param {string} fallback a safe, fixed message
- * @param {{ home?: string, user?: string }} [identity]
- */
-export function safeDiagnostic(value, fallback, identity = {}) {
-  const text = String(value ?? "");
-  if (hasLocalPath(text, identity)) return fallback;
-  return sanitizeUserText(text) || fallback;
-}
-
 /**
  * The conversation shows the instruction forwarded to Cursor.
  * Line breaks stay, and the validated prompt is not shortened here.

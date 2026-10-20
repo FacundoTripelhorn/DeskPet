@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { copyText } from "./clipboard";
 import { LOGIN_COMMAND } from "./connection.mjs";
 
@@ -6,7 +6,6 @@ export interface ConnectionNoticeData {
   kind: "cli-missing" | "login-required" | "connection-failed";
   title: string;
   body: string;
-  detail: string | null;
   actions: Array<"install-guide" | "copy-login" | "check">;
   reassurance: string | null;
 }
@@ -22,6 +21,13 @@ interface Props {
 export function ConnectionNotice({ notice, checking, onCheck, onInstallGuide }: Props) {
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
 
+  // The button returns to "Copy agent login" after a moment, so it can be used again.
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = window.setTimeout(() => setCopied(null), 2_000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
   async function onCopy() {
     setCopied((await copyText(LOGIN_COMMAND)) ? "copied" : "failed");
   }
@@ -30,7 +36,6 @@ export function ConnectionNotice({ notice, checking, onCheck, onInstallGuide }: 
     <section className={`conn-notice conn-notice-${notice.kind}`} aria-label="Cursor connection">
       <p className="conn-notice-title">{notice.title}</p>
       <p className="conn-notice-body">{notice.body}</p>
-      {notice.detail && <p className="conn-notice-detail">{notice.detail}</p>}
       <div className="conn-notice-actions">
         {notice.actions.includes("install-guide") && (
           <button type="button" className="small" onClick={onInstallGuide}>Open Cursor's install guide</button>

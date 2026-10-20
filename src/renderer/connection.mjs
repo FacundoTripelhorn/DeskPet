@@ -22,8 +22,8 @@ const PHASE_LABEL = {
  *
  * It appears only after a real check or a first message found the problem, never
  * on a plain panel open, and never once a conversation exists or while one is
- * starting. It reads `cli` and `auth`, not the raw error text, so it never prints
- * an unsanitized message. The composer is not touched by it.
+ * starting. It reads `cli` and `auth` codes and prints only its own wording,
+ * never error text. The composer is not touched by it.
  *
  * `actions` are the only things the notice offers. Each maps to a fixed bridge
  * call; none takes input from the snapshot.
@@ -39,7 +39,6 @@ export function connectionNotice(snapshot) {
       kind: "cli-missing",
       title: "Cursor CLI not found",
       body: "Dinosaurio talks to Cursor through its command-line tool, agent. Install it, then check again.",
-      detail: null,
       actions: ["install-guide", "check"],
       reassurance: null,
     };
@@ -49,7 +48,6 @@ export function connectionNotice(snapshot) {
       kind: "connection-failed",
       title: "Couldn't connect to Cursor",
       body: "Cursor didn't answer, or stopped before it was ready.",
-      detail: typeof auth.reason === "string" && auth.reason ? auth.reason : null,
       actions: ["check"],
       reassurance: null,
     };
@@ -58,7 +56,6 @@ export function connectionNotice(snapshot) {
     kind: "login-required",
     title: "Sign in to Cursor",
     body: `Run ${LOGIN_COMMAND} in a terminal, then check again.`,
-    detail: null,
     actions: ["copy-login", "check"],
     reassurance: "Your Cursor login stays with Cursor. DeskPet never reads or stores it.",
   };
