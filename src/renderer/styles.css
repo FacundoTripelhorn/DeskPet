@@ -1418,6 +1418,35 @@ button.context-option:focus-visible {
   line-height: var(--dp-type-status-leading);
 }
 
+/* While Cursor is busy, show a prominent explanation instead of misleading
+   disabled choices with a hard-to-notice footer. Uses the existing day/night tokens. */
+.context-menu-blocked {
+  display: grid;
+  gap: calc(var(--dp-space) * 2);
+  padding: calc(var(--dp-space) * 3);
+  border: 1px solid var(--dp-warn-line);
+  border-radius: var(--dp-radius-button);
+  background: var(--dp-warn-bg);
+  color: var(--dp-warn-text);
+}
+
+.context-menu-blocked-title {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  margin: 0;
+  font-size: var(--dp-type-body-size);
+  line-height: var(--dp-type-body-leading);
+  font-weight: 700;
+}
+
+.context-menu-blocked p:not(.context-menu-blocked-title) {
+  margin: 0;
+  font-size: var(--dp-type-secondary-size);
+  line-height: var(--dp-type-secondary-leading);
+  color: var(--dp-warn-text);
+}
+
 .context-menu-confirm .row { margin-top: var(--dp-space); }
 .queued-message-actions {
   display: flex;
@@ -1429,7 +1458,7 @@ button.context-option:focus-visible {
 .queued-message-actions button { padding: 2px 6px; }
 
 @media (forced-colors: active) {
-  .context-menu, button.context-option, button.context-trigger {
+  .context-menu, .context-menu-blocked, button.context-option, button.context-trigger {
     border-color: CanvasText;
   }
 }
