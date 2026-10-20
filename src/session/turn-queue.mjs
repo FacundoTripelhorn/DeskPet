@@ -22,10 +22,10 @@ export class TurnQueue {
       && (this.adapter.busy || this.locked || (!continuing && this.pending.length > 0));
   }
 
-  async submit(sessionId, text, mode) {
+  async submit(sessionId, text, mode, messageId = null) {
     const continuing = mode === continueQueuedTurn;
     if (this.shouldQueue(continuing)) {
-      this.pending.push({ sessionId, text });
+      this.pending.push({ sessionId, text, messageId });
       this.adapter.emit({ type: "instruction_queued", sessionId, position: this.pending.length });
       return { queued: true, position: this.pending.length };
     }
@@ -46,6 +46,15 @@ export class TurnQueue {
       if (!failed && stopReason === "end_turn" && !cancelled) this.drainNext();
       else this.discardPending(cancelled ? "cancelled" : "failed");
     }
+  }
+
+  /** Atomically remove only a waiting instruction, never one already drained. */
+  removePending(messageId) {
+    if (typeof messageId !== "string") return false;
+    const index = this.pending.findIndex((entry) => entry.messageId === messageId);
+    if (index === -1) return false;
+    this.pending.splice(index, 1);
+    return true;
   }
 
   drainNext() {

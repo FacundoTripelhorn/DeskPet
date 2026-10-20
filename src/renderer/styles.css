@@ -886,64 +886,99 @@ button.header-action[aria-expanded="true"] {
 }
 
 
-/* Compact reading-first layout from real Windows day/night smoke feedback.
-   Do not shrink message text: reduce persistent input/diagnostic chrome. */
+/* Hearth composer: dedicated text area above a stable action toolbar.
+   Typing more lines changes only the text area, never the actions. */
 .composer-compact {
-  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2 + 2px) calc(var(--dp-space) + 1px);
+  position: relative;
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 2 + 2px);
+  background: var(--dp-bg);
 }
 
 .composer-entry {
-  display: flex;
-  align-items: flex-end;
-  gap: calc(var(--dp-space) + 2px);
+  display: block;
   min-width: 0;
 }
 
 .composer-compact .composer-entry textarea {
-  flex: 1 1 0;
+  display: block;
+  width: 100%;
   min-width: 0;
-  width: auto;
-  height: 38px;
-  min-height: 38px;
-  max-height: 112px;
-  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2);
+  height: 56px;
+  min-height: 56px;
+  max-height: 128px;
+  padding: calc(var(--dp-space) * 3);
+  border-bottom: 0;
+  border-radius: var(--dp-radius-card) var(--dp-radius-card) 0 0;
+  background: var(--dp-surface);
+  color: var(--dp-text);
+  font-size: var(--dp-type-body-size);
   line-height: var(--dp-type-body-leading);
   overflow-y: auto;
 }
 
-.composer-entry .composer-send,
-.composer-entry .composer-stop {
-  flex: 0 0 auto;
-  min-height: 36px;
-  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2);
-  white-space: nowrap;
-  font-size: var(--dp-type-status-size);
+.composer-compact .composer-entry textarea:focus-visible {
+  outline-offset: -3px;
 }
 
-.composer-entry .composer-stop {
+.composer-compact .composer-context {
+  position: static;
+  min-width: 0;
+  padding: calc(var(--dp-space) + 1px) calc(var(--dp-space) * 2);
+  border: var(--dp-border) solid var(--dp-line);
+  border-top: 0;
+  border-radius: 0 0 var(--dp-radius-card) var(--dp-radius-card);
+  background: var(--dp-surface);
+}
+
+.composer-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  min-width: 0;
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--dp-space);
+  flex: 0 0 auto;
+}
+
+.composer-actions .composer-send,
+.composer-actions .composer-stop {
+  flex: 0 0 auto;
+  min-width: 61px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 calc(var(--dp-space) * 3);
+  line-height: var(--dp-type-status-leading);
+  white-space: nowrap;
+  font-size: var(--dp-type-status-size);
+  font-weight: 700;
+}
+
+.composer-actions .composer-stop {
   background: var(--dp-surface);
   border-color: var(--dp-danger);
   color: var(--dp-danger);
 }
 
 .composer-compact .composer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
   margin: calc(var(--dp-space) + 1px) 0 0;
   gap: var(--dp-space);
-  flex-wrap: nowrap;
-  min-height: 23px;
-}
-
-.composer-compact .composer-meta .context-chip {
-  flex: 0 1 auto;
-  max-width: 51%;
-}
-
-.composer-compact .composer-meta .context-actions {
-  flex: 0 0 auto;
+  min-height: 22px;
 }
 
 .composer-compact .composer-meta button.small {
+  flex: 0 0 auto;
   padding: 2px calc(var(--dp-space) + 1px);
+  font-weight: 600;
+  color: var(--dp-text);
   white-space: nowrap;
 }
 
@@ -1270,4 +1305,160 @@ button.header-action[aria-expanded="true"] {
   .dp-table-scroll,
   .dp-table th,
   .dp-table td { border-color: CanvasText; }
+}
+
+/* Hearth UI 04: functional context picker above the stacked composer. */
+.composer-context { position: relative; min-width: 0; }
+
+button.context-trigger {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--dp-space);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 9px;
+  border: 1px solid var(--dp-line);
+  background: var(--dp-chip);
+  color: var(--dp-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-align: left;
+  font-weight: 600;
+  font-size: var(--dp-type-status-size);
+}
+
+.context-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-trigger-chevron {
+  flex: 0 0 auto;
+}
+
+button.context-trigger:hover,
+button.context-trigger[aria-expanded="true"] {
+  background: var(--dp-header);
+  border-color: var(--dp-state);
+}
+
+.composer-hint {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--dp-type-status-size);
+  line-height: var(--dp-type-status-leading);
+  color: var(--dp-text-subtle);
+  text-align: left;
+  white-space: normal;
+}
+
+.context-menu {
+  position: absolute;
+  z-index: 12;
+  bottom: calc(100% + 9px);
+  left: calc(var(--dp-space) * 2 + 2px);
+  right: calc(var(--dp-space) * 2 + 2px);
+  display: grid;
+  gap: var(--dp-space);
+  padding: calc(var(--dp-space) * 2);
+  background: var(--dp-surface);
+  color: var(--dp-text);
+  border: 1px solid var(--dp-line);
+  border-radius: var(--dp-radius-card);
+  box-shadow: var(--dp-shadow);
+}
+
+.context-menu-heading {
+  margin: 0;
+  padding: 2px 6px;
+  font-size: var(--dp-type-status-size);
+  font-weight: 700;
+}
+
+button.context-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  text-align: left;
+  width: 100%;
+  background: var(--dp-surface);
+  border: 1px solid transparent;
+  color: var(--dp-text);
+  border-radius: var(--dp-radius-button);
+  padding: 8px;
+}
+
+button.context-option small {
+  width: 100%;
+  font-size: var(--dp-type-hint-size);
+  color: var(--dp-text-subtle);
+}
+
+button.context-option[aria-current="true"] {
+  background: var(--dp-chip);
+}
+
+button.context-option:hover:not(:disabled),
+button.context-option:focus-visible {
+  border-color: var(--dp-state);
+}
+
+.context-menu-note,
+.context-menu-confirm p {
+  margin: 0;
+  padding: 3px 6px;
+  font-size: var(--dp-type-status-size);
+  color: var(--dp-text-subtle);
+  line-height: var(--dp-type-status-leading);
+}
+
+/* While Cursor is busy, show a prominent explanation instead of misleading
+   disabled choices with a hard-to-notice footer. Uses the existing day/night tokens. */
+.context-menu-blocked {
+  display: grid;
+  gap: calc(var(--dp-space) * 2);
+  padding: calc(var(--dp-space) * 3);
+  border: 1px solid var(--dp-warn-line);
+  border-radius: var(--dp-radius-button);
+  background: var(--dp-warn-bg);
+  color: var(--dp-warn-text);
+}
+
+.context-menu-blocked-title {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  margin: 0;
+  font-size: var(--dp-type-body-size);
+  line-height: var(--dp-type-body-leading);
+  font-weight: 700;
+}
+
+.context-menu-blocked p:not(.context-menu-blocked-title) {
+  margin: 0;
+  font-size: var(--dp-type-secondary-size);
+  line-height: var(--dp-type-secondary-leading);
+  color: var(--dp-warn-text);
+}
+
+.context-menu-confirm .row { margin-top: var(--dp-space); }
+.queued-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  margin-top: var(--dp-space);
+}
+.queued-message-actions button { padding: 2px 6px; }
+
+@media (forced-colors: active) {
+  .context-menu, .context-menu-blocked, button.context-option, button.context-trigger {
+    border-color: CanvasText;
+  }
 }

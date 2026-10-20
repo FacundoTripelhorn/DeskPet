@@ -153,6 +153,8 @@ export interface PanelBridge {
   refreshStatus(): Promise<IpcResult>;
   pickDirectory(): Promise<IpcResult>;
   useGeneralChat(): Promise<IpcResult>;
+  switchProjectContext(): Promise<IpcResult>;
+  switchGeneralContext(): Promise<IpcResult>;
   newConversation(): Promise<IpcResult>;
   listConversations(): Promise<IpcResult>;
   selectConversation(id: string | null): Promise<IpcResult>;
@@ -160,6 +162,7 @@ export interface PanelBridge {
   deleteConversation(id: string): Promise<IpcResult>;
   sendPrompt(payload: { text: string }): Promise<IpcResult>;
   cancel(): Promise<IpcResult>;
+  removeQueued(id: string): Promise<IpcResult>;
   closePanel(): Promise<IpcResult>;
   setDesktopPreviews(enabled: boolean): Promise<IpcResult>;
   quit(): Promise<IpcResult>;

@@ -186,3 +186,42 @@ test("ACP command titles and unknown kinds are never stored, including without r
     assert.equal(record.messages[0].steps.length, 4);
   }
 });
+
+
+test("mergeTranscript only removes explicitly identified queued messages", () => {
+  const id = randomUUID(), removedId = randomUUID();
+  const previous = { id, messages: [
+    { id: randomUUID(), role: "user", content: "Start", status: "complete" },
+    { id: removedId, role: "user", content: "Cancelled queued draft", status: "queued" },
+  ] };
+  const incoming = { ...previous, messages: [previous.messages[0]], removedMessageIds: [removedId] };
+  const merged = mergeTranscript(previous, incoming);
+  assert.deepEqual(merged.messages.map((m) => m.content), ["Start"]);
+  assert.deepEqual(merged.removedMessageIds, [removedId]);
+  const next = mergeTranscript(previous, merged);
+  assert.deepEqual(next.messages.map((m) => m.content), ["Start"]);
+  const intact = mergeTranscript(previous, { ...incoming, removedMessageIds: [] });
+  assert.equal(intact.messages.length, 2, "ordinary rolling-window merges still preserve history");
+  const invalid = mergeTranscript(previous, { ...incoming, removedMessageIds: ["../index", null, "invalid"] });
+  assert.equal(invalid.messages.length, 2);
+});
+
+
+test("every removed queued UUID remains excluded after more than 100 removals", () => {
+  const conversationId = randomUUID();
+  const keep = { id: randomUUID(), role: "user", content: "Keep", status: "complete" };
+  const queued = Array.from({ length: 151 }, (_, index) => ({
+    id: randomUUID(), role: "user", content: `Queue ${index}`, status: "queued",
+  }));
+  const previous = { id: conversationId, messages: [keep, ...queued] };
+  const incoming = {
+    id: conversationId, messages: [keep], removedMessageIds: queued.map((m) => m.id),
+  };
+  const merged = mergeTranscript(previous, incoming);
+  assert.deepEqual(merged.messages.map((m) => m.content), ["Keep"]);
+  assert.equal(merged.removedMessageIds.length, 151);
+  // A delayed write from an older snapshot must not resurrect the 101st/151st.
+  const again = mergeTranscript(previous, merged);
+  assert.deepEqual(again.messages.map((m) => m.content), ["Keep"]);
+  assert.equal(again.removedMessageIds.at(-1), queued.at(-1).id);
+});

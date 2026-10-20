@@ -24,6 +24,13 @@ export function validateConversationRef(payload, { allowNull = false } = {}) {
   return payload.id;
 }
 
+/** A UUID-only selector for a waiting message, never arbitrary prompt content. */
+export function validateQueuedMessageRef(payload) {
+  exactObject(payload, ["id"], "Queued message");
+  if (!isConversationId(payload.id)) throw new Error("Queued message id is invalid.");
+  return payload.id;
+}
+
 export function validateRename(payload) {
   exactObject(payload, ["id", "title"], "Rename");
   if (!isConversationId(payload.id)) throw new Error("Conversation id is invalid.");

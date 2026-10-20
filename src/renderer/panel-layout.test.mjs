@@ -20,7 +20,7 @@ test("compact composer leaves diagnostics outside the permanent reading layout",
   assert.doesNotMatch(panel, /Permissions are rejected automatically/);
   assert.match(panel, /settingsOpen \? \(/);
   assert.match(panel, /aria-label="Settings and diagnostics"/);
-  assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*min-height:\s*38px;[^}]*max-height:\s*112px/s);
+  assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*min-height:\s*56px;[^}]*max-height:\s*128px/s);
   assert.match(css, /\.panel-scroll\.panel-settings-scroll\s*\{\s*overflow-y:\s*auto;/);
   assert.match(css, /\.chat\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
 });
@@ -50,10 +50,47 @@ test("settings diagnostics distinguish missing CLI and authentication without gu
 
 test("changing conversations and project context shows truthful progress", () => {
   assert.match(panel, /navigationLabel \?\? \(shown\.readOnly/);
-  assert.match(panel, /navigate\("Choosing project…", \(\) => api\?\.pickDirectory\(\)/);
-  assert.match(panel, /navigate\("Switching to General…", \(\) => api\?\.useGeneralChat\(\)/);
+  assert.match(panel, /navigate\("Choosing project…", \(\) => api\?\.switchProjectContext\(\)/);
+  assert.match(panel, /navigate\("Switching to General…", \(\) => api\?\.switchGeneralContext\(\)/);
   assert.match(panel, /navigate\("Starting a new chat…", \(\) => api\?\.newConversation\(\)/);
   assert.match(panel, /"Loading conversation…"/);
   assert.match(panel, /role="status"/);
   assert.match(panel, /finally \{\s*navigationBusy\.current = false;\s*setNavigationLabel\(null\)/s);
+});
+test("Issue 15 has real queued removal, context confirmation and Enter send", () => {
+  assert.match(panel, /shouldSendOnKey\(event\)/);
+  assert.match(panel, /sendLock\.current/);
+  assert.match(panel, /aria-label="Choose conversation context"/);
+  assert.match(panel, /contextChangeNeedsConfirmation\(snapshot\)/);
+  assert.match(panel, /api\?\.switchProjectContext\(\)/);
+  assert.match(panel, /switchGeneralContext\(\)/);
+  assert.match(panel, /onRemoveQueued=\{\(id\) => void onRemoveQueued\(id\)\}/);
+  assert.match(panel, /api\?\.removeQueued\(id\)/);
+  assert.match(panel, /Start new chat/);
+});
+
+test("stacked composer visually separates the editor and fixed-size action toolbar", () => {
+  assert.match(panel, /className="composer-entry"[\s\S]*?<textarea[\s\S]*?<\/div>\s*<div className="composer-context">/);
+  assert.match(panel, /className="composer-toolbar"[\s\S]*?className="context-trigger-label"[\s\S]*?className="composer-actions"/);
+  assert.match(panel, /className="composer-actions"[\s\S]*?composer-stop[\s\S]*?composer-send/);
+  assert.match(panel, /<div className="composer-meta">[\s\S]*?Enter sends · Shift\+Enter adds a line[\s\S]*?New chat/);
+  assert.match(panel, /"Write to Dinosaurio…"/);
+  assert.match(css, /\.composer-entry\s*\{[^}]*display:\s*block;/s);
+  assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*height:\s*56px;[^}]*min-height:\s*56px;[^}]*max-height:\s*128px;/s);
+  assert.match(css, /\.composer-compact \.composer-context\s*\{[^}]*border-top:\s*0;[^}]*background:\s*var\(--dp-surface\);/s);
+  assert.match(css, /\.composer-toolbar\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*space-between;[^}]*align-items:\s*center;/s);
+  assert.match(css, /\.composer-actions \.composer-send,[\s\S]*?height:\s*32px;[^}]*min-height:\s*32px;/s);
+  assert.match(css, /\.context-trigger-label\s*\{[^}]*text-overflow:\s*ellipsis;/s);
+  assert.match(css, /\.composer-hint\s*\{[^}]*font-size:\s*var\(--dp-type-status-size\);[^}]*color:\s*var\(--dp-text-subtle\);/s);
+});
+
+test("busy project picker makes the restriction the main content, not a tiny footer", () => {
+  assert.match(panel, /contextSwitchNotice\(snapshot, Boolean\(navigationLabel\)\)/);
+  assert.match(panel, /\) : contextNotice \? \(/);
+  assert.match(panel, /className="context-menu-blocked" role="status"/);
+  assert.match(panel, /contextNotice\.title/);
+  assert.match(panel, /contextNotice\.detail/);
+  assert.doesNotMatch(panel, /Finish or cancel the current reply before changing context/);
+  assert.match(css, /\.context-menu-blocked\s*\{[^}]*background:\s*var\(--dp-warn-bg\);[^}]*color:\s*var\(--dp-warn-text\);/s);
+  assert.match(css, /\.context-menu-blocked-title\s*\{[^}]*font-size:\s*var\(--dp-type-body-size\);[^}]*font-weight:\s*700;/s);
 });

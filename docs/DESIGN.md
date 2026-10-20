@@ -185,6 +185,8 @@ A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge 
 - No attachment button until attachments exist. Do not ship a disabled placeholder icon.
 - The draft survives closing the panel and switching conversations. An unsent message goes back into the composer (existing `restoreDraft`).
 
+**Stage-4 implementation (Issue #15):** the composer sends on Enter while Shift+Enter adds a newline (Ctrl+Enter still works for compatibility; IME composition must not send). The compact context chip opens a functional menu above the composer for General or a native project folder picker. When a Cursor session already exists, switching prompts for explicit confirmation, then saves the old transcript and starts a fresh conversation in the chosen context; cancelling the native picker does not end the old session. Current work and queued prompts block context switching. Recent-folder selection is deferred until a trustworthy main-process-managed picker exists; never send a filesystem path through renderer IPC. Queued messages show an actual **Remove** control; removal is validated by message UUID, only succeeds while the instruction remains pending, and must survive History transcript merges and restart. Pending unread-message state remains Issue #26.
+
 ### 6.5 Permission card
 
 Shown inside the reply when Cursor asks to run a command or make another change that needs approval.

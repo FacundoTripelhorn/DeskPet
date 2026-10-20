@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { composerState, resizeComposer, restoreDraft } from "./composer.mjs";
+import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 
 function snapshot(overrides = {}) {
   return { sessions: [], setup: null, phase: "idle", queued: 0, ...overrides };
@@ -52,19 +52,49 @@ test("a failed setup puts the draft back without dropping newer text", () => {
   assert.equal(restoreDraft("typed later", "Hello Dinosaurio"), "Hello Dinosaurio\ntyped later");
 });
 
-test("composer grows only when the draft requires it, caps at 112 DIP, and shrinks again", () => {
+test("stacked composer grows without moving the toolbar, caps at 128 DIP, and shrinks again", () => {
   let height = 38;
   const textarea = { style: {}, get scrollHeight() { return height; } };
   resizeComposer(textarea);
-  assert.equal(textarea.style.height, "38px");
+  assert.equal(textarea.style.height, "56px");
   height = 82;
   resizeComposer(textarea);
   assert.equal(textarea.style.height, "82px");
   height = 500;
   resizeComposer(textarea);
-  assert.equal(textarea.style.height, "112px");
+  assert.equal(textarea.style.height, "128px");
   height = 28;
   resizeComposer(textarea);
-  assert.equal(textarea.style.height, "38px");
+  assert.equal(textarea.style.height, "56px");
   assert.doesNotThrow(() => resizeComposer(null));
+});
+
+test("Enter sends, Shift+Enter adds a newline, and IME composition never sends", () => {
+  const key = (overrides = {}) => ({ key: "Enter", shiftKey: false, altKey: false, isComposing: false,
+    nativeEvent: { isComposing: false, keyCode: 13 }, keyCode: 13, ...overrides });
+  assert.equal(shouldSendOnKey(key()), true);
+  assert.equal(shouldSendOnKey(key({ shiftKey: true })), false);
+  assert.equal(shouldSendOnKey(key({ altKey: true })), false);
+  assert.equal(shouldSendOnKey(key({ isComposing: true })), false);
+  assert.equal(shouldSendOnKey(key({ nativeEvent: { isComposing: true } })), false);
+  assert.equal(shouldSendOnKey(key({ keyCode: 229 })), false);
+  assert.equal(shouldSendOnKey(key({ nativeEvent: { keyCode: 229 } })), false);
+  assert.equal(shouldSendOnKey(key({ key: "a" })), false);
+  assert.equal(shouldSendOnKey(null), false);
+});
+
+test("changing the context of a started conversation requires confirmation", () => {
+  assert.equal(contextChangeNeedsConfirmation(snapshot()), false);
+  assert.equal(contextChangeNeedsConfirmation(snapshot({ sessions: [open] })), true);
+  assert.equal(contextChangeNeedsConfirmation(snapshot({ setup: "starting" })), true);
+});
+
+test("project picker explains blocking states and becomes available after work completes", () => {
+  assert.equal(contextSwitchNotice(snapshot()), null);
+  assert.match(contextSwitchNotice(snapshot({ phase: "working" })).title, /Can't switch projects/);
+  assert.match(contextSwitchNotice(snapshot({ phase: "stalled" })).detail, /Stop/);
+  assert.match(contextSwitchNotice(snapshot({ setup: "connecting" })).title, /starting/);
+  assert.match(contextSwitchNotice(snapshot({ queued: 2 })).detail, /remove/);
+  assert.match(contextSwitchNotice(snapshot(), true).title, /wait/);
+  assert.equal(contextSwitchNotice(snapshot({ phase: "completed", queued: 0 })), null);
 });

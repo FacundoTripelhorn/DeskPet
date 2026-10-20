@@ -568,3 +568,33 @@ test("a conversation longer than the live window keeps every message after resta
   assert.equal(conversationFile(root, id).messages[0].content, "Message 1");
   await second.controller.shutdown();
 });
+
+
+test("switching project after an idle Cursor turn saves the former conversation", async () => {
+  const root = userData();
+  const { agent, controller, store } = setup(root);
+  const project = mkdtempSync(join(tmpdir(), "deskpet-switch-persist-"));
+  try {
+    await controller.loadHistory();
+    const { running } = await firstMessage(controller, agent, "First context", "sess-1", 1);
+    await finishTurn(agent, "sess-1", "Response.");
+    await running;
+    const oldId = controller.snapshot().conversation.id;
+    const changed = await dispatchIpc(controller, "switch-project-context", undefined, { chooseDirectory: async () => project });
+    assert.notEqual(changed.conversation.id, oldId);
+    assert.equal(changed.context.kind, "project");
+    assert.equal(changed.sessions.length, 0);
+    await store.flush();
+    const previous = conversationFile(root, oldId);
+    assert.equal(previous.status, "ended");
+    assert.deepEqual(texts(previous.messages), [
+      "user:First context:complete",
+      "assistant:Response.:complete",
+    ]);
+    assert.equal(previous.context.kind, "general");
+    assert.equal(changed.history.items.some((item) => item.id === oldId), true);
+    assert.equal(countMethod(agent, "session/load"), 0, "new context is a new session, never a fake resume");
+  } finally {
+    await controller.shutdown();
+  }
+});
