@@ -68,3 +68,16 @@ test("Issue 15 has real queued removal, context confirmation and Enter send", ()
   assert.match(panel, /api\?\.removeQueued\(id\)/);
   assert.match(panel, /Start new chat/);
 });
+
+test("expanded composer keeps actions stable and context guidance legible", () => {
+  assert.match(panel, /className="composer-entry"[\s\S]*?<textarea[\s\S]*?className="composer-actions"/);
+  assert.match(panel, /className="composer-actions"[\s\S]*?composer-send[\s\S]*?composer-stop/);
+  assert.match(panel, /className="context-trigger-label"/);
+  assert.match(panel, /className="composer-hint">Enter to send · Shift\+Enter for a new line/);
+  assert.match(css, /\.composer-entry\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto;[^}]*align-items:\s*end;/s);
+  assert.match(css, /\.composer-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*flex-end;/s);
+  assert.match(css, /\.composer-entry \.composer-send,[\s\S]*?height:\s*38px;/);
+  assert.match(css, /\.composer-compact \.composer-meta\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto;/s);
+  assert.match(css, /\.context-trigger-label\s*\{[^}]*text-overflow:\s*ellipsis;/s);
+  assert.match(css, /\.composer-hint\s*\{[^}]*grid-column:\s*1 \/ -1;[^}]*font-size:\s*var\(--dp-type-status-size\);[^}]*color:\s*var\(--dp-text\);/s);
+});
