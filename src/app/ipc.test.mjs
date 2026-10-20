@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DeskPetController } from "./controller.mjs";
-import { dispatchIpc, knownIpcActions } from "./ipc.mjs";
+import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc, knownIpcActions } from "./ipc.mjs";
 
 function controller() {
   return new DeskPetController({
@@ -171,4 +171,40 @@ test("remove-queued and context switching routes reject untrusted renderer paylo
   await assert.rejects(dispatchIpc(app, "switch-project-context", { cwd: "/tmp" }, { chooseDirectory: () => "/" }), /does not accept input/);
   const selected = await dispatchIpc(app, "switch-project-context", undefined, { chooseDirectory: async () => null });
   assert.equal(selected.context.kind, "general");
+});
+
+test("first-run help and install-guide routes take no input from the renderer", async () => {
+  const app = controller();
+  const actions = knownIpcActions();
+  assert.ok(actions.includes("dismiss-first-run-help"));
+  assert.ok(actions.includes("open-install-guide"));
+  await assert.rejects(dispatchIpc(app, "dismiss-first-run-help", { helpDismissed: false }), /does not accept input/);
+  await assert.rejects(dispatchIpc(app, "open-install-guide", { url: "https://example.com" }), /does not accept input/);
+  await assert.rejects(dispatchIpc(app, "open-install-guide", "file:///C:/Windows/System32/calc.exe"), /does not accept input/);
+
+  const opened = [];
+  const snapshot = await dispatchIpc(app, "open-install-guide", undefined, {
+    openInstallGuide: (...args) => {
+      opened.push(args);
+    },
+  });
+  assert.deepEqual(opened, [[]], "the main process opens its own fixed address, with no argument");
+  assert.equal(snapshot.sessions.length, 0);
+  await assert.rejects(dispatchIpc(app, "open-install-guide", undefined), /unavailable/);
+  assert.deepEqual(opened, [[]]);
+});
+
+test("the fixed install-guide address is Cursor's official CLI page over https", () => {
+  const url = new URL(CURSOR_INSTALL_GUIDE_URL);
+  assert.equal(url.protocol, "https:");
+  assert.equal(url.hostname, "cursor.com");
+});
+
+test("dismissing the help through IPC works without Cursor and refuses once DeskPet is shutting down", async () => {
+  const app = controller();
+  const dismissed = await dispatchIpc(app, "dismiss-first-run-help", undefined);
+  assert.equal(dismissed.firstRun.helpDismissed, true);
+  assert.equal(dismissed.sessions.length, 0);
+  await app.shutdown();
+  await assert.rejects(dispatchIpc(app, "dismiss-first-run-help", undefined), /shutting down/);
 });

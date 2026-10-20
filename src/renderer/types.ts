@@ -92,6 +92,8 @@ export interface Snapshot {
   activity: string | null;
   speechPreview: SpeechPreview | null;
   desktopPreviews: boolean;
+  /** Optional welcome help. Hidden once dismissed, and after a conversation really starts. */
+  firstRun: { helpDismissed: boolean };
   tools: Array<{ id: string; title: string; kind: string; status: string }>;
   permissions: Array<{ title: string; kind: string; decision: string; explanation: string }>;
   queued: number;
@@ -165,5 +167,9 @@ export interface PanelBridge {
   removeQueued(id: string): Promise<IpcResult>;
   closePanel(): Promise<IpcResult>;
   setDesktopPreviews(enabled: boolean): Promise<IpcResult>;
+  /** Hide the optional welcome help. It cannot bring it back or change anything else. */
+  dismissFirstRunHelp(): Promise<IpcResult>;
+  /** Open Cursor's CLI install guide in the browser. The address is fixed in the main process. */
+  openInstallGuide(): Promise<IpcResult>;
   quit(): Promise<IpcResult>;
 }

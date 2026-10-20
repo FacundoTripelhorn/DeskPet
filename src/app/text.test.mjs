@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { redactForStorage, redactTranscript, streamingAssistantText, userInstructionText } from "./text.mjs";
+import { redactForStorage, redactPaths, redactTranscript, streamingAssistantText, userInstructionText } from "./text.mjs";
 
 test("a user instruction keeps line breaks and is not cut at 500 characters", () => {
   const prompt = `Line one stays.\n\n${"Keep this sentence intact. ".repeat(30)}\nLast line stays.`;
@@ -90,4 +90,20 @@ test("storage redaction adds common token shapes and keeps ordinary text", () =>
   assert.equal(redactForStorage("AKIAABCDEFGHIJKLMNOP"), "[REDACTED]");
   assert.equal(redactForStorage("-----BEGIN RSA PRIVATE KEY-----\nabc"), "[REDACTED PRIVATE KEY]");
   assert.equal(redactForStorage("Ask about the skeleton sketch."), "Ask about the skeleton sketch.");
+});
+
+test("setup diagnostics hide local paths and user names but keep the message", () => {
+  assert.equal(redactPaths("spawn C:\\Users\\private-name\\AppData\\agent.cmd ENOENT"), "spawn <path> ENOENT");
+  assert.equal(redactPaths("open D:/work/private-name/agent.exe failed"), "open <path> failed");
+  assert.equal(redactPaths("share \\\\server\\private-name\\bin is unreachable"), "share <path> is unreachable");
+  assert.equal(redactPaths("could not run /home/private-name/.local/bin/agent"), "could not run <path>");
+  assert.equal(redactPaths("see ~/notes for details"), "see ~/notes for details");
+});
+
+test("path redaction leaves URLs, words with slashes and plain text alone", () => {
+  assert.equal(redactPaths("Install: https://cursor.com/docs/cli/installation"), "Install: https://cursor.com/docs/cli/installation");
+  assert.equal(redactPaths("read/write access"), "read/write access");
+  assert.equal(redactPaths("a and/or b"), "a and/or b");
+  assert.equal(redactPaths(null), "");
+  assert.equal(redactPaths(undefined), "");
 });

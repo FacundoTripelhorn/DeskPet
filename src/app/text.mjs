@@ -39,6 +39,24 @@ export function sanitizeUserText(value) {
   return redactTranscript(value).replace(/\s+/g, " ").trim().slice(0, 500);
 }
 
+const WINDOWS_PATH = /(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'<>|*?]*/g;
+const UNC_PATH = /\\\\[^\s"'<>|*?\\]+(?:\\[^\s"'<>|*?\\]*)*/g;
+// A path starts at a slash that is not part of a URL, a word, or a longer path.
+const POSIX_PATH = /(?<![\w:./~-])\/(?:[\w.@+~-]+\/)+[\w.@+~-]*/g;
+
+/**
+ * Replace local file-system paths with `<path>`. A path can carry a user name,
+ * so diagnostics about the CLI install show the fact, not the location.
+ * This is for setup diagnostics only: tool steps keep the file names they report.
+ * A path with a space ends at the space; the rest is a plain word.
+ */
+export function redactPaths(value) {
+  return String(value ?? "")
+    .replace(UNC_PATH, "<path>")
+    .replace(WINDOWS_PATH, "<path>")
+    .replace(POSIX_PATH, "<path>");
+}
+
 /**
  * The conversation shows the instruction forwarded to Cursor.
  * Line breaks stay, and the validated prompt is not shortened here.

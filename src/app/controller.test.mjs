@@ -439,7 +439,8 @@ test("a successful status retry clears the previous status error", async () => {
   try {
     const failed = await controller.refreshStatus();
     assert.equal(failed.auth.authenticated, false);
-    assert.equal(failed.auth.reasonCode, "not-authenticated");
+    // Cursor could not be reached, which is not the same as being signed out.
+    assert.equal(failed.auth.reasonCode, "connection-failed");
     assert.match(failed.error, /cursor status failed/);
 
     failSpawn = false;

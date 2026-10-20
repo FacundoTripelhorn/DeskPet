@@ -857,6 +857,7 @@ button.history-open:hover:not(:disabled) {
 .header-status-working .header-status-dot { background: var(--dp-fur); }
 .header-status-cancelled .header-status-dot,
 .header-status-saved .header-status-dot { background: var(--dp-text-subtle); }
+.header-status-attention .header-status-dot,
 .header-status-error .header-status-dot,
 .header-status-disconnected .header-status-dot,
 .header-status-stalled .header-status-dot { background: var(--dp-danger); }
@@ -1461,4 +1462,71 @@ button.context-option:focus-visible {
   .context-menu, .context-menu-blocked, button.context-option, button.context-trigger {
     border-color: CanvasText;
   }
+}
+
+
+/* Hearth UI 05: optional first-run help and Cursor connection guidance.
+   Compact notes inside the panel; the composer is never part of them. */
+.conn-notice {
+  flex-shrink: 0;
+  display: grid;
+  gap: var(--dp-space);
+  margin: 0 0 calc(var(--dp-space) * 2);
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 3);
+  border: var(--dp-border) solid var(--dp-warn-line);
+  border-radius: var(--dp-radius-button);
+  background: var(--dp-warn-bg);
+  color: var(--dp-warn-text);
+  font-size: var(--dp-type-secondary-size);
+  line-height: var(--dp-type-secondary-leading);
+}
+
+.conn-notice p { margin: 0; }
+.conn-notice button.small { min-height: 28px; }
+
+.conn-notice-title {
+  font-size: var(--dp-type-body-size);
+  line-height: var(--dp-type-body-leading);
+  font-weight: 700;
+}
+
+.conn-notice-detail {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.conn-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--dp-space) * 2);
+  margin-top: var(--dp-space);
+}
+
+.conn-notice-keep {
+  font-size: var(--dp-type-status-size);
+  line-height: var(--dp-type-status-leading);
+}
+
+.welcome {
+  align-self: flex-start;
+  max-width: 92%;
+  display: grid;
+  gap: calc(var(--dp-space) * 2);
+  padding: calc(var(--dp-space) * 3);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-card);
+  background: var(--dp-surface-2);
+  color: var(--dp-text);
+  font-size: var(--dp-type-secondary-size);
+  line-height: var(--dp-type-secondary-leading);
+}
+
+.welcome p { margin: 0; }
+.welcome button { justify-self: start; }
+
+@media (forced-colors: active) {
+  .conn-notice, .welcome { border-color: CanvasText; }
 }
