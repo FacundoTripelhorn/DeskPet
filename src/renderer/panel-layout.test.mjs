@@ -83,3 +83,14 @@ test("stacked composer visually separates the editor and fixed-size action toolb
   assert.match(css, /\.context-trigger-label\s*\{[^}]*text-overflow:\s*ellipsis;/s);
   assert.match(css, /\.composer-hint\s*\{[^}]*font-size:\s*var\(--dp-type-status-size\);[^}]*color:\s*var\(--dp-text-subtle\);/s);
 });
+
+test("busy project picker makes the restriction the main content, not a tiny footer", () => {
+  assert.match(panel, /contextSwitchNotice\(snapshot, Boolean\(navigationLabel\)\)/);
+  assert.match(panel, /\) : contextNotice \? \(/);
+  assert.match(panel, /className="context-menu-blocked" role="status"/);
+  assert.match(panel, /contextNotice\.title/);
+  assert.match(panel, /contextNotice\.detail/);
+  assert.doesNotMatch(panel, /Finish or cancel the current reply before changing context/);
+  assert.match(css, /\.context-menu-blocked\s*\{[^}]*background:\s*var\(--dp-warn-bg\);[^}]*color:\s*var\(--dp-warn-text\);/s);
+  assert.match(css, /\.context-menu-blocked-title\s*\{[^}]*font-size:\s*var\(--dp-type-body-size\);[^}]*font-weight:\s*700;/s);
+});
