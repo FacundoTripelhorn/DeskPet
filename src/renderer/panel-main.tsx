@@ -176,7 +176,7 @@ function Panel() {
   const shownError = actionError || snapshot.error;
   const statusError = snapshot.errorKind === "status" || !snapshot.cli.available || (snapshot.auth.checked && !snapshot.auth.authenticated);
   const placeholder = ended ? "Start a new conversation to keep talking"
-    : running ? "Add another message…" : "Message Dinosaurio";
+    : running ? "Add another message…" : "Write to Dinosaurio…";
   const contextBusy = settingUp || running || snapshot.queued > 0 || Boolean(navigationLabel);
 
   function onChatScroll() {
@@ -525,14 +525,6 @@ function Panel() {
                   }
                 }}
               />
-              <div className="composer-actions">
-                <button type="submit" className="primary composer-send" disabled={!canSend || Boolean(navigationLabel) || Boolean(contextConfirm)}>{sendLabel}</button>
-                {running && (
-                  <button type="button" className="composer-stop" onClick={() => void onCancel()} aria-label="Cancel current reply">
-                    Stop
-                  </button>
-                )}
-              </div>
             </div>
             <div className="composer-context">
               {contextMenuOpen && (
@@ -563,7 +555,7 @@ function Panel() {
                   )}
                 </div>
               )}
-              <div className="context-row composer-meta">
+              <div className="composer-toolbar">
                 <button
                   ref={contextTriggerRef}
                   type="button"
@@ -577,13 +569,23 @@ function Panel() {
                   <span className="context-trigger-label">{contextText(snapshot.context)}</span>
                   <span className="context-trigger-chevron" aria-hidden="true">⌃</span>
                 </button>
-                {started && (
-                  <button type="button" className="small quiet" onClick={() => setConfirmNew(true)} disabled={!canStartNew}>
-                    New chat
-                  </button>
-                )}
-                <span className="composer-hint">Enter to send · Shift+Enter for a new line</span>
+                <div className="composer-actions">
+                  {running && (
+                    <button type="button" className="composer-stop" onClick={() => void onCancel()} aria-label="Cancel current reply">
+                      Stop
+                    </button>
+                  )}
+                  <button type="submit" className="primary composer-send" disabled={!canSend || Boolean(navigationLabel) || Boolean(contextConfirm)}>{sendLabel}</button>
+                </div>
               </div>
+            </div>
+            <div className="composer-meta">
+              <span className="composer-hint">Enter sends · Shift+Enter adds a line</span>
+              {started && (
+                <button type="button" className="small quiet" onClick={() => setConfirmNew(true)} disabled={!canStartNew}>
+                  New chat
+                </button>
+              )}
             </div>
             {confirmRow}
           </form>
