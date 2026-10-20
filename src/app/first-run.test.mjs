@@ -9,7 +9,7 @@ import { createFakeAgent, countMethod, INIT_RESULT, lastMessage, prompts, waitFo
 import { dispatchIpc } from "./ipc.mjs";
 import { composerState, restoreDraft } from "../renderer/composer.mjs";
 import { connectionNotice, panelStatus, sendOutcome, visibleError } from "../renderer/connection.mjs";
-import { welcomeVisible } from "../renderer/welcome.mjs";
+import { welcomeVisible } from "../renderer/first-run-help.mjs";
 
 const TERMINAL_INIT = { ...INIT_RESULT, authMethods: [{ id: "cursor_login", name: "Cursor Login", type: "terminal" }] };
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { WELCOME, welcomeVisible } from "./welcome.mjs";
+import { WELCOME, welcomeVisible } from "./first-run-help.mjs";
 import { composerState } from "./composer.mjs";
 
 function snapshot(overrides = {}) {

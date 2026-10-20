@@ -32,12 +32,3 @@ jobs:
 
       - name: Build
         run: npm run build
-
-      # TEMPORARY (debugging PR #31): surface failing test names as annotations. Revert before merge.
-      - name: Diagnose test failures
-        if: failure()
-        shell: bash
-        run: |
-          npm test > test-output.txt 2>&1 || true
-          msg=$(grep -E -A14 "^\s*not ok" test-output.txt | head -c 3500 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
-          echo "::error title=failing tests::$msg"

@@ -80,3 +80,15 @@ test("settings explain a connection failure without calling it a login problem",
   assert.match(loginLabel(snapshot), /Could not reach Cursor/);
   assert.doesNotMatch(loginLabel(snapshot), /not logged in/i);
 });
+
+test("no two renderer modules share a name apart from case, which Windows would confuse", () => {
+  // `./Welcome` resolves to welcome.mjs on a case-insensitive disk before Welcome.tsx.
+  const stems = new Map();
+  for (const name of readdirSync(here).filter((file) => /\.(tsx?|mjs|css)$/.test(file))) {
+    const stem = name.replace(/\.test\.mjs$|\.[^.]+$/, "").toLowerCase();
+    const kind = name.endsWith(".test.mjs") ? "test" : "source";
+    const key = `${kind}:${stem}`;
+    assert.ok(!stems.has(key), `${name} collides with ${stems.get(key)}`);
+    stems.set(key, name);
+  }
+});

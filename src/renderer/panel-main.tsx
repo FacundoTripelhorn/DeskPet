@@ -8,7 +8,7 @@ import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { PanelSettings } from "./PanelSettings";
 import { RichMessage } from "./RichMessage";
 import { Welcome } from "./Welcome";
-import { welcomeVisible } from "./welcome.mjs";
+import { welcomeVisible } from "./first-run-help.mjs";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
 import { contextText, displayed, leaveOptions, relativeTime } from "./history.mjs";

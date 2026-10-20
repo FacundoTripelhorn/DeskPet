@@ -1,4 +1,4 @@
-import { WELCOME } from "./welcome.mjs";
+import { WELCOME } from "./first-run-help.mjs";
 
 /** Optional help inside an empty chat. One dismiss button; the composer never waits on it. */
 export function Welcome({ onDismiss }: { onDismiss(): void }) {
