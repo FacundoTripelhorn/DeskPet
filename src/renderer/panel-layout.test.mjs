@@ -20,7 +20,7 @@ test("compact composer leaves diagnostics outside the permanent reading layout",
   assert.doesNotMatch(panel, /Permissions are rejected automatically/);
   assert.match(panel, /settingsOpen \? \(/);
   assert.match(panel, /aria-label="Settings and diagnostics"/);
-  assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*min-height:\s*38px;[^}]*max-height:\s*112px/s);
+  assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*min-height:\s*56px;[^}]*max-height:\s*128px/s);
   assert.match(css, /\.panel-scroll\.panel-settings-scroll\s*\{\s*overflow-y:\s*auto;/);
   assert.match(css, /\.chat\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
 });
@@ -69,15 +69,17 @@ test("Issue 15 has real queued removal, context confirmation and Enter send", ()
   assert.match(panel, /Start new chat/);
 });
 
-test("expanded composer keeps actions stable and context guidance legible", () => {
-  assert.match(panel, /className="composer-entry"[\s\S]*?<textarea[\s\S]*?className="composer-actions"/);
-  assert.match(panel, /className="composer-actions"[\s\S]*?composer-send[\s\S]*?composer-stop/);
-  assert.match(panel, /className="context-trigger-label"/);
-  assert.match(panel, /className="composer-hint">Enter to send · Shift\+Enter for a new line/);
-  assert.match(css, /\.composer-entry\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto;[^}]*align-items:\s*end;/s);
-  assert.match(css, /\.composer-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*flex-end;/s);
-  assert.match(css, /\.composer-entry \.composer-send,[\s\S]*?height:\s*38px;/);
-  assert.match(css, /\.composer-compact \.composer-meta\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto;/s);
+test("stacked composer visually separates the editor and fixed-size action toolbar", () => {
+  assert.match(panel, /className="composer-entry"[\s\S]*?<textarea[\s\S]*?<\/div>\s*<div className="composer-context">/);
+  assert.match(panel, /className="composer-toolbar"[\s\S]*?className="context-trigger-label"[\s\S]*?className="composer-actions"/);
+  assert.match(panel, /className="composer-actions"[\s\S]*?composer-stop[\s\S]*?composer-send/);
+  assert.match(panel, /<div className="composer-meta">[\s\S]*?Enter sends · Shift\+Enter adds a line[\s\S]*?New chat/);
+  assert.match(panel, /"Write to Dinosaurio…"/);
+  assert.match(css, /\.composer-entry\s*\{[^}]*display:\s*block;/s);
+  assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*height:\s*56px;[^}]*min-height:\s*56px;[^}]*max-height:\s*128px;/s);
+  assert.match(css, /\.composer-compact \.composer-context\s*\{[^}]*border-top:\s*0;[^}]*background:\s*var\(--dp-surface\);/s);
+  assert.match(css, /\.composer-toolbar\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*space-between;[^}]*align-items:\s*center;/s);
+  assert.match(css, /\.composer-actions \.composer-send,[\s\S]*?height:\s*32px;[^}]*min-height:\s*32px;/s);
   assert.match(css, /\.context-trigger-label\s*\{[^}]*text-overflow:\s*ellipsis;/s);
-  assert.match(css, /\.composer-hint\s*\{[^}]*grid-column:\s*1 \/ -1;[^}]*font-size:\s*var\(--dp-type-status-size\);[^}]*color:\s*var\(--dp-text\);/s);
+  assert.match(css, /\.composer-hint\s*\{[^}]*font-size:\s*var\(--dp-type-status-size\);[^}]*color:\s*var\(--dp-text-subtle\);/s);
 });
