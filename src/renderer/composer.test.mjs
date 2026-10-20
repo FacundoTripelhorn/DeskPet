@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { composerState, contextChangeNeedsConfirmation, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
+import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 
 function snapshot(overrides = {}) {
   return { sessions: [], setup: null, phase: "idle", queued: 0, ...overrides };
@@ -87,4 +87,14 @@ test("changing the context of a started conversation requires confirmation", () 
   assert.equal(contextChangeNeedsConfirmation(snapshot()), false);
   assert.equal(contextChangeNeedsConfirmation(snapshot({ sessions: [open] })), true);
   assert.equal(contextChangeNeedsConfirmation(snapshot({ setup: "starting" })), true);
+});
+
+test("project picker explains blocking states and becomes available after work completes", () => {
+  assert.equal(contextSwitchNotice(snapshot()), null);
+  assert.match(contextSwitchNotice(snapshot({ phase: "working" })).title, /Can't switch projects/);
+  assert.match(contextSwitchNotice(snapshot({ phase: "stalled" })).detail, /Stop/);
+  assert.match(contextSwitchNotice(snapshot({ setup: "connecting" })).title, /starting/);
+  assert.match(contextSwitchNotice(snapshot({ queued: 2 })).detail, /remove/);
+  assert.match(contextSwitchNotice(snapshot(), true).title, /wait/);
+  assert.equal(contextSwitchNotice(snapshot({ phase: "completed", queued: 0 })), null);
 });
