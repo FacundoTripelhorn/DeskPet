@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { composerState, contextChangeNeedsConfirmation, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
+import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { copyText } from "./clipboard";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { PanelSettings } from "./PanelSettings";
@@ -177,7 +177,8 @@ function Panel() {
   const statusError = snapshot.errorKind === "status" || !snapshot.cli.available || (snapshot.auth.checked && !snapshot.auth.authenticated);
   const placeholder = ended ? "Start a new conversation to keep talking"
     : running ? "Add another message…" : "Write to Dinosaurio…";
-  const contextBusy = settingUp || running || snapshot.queued > 0 || Boolean(navigationLabel);
+  const contextNotice = contextSwitchNotice(snapshot, Boolean(navigationLabel));
+  const contextBusy = Boolean(contextNotice);
 
   function onChatScroll() {
     const node = chatRef.current;
@@ -538,19 +539,24 @@ function Panel() {
                         <button type="button" className="small quiet" onClick={() => setContextConfirm(null)}>Cancel</button>
                       </div>
                     </div>
+                  ) : contextNotice ? (
+                    <div className="context-menu-blocked" role="status" aria-label="Project switching unavailable">
+                      <p className="context-menu-blocked-title">
+                        <Icon name="warning" /> {contextNotice.title}
+                      </p>
+                      <p>{contextNotice.detail}</p>
+                    </div>
                   ) : (
                     <>
-                      <button type="button" className="context-option" disabled={contextBusy}
+                      <button type="button" className="context-option"
                         onClick={() => requestContext("general")} aria-current={snapshot.context.kind === "general" ? "true" : undefined}>
                         General <small>Quick questions, no selected project</small>
                       </button>
-                      <button type="button" className="context-option" disabled={contextBusy}
+                      <button type="button" className="context-option"
                         onClick={() => requestContext("project")}>
                         <Icon name="folder" /> Open a project folder…
                       </button>
-                      <p className="context-menu-note">{contextBusy
-                        ? "Finish or cancel the current reply before changing context."
-                        : "Selecting a folder sets context, not a filesystem sandbox."}</p>
+                      <p className="context-menu-note">Selecting a folder sets context, not a filesystem sandbox.</p>
                     </>
                   )}
                 </div>
