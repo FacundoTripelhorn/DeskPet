@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  BLUR_GRACE_MS,
   LONG_REPLY_CHARS,
   MAX_VISIBLE_MESSAGES,
+  blurDecision,
+  bubbleAlerts,
   bubbleMessages,
   bubbleText,
   catClickAction,
+  createBlurGuard,
   quickBubbleModel,
   replyNeedsPanel,
-  shouldDismissOnBlur,
   shouldDismissOnKey,
   shouldDismissOnPointer,
   shouldFocusComposer,
@@ -144,10 +147,120 @@ test("an outside press dismisses; a press in the bubble or on the cat does not",
   assert.equal(shouldDismissOnPointer({ insideBubble: false, overCat: true }), false, "a drag starts here");
 });
 
-test("losing focus dismisses, except for a moment after opening", () => {
-  assert.equal(shouldDismissOnBlur({ open: true, openedAt: 1000, now: 1050 }), false);
-  assert.equal(shouldDismissOnBlur({ open: true, openedAt: 1000, now: 1150 }), true);
-  assert.equal(shouldDismissOnBlur({ open: false, openedAt: 0, now: 99999 }), false);
+test("a blur after the grace period dismisses at once; an early one is re-checked, not dropped", () => {
+  assert.deepEqual(blurDecision({ open: true, openedAt: 1000, now: 1000 + BLUR_GRACE_MS }), { dismiss: true, retryIn: 0 });
+  assert.deepEqual(blurDecision({ open: true, openedAt: 1000, now: 1050 }), { dismiss: false, retryIn: BLUR_GRACE_MS - 50 });
+  assert.deepEqual(blurDecision({ open: false, openedAt: 0, now: 99999 }), { dismiss: false, retryIn: 0 });
+});
+
+function guardHarness({ openedAt = 1000, focused = false } = {}) {
+  const clock = { now: openedAt, focused, dismissed: 0, timers: new Map(), nextId: 1 };
+  const guard = createBlurGuard({
+    openedAt,
+    now: () => clock.now,
+    hasFocus: () => clock.focused,
+    dismiss: () => { clock.dismissed += 1; },
+    setTimer: (callback, ms) => {
+      const id = clock.nextId++;
+      clock.timers.set(id, { callback, at: clock.now + ms });
+      return id;
+    },
+    clearTimer: (id) => clock.timers.delete(id),
+  });
+  clock.advance = (ms) => {
+    clock.now += ms;
+    for (const [id, timer] of [...clock.timers]) {
+      if (timer.at <= clock.now) {
+        clock.timers.delete(id);
+        timer.callback();
+      }
+    }
+  };
+  return { clock, guard };
+}
+
+test("blur at 50 ms followed by sustained unfocus dismisses when the grace ends", () => {
+  const { clock, guard } = guardHarness();
+  clock.advance(50);
+  guard.onBlur();
+  assert.equal(clock.dismissed, 0, "not during the handoff");
+  assert.equal(guard.pending, true);
+  clock.advance(BLUR_GRACE_MS - 51);
+  assert.equal(clock.dismissed, 0);
+  clock.advance(1);
+  assert.equal(clock.dismissed, 1, "a rapid app switch no longer leaves the bubble open");
+  assert.equal(guard.pending, false);
+});
+
+test("the focus handoff does not dismiss: regaining focus cancels the check, and focus at the check wins", () => {
+  const first = guardHarness();
+  first.clock.advance(20);
+  first.guard.onBlur();
+  first.clock.focused = true;
+  first.guard.onFocus();
+  assert.equal(first.guard.pending, false);
+  first.clock.advance(500);
+  assert.equal(first.clock.dismissed, 0);
+
+  const flap = guardHarness();
+  flap.clock.advance(20);
+  flap.guard.onBlur();
+  flap.clock.focused = true; // focus came back without a focus event
+  flap.clock.advance(BLUR_GRACE_MS);
+  assert.equal(flap.clock.dismissed, 0, "re-checked, found focused");
+});
+
+test("a blur after the grace dismisses immediately, and repeated blurs never stack timers", () => {
+  const late = guardHarness();
+  late.clock.advance(BLUR_GRACE_MS + 10);
+  late.guard.onBlur();
+  assert.equal(late.clock.dismissed, 1);
+  assert.equal(late.clock.timers.size, 0);
+
+  const early = guardHarness();
+  early.clock.advance(10);
+  early.guard.onBlur();
+  early.guard.onBlur();
+  early.guard.onBlur();
+  assert.equal(early.clock.timers.size, 1);
+  early.clock.advance(BLUR_GRACE_MS);
+  assert.equal(early.clock.dismissed, 1, "one dismissal, not three");
+});
+
+test("closing or reopening the bubble cancels a pending check so it cannot fire late", () => {
+  const { clock, guard } = guardHarness();
+  clock.advance(30);
+  guard.onBlur();
+  guard.dispose();
+  assert.equal(clock.timers.size, 0);
+  clock.advance(1000);
+  assert.equal(clock.dismissed, 0);
+  // A reopened bubble gets a fresh guard with its own grace period.
+  const reopened = guardHarness({ openedAt: 5000 });
+  reopened.clock.advance(10);
+  reopened.guard.onBlur();
+  assert.equal(reopened.clock.dismissed, 0);
+});
+
+test("a failure the notice already explains shows once; other errors still show", () => {
+  const status = snapshot({
+    sessions: [],
+    auth: { checked: true, authenticated: false, method: null, reasonCode: "cli-missing", reason: "Cursor CLI (agent) was not found on PATH." },
+    cli: { available: false, detail: "" },
+    error: "Cursor CLI (agent) was not found on PATH.",
+    errorKind: "status",
+  });
+  const same = bubbleAlerts(status, "Cursor CLI (agent) was not found on PATH.");
+  assert.equal(same.notice.kind, "cli-missing");
+  assert.equal(same.error, null, "one actionable notice, no duplicated alert");
+  assert.equal(bubbleAlerts(status, "Cursor CLI (agent)   was not found\non PATH.").error, null, "tidied whitespace still matches");
+  assert.equal(bubbleAlerts(status, null).error, null);
+  // A different send error is not hidden by the notice.
+  assert.equal(bubbleAlerts(status, "The Quick Bubble is closed. Click Dinosaurio to open it.").error, "The Quick Bubble is closed. Click Dinosaurio to open it.");
+  // Without a notice, run errors and send errors show as before.
+  const run = snapshot({ error: "Cursor stopped before the reply finished.", errorKind: "run" });
+  assert.deepEqual(bubbleAlerts(run, null), { notice: null, error: "Cursor stopped before the reply finished." });
+  assert.equal(bubbleAlerts(snapshot(), "Could not send the message.").error, "Could not send the message.");
 });
 
 test("a click on Dinosaurio opens and focuses; another click goes to the panel; nothing else focuses", () => {

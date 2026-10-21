@@ -4,7 +4,7 @@ import { BUBBLE_GAP, BUBBLE_WIDTH } from "../desktop/geometry.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { Dinosaurio } from "./Dinosaurio";
 import { QuickBubble } from "./QuickBubble";
-import { catClickAction, shouldDismissOnBlur, shouldDismissOnKey, shouldDismissOnPointer } from "./quick-bubble.mjs";
+import { catClickAction, createBlurGuard, shouldDismissOnKey, shouldDismissOnPointer } from "./quick-bubble.mjs";
 import type { PetBridge, PetLayout, QuickLayout } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
@@ -80,18 +80,27 @@ function PetWindow() {
       const overCat = target === canvasRef.current && overCatAt(event.clientX, event.clientY);
       if (shouldDismissOnPointer({ insideBubble, overCat })) dismiss();
     };
-    // The window is click-through outside the bubble and cat, so a click on the desktop
-    // or another app lands there and takes focus away from this window.
-    const onBlur = () => {
-      if (shouldDismissOnBlur({ open: true, openedAt: openedAt.current, now: Date.now() })) dismiss();
-    };
+    // The window is click-through outside the bubble and cat, so a click on the desktop or another
+    // app lands there and takes focus away from this window. A blur right after opening is the focus
+    // handoff, so the guard re-checks when the grace ends instead of dropping it.
+    const guard = createBlurGuard({
+      openedAt: openedAt.current,
+      now: () => Date.now(),
+      hasFocus: () => document.hasFocus(),
+      dismiss,
+      setTimer: (callback: () => void, ms: number) => window.setTimeout(callback, ms),
+      clearTimer: (id: unknown) => window.clearTimeout(id as number),
+    });
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer, true);
-    window.addEventListener("blur", onBlur);
+    window.addEventListener("blur", guard.onBlur);
+    window.addEventListener("focus", guard.onFocus);
     return () => {
+      guard.dispose();
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointer, true);
-      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("blur", guard.onBlur);
+      window.removeEventListener("focus", guard.onFocus);
     };
   }, [quickOpen]);
 

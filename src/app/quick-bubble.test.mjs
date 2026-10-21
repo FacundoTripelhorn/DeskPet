@@ -6,6 +6,8 @@ import test from "node:test";
 import { DeskPetController } from "./controller.mjs";
 import { chunk, countMethod, createFakeAgent, INIT_RESULT, lastMessage, prompts, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc, knownIpcActions } from "./ipc.mjs";
+import { bubbleAlerts } from "../renderer/quick-bubble.mjs";
+import { sendOutcome } from "../renderer/connection.mjs";
 
 function controllerFor(agent, overrides = {}) {
   return new DeskPetController({
@@ -308,4 +310,38 @@ test("shutdown closes the bubble and ends the conversation as usual", async () =
   await controller.shutdown();
   assert.equal(controller.snapshot().quickBubbleOpen, false);
   assert.equal(controller.setQuickBubbleOpen(true).quickBubbleOpen, false);
+});
+
+test("a real first-send failure shows one actionable notice in the bubble, not a second alert", async () => {
+  const controller = new DeskPetController({
+    resolveLaunch: () => {
+      throw new Error("Cursor CLI `agent` was not found on PATH.");
+    },
+    spawnImpl: () => {
+      throw new Error("spawn must not run");
+    },
+    generalChatDirectory: join(mkdtempSync(join(tmpdir(), "deskpet-quick-notice-")), "general-chat"),
+  });
+  try {
+    controller.setQuickBubbleOpen(true);
+    let thrown;
+    try {
+      await quickSend(controller, "hello");
+    } catch (error) {
+      thrown = error;
+    }
+    // What the pet window's IPC handler hands the renderer.
+    const result = { ok: false, error: thrown.message.replace(/\s+/g, " ").slice(0, 500), unsent: thrown.unsent === true };
+    const outcome = sendOutcome(result);
+    assert.equal(outcome.restore, true, "the draft still comes back");
+    const snapshot = controller.snapshot();
+    assert.equal(snapshot.errorKind, "status");
+    const alerts = bubbleAlerts(snapshot, outcome.error);
+    assert.equal(alerts.notice?.kind, "cli-missing");
+    assert.equal(alerts.error, null);
+    // A send error that is not about Cursor's status is still shown beside the notice.
+    assert.equal(bubbleAlerts(snapshot, "Your message was not sent. It is back in the box.").error, "Your message was not sent. It is back in the box.");
+  } finally {
+    await controller.shutdown();
+  }
 });

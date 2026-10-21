@@ -83,7 +83,10 @@ test("Esc, outside clicks and blur only hide the bubble; Stop is the one place t
   assert.equal(dismiss.trim(), "const dismiss = () => void api?.setQuickBubble(false);");
   assert.match(petMain, /shouldDismissOnKey\(event\)/);
   assert.match(petMain, /document\.addEventListener\("pointerdown", onPointer, true\)/);
-  assert.match(petMain, /window\.addEventListener\("blur", onBlur\)/);
+  assert.match(petMain, /createBlurGuard\(/);
+  assert.match(petMain, /window\.addEventListener\("blur", guard\.onBlur\)/);
+  assert.match(petMain, /window\.addEventListener\("focus", guard\.onFocus\)/);
+  assert.match(petMain, /guard\.dispose\(\)/, "a pending blur check is cleared when the bubble closes or reopens");
 });
 
 test("the composer takes focus only from the person's click", () => {
@@ -100,6 +103,7 @@ test("model text is plain text: no HTML injection in the bubble", () => {
   assert.doesNotMatch(bubble, /dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML/);
   assert.doesNotMatch(bubble, /RichMessage/);
   assert.match(bubble, /bubbleText\(message\.content\)/);
+  assert.match(bubble, /bubbleAlerts\(snapshot, actionError\)/, "one notice, no duplicated status error");
 });
 
 test("the bubble is interactive but the stage stays click-through, and the bubble blocks window drags", () => {

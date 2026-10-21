@@ -7,7 +7,7 @@
  * work is the separate Stop action.
  */
 import { composerState } from "./composer.mjs";
-import { panelStatus } from "./connection.mjs";
+import { connectionNotice, panelStatus, visibleError } from "./connection.mjs";
 import { visibleMessages as nonEmptyMessages } from "./history.mjs";
 
 /** DESIGN 6.10: a reply longer than about this, or one with code or a table, is easier to read in the panel. */
@@ -94,14 +94,65 @@ export function shouldDismissOnPointer({ insideBubble, overCat }) {
   return !insideBubble && !overCat;
 }
 
+/** How long after opening a blur is treated as the focus handoff instead of the person leaving. */
+export const BLUR_GRACE_MS = 150;
+
 /**
- * The window losing focus means the person clicked something else (the pet window
- * is click-through outside its bubble and cat, so an outside click lands in another app).
- * Opening and closing the window's own focus must not dismiss a bubble that just opened.
+ * What a blur means. The bubble just opened and the window is still taking focus, so an early
+ * blur is not ignored: it is re-checked when the grace ends (`retryIn`), and only a window that
+ * is still unfocused then dismisses. Pure, so the timing is testable with a fake clock.
  */
-export function shouldDismissOnBlur({ open, openedAt, now, grace = 150 }) {
-  if (!open) return false;
-  return now - openedAt >= grace;
+export function blurDecision({ open, openedAt, now, grace = BLUR_GRACE_MS }) {
+  if (!open) return { dismiss: false, retryIn: 0 };
+  const left = grace - (now - openedAt);
+  return left > 0 ? { dismiss: false, retryIn: left } : { dismiss: true, retryIn: 0 };
+}
+
+/**
+ * Owns the blur-to-dismiss timing for one open bubble. A blur inside the grace period starts one
+ * timer that dismisses if the window is still unfocused when it fires; regaining focus, a later
+ * blur, or `dispose()` (the bubble closing or reopening) clears it, so none can fire late.
+ * All effects are injected, so the tests drive it with a fake clock.
+ */
+export function createBlurGuard({ openedAt, now, hasFocus, dismiss, setTimer, clearTimer, grace = BLUR_GRACE_MS }) {
+  let timer = null;
+  const clear = () => {
+    if (timer !== null) clearTimer(timer);
+    timer = null;
+  };
+  return {
+    onBlur() {
+      clear();
+      const decision = blurDecision({ open: true, openedAt, now: now(), grace });
+      if (decision.dismiss) {
+        dismiss();
+        return;
+      }
+      timer = setTimer(() => {
+        timer = null;
+        if (!hasFocus()) dismiss();
+      }, decision.retryIn);
+    },
+    onFocus: clear,
+    dispose: clear,
+    get pending() {
+      return timer !== null;
+    },
+  };
+}
+
+/**
+ * The notice and the error line the bubble shows. A first-send failure about the CLI, login or
+ * connection arrives twice (as the send's error and as the snapshot's status error) and the notice
+ * already explains it, so it shows once, as the notice. Other send and run errors still show.
+ * The main process tidies whitespace in an error before the renderer sees it, so compare tidied text.
+ */
+export function bubbleAlerts(snapshot, actionError = /** @type {string | null} */ (null)) {
+  const notice = connectionNotice(snapshot);
+  const tidy = (text) => (typeof text === "string" ? text.replace(/\s+/g, " ").trim() : text);
+  const sameAsSnapshot = Boolean(actionError) && tidy(actionError) === tidy(snapshot.error);
+  const error = visibleError(snapshot, sameAsSnapshot ? snapshot.error : actionError, notice);
+  return { notice, error };
 }
 
 /**

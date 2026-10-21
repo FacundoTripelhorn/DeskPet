@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { restoreDraft, shouldSendOnKey } from "./composer.mjs";
-import { connectionNotice, sendOutcome } from "./connection.mjs";
+import { sendOutcome } from "./connection.mjs";
 import { messageNote } from "./history.mjs";
 import { Icon } from "./icons";
-import { bubbleText, quickBubbleModel } from "./quick-bubble.mjs";
+import { bubbleAlerts, bubbleText, quickBubbleModel } from "./quick-bubble.mjs";
 import type { ChatMessage, PetBridge, QuickLayout, Snapshot } from "./types";
 
 const INPUT_MAX = 66;
@@ -115,8 +115,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
     }
   }
 
-  const notice = connectionNotice(snapshot);
-  const error = actionError ?? (notice ? null : snapshot.error);
+  const { notice, error } = bubbleAlerts(snapshot, actionError);
   const above = layout.placement === "above";
   const style: CSSProperties & Record<"--qb-pointer-x", string> = {
     marginLeft: layout.offsetX - 170,
