@@ -156,11 +156,13 @@ export function bubbleAlerts(snapshot, actionError = /** @type {string | null} *
 }
 
 /**
- * What a click on Dinosaurio (a press that did not become a drag) does.
- * Closed: open the bubble, and focus the composer because the person just clicked.
- * Open: go to the panel on the same conversation (docs/DESIGN.md 6.10).
+ * What a click on Dinosaurio (a press that did not become a drag) does, in order:
+ * nothing open: open the bubble, and focus the composer because the person just clicked;
+ * bubble open: go to the panel on the same conversation (docs/DESIGN.md 6.10);
+ * panel open: close the panel (docs/DESIGN.md 8). Closing never stops running work.
  */
-export function catClickAction(open) {
+export function catClickAction(open, panelOpen = false) {
+  if (panelOpen) return { action: "close-panel", focusComposer: false };
   return open ? { action: "panel", focusComposer: false } : { action: "open", focusComposer: true };
 }
 

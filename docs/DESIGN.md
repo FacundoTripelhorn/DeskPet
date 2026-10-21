@@ -261,7 +261,9 @@ This needs new pet-window bridge calls (send, cancel, answer permission, open pa
 - **Click-through.** The stage stays click-through. Only the bubble's element and the cat's opaque pixels turn passthrough off, and it turns back on when the bubble closes.
 - **Dismissal.** Esc (not during IME composition), a press outside the bubble and cat, and the window losing focus (a click on another app, since the rest of the window is click-through) all just hide the bubble. A blur in the first 150 ms (the focus handoff) is not dropped: it is re-checked when the grace ends, and the bubble hides only if the window is still unfocused then.
 
-Not built here, on purpose: the permission card (Issue #19), notifications and "Needs you" (#18), docking (#21), final character art (#22), concurrent sessions (#30). The context chip is a label, not a button: the design's "opens the panel with the context menu open" needs panel-side intent plumbing and is left out rather than faked. Moving a bubble draft into the panel's composer, the pose change to "look" while the bubble is open (7.2), and the "panel open → close" toggle row of section 8 are also deferred.
+Not built here, on purpose: the permission card (Issue #19), notifications and "Needs you" (#18), docking (#21), final character art (#22), concurrent sessions (#30). The context chip is a label, not a button: the design's "opens the panel with the context menu open" needs panel-side intent plumbing and is left out rather than faked. Moving a bubble draft into the panel's composer and the pose change to "look" while the bubble is open (7.2) are also deferred.
+
+**Click sequence.** Clicking Dinosaurio again steps through: bubble, then panel, then closed. The first click opens the bubble, the second opens the panel on the same conversation, and the third closes the panel (the section 8 toggle). Closing the panel only hides it; it never stops a running reply. It uses a pet-window-only route that is the panel's own close with a fixed `{ open: false }` payload.
 
 ### 6.11 Desktop bubbles
 

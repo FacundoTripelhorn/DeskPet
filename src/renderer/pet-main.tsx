@@ -181,7 +181,11 @@ function PetWindow() {
 
   /** A press on Dinosaurio that did not become a drag. Only this explicit click may open and focus the bubble. */
   function onCatClick() {
-    const click = catClickAction(quickOpen);
+    const click = catClickAction(quickOpen, snapshot?.panelOpen === true);
+    if (click.action === "close-panel") {
+      void api?.closePanel();
+      return;
+    }
     if (click.action === "panel") {
       void api?.openPanel();
       return;

@@ -158,6 +158,8 @@ export interface PetBridge {
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
   onLayout(callback: (layout: PetLayout) => void): () => void;
   openPanel(): Promise<IpcResult>;
+  /** Close the panel (a click on Dinosaurio while it is open). It never stops running work. */
+  closePanel(): Promise<IpcResult>;
   /** Show or hide the Quick Bubble. Hiding never stops running work. */
   setQuickBubble(open: boolean): Promise<IpcResult>;
   /** Send into the one conversation. Same validation and queue as the panel. */

@@ -345,3 +345,30 @@ test("a real first-send failure shows one actionable notice in the bubble, not a
     await controller.shutdown();
   }
 });
+
+test("the click sequence bubble, panel, closed never cancels running work", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    await openSession(controller, agent);
+    controller.setQuickBubbleOpen(true);
+    const running = quickSend(controller, "Long task");
+    await waitFor(() => countMethod(agent, "session/prompt") === 1);
+    // Second click: the bubble hands over to the panel. Third click: the pet's fixed close.
+    const withPanel = await dispatchIpc(controller, "set-panel-open", { open: true });
+    assert.equal(withPanel.panelOpen, true);
+    assert.equal(withPanel.quickBubbleOpen, false);
+    const closed = await dispatchIpc(controller, "set-panel-open", { open: false });
+    assert.equal(closed.panelOpen, false);
+    assert.equal(closed.quickBubbleOpen, false);
+    assert.equal(closed.phase, "working");
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    chunk(agent, "sess-1", "Done.");
+    endTurn(agent);
+    const done = await running;
+    assert.equal(done.phase, "completed");
+    assert.equal(done.speechPreview?.text, "Done.", "closed again, so the reply previews beside Dinosaurio");
+  } finally {
+    await controller.shutdown();
+  }
+});

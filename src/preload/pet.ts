@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("deskpetPet", {
     return () => layoutListeners.delete(listener);
   },
   openPanel: () => ipcRenderer.invoke("deskpet:open-panel"),
+  closePanel: () => ipcRenderer.invoke("deskpet:pet-close-panel"),
   // Quick Bubble: show or hide it, send into the one conversation, or stop the running turn.
   // Each call carries only the fields below; the main process validates them again.
   setQuickBubble: (open: boolean) => ipcRenderer.invoke("deskpet:set-quick-bubble", { open: open === true }),

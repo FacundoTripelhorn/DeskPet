@@ -266,6 +266,10 @@ test("a failure the notice already explains shows once; other errors still show"
 test("a click on Dinosaurio opens and focuses; another click goes to the panel; nothing else focuses", () => {
   assert.deepEqual(catClickAction(false), { action: "open", focusComposer: true });
   assert.deepEqual(catClickAction(true), { action: "panel", focusComposer: false });
+  // Open bubble, then panel, then closed: the third click closes the panel.
+  assert.deepEqual(catClickAction(false, true), { action: "close-panel", focusComposer: false });
+  assert.deepEqual(catClickAction(true, true), { action: "close-panel", focusComposer: false }, "the panel wins if both ever showed");
+  assert.deepEqual(catClickAction(false, false), { action: "open", focusComposer: true }, "a fourth click starts over");
   assert.equal(shouldFocusComposer({ open: true, requested: true }), true);
   assert.equal(shouldFocusComposer({ open: true, requested: false }), false, "opened by anything but a click");
   assert.equal(shouldFocusComposer({ open: false, requested: true }), false);

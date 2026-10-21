@@ -27,6 +27,7 @@ test("the pet preload exposes exactly the old calls plus three narrow Quick Bubb
     "deskpet:get-snapshot",
     "deskpet:move-pet",
     "deskpet:open-panel",
+    "deskpet:pet-close-panel",
     "deskpet:pet-layout",
     "deskpet:quick-cancel",
     "deskpet:quick-send",
@@ -54,6 +55,16 @@ test("only the pet window may use the Quick Bubble routes, and the panel preload
   // The panel keeps its own send and cancel, and the pet window still cannot reach them.
   assert.match(route("deskpet:send-prompt"), /windows: \(\) => \[panelWindow\]/);
   assert.match(route("deskpet:cancel"), /windows: \(\) => \[panelWindow\]/);
+});
+
+test("the pet window can close the panel only through a fixed, input-free route", () => {
+  const close = route("deskpet:pet-close-panel");
+  assert.match(close, /windows: \(\) => \[petWindow\]/);
+  assert.match(close, /dispatchIpc\(controller, "set-panel-open", \{ open: false \}\)/, "the payload is fixed in the main process");
+  assert.match(close, /if \(!snapshot\.panelOpen\) panelWindow\?\.hide\(\)/);
+  assert.match(petPreload, /closePanel: \(\) => ipcRenderer\.invoke\("deskpet:pet-close-panel"\)/, "no renderer-supplied fields");
+  // Closing the panel is never a cancel.
+  assert.doesNotMatch(close, /cancel/);
 });
 
 test("every route still checks the sender, and the security flags are unchanged", () => {

@@ -483,6 +483,15 @@ function installHandlers(): void {
       after: () => showPanel(),
     },
     {
+      // A click on Dinosaurio while the panel is open closes it: the panel's own close, with no input.
+      channel: "deskpet:pet-close-panel",
+      windows: () => [petWindow],
+      run: () => dispatchIpc(controller, "set-panel-open", { open: false }),
+      after: (snapshot) => {
+        if (!snapshot.panelOpen) panelWindow?.hide();
+      },
+    },
+    {
       // Quick Bubble (Issue #17). Only the pet window may use these three, and only the
       // bubble's own visibility, send and stop are reachable. No session, path or command is.
       channel: "deskpet:set-quick-bubble",
