@@ -22,8 +22,9 @@ const route = (channel) => {
   return main.slice(start, main.indexOf("\n    },", start));
 };
 
-test("the pet preload exposes exactly the old calls plus three narrow Quick Bubble ones", () => {
+test("the pet preload exposes exactly the old calls plus the narrow Quick Bubble ones", () => {
   assert.deepEqual([...new Set(channels(petPreload))].sort(), [
+    "deskpet:focus-quick-composer",
     "deskpet:get-snapshot",
     "deskpet:move-pet",
     "deskpet:open-panel",
@@ -110,14 +111,56 @@ test("a failed Stop re-enables the button, and leaving the bubble restores click
   assert.match(petMain, /shouldPassThrough\(\{ insideBubble, overCat, dragging: drag\.current !== null \}\)/);
 });
 
-test("the composer takes focus only from the person's click", () => {
+test("the composer takes focus only from the person's click or main's explicit shortcut request", () => {
   assert.doesNotMatch(bubble, /autoFocus/);
   assert.doesNotMatch(petMain, /autoFocus/);
   const focusCalls = bubble.match(/\.focus\(\)/g) ?? [];
-  assert.equal(focusCalls.length, 2, "the click-requested focus and the draft restore after a failed send");
+  assert.equal(focusCalls.length, 2, "the requested focus and the draft restore after a failed send");
   assert.match(bubble, /if \(!focusRequest\) return undefined;/);
   assert.match(petMain, /setFocusRequest\(click\.focusComposer\)/);
-  assert.equal((petMain.match(/setFocusRequest\(true\)/g) ?? []).length, 0, "nothing else requests focus");
+  // Besides the click, the only other request is main's, after the global shortcut (Issue #33).
+  assert.equal((petMain.match(/setFocusRequest\(true\)/g) ?? []).length, 1, "exactly one non-click request");
+  assert.match(petMain, /api\?\.onFocusComposer\(function requestComposerFocus\(\) \{\s+setFocusRequest\(true\);\s+\}\)/);
+  // Snapshots never carry focus intent.
+  assert.doesNotMatch(petMain, /snapshot[^;\n]*setFocusRequest|setFocusRequest\([^)]*snapshot/);
+});
+
+test("main asks the pet page for focus only from the Quick Bubble shortcut path (Issue #33)", () => {
+  const sends = main.match(/send\("deskpet:focus-quick-composer"\)/g) ?? [];
+  assert.equal(sends.length, 1, "one place sends the request");
+  const focus = main.slice(main.indexOf("function focusQuickComposer"), main.indexOf("function keepPanelDraft"));
+  assert.match(focus, /syncPetFocus\(true\)/);
+  assert.match(focus, /send\("deskpet:focus-quick-composer"\)/);
+  // It is used only as the shortcut's focusComposer effect, never from broadcast or snapshots.
+  assert.equal((main.match(/focusQuickComposer/g) ?? []).length, 2, "declared once and wired once");
+  assert.match(main, /focusComposer: focusQuickComposer/);
+  const broadcastFn = main.slice(main.indexOf("function broadcast"), main.indexOf("function sendPetLayout"));
+  assert.doesNotMatch(broadcastFn, /focus/i);
+  // The shortcut summons without activating; focus is requested only after the bubble opened.
+  assert.match(main, /presence\.summon\(\{ source: "quick-bubble-shortcut", activate: false \}\)/);
+  // The pet preload's focus channel takes no data and the panel preload does not have it.
+  assert.match(petPreload, /ipcRenderer\.on\("deskpet:focus-quick-composer", \(\) => \{/);
+  assert.equal(panelPreload.includes("deskpet:focus-quick-composer"), false);
+});
+
+test("the panel reports only whether it holds a draft, and only the panel may report it", () => {
+  assert.match(panelPreload, /ipcRenderer\.send\("deskpet:panel-draft", present === true\)/);
+  assert.equal(petPreload.includes("deskpet:panel-draft"), false);
+  const handler = main.slice(main.indexOf('ipcMain.on("deskpet:panel-draft"'), main.indexOf("function installHandlers"));
+  assert.match(handler, /assertSender\(event, \[panelWindow\]\)/);
+  assert.match(handler, /if \(typeof present !== "boolean"\) return;/);
+  assert.match(main, /send\("deskpet:keep-panel-draft"\)/);
+  assert.equal(petPreload.includes("deskpet:keep-panel-draft"), false);
+});
+
+test("the Quick Bubble shortcut is registered after the others, never over them, and unregistered on quit", () => {
+  const install = main.slice(main.indexOf("function installShortcut"), main.indexOf("function installTray"));
+  assert.ok(install.indexOf("registerQuickBubbleShortcut") > install.indexOf("registerHistoryShortcut"));
+  assert.match(install, /reserved: \[setting\.accelerator, historySetting\.accelerator\]/);
+  const release = main.slice(main.indexOf("async function releaseDesktopPresence"), main.indexOf("async function quitApp"));
+  assert.match(release, /quickBubbleShortcut\.dispose\(\)/);
+  assert.match(release, /unregisterSummonShortcut\(globalShortcut, quickShortcutState\)/);
+  assert.match(main, /globalShortcut\.unregisterAll\(\)/, "will-quit still clears everything");
 });
 
 test("model text is plain text: no HTML injection in the bubble", () => {

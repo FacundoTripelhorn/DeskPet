@@ -21,13 +21,18 @@ import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
+import { createQuickBubbleShortcut } from "../desktop/quick-bubble-shortcut.mjs";
 import {
   DEFAULT_SUMMON_SHORTCUT,
   SUMMON_SHORTCUT_ENV,
   DEFAULT_HISTORY_SHORTCUT,
   HISTORY_SHORTCUT_ENV,
+  DEFAULT_QUICK_BUBBLE_SHORTCUT,
+  QUICK_BUBBLE_SHORTCUT_ENV,
   historyShortcutSetting,
+  quickBubbleShortcutSetting,
   registerHistoryShortcut,
+  registerQuickBubbleShortcut,
   registerSummonShortcut,
   shortcutLabel,
   summonShortcutSetting,
@@ -117,7 +122,13 @@ let presence: PetPresence | null = null;
 let tray: DeskPetTray | null = null;
 let shortcutState: { registered: boolean; accelerator: string | null } | null = null;
 let historyShortcutState: { registered: boolean; accelerator: string | null } | null = null;
+let quickShortcutState: { registered: boolean; accelerator: string | null } | null = null;
 let historyOpenPending = false;
+/**
+ * Whether the panel's composer holds unsent text. The panel reports a boolean only; the text
+ * itself never leaves the panel. It decides whether the Quick Bubble shortcut may hide the panel.
+ */
+let panelDraftPresent = false;
 let petTopmost: ReturnType<typeof watchTopmost> | null = null;
 let panelTopmost: ReturnType<typeof watchTopmost> | null = null;
 let quitting = false;
@@ -233,6 +244,32 @@ function syncPetFocus(open: boolean): void {
   }
 }
 
+/**
+ * The global Quick Bubble shortcut (or its tray item) is an explicit gesture, like a click on
+ * Dinosaurio, so it may take focus. Main focuses the pet window and asks the pet page to focus
+ * the composer. This is the only main-to-pet focus request; snapshots never carry focus intent.
+ */
+function focusQuickComposer(): void {
+  syncPetFocus(true);
+  if (!petWindow || petWindow.isDestroyed()) return;
+  try {
+    petWindow.webContents.send("deskpet:focus-quick-composer");
+  } catch {
+    // The window is focused; a click on the bubble still focuses the box.
+  }
+}
+
+/** The panel holds unsent text: keep it, bring it forward, and point at the draft. */
+function keepPanelDraft(): void {
+  showPanel();
+  if (!panelWindow || panelWindow.isDestroyed()) return;
+  try {
+    panelWindow.webContents.send("deskpet:keep-panel-draft");
+  } catch {
+    // The panel is shown and focused; its composer keeps the text either way.
+  }
+}
+
 function wireContents(contents: WebContents): void {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   contents.on("will-navigate", (event, url) => {
@@ -326,6 +363,8 @@ function createPanelWindow(): BrowserWindow {
   wireContents(win.webContents);
   win.webContents.on("did-finish-load", () => {
     if (!win.isDestroyed()) {
+      // A (re)loaded panel starts with an empty composer.
+      panelDraftPresent = false;
       win.webContents.send("deskpet:snapshot", controller.snapshot());
       placePanel();
       if (historyOpenPending) notifyOpenHistory();
@@ -368,6 +407,16 @@ function installPassthrough(): void {
       petTopmost?.check(passthrough ? "passthrough-on" : "passthrough-off");
     } catch {
       // Untrusted senders are ignored. This does not touch the session.
+    }
+  });
+  // One boolean from the panel: does its composer hold unsent text? No text crosses this channel.
+  ipcMain.on("deskpet:panel-draft", (event, present: unknown) => {
+    try {
+      assertSender(event, [panelWindow]);
+      if (typeof present !== "boolean") return;
+      panelDraftPresent = present;
+    } catch {
+      // Untrusted senders are ignored.
     }
   });
 }
@@ -614,6 +663,36 @@ async function openHistoryFromShortcut(): Promise<void> {
   if (!quitting) notifyOpenHistory();
 }
 
+/** Issue #33. Sequencing and race handling live in quick-bubble-shortcut.mjs; this supplies the effects. */
+const quickBubbleShortcut = createQuickBubbleShortcut({
+  state: () => {
+    const snapshot = controller.snapshot();
+    return {
+      quickOpen: snapshot.quickBubbleOpen === true,
+      panelOpen: snapshot.panelOpen === true,
+      panelDraft: panelDraftPresent,
+      petShown: presence?.shownAndReachable() ?? false,
+    };
+  },
+  summon: async () => {
+    if (quitting || !presence) return { ok: false };
+    // Raise without activating; focus is requested only once the bubble is open.
+    return presence.summon({ source: "quick-bubble-shortcut", activate: false });
+  },
+  setPanelOpen: (open: boolean) => {
+    controller.setPanelOpen(open);
+  },
+  hidePanelWindow: () => {
+    if (panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()) panelWindow.hide();
+  },
+  setQuickOpen: (open: boolean) => controller.setQuickBubbleOpen(open).quickBubbleOpen === open,
+  focusComposer: focusQuickComposer,
+  releaseFocus: () => syncPetFocus(false),
+  keepPanelDraft,
+  isQuitting: () => quitting,
+  log: presenceLog,
+});
+
 function resetPetPosition(): void {
   if (quitting || !presence) return;
   presence.reset();
@@ -646,19 +725,38 @@ function installShortcut(): void {
     onPress: () => void openHistoryFromShortcut(),
     log: presenceLog,
   });
+
+  // Registered last, and never over the summon or History chord, so it cannot shadow them.
+  const quickSetting = quickBubbleShortcutSetting(process.env);
+  if (quickSetting.source === "invalid") {
+    presenceLog(`${QUICK_BUBBLE_SHORTCUT_ENV} is not usable; using ${DEFAULT_QUICK_BUBBLE_SHORTCUT}.`);
+  }
+  if (quickSetting.source === "disabled") presenceLog("Quick Bubble shortcut is off. Click Dinosaurio or use the tray's Quick Chat.");
+  quickShortcutState = registerQuickBubbleShortcut({
+    globalShortcut,
+    accelerator: quickSetting.accelerator,
+    reserved: [setting.accelerator, historySetting.accelerator].filter((item): item is string => Boolean(item)),
+    onPress: () => void quickBubbleShortcut.press(),
+    log: presenceLog,
+  });
 }
 
 function installTray(): void {
   if (tray && !tray.tray.isDestroyed()) return;
   const accelerator = shortcutState?.registered ? shortcutState.accelerator : null;
+  const quickAccelerator = quickShortcutState?.registered ? quickShortcutState.accelerator : null;
   try {
     tray = createDeskPetTray({
       summon: () => void summonPet("tray"),
       hide: () => hidePet("tray"),
+      openQuickBubble: () => void quickBubbleShortcut.press({ mode: "open" }),
       openConversation: () => void openConversation("tray"),
       resetPosition: () => resetPetPosition(),
       quit: () => void quitApp(),
-    }, { accelerator, label: shortcutLabel(accelerator) }, presence?.isHidden() ?? false);
+    }, {
+      summon: { accelerator, label: shortcutLabel(accelerator) },
+      quickBubble: { accelerator: quickAccelerator, label: shortcutLabel(quickAccelerator) },
+    }, presence?.isHidden() ?? false);
   } catch (error) {
     tray = null;
     presenceLog(`Tray icon could not be created: ${publicError(error)}`);
@@ -666,10 +764,13 @@ function installTray(): void {
 }
 
 async function releaseDesktopPresence(): Promise<void> {
+  quickBubbleShortcut.dispose();
   unregisterSummonShortcut(globalShortcut, shortcutState);
   unregisterSummonShortcut(globalShortcut, historyShortcutState);
+  unregisterSummonShortcut(globalShortcut, quickShortcutState);
   shortcutState = null;
   historyShortcutState = null;
+  quickShortcutState = null;
   tray?.destroy();
   tray = null;
   petTopmost?.dispose();
@@ -738,7 +839,7 @@ async function start(): Promise<void> {
   presenceLog(`Always-on-top level ${TOPMOST_LEVEL}; saved position ${saved.status}; hidden=${presence.isHidden()}.`);
   installShortcut();
   installTray();
-  if (presence.isHidden() && !tray && !shortcutState?.registered && !historyShortcutState?.registered) {
+  if (presence.isHidden() && !tray && !shortcutState?.registered && !historyShortcutState?.registered && !quickShortcutState?.registered) {
     presence.forgetHidden("there is no tray icon or shortcut to bring him back");
   }
   await Promise.all([loadPage(petWindow, "pet"), loadPage(panelWindow, "panel")]);

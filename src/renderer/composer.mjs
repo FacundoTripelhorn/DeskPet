@@ -27,6 +27,16 @@ export function composerState(snapshot, text) {
   };
 }
 
+/**
+ * Whether the panel's unsent text should keep the global Quick Bubble shortcut from hiding
+ * the panel (Issue #33). Hiding never deletes it (the hidden panel keeps its state), but the
+ * person would lose sight of it. Whitespace is not a draft, and while a saved conversation
+ * is on screen the composer is replaced, so the text is not visible to keep in view anyway.
+ */
+export function draftHoldsPanel(text, { readOnly = false } = {}) {
+  return typeof text === "string" && text.trim() !== "" && readOnly !== true;
+}
+
 /** Put an unsent message back without dropping anything typed since. */
 export function restoreDraft(current, outgoing) {
   return current.trim() ? `${outgoing}\n${current}` : outgoing;

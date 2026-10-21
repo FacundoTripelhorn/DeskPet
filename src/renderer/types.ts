@@ -157,6 +157,11 @@ export interface PetBridge {
   getSnapshot(): Promise<IpcResult>;
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
   onLayout(callback: (layout: PetLayout) => void): () => void;
+  /**
+   * Main's request to focus the Quick Bubble composer, sent only after an explicit gesture
+   * (the global Quick Bubble shortcut or the tray's Quick Chat), never for a snapshot change.
+   */
+  onFocusComposer(callback: () => void): () => void;
   openPanel(): Promise<IpcResult>;
   /** Close the panel (a click on Dinosaurio while it is open). It never stops running work. */
   closePanel(): Promise<IpcResult>;
@@ -175,6 +180,10 @@ export interface PanelBridge {
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
   /** Open existing local History after the global History shortcut summons the panel. */
   onOpenHistory(callback: () => void): () => void;
+  /** The Quick Bubble shortcut kept the panel open because its composer holds unsent text. */
+  onKeepDraft(callback: () => void): () => void;
+  /** Report whether the composer holds unsent text. Only the boolean leaves the panel. */
+  setDraftPresent(present: boolean): void;
   onLayout(callback: (layout: PanelTailLayout) => void): () => void;
   refreshStatus(): Promise<IpcResult>;
   pickDirectory(): Promise<IpcResult>;

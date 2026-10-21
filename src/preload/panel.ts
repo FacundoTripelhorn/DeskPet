@@ -9,6 +9,17 @@ ipcRenderer.on("deskpet:open-history", () => {
 });
 
 contextBridge.exposeInMainWorld("deskpetPanel", {
+  // The Quick Bubble shortcut kept the panel because its composer holds unsent text (Issue #33).
+  onKeepDraft: (callback: () => void) => {
+    if (typeof callback !== "function") return () => undefined;
+    const listener = () => callback();
+    ipcRenderer.on("deskpet:keep-panel-draft", listener);
+    return () => ipcRenderer.removeListener("deskpet:keep-panel-draft", listener);
+  },
+  // Only whether unsent text exists, never the text, so main does not hide the panel over it.
+  setDraftPresent: (present: boolean) => {
+    ipcRenderer.send("deskpet:panel-draft", present === true);
+  },
   getSnapshot: () => ipcRenderer.invoke("deskpet:get-snapshot"),
   onSnapshot: (callback: (snapshot: unknown) => void) => {
     if (typeof callback !== "function") return () => undefined;

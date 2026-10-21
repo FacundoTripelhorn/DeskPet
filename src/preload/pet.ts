@@ -8,6 +8,16 @@ ipcRenderer.on("deskpet:pet-layout", (_event: IpcRendererEvent, layout: unknown)
   for (const listener of layoutListeners) listener(layout);
 });
 
+// Main asks for the composer's focus only after an explicit gesture (the global Quick Bubble
+// shortcut or the tray's Quick Chat). The request carries no data. A window created by that
+// gesture can get it before React subscribes, so one request waits for the first listener.
+let focusPending = false;
+const focusListeners = new Set<() => void>();
+ipcRenderer.on("deskpet:focus-quick-composer", () => {
+  if (focusListeners.size === 0) focusPending = true;
+  for (const listener of focusListeners) listener();
+});
+
 contextBridge.exposeInMainWorld("deskpetPet", {
   getSnapshot: () => ipcRenderer.invoke("deskpet:get-snapshot"),
   onSnapshot: (callback: (snapshot: unknown) => void) => {
@@ -22,6 +32,15 @@ contextBridge.exposeInMainWorld("deskpetPet", {
     layoutListeners.add(listener);
     if (lastLayout !== undefined) listener(lastLayout);
     return () => layoutListeners.delete(listener);
+  },
+  onFocusComposer: (callback: () => void) => {
+    if (typeof callback !== "function") return () => undefined;
+    focusListeners.add(callback);
+    if (focusPending) {
+      focusPending = false;
+      callback();
+    }
+    return () => focusListeners.delete(callback);
   },
   openPanel: () => ipcRenderer.invoke("deskpet:open-panel"),
   closePanel: () => ipcRenderer.invoke("deskpet:pet-close-panel"),

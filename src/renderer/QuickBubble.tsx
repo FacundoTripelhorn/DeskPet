@@ -60,13 +60,15 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
   const [actionError, setActionError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
 
+  // Focus as soon as the box exists. Waiting for a frame left a gap after the global shortcut
+  // where the first keys reached the page instead of the box (frames can be slow to start).
+  // If the window is not focused yet, the box becomes its active element and gets the keys
+  // once the window is.
   useEffect(() => {
     if (!focusRequest) return undefined;
-    const frame = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      onFocusDone();
-    });
-    return () => cancelAnimationFrame(frame);
+    inputRef.current?.focus();
+    onFocusDone();
+    return undefined;
   }, [focusRequest, onFocusDone]);
 
   // A send only lasts until the draft changes; the lock stops a double Enter in one tick.

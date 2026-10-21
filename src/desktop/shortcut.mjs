@@ -2,6 +2,8 @@ export const DEFAULT_SUMMON_SHORTCUT = "Control+Alt+Shift+D";
 export const SUMMON_SHORTCUT_ENV = "DESKPET_SUMMON_SHORTCUT";
 export const DEFAULT_HISTORY_SHORTCUT = "Control+Alt+Shift+H";
 export const HISTORY_SHORTCUT_ENV = "DESKPET_HISTORY_SHORTCUT";
+export const DEFAULT_QUICK_BUBBLE_SHORTCUT = "Control+Alt+Shift+B";
+export const QUICK_BUBBLE_SHORTCUT_ENV = "DESKPET_QUICK_BUBBLE_SHORTCUT";
 
 const DISABLED = /^(off|none|disabled?|false)$/i;
 const ACCELERATOR = /^[\x21-\x7e]{1,64}$/;
@@ -30,6 +32,40 @@ export function historyShortcutSetting(env = process.env) {
   return shortcutSetting(env, HISTORY_SHORTCUT_ENV, DEFAULT_HISTORY_SHORTCUT);
 }
 
+/** Quick Bubble toggle (Issue #33). Same parsing as the others: unset, `off`, or an accelerator. */
+export function quickBubbleShortcutSetting(env = process.env) {
+  return shortcutSetting(env, QUICK_BUBBLE_SHORTCUT_ENV, DEFAULT_QUICK_BUBBLE_SHORTCUT);
+}
+
+const MODIFIER_ALIASES = new Map([
+  ["control", "ctrl"],
+  ["ctrl", "ctrl"],
+  ["commandorcontrol", "ctrl"],
+  ["cmdorctrl", "ctrl"],
+  ["alt", "alt"],
+  ["option", "alt"],
+  ["altgr", "altgr"],
+  ["shift", "shift"],
+  ["super", "super"],
+  ["meta", "super"],
+  ["command", "super"],
+  ["cmd", "super"],
+]);
+
+/**
+ * A comparable form of an accelerator, so `Ctrl+Alt+Shift+D` and `shift+control+alt+d`
+ * count as the same chord. This is for spotting DeskPet's own shortcuts colliding, not
+ * for validating input; Electron still parses what it registers.
+ */
+export function acceleratorKey(accelerator) {
+  if (typeof accelerator !== "string" || accelerator.trim() === "") return null;
+  const parts = accelerator.split("+").map((part) => part.trim().toLowerCase()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const key = parts.at(-1);
+  const modifiers = [...new Set(parts.slice(0, -1).map((part) => MODIFIER_ALIASES.get(part) ?? part))].sort();
+  return [...modifiers, key].join("+");
+}
+
 /** Short label for the tray tooltip, e.g. Ctrl+Alt+Shift+D. */
 export function shortcutLabel(accelerator) {
   if (!accelerator) return "";
@@ -37,6 +73,23 @@ export function shortcutLabel(accelerator) {
     .split("+")
     .map((part) => (/^(control|ctrl|commandorcontrol|cmdorctrl)$/i.test(part) ? "Ctrl" : part))
     .join("+");
+}
+
+/** Windows keeps 127 characters of a tray tooltip. */
+export const TRAY_TOOLTIP_MAX = 127;
+
+/**
+ * The tray tooltip. It names only shortcuts that really registered (pass a null
+ * accelerator otherwise). Windows cuts tooltips at 127 characters, so it stays short.
+ *
+ * @param {{ summon: { accelerator: string | null, label: string }, quickBubble: { accelerator: string | null, label: string } }} shortcuts
+ */
+export function trayTooltip(shortcuts) {
+  const parts = [];
+  if (shortcuts?.quickBubble?.accelerator) parts.push(`${shortcuts.quickBubble.label} quick chat`);
+  if (shortcuts?.summon?.accelerator) parts.push(`${shortcuts.summon.label} show/hide`);
+  const text = parts.length > 0 ? `DeskPet: ${parts.join(" · ")}` : "DeskPet: Dinosaurio";
+  return text.length <= TRAY_TOOLTIP_MAX ? text : `${text.slice(0, TRAY_TOOLTIP_MAX - 1)}…`;
 }
 
 /**
@@ -88,6 +141,30 @@ export function registerSummonShortcut(options) {
 
 export function registerHistoryShortcut(options) {
   return registerNamedShortcut({ ...options, name: "History" });
+}
+
+/**
+ * The Quick Bubble shortcut is registered after summon and History. If it names the same
+ * chord as one of those (`reserved`), it is not registered at all, so it can never take
+ * over or shadow them; the result says `conflict` and the older shortcut keeps working.
+ *
+ * @param {{
+ *   globalShortcut: { register(accelerator: string, fn: () => void): boolean, isRegistered(accelerator: string): boolean },
+ *   accelerator: string | null,
+ *   onPress: () => void,
+ *   reserved?: string[],
+ *   log?: (message: string) => void,
+ * }} options
+ * @returns {{ registered: boolean, accelerator: string | null, reason: string | null }}
+ */
+export function registerQuickBubbleShortcut({ reserved = [], log = () => {}, ...options }) {
+  const key = acceleratorKey(options.accelerator);
+  const clash = key ? reserved.find((other) => acceleratorKey(other) === key) : undefined;
+  if (clash) {
+    log(`Quick Bubble shortcut ${options.accelerator} is the same as another DeskPet shortcut (${clash}); it was not registered. Click Dinosaurio instead.`);
+    return { registered: false, accelerator: options.accelerator, reason: "conflict" };
+  }
+  return registerNamedShortcut({ ...options, log, name: "Quick Bubble" });
 }
 
 export function unregisterSummonShortcut(globalShortcut, state) {

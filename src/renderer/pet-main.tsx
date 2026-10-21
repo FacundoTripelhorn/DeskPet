@@ -48,11 +48,18 @@ function PetWindow() {
   const passing = useRef(true);
   // The unsent text lives here, not in the bubble, so closing and reopening it keeps the draft.
   const [draft, setDraft] = useState("");
-  // True only between the person's own click on Dinosaurio and the composer taking focus.
+  // True only between an explicit gesture (the person's click on Dinosaurio, or main's request after
+  // the global Quick Bubble shortcut) and the composer taking focus.
   const [focusRequest, setFocusRequest] = useState(false);
   const openedAt = useRef(0);
   const quickOpen = snapshot?.quickBubbleOpen === true;
   const onFocusDone = useCallback(() => setFocusRequest(false), []);
+  // Main sends this only after the controller confirmed the bubble opened for the shortcut, so
+  // focus is never inferred from a snapshot. Closing clears a pending request (the effect below),
+  // and every open is itself an explicit gesture, so a request can never focus an unasked-for bubble.
+  useEffect(() => api?.onFocusComposer(function requestComposerFocus() {
+    setFocusRequest(true);
+  }), []);
   const drag = useRef<{
     x: number;
     y: number;

@@ -39,7 +39,7 @@ When this document and the prototype disagree, this document wins. When this doc
 
 ### Keyboard focus in the pet window
 
-The Quick Bubble needs typing. The pet window takes focus **only** after an explicit click on Dinosaurio (which opens the bubble and focuses its composer) or a later click in the bubble, never on its own: a bubble that is open without that click, for any other reason, does not take the keyboard. Passthrough turns off over the bubble's rectangle while it is open and back on when it closes. Esc and a click elsewhere close it, and neither stops running work (Issue #17).
+The Quick Bubble needs typing. The pet window takes focus **only** after an explicit gesture: a click on Dinosaurio (which opens the bubble and focuses its composer), a later click in the bubble, or the global Quick Bubble shortcut or the tray's **Quick Chat** (Issue #33). Never on its own: a bubble that is open for any other reason, and any notification, preview, startup or snapshot change, does not take the keyboard. Passthrough turns off over the bubble's rectangle while it is open and back on when it closes. Esc and a click elsewhere close it, and neither stops running work (Issue #17).
 
 ## 3. Colour tokens
 
@@ -263,6 +263,14 @@ This needs new pet-window bridge calls (send, cancel, answer permission, open pa
 
 Not built here, on purpose: the permission card (Issue #19), notifications and "Needs you" (#18), docking (#21), final character art (#22), concurrent sessions (#30). The context chip is a label, not a button: the design's "opens the panel with the context menu open" needs panel-side intent plumbing and is left out rather than faked. Moving a bubble draft into the panel's composer and the pose change to "look" while the bubble is open (7.2) are also deferred.
 
+#### Built in Issue #33: global shortcut
+
+- **Ctrl+Alt+Shift+B** (`DESKPET_QUICK_BUBBLE_SHORTCUT`, or `off`) toggles the Quick Bubble from any app. It is a separate action from the summon toggle (Ctrl+Alt+Shift+D) and the History shortcut (Ctrl+Alt+Shift+H), registered after them and never over the same chord. The tray's **Quick Chat** item does the opening half only and carries the shortcut hint; the tray tooltip names the active shortcuts.
+- **Opening** summons Dinosaurio without activating him (hidden, minimized, covered or off screen all come back; a visible cat is never hidden), opens the bubble on the current conversation, then asks for focus: main focuses the pet window and sends the pet page a data-free focus request, which the page treats exactly like the click's request. The composer focuses as soon as it exists. Opening is UI only, as with a click.
+- **Closing** (a second press) is the same as Esc: the bubble hides, focus is released only if the pet window has it (so no unrelated app is activated), and the turn, the queue and the bubble draft are untouched.
+- **From the panel** it switches to the bubble on the same conversation: the bubble opens and takes focus before the panel hides. If the panel's composer holds unsent text, the panel stays instead, closes its overlays, puts the caret at the end of the text, and shows "Your unsent message is still here. Send or clear it to switch to the Quick Bubble." The panel tells main only *whether* it holds text, never the text. Hiding the panel would not delete the draft (the hidden window keeps it), but the person would lose sight of it. Drafts are not moved between the panel and the bubble; each keeps its own.
+- **Presses** are handled one at a time. One press may wait behind the one running; more are dropped, and presses under 200 ms apart (a held chord) count once.
+
 **Click sequence.** Clicking Dinosaurio again steps through: bubble, then panel, then closed. The first click opens the bubble, the second opens the panel on the same conversation, and the third closes the panel (the section 8 toggle). Closing the panel only hides it; it never stops a running reply. It uses a pet-window-only route that is the panel's own close with a fixed `{ open: false }` payload.
 
 ### 6.11 Desktop bubbles
@@ -350,6 +358,7 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Shift+Enter | composer | New line |
 | Esc | in order | Closes the tray menu, then an open overlay, then stops a running reply (denying a waiting permission), then closes the panel |
 | Esc | Quick Bubble | Hides it. Never stops a running reply; **Stop** does (Issue #17) |
+| Ctrl+Alt+Shift+B | global (if not already reserved by another app) | Opens the Quick Bubble focused, summoning Dinosaurio if needed; pressed again, hides it like Esc. From the panel, switches to the bubble unless the panel holds unsent text. Change or disable with `DESKPET_QUICK_BUBBLE_SHORTCUT` (Issue #33) |
 | Esc | Needs you bubble | Hides it only |
 | Ctrl+K | focused conversation panel | Opens the existing History view; never intercepts Ctrl+K in other applications |
 | Ctrl+Alt+Shift+H | global (if not already reserved by another app) | Shows Dinosaurio and opens the panel directly in History, even when hidden; can be changed or disabled with `DESKPET_HISTORY_SHORTCUT` |
