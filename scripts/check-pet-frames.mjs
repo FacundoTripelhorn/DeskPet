@@ -14,6 +14,9 @@
  * ground line is more than `TOLERANCE` px off the recording's usual line, or with no cat, is
  * reported, and the exit code is 1. Keep him in an idle state while recording (no running reply),
  * and use --crop to keep other orange things out of the frame.
+ *
+ * It never certifies what it could not read: an ffmpeg error, a recording that decodes to no
+ * frames, or one that stops mid-frame exits with code 2 and no verdict.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -89,6 +92,40 @@ export function findJumps(blobs, { tolerance = TOLERANCE, minPixels = MIN_CAT_PI
   return { ground: ground * scale, jumps };
 }
 
+/**
+ * Reads fixed-size raw frames from a byte stream, calling `onFrame` for each complete one.
+ * Resolves with how many frames were read and how many bytes were left over (a partial frame).
+ */
+export async function readFrames(stream, frameBytes, onFrame) {
+  let frames = 0;
+  let pending = Buffer.alloc(0);
+  for await (const chunk of stream) {
+    pending = pending.length ? Buffer.concat([pending, chunk]) : Buffer.from(chunk);
+    while (pending.length >= frameBytes) {
+      onFrame(pending.subarray(0, frameBytes));
+      frames += 1;
+      pending = pending.subarray(frameBytes);
+    }
+  }
+  return { frames, leftover: pending.length };
+}
+
+/** Throws unless the recording was decoded completely, so a failed decode is never a pass. */
+export function assertDecoded({ exitCode, frames, leftover }) {
+  if (exitCode !== 0) throw new Error(`ffmpeg exited with code ${exitCode}; the recording was not fully decoded, so nothing is certified.`);
+  if (frames === 0) throw new Error("ffmpeg produced no frames (check the file and the --crop rectangle); nothing is certified.");
+  if (leftover !== 0) throw new Error(`ffmpeg stopped in the middle of a frame (${leftover} stray bytes); nothing is certified.`);
+}
+
+/** `x,y,w,h` with whole, non-negative numbers and a non-empty size. */
+export function parseCrop(text) {
+  const parts = String(text ?? "").split(",").map((part) => Number(part.trim()));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0) || parts[2] < 2 || parts[3] < 2) {
+    throw new Error(`--crop needs x,y,w,h in recording pixels, for example 1100,300,820,780 (got "${text}").`);
+  }
+  return parts;
+}
+
 function probe(file) {
   const out = spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate", "-of", "json", file], { encoding: "utf8" });
   if (out.status !== 0) throw new Error(`ffprobe failed: ${out.stderr || out.error?.message}`);
@@ -107,21 +144,21 @@ async function main(argv) {
   }
   const info = probe(file);
   let [cx, cy, cw, ch] = [0, 0, info.width, info.height];
-  if (cropAt !== -1) [cx, cy, cw, ch] = argv[cropAt + 1].split(",").map(Number);
+  if (cropAt !== -1) [cx, cy, cw, ch] = parseCrop(argv[cropAt + 1]);
+  if (cx + cw > info.width || cy + ch > info.height) {
+    throw new Error(`--crop ${cx},${cy},${cw},${ch} reaches outside the ${info.width}x${info.height} recording.`);
+  }
   // Analyse at half size: plenty for a ~100 px cat, and four times faster.
   const width = Math.floor(cw / 2);
   const height = Math.floor(ch / 2);
   const ffmpeg = spawn("ffmpeg", ["-v", "error", "-i", file, "-vf", `crop=${cw}:${ch}:${cx}:${cy},scale=${width}:${height}:flags=neighbor`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { stdio: ["ignore", "pipe", "inherit"] });
-  const frameBytes = width * height * 3;
+  const exited = new Promise((resolve, reject) => {
+    ffmpeg.on("error", reject);
+    ffmpeg.on("close", (code, signal) => resolve(signal ? `signal ${signal}` : code));
+  });
   const blobs = [];
-  let pending = Buffer.alloc(0);
-  for await (const chunk of ffmpeg.stdout) {
-    pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-    while (pending.length >= frameBytes) {
-      blobs.push(largestFurBlob(pending.subarray(0, frameBytes), width, height));
-      pending = pending.subarray(frameBytes);
-    }
-  }
+  const read = await readFrames(ffmpeg.stdout, width * height * 3, (frame) => blobs.push(largestFurBlob(frame, width, height)));
+  assertDecoded({ exitCode: await exited, ...read });
   const { ground, jumps } = findJumps(blobs, { scale: 2 });
   const at = (frame) => `${(frame / (info.fps || 30)).toFixed(3)}s (frame ${frame})`;
   console.log(`${blobs.length} frames at ${info.fps.toFixed(1)} FPS; Dinosaurio's ground line y=${ground} (in the analysed region).`);

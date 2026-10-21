@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MIN_CAT_PIXELS, findJumps, isFur, largestFurBlob } from "./check-pet-frames.mjs";
+import { Readable } from "node:stream";
+import { MIN_CAT_PIXELS, assertDecoded, findJumps, isFur, largestFurBlob, parseCrop, readFrames } from "./check-pet-frames.mjs";
 
 const FUR = [241, 179, 82];
 const BUTTON = [227, 155, 58];
@@ -41,4 +42,29 @@ test("a pose change that keeps his feet down passes; a jump or a missing cat is 
   ]);
   assert.deepEqual(findJumps([sitting, lying, sitting]).jumps, []);
   assert.equal(findJumps([sitting, { pixels: 2000, box: [40, 30, 79, 73] }], { scale: 2 }).jumps.length, 0, "4 analysed px = 8 recording px is within tolerance");
+});
+
+test("frames are read whole across chunk boundaries, and a partial tail is reported", async () => {
+  const frameBytes = 6;
+  const bytes = Buffer.from([1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3]);
+  const seen = [];
+  const read = await readFrames(Readable.from([bytes.subarray(0, 4), bytes.subarray(4, 9), bytes.subarray(9)]), frameBytes, (frame) => seen.push(frame[0]));
+  assert.deepEqual(seen, [1, 2]);
+  assert.deepEqual(read, { frames: 2, leftover: 2 });
+});
+
+test("a failed or empty decode is never a pass (Codex P2)", () => {
+  assert.doesNotThrow(() => assertDecoded({ exitCode: 0, frames: 540, leftover: 0 }));
+  assert.throws(() => assertDecoded({ exitCode: 1, frames: 540, leftover: 0 }), /exited with code 1.*nothing is certified/);
+  assert.throws(() => assertDecoded({ exitCode: "signal SIGKILL", frames: 12, leftover: 0 }), /signal SIGKILL/);
+  assert.throws(() => assertDecoded({ exitCode: 0, frames: 0, leftover: 0 }), /no frames.*nothing is certified/);
+  assert.throws(() => assertDecoded({ exitCode: 0, frames: 10, leftover: 7 }), /middle of a frame/);
+});
+
+test("--crop must be four whole numbers with a real size", () => {
+  assert.deepEqual(parseCrop("1100,300,820,780"), [1100, 300, 820, 780]);
+  assert.deepEqual(parseCrop(" 0, 0, 640, 480 "), [0, 0, 640, 480]);
+  for (const bad of ["1100,300,820", "a,b,c,d", "10,10,0,100", "-1,0,10,10", "1.5,0,10,10", undefined]) {
+    assert.throws(() => parseCrop(bad), /--crop needs x,y,w,h/, String(bad));
+  }
 });
