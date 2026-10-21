@@ -27,6 +27,10 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * `placePet` lets the main process clamp a drag target before it is stored.
  * `dismiss-first-run-help` and `open-install-guide` take no input. The first can only hide the
  * optional welcome; the second asks the main process to open `CURSOR_INSTALL_GUIDE_URL`.
+ * The pet window's Quick Bubble (Issue #17) gets three narrow actions of its own. `set-quick-bubble`
+ * only shows or hides the bubble. `quick-send-prompt` and `quick-cancel` are the panel's
+ * `send-prompt` and `cancel` with the same validation, and they work only while the bubble is
+ * open. None of them can name a path, a command, a session, or a conversation.
  */
 const ACTIONS = new Set([
   "get-snapshot",
@@ -44,6 +48,9 @@ const ACTIONS = new Set([
   "remove-queued",
   "cancel",
   "set-panel-open",
+  "set-quick-bubble",
+  "quick-send-prompt",
+  "quick-cancel",
   "set-desktop-previews",
   "dismiss-first-run-help",
   "open-install-guide",
@@ -123,6 +130,24 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case "set-panel-open":
       controller.setPanelOpen(validateOpen(payload));
       return controller.snapshot();
+    case "set-quick-bubble":
+      return controller.setQuickBubbleOpen(validateOpen(payload));
+    case "quick-send-prompt": {
+      let text;
+      try {
+        controller.assertQuickBubbleOpen();
+        text = validatePrompt(payload);
+      } catch (error) {
+        // Nothing reached the controller, so the bubble puts the draft back.
+        error.unsent = true;
+        throw error;
+      }
+      return controller.sendPrompt(text);
+    }
+    case "quick-cancel":
+      assertEmpty(payload);
+      controller.assertQuickBubbleOpen();
+      return controller.cancel();
     case "set-desktop-previews":
       return controller.setDesktopPreviews(validatePreviews(payload));
     case "dismiss-first-run-help":

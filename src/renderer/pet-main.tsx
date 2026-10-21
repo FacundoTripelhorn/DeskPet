@@ -1,24 +1,42 @@
-import { StrictMode, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { StrictMode, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { BUBBLE_GAP, BUBBLE_WIDTH } from "../desktop/geometry.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { Dinosaurio } from "./Dinosaurio";
-import type { PetBridge, PetLayout } from "./types";
+import { QuickBubble } from "./QuickBubble";
+import { catClickAction, shouldDismissOnBlur, shouldDismissOnKey, shouldDismissOnPointer } from "./quick-bubble.mjs";
+import type { PetBridge, PetLayout, QuickLayout } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
 const api = window.deskpetPet;
 
+function readQuick(value: unknown): QuickLayout | null {
+  const quick = value as Partial<QuickLayout> | null | undefined;
+  if (!quick || (quick.placement !== "above" && quick.placement !== "below")) return null;
+  const numbers = [quick.offsetX, quick.pointerX, quick.inset, quick.maxHeight];
+  if (!numbers.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  return {
+    placement: quick.placement,
+    offsetX: Math.round(quick.offsetX!),
+    pointerX: Math.round(quick.pointerX!),
+    inset: Math.round(quick.inset!),
+    maxHeight: Math.round(quick.maxHeight!),
+  };
+}
+
 function readLayout(value: unknown): PetLayout {
-  const bubble = (value as PetLayout | null)?.bubble;
+  const layout = value as PetLayout | null;
+  const bubble = layout?.bubble;
+  const quick = readQuick(layout?.quick);
   if (!bubble || (bubble.placement !== "above" && bubble.placement !== "below") || !Number.isFinite(bubble.offsetX)) {
-    return { bubble: null };
+    return { bubble: null, quick };
   }
-  return { bubble: { placement: bubble.placement, offsetX: Math.round(bubble.offsetX) } };
+  return { bubble: { placement: bubble.placement, offsetX: Math.round(bubble.offsetX) }, quick };
 }
 
 function usePetLayout(bridge: PetBridge | undefined): PetLayout {
-  const [layout, setLayout] = useState<PetLayout>({ bubble: null });
+  const [layout, setLayout] = useState<PetLayout>({ bubble: null, quick: null });
   useEffect(() => bridge?.onLayout((next) => setLayout(readLayout(next))), [bridge]);
   return layout;
 }
@@ -28,6 +46,13 @@ function PetWindow() {
   const layout = usePetLayout(api);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const passing = useRef(true);
+  // The unsent text lives here, not in the bubble, so closing and reopening it keeps the draft.
+  const [draft, setDraft] = useState("");
+  // True only between the person's own click on Dinosaurio and the composer taking focus.
+  const [focusRequest, setFocusRequest] = useState(false);
+  const openedAt = useRef(0);
+  const quickOpen = snapshot?.quickBubbleOpen === true;
+  const onFocusDone = useCallback(() => setFocusRequest(false), []);
   const drag = useRef<{
     x: number;
     y: number;
@@ -37,25 +62,71 @@ function PetWindow() {
     hasOrigin: boolean;
   } | null>(null);
 
+
+  useEffect(() => {
+    if (!quickOpen) {
+      setFocusRequest(false);
+      return undefined;
+    }
+    openedAt.current = Date.now();
+    // Dismissal never cancels work: it only hides the bubble. Stop is its own button.
+    const dismiss = () => void api?.setQuickBubble(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (shouldDismissOnKey(event)) dismiss();
+    };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const insideBubble = Boolean(target?.closest(".quick-bubble"));
+      const overCat = target === canvasRef.current && overCatAt(event.clientX, event.clientY);
+      if (shouldDismissOnPointer({ insideBubble, overCat })) dismiss();
+    };
+    // The window is click-through outside the bubble and cat, so a click on the desktop
+    // or another app lands there and takes focus away from this window.
+    const onBlur = () => {
+      if (shouldDismissOnBlur({ open: true, openedAt: openedAt.current, now: Date.now() })) dismiss();
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [quickOpen]);
+
+  // When the bubble goes away, its area must not keep catching clicks until the next mouse move.
+  useEffect(() => {
+    if (quickOpen || drag.current) return;
+    if (!passing.current) {
+      passing.current = true;
+      api?.setPassthrough(true);
+    }
+  }, [quickOpen]);
+
   if (!api) {
     return <p className="missing-preload">DeskPet preload is missing.</p>;
   }
 
   const animation = snapshot?.pet ?? "idle";
 
-  function overCat(event: ReactPointerEvent<HTMLElement>): boolean {
-    const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest(".speech-bubble")) return true;
+  function overCatAt(clientX: number, clientY: number): boolean {
     const canvas = canvasRef.current;
     if (!canvas) return false;
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return false;
-    const x = Math.floor(((event.clientX - rect.left) * canvas.width) / rect.width);
-    const y = Math.floor(((event.clientY - rect.top) * canvas.height) / rect.height);
+    const x = Math.floor(((clientX - rect.left) * canvas.width) / rect.width);
+    const y = Math.floor(((clientY - rect.top) * canvas.height) / rect.height);
     if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return false;
     const context = canvas.getContext("2d");
     if (!context) return false;
     return context.getImageData(x, y, 1, 1).data[3] > 24;
+  }
+
+  function overCat(event: ReactPointerEvent<HTMLElement>): boolean {
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(".speech-bubble, .quick-bubble")) return true;
+    return overCatAt(event.clientX, event.clientY);
   }
 
   function setPassthrough(next: boolean) {
@@ -96,12 +167,26 @@ function PetWindow() {
     if (canvasRef.current?.hasPointerCapture(event.pointerId)) {
       canvasRef.current.releasePointerCapture(event.pointerId);
     }
-    if (current && !current.moved) void api?.openPanel();
+    if (current && !current.moved) onCatClick();
+  }
+
+  /** A press on Dinosaurio that did not become a drag. Only this explicit click may open and focus the bubble. */
+  function onCatClick() {
+    const click = catClickAction(quickOpen);
+    if (click.action === "panel") {
+      void api?.openPanel();
+      return;
+    }
+    setFocusRequest(click.focusComposer);
+    void api?.setQuickBubble(true).then((result) => {
+      if (!result.ok) setFocusRequest(false);
+    }, () => setFocusRequest(false));
   }
 
   const preview = snapshot?.speechPreview?.text ?? "";
   // The window is centered on the cat. The cat sits on its bottom edge unless the bubble is below it.
-  const below = layout.bubble?.placement === "below";
+  const quick = quickOpen ? layout.quick : null;
+  const below = (quick ?? layout.bubble)?.placement === "below";
   const catStyle: CSSProperties = below ? { marginLeft: -FRAME_WIDTH / 2, top: 0 } : { marginLeft: -FRAME_WIDTH / 2, bottom: 0 };
   const bubbleStyle: CSSProperties = {
     marginLeft: (layout.bubble?.offsetX ?? 0) - BUBBLE_WIDTH / 2,
@@ -128,6 +213,18 @@ function PetWindow() {
         >
           <span className="speech-bubble-text">{preview}</span>
         </button>
+      )}
+      {quick && snapshot && (
+        <QuickBubble
+          snapshot={snapshot}
+          layout={quick}
+          bridge={api}
+          draft={draft}
+          setDraft={setDraft}
+          focusRequest={focusRequest}
+          onFocusDone={onFocusDone}
+          onPanel={() => void api.openPanel()}
+        />
       )}
       <div className="pet-cat" style={catStyle}>
         <Dinosaurio animation={animation} canvasRef={canvasRef} />

@@ -102,6 +102,8 @@ export interface Snapshot {
   /** `status` errors are about Cursor CLI or login; Check Cursor can clear them. */
   errorKind: "status" | "run" | null;
   panelOpen: boolean;
+  /** The pet window's Quick Bubble is showing. Never open together with the panel. */
+  quickBubbleOpen: boolean;
   /** Screen position of the cat's frame. The window is laid out around it. */
   petPosition: { x: number; y: number } | null;
   conversation: {
@@ -127,6 +129,20 @@ export interface PanelTailLayout {
 /** Sent by the main process when the speech bubble placement changes. */
 export interface PetLayout {
   bubble: { placement: "above" | "below"; offsetX: number } | null;
+  /** Where the Quick Bubble sits in the pet window, from the main process. */
+  quick: QuickLayout | null;
+}
+
+export interface QuickLayout {
+  placement: "above" | "below";
+  /** Bubble center relative to the window center, in DIP. */
+  offsetX: number;
+  /** Pointer tip, from the bubble's left edge. */
+  pointerX: number;
+  /** Distance from the window edge nearest the bubble's anchor to the bubble's edge. */
+  inset: number;
+  /** The tallest the bubble may be here without leaving the work area. */
+  maxHeight: number;
 }
 
 export interface IpcResult {
@@ -142,6 +158,12 @@ export interface PetBridge {
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
   onLayout(callback: (layout: PetLayout) => void): () => void;
   openPanel(): Promise<IpcResult>;
+  /** Show or hide the Quick Bubble. Hiding never stops running work. */
+  setQuickBubble(open: boolean): Promise<IpcResult>;
+  /** Send into the one conversation. Same validation and queue as the panel. */
+  sendPrompt(payload: { text: string }): Promise<IpcResult>;
+  /** The explicit Stop action. Esc and outside clicks never call it. */
+  cancel(): Promise<IpcResult>;
   movePet(position: { x: number; y: number }): Promise<IpcResult>;
   setPassthrough(passthrough: boolean): void;
 }

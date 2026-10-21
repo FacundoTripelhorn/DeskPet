@@ -1522,3 +1522,305 @@ button.context-option:focus-visible {
 @media (forced-colors: active) {
   .conn-notice, .welcome { border-color: CanvasText; }
 }
+
+/* Quick Bubble (Issue #17, DESIGN 6.10). It sits in the pet window beside Dinosaurio;
+   the main process sized the window for its tallest form, so it grows inside without resizing. */
+.quick-bubble {
+  --qb-pointer-x: 50%;
+  position: absolute;
+  left: 50%;
+  box-sizing: border-box;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dp-space) * 2);
+  padding: calc(var(--dp-space) * 2 + 2px);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-bubble);
+  background: var(--dp-surface);
+  color: var(--dp-text);
+  box-shadow: var(--dp-shadow);
+  font-size: var(--dp-type-body-size);
+  line-height: var(--dp-type-body-leading);
+  pointer-events: auto;
+  cursor: auto;
+  user-select: text;
+}
+
+/* The 16px rotated square points at Dinosaurio's body. */
+.quick-bubble::after {
+  content: "";
+  position: absolute;
+  left: var(--qb-pointer-x);
+  margin-left: -8px;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  background: var(--dp-surface);
+  transform: rotate(45deg);
+}
+
+.quick-above::after {
+  bottom: -8px;
+  border-right: var(--dp-border) solid var(--dp-line);
+  border-bottom: var(--dp-border) solid var(--dp-line);
+}
+
+.quick-below::after {
+  top: -8px;
+  border-left: var(--dp-border) solid var(--dp-line);
+  border-top: var(--dp-border) solid var(--dp-line);
+}
+
+.qb-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dp-space);
+  min-height: 0;
+  max-height: 132px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.qb-msg {
+  margin: 0;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.qb-user {
+  color: var(--dp-text-subtle);
+  font-size: var(--dp-type-secondary-size);
+  line-height: var(--dp-type-secondary-leading);
+}
+
+.qb-user .qb-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.qb-queued .qb-text,
+.qb-pending .qb-text,
+.qb-unsent .qb-text {
+  font-style: italic;
+}
+
+.qb-note {
+  display: block;
+  font-size: var(--dp-type-hint-size);
+  line-height: var(--dp-type-hint-leading);
+  font-weight: 600;
+  color: var(--dp-text-subtle);
+}
+
+.qb-error .qb-note,
+.qb-interrupted .qb-note,
+.qb-unsent .qb-note {
+  color: var(--dp-danger);
+}
+
+.qb-caret {
+  display: inline-block;
+  width: var(--dp-status-dot);
+  height: 0.95em;
+  margin-left: var(--dp-space);
+  vertical-align: text-bottom;
+  background: var(--dp-fur);
+}
+
+.qb-step {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  margin: 0;
+  min-width: 0;
+  color: var(--dp-text-subtle);
+  font-size: var(--dp-type-status-size);
+  line-height: var(--dp-type-status-leading);
+}
+
+.qb-step span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qb-ring {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--dp-line);
+  border-top-color: var(--dp-state);
+  border-radius: 50%;
+  animation: qb-spin 0.9s linear infinite;
+}
+
+@keyframes qb-spin {
+  to { transform: rotate(360deg); }
+}
+
+.qb-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--dp-space) * 2);
+  margin: 0;
+  padding: calc(var(--dp-space) * 2);
+  border: var(--dp-border) solid var(--dp-warn-line);
+  border-radius: var(--dp-radius-card);
+  background: var(--dp-warn-bg);
+  color: var(--dp-warn-text);
+  font-size: var(--dp-type-status-size);
+  line-height: var(--dp-type-status-leading);
+  overflow-wrap: anywhere;
+}
+
+.qb-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--dp-space) * 2);
+}
+
+.quick-bubble button.qb-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dp-state);
+  font-size: var(--dp-type-status-size);
+  font-weight: 600;
+}
+
+.quick-bubble button.qb-link:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+
+.qb-hint {
+  color: var(--dp-text-subtle);
+  font-size: var(--dp-type-status-size);
+  white-space: nowrap;
+}
+
+.qb-entry {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--dp-space) * 2);
+}
+
+.qb-entry textarea {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  max-height: 66px;
+  padding: calc(var(--dp-space) + 1px) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dp-text);
+  line-height: 1.4;
+}
+
+.qb-entry textarea:focus-visible {
+  outline: none;
+}
+
+.qb-entry textarea:disabled {
+  border: 0;
+  background: transparent;
+  color: var(--dp-text-subtle);
+  -webkit-text-fill-color: var(--dp-text-subtle);
+}
+
+.qb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--dp-space) + 2px);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: calc(var(--dp-space) / 2) calc(var(--dp-space) * 2) calc(var(--dp-space) / 2) calc(var(--dp-space) + 2px);
+  border-radius: var(--dp-radius-chip);
+  background: var(--dp-chip);
+  color: var(--dp-text);
+  font-size: var(--dp-type-status-size);
+  font-weight: 600;
+  align-self: center;
+}
+
+.qb-dot {
+  flex: 0 0 auto;
+  width: var(--dp-status-dot);
+  height: var(--dp-status-dot);
+  border-radius: 50%;
+  background: var(--dp-text-disabled);
+}
+
+.qb-dot-project {
+  background: var(--dp-ok);
+}
+
+.quick-bubble button.qb-round {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  align-self: center;
+}
+
+.quick-bubble button.qb-send {
+  background: var(--dp-fur);
+  border-color: var(--dp-fur);
+  color: var(--dp-on-fur);
+}
+
+.quick-bubble button.qb-send:disabled {
+  background: var(--dp-chip);
+  border: var(--dp-border) solid var(--dp-line);
+  color: var(--dp-text-subtle);
+}
+
+.quick-bubble button.qb-stop {
+  border-color: var(--dp-danger);
+  color: var(--dp-danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qb-ring {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .quick-bubble,
+  .qb-chip,
+  .qb-alert,
+  .quick-bubble button {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+    forced-color-adjust: auto;
+  }
+
+  .quick-bubble::after {
+    background: Canvas;
+    border-color: CanvasText;
+  }
+
+  .quick-bubble button.qb-link {
+    border: 0;
+    color: LinkText;
+  }
+
+  .qb-caret {
+    background: CanvasText;
+  }
+}

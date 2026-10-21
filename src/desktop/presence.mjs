@@ -14,23 +14,39 @@ import {
 
 const DISPLAY_EVENTS = ["display-added", "display-removed", "display-metrics-changed"];
 
-function sameLayout(a, b) {
-  if (!a || !b) return false;
-  if (a.bubble === null || b.bubble === null) return a.bubble === b.bubble;
-  return a.bubble.placement === b.bubble.placement && a.bubble.offsetX === b.bubble.offsetX;
+function sameBubble(a, b) {
+  if (!a || !b) return a === b;
+  return a.placement === b.placement && a.offsetX === b.offsetX;
 }
 
-/** The window is centered on the cat; the cat touches its bottom edge unless the bubble is below. */
+function sameQuick(a, b) {
+  if (!a || !b) return a === b;
+  return sameBubble(a, b) && a.pointerX === b.pointerX && a.inset === b.inset && a.maxHeight === b.maxHeight;
+}
+
+function sameLayout(a, b) {
+  if (!a || !b) return false;
+  return sameBubble(a.bubble, b.bubble) && sameQuick(a.quick, b.quick);
+}
+
+/**
+ * The window is centered on the cat; the cat touches its bottom edge unless a
+ * bubble (the speech preview or the Quick Bubble) is below him.
+ */
 export function catFromBounds(bounds, layout) {
-  const below = layout?.bubble?.placement === "below";
+  const below = layout?.bubble?.placement === "below" || layout?.quick?.placement === "below";
   return {
     x: Math.round(bounds.x + bounds.width / 2 - FRAME_WIDTH / 2),
     y: below ? bounds.y : bounds.y + bounds.height - FRAME_HEIGHT,
   };
 }
 
+/** What the pet page is told: presentation only, never bounds or screen coordinates. */
 export function rendererLayout(layout) {
-  return { bubble: layout?.bubble ? { ...layout.bubble } : null };
+  return {
+    bubble: layout?.bubble ? { ...layout.bubble } : null,
+    quick: layout?.quick ? { ...layout.quick } : null,
+  };
 }
 
 /**
@@ -48,7 +64,10 @@ export class PetPresence {
    *   topmostLevel?: string,
    *   getWindow: () => any,
    *   ensureWindow?: () => Promise<any>,
-   *   sendLayout?: (layout: { bubble: { placement: "above" | "below", offsetX: number } | null }) => void,
+   *   sendLayout?: (layout: {
+   *     bubble: { placement: "above" | "below", offsetX: number } | null,
+   *     quick: { placement: "above" | "below", offsetX: number, pointerX: number, inset: number, maxHeight: number } | null,
+   *   }) => void,
    *   onCatMoved?: (cat: { x: number, y: number }) => void,
    *   afterLayout?: () => void,
    *   onHiddenChange?: (hidden: boolean, source: string) => void,
@@ -82,6 +101,7 @@ export class PetPresence {
     this.intent = null;
     this.displaced = false;
     this.bubble = false;
+    this.quick = false;
     this.layout = null;
     this.appliedWindow = null;
     this.appliedBounds = null;
@@ -149,7 +169,11 @@ export class PetPresence {
   }
 
   computeLayout() {
-    return petLayout(this.cat, { bubble: this.bubble, workArea: this.displayFor(this.cat)?.workArea ?? null });
+    return petLayout(this.cat, {
+      bubble: this.bubble,
+      quick: this.quick,
+      workArea: this.displayFor(this.cat)?.workArea ?? null,
+    });
   }
 
   /**
@@ -245,10 +269,27 @@ export class PetPresence {
     return { ...(await this.summon({ source })), action: "summon" };
   }
 
+  /** The short reply preview. The Quick Bubble replaces it while that is open. */
   setBubble(on) {
-    const next = on === true;
-    if (next === this.bubble) return false;
-    this.bubble = next;
+    return this.setBubbles({ preview: on, quick: this.quick });
+  }
+
+  /**
+   * The Quick Bubble's window. It never moves the cat. Opening or closing it
+   * only re-lays out the window around him, and it never takes focus: focus
+   * is the caller's decision, after an explicit click.
+   */
+  setQuickBubble(on) {
+    return this.setBubbles({ preview: this.bubble, quick: on });
+  }
+
+  /** Both flags at once, so one snapshot never resizes the window twice. */
+  setBubbles({ preview, quick }) {
+    const nextPreview = preview === true;
+    const nextQuick = quick === true;
+    if (nextPreview === this.bubble && nextQuick === this.quick) return false;
+    this.bubble = nextPreview;
+    this.quick = nextQuick;
     this.apply();
     return true;
   }
