@@ -21,7 +21,7 @@ import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
-import { createQuickBubbleShortcut } from "../desktop/quick-bubble-shortcut.mjs";
+import { createComposerFocusRequest, createQuickBubbleShortcut } from "../desktop/quick-bubble-shortcut.mjs";
 import {
   DEFAULT_SUMMON_SHORTCUT,
   SUMMON_SHORTCUT_ENV,
@@ -245,18 +245,30 @@ function syncPetFocus(open: boolean): void {
 }
 
 /**
+ * Main's composer-focus request to the pet page. A shortcut pressed while the page is not
+ * loaded yet (startup, reload) is held until did-finish-load instead of being sent into a
+ * page that cannot receive it, and is dropped if the bubble closed meanwhile.
+ */
+const composerFocus = createComposerFocusRequest({
+  send: () => {
+    if (!petWindow || petWindow.isDestroyed()) return;
+    try {
+      petWindow.webContents.send("deskpet:focus-quick-composer");
+    } catch {
+      // The window is focused; a click on the bubble still focuses the box.
+    }
+  },
+  isOpen: () => controller.snapshot().quickBubbleOpen === true,
+});
+
+/**
  * The global Quick Bubble shortcut (or its tray item) is an explicit gesture, like a click on
  * Dinosaurio, so it may take focus. Main focuses the pet window and asks the pet page to focus
  * the composer. This is the only main-to-pet focus request; snapshots never carry focus intent.
  */
 function focusQuickComposer(): void {
   syncPetFocus(true);
-  if (!petWindow || petWindow.isDestroyed()) return;
-  try {
-    petWindow.webContents.send("deskpet:focus-quick-composer");
-  } catch {
-    // The window is focused; a click on the bubble still focuses the box.
-  }
+  composerFocus.request();
 }
 
 /** The panel holds unsent text: keep it, bring it forward, and point at the draft. */
@@ -316,10 +328,16 @@ function createPetWindow(bounds: Rectangle): BrowserWindow {
     win.setIgnoreMouseEvents(true, { forward: true });
     if (!presence?.isHidden()) win.showInactive();
   });
+  // A new window has no page yet: hold focus requests until it has loaded.
+  composerFocus.loading();
+  win.webContents.on("did-start-loading", () => composerFocus.loading());
+  win.webContents.on("render-process-gone", () => composerFocus.loading());
   win.webContents.on("did-finish-load", () => {
     if (win.isDestroyed()) return;
     presence?.resendLayout();
     win.webContents.send("deskpet:snapshot", controller.snapshot());
+    // After the snapshot, so the page already knows the bubble is open.
+    composerFocus.loaded();
   });
   win.on("close", (event) => {
     if (quitting) return;

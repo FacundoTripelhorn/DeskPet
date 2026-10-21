@@ -7,11 +7,15 @@ import { decodePng } from "../../scripts/png-rgba.mjs";
 import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import {
   BUBBLE_EDGE,
+  BUBBLE_GAP,
+  BUBBLE_MAX_HEIGHT,
   BUBBLE_WIDTH,
   CAT_BODY,
   DEFAULT_INSET,
+  PET_CAT_TOP,
   PET_HEIGHT,
   PET_WIDTH,
+  PET_WINDOW_HEIGHT,
   QUICK_EDGE,
   QUICK_MAX_HEIGHT,
   QUICK_MIN_HEIGHT,
@@ -31,6 +35,7 @@ import {
   quickBubbleRect,
   relativeIn,
   resolvePlacement,
+  speechBubbleLayout,
 } from "./geometry.mjs";
 
 const display = (id, x, y, width, height, { taskbar = 48, scaleFactor = 1 } = {}) => ({
@@ -64,15 +69,15 @@ test("the cat body box covers every idle frame's opaque pixels", () => {
   }
 });
 
-test("first-run placement matches the previous bottom-right window spot", () => {
+test("first-run placement keeps Dinosaurio on the previous bottom-right spot", () => {
   const cat = defaultCatPosition(PRIMARY.workArea);
-  const layout = petLayout(cat);
-  assert.deepEqual(layout.bounds, {
-    x: 1920 - DEFAULT_INSET - PET_WIDTH,
-    y: 1080 - 48 - DEFAULT_INSET - PET_HEIGHT,
-    width: PET_WIDTH,
-    height: PET_HEIGHT,
+  // The spot is unchanged from when the window was only as big as him (PET_WIDTH × PET_HEIGHT).
+  assert.deepEqual(cat, {
+    x: 1920 - DEFAULT_INSET - PET_WIDTH + 8,
+    y: 1080 - 48 - DEFAULT_INSET - PET_HEIGHT + 16,
   });
+  const layout = petLayout(cat, { workArea: PRIMARY.workArea });
+  assert.deepEqual({ x: layout.bounds.x + layout.catOffset.x, y: layout.bounds.y + layout.catOffset.y }, cat);
   assert.ok(insideWorkArea(cat, PRIMARY.workArea));
 });
 
@@ -216,7 +221,7 @@ test("the bubble shifts and flips to stay on screen", () => {
   const area = PRIMARY.workArea;
   const centered = petLayout({ x: 800, y: 600 }, { bubble: true, workArea: area });
   assert.deepEqual(centered.bubble, { placement: "above", offsetX: 0 });
-  assert.equal(centered.bounds.y + centered.bounds.height, 600 + FRAME_HEIGHT);
+  assert.equal(centered.bounds.y + centered.catOffset.y, 600);
 
   const rightCat = { x: 1920 - CAT_BODY.x - CAT_BODY.width, y: 600 };
   const right = petLayout(rightCat, { bubble: true, workArea: area });
@@ -231,7 +236,7 @@ test("the bubble shifts and flips to stay on screen", () => {
 
   const top = petLayout({ x: 800, y: 10 }, { bubble: true, workArea: area });
   assert.equal(top.bubble.placement, "below");
-  assert.equal(top.bounds.y, 10);
+  assert.equal(top.bounds.y + top.catOffset.y, 10);
 });
 
 test("the conversation panel opens beside the cat on the cat's monitor", () => {
@@ -438,9 +443,89 @@ test("without a work area the bubble centers above the cat", () => {
   assert.equal(place.maxHeight, QUICK_MAX_HEIGHT);
 });
 
-test("petLayout without quick reports quick: null and keeps the old geometry", () => {
-  const plain = petLayout({ x: 300, y: 300 });
+test("petLayout without quick reports quick: null, and the preview only shows when asked", () => {
+  const plain = petLayout({ x: 300, y: 300 }, { workArea: PRIMARY.workArea });
   assert.equal(plain.quick, null);
-  assert.deepEqual(plain.bounds, { x: 292, y: 284, width: PET_WIDTH, height: PET_HEIGHT });
-  assert.equal(petLayout({ x: 300, y: 300 }, { bubble: true, workArea: PRIMARY.workArea }).quick, null);
+  assert.equal(plain.bubble, null);
+  const preview = petLayout({ x: 300, y: 300 }, { bubble: true, workArea: PRIMARY.workArea });
+  assert.equal(preview.quick, null);
+  assert.deepEqual(preview.bubble, speechBubbleLayout({ x: 300, y: 300 }, PRIMARY.workArea));
+});
+
+// ---- Issue #42: the native window never moves or resizes for a bubble ----
+
+/** The reply preview's rectangle at its tallest, the way pet-main.tsx positions it. */
+function speechRect(layout, place) {
+  const frameTop = layout.bounds.y + PET_CAT_TOP;
+  const x = layout.bounds.x + layout.bounds.width / 2 + place.offsetX - BUBBLE_WIDTH / 2;
+  const y = place.placement === "below" ? frameTop + FRAME_HEIGHT + BUBBLE_GAP : frameTop - BUBBLE_GAP - BUBBLE_MAX_HEIGHT;
+  return { x, y, width: BUBBLE_WIDTH, height: BUBBLE_MAX_HEIGHT };
+}
+
+function everySpot(item) {
+  const area = item.workArea;
+  const spots = [];
+  for (let ix = 0; ix <= 6; ix++) {
+    for (let iy = 0; iy <= 6; iy++) {
+      const span = { x: area.width - CAT_BODY.width, y: area.height - CAT_BODY.height };
+      spots.push({ x: Math.round(area.x - CAT_BODY.x + (span.x * ix) / 6), y: Math.round(area.y - CAT_BODY.y + (span.y * iy) / 6) });
+    }
+  }
+  return spots;
+}
+
+test("opening or closing either bubble never changes the pet window's bounds, anywhere on any monitor", () => {
+  const top = display(3, 0, -1080, 1920, 1080, { taskbar: 0 });
+  const sideTaskbar = { id: 4, scaleFactor: 1.25, bounds: { x: 1920, y: 0, width: 1536, height: 864 }, workArea: { x: 1980, y: 0, width: 1476, height: 864 } };
+  const hiDpi = display(5, 4000, 100, 1920, 1080, { taskbar: 40, scaleFactor: 2 });
+  let checked = 0;
+  for (const item of [PRIMARY, LEFT, top, sideTaskbar, hiDpi]) {
+    for (const cat of everySpot(item)) {
+      const states = [{}, { bubble: true }, { quick: true }, { bubble: true, quick: true }]
+        .map((flags) => petLayout(cat, { ...flags, workArea: item.workArea }));
+      for (const layout of states) {
+        assert.deepEqual(layout.bounds, states[0].bounds, `display ${item.id} cat ${JSON.stringify(cat)}: bounds changed with a bubble`);
+        assert.deepEqual(layout.catOffset, states[0].catOffset);
+      }
+      checked += 1;
+    }
+  }
+  assert.ok(checked > 200);
+});
+
+test("the cat sits at a constant spot in the window: centered, PET_CAT_TOP from the top", () => {
+  for (const cat of [...everySpot(PRIMARY), ...everySpot(LEFT)]) {
+    const area = displayMatching(bodyRect(cat), [PRIMARY, LEFT]).workArea;
+    const { bounds, catOffset } = petLayout(cat, { quick: true, workArea: area });
+    assert.equal(catOffset.y, PET_CAT_TOP);
+    assert.equal(bounds.height, PET_WINDOW_HEIGHT);
+    assert.equal(bounds.width % 2, 0);
+    assert.equal(catOffset.x, bounds.width / 2 - FRAME_WIDTH / 2, "centered, so the renderer can pin him with left: 50%");
+    assert.deepEqual({ x: bounds.x + catOffset.x, y: bounds.y + catOffset.y }, cat);
+  }
+});
+
+test("the fixed window holds both bubbles at their tallest in every placement", () => {
+  const sideTaskbar = { id: 4, scaleFactor: 1.25, bounds: { x: 1920, y: 0, width: 1536, height: 864 }, workArea: { x: 1980, y: 0, width: 1476, height: 864 } };
+  const placements = new Set();
+  for (const item of [PRIMARY, LEFT, sideTaskbar]) {
+    for (const cat of everySpot(item)) {
+      const quick = petLayout(cat, { quick: true, workArea: item.workArea });
+      const preview = petLayout(cat, { bubble: true, workArea: item.workArea });
+      assert.ok(containsRect(quick.bounds, quickBubbleRect(quick)), `quick bubble outside the window at ${JSON.stringify(cat)}`);
+      assert.ok(containsRect(preview.bounds, speechRect(preview, preview.bubble)), `preview outside the window at ${JSON.stringify(cat)}`);
+      placements.add(`quick-${quick.quick.placement}`).add(`speech-${preview.bubble.placement}`);
+    }
+  }
+  assert.deepEqual([...placements].sort(), ["quick-above", "quick-below", "speech-above", "speech-below"], "both sides were exercised");
+});
+
+test("the window size changes only when the cat moves near an edge, never with the vertical flip", () => {
+  const area = PRIMARY.workArea;
+  const sizes = new Set();
+  for (let y = area.y - CAT_BODY.y; y < area.y + area.height - CAT_BODY.y - CAT_BODY.height; y += 7) {
+    const { bounds } = petLayout({ x: 800, y }, { workArea: area });
+    sizes.add(`${bounds.width}x${bounds.height}`);
+  }
+  assert.equal(sizes.size, 1, "dragging up and down the middle of the screen never resizes the window");
 });

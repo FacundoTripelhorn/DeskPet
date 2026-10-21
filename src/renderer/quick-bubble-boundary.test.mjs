@@ -120,7 +120,8 @@ test("the composer takes focus only from the person's click or main's explicit s
   assert.match(petMain, /setFocusRequest\(click\.focusComposer\)/);
   // Besides the click, the only other request is main's, after the global shortcut (Issue #33).
   assert.equal((petMain.match(/setFocusRequest\(true\)/g) ?? []).length, 1, "exactly one non-click request");
-  assert.match(petMain, /api\?\.onFocusComposer\(function requestComposerFocus\(\) \{\s+setFocusRequest\(true\);\s+\}\)/);
+  assert.match(petMain, /api\?\.onFocusComposer\(function requestComposerFocus\(\) \{\s+flushSync\(\(\) => setFocusRequest\(true\)\);\s+\}\)/,
+    "committed synchronously, so the request cannot wait behind React's scheduler");
   // Snapshots never carry focus intent.
   assert.doesNotMatch(petMain, /snapshot[^;\n]*setFocusRequest|setFocusRequest\([^)]*snapshot/);
 });
@@ -128,12 +129,15 @@ test("the composer takes focus only from the person's click or main's explicit s
 test("main asks the pet page for focus only from the Quick Bubble shortcut path (Issue #33)", () => {
   const sends = main.match(/send\("deskpet:focus-quick-composer"\)/g) ?? [];
   assert.equal(sends.length, 1, "one place sends the request");
+  const requester = main.slice(main.indexOf("const composerFocus = createComposerFocusRequest"), main.indexOf("function focusQuickComposer"));
+  assert.match(requester, /send\("deskpet:focus-quick-composer"\)/);
+  assert.match(requester, /isOpen: \(\) => controller\.snapshot\(\)\.quickBubbleOpen === true/);
   const focus = main.slice(main.indexOf("function focusQuickComposer"), main.indexOf("function keepPanelDraft"));
-  assert.match(focus, /syncPetFocus\(true\)/);
-  assert.match(focus, /send\("deskpet:focus-quick-composer"\)/);
+  assert.match(focus, /syncPetFocus\(true\);\s+composerFocus\.request\(\);/);
   // It is used only as the shortcut's focusComposer effect, never from broadcast or snapshots.
   assert.equal((main.match(/focusQuickComposer/g) ?? []).length, 2, "declared once and wired once");
   assert.match(main, /focusComposer: focusQuickComposer/);
+  assert.equal((main.match(/composerFocus\.request\(\)/g) ?? []).length, 1);
   const broadcastFn = main.slice(main.indexOf("function broadcast"), main.indexOf("function sendPetLayout"));
   assert.doesNotMatch(broadcastFn, /focus/i);
   // The shortcut summons without activating; focus is requested only after the bubble opened.
@@ -141,6 +145,45 @@ test("main asks the pet page for focus only from the Quick Bubble shortcut path 
   // The pet preload's focus channel takes no data and the panel preload does not have it.
   assert.match(petPreload, /ipcRenderer\.on\("deskpet:focus-quick-composer", \(\) => \{/);
   assert.equal(panelPreload.includes("deskpet:focus-quick-composer"), false);
+});
+
+test("a focus request waits for the pet page to load, so a startup press is not lost (Codex P2)", () => {
+  const pet = main.slice(main.indexOf("function createPetWindow"), main.indexOf("function createPanelWindow"));
+  // A new window has no page yet; any (re)load or a crashed renderer holds requests again.
+  assert.match(pet, /composerFocus\.loading\(\);/);
+  assert.match(pet, /on\("did-start-loading", \(\) => composerFocus\.loading\(\)\)/);
+  assert.match(pet, /on\("render-process-gone", \(\) => composerFocus\.loading\(\)\)/);
+  // Delivered after the snapshot, so the page already knows the bubble is open.
+  const loaded = pet.slice(pet.indexOf('on("did-finish-load"'));
+  assert.ok(loaded.indexOf('send("deskpet:snapshot"') < loaded.indexOf("composerFocus.loaded()"));
+});
+
+test("the composer focuses in the commit that sets the request, not in a deferrable passive effect", () => {
+  const effect = bubble.slice(bubble.indexOf("if (!focusRequest) return undefined;") - 200, bubble.indexOf("if (!focusRequest) return undefined;"));
+  assert.match(effect, /useLayoutEffect\(\(\) => \{\s*$/, "a passive useEffect can wait for an unrelated later event after an IPC update");
+  assert.doesNotMatch(bubble, /requestAnimationFrame\(\(\) => \{\s+inputRef\.current\?\.focus\(\);\s+onFocusDone/);
+});
+
+test("a focus request that reaches the page before its first snapshot survives the first closed render", () => {
+  // Only a real open -> closed transition drops a pending request; the initial closed render does not.
+  assert.match(petMain, /if \(!quickOpen\) \{\s+if \(wasOpen\.current\) setFocusRequest\(false\);\s+wasOpen\.current = false;/);
+  assert.match(petMain, /wasOpen\.current = true;/);
+  assert.doesNotMatch(petMain, /if \(!quickOpen\) \{\s+setFocusRequest\(false\);/);
+});
+
+test("the pet page pins Dinosaurio with constants, so a bubble never moves him (Issue #42)", () => {
+  assert.match(petMain, /const catStyle: CSSProperties = \{ marginLeft: -FRAME_WIDTH \/ 2, top: PET_CAT_TOP \};/);
+  // Nothing about the cat's position depends on the layout IPC or the snapshot.
+  const catLine = petMain.slice(petMain.indexOf("const catStyle"), petMain.indexOf("const bubbleStyle"));
+  assert.doesNotMatch(catLine, /layout|quick|snapshot|bottom/);
+  // Both bubbles are placed from the cat's frame, not from the window's edges.
+  assert.match(petMain, /top: PET_CAT_TOP \+ FRAME_HEIGHT \+ BUBBLE_GAP/);
+  assert.match(petMain, /bottom: `calc\(100% - \$\{PET_CAT_TOP - BUBBLE_GAP\}px\)`/);
+  assert.match(bubble, /bottom: `calc\(100% - \$\{PET_CAT_TOP \+ FRAME_HEIGHT - layout\.inset\}px\)`/);
+  assert.match(bubble, /top: PET_CAT_TOP \+ layout\.inset/);
+  // No transition or animation that would only hide a jump.
+  const petCss = css.slice(css.indexOf(".pet-cat {"), css.indexOf("}", css.indexOf(".pet-cat {")));
+  assert.doesNotMatch(petCss, /transition|animation/);
 });
 
 test("the panel reports only whether it holds a draft, and only the panel may report it", () => {

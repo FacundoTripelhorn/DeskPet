@@ -136,7 +136,7 @@ test("dragging past the edge is clamped and saved", () => {
   const placed = presence.moveTo({ x: 4000, y: 300 });
   assert.ok(onScreen(placed, [PRIMARY]));
   assert.equal(placed.y, 300);
-  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), placed);
+  assert.deepEqual(catFromBounds(state.win.bounds), placed);
   assert.deepEqual(state.saves.at(-1).cat, placed);
 });
 
@@ -146,11 +146,11 @@ test("speech-preview resize keeps the cat still and does not loop", () => {
   const before = state.layouts.length;
   assert.equal(presence.setBubble(true), true);
   assert.equal(presence.setBubble(true), false, "a repeated snapshot is a no-op");
-  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), cat);
+  assert.deepEqual(catFromBounds(state.win.bounds), cat);
   assert.equal(state.layouts.length, before + 1);
   assert.equal(state.layouts.at(-1).bubble.placement, "above");
   presence.setBubble(false);
-  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), cat);
+  assert.deepEqual(catFromBounds(state.win.bounds), cat);
   assert.deepEqual(state.layouts.at(-1), { bubble: null, quick: null });
   assert.deepEqual(presence.catPosition(), cat);
   assert.deepEqual(state.moved, [], "bubble changes never publish a new pet position");
@@ -162,7 +162,7 @@ test("a bubble near the top edge goes below the cat without moving him", () => {
   const cat = presence.moveTo({ x: 800, y: -CAT_BODY.y });
   presence.setBubble(true);
   assert.equal(state.layouts.at(-1).bubble.placement, "below");
-  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), cat);
+  assert.deepEqual(catFromBounds(state.win.bounds), cat);
 });
 
 test("disconnecting his monitor relocates him; reconnecting brings him back", () => {
@@ -225,7 +225,7 @@ test("summon puts a window that was moved off the desktop back at his spot", asy
   assert.equal(result.windowOffscreen, true);
   assert.equal(result.relocated, false);
   assert.equal(result.moved, false);
-  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), cat);
+  assert.deepEqual(catFromBounds(state.win.bounds), cat);
 });
 
 test("summon relocates him to the cursor's monitor when his spot is on no display", async () => {
@@ -236,7 +236,7 @@ test("summon relocates him to the cursor's monitor when his spot is on no displa
   assert.equal(result.moved, true);
   const cat = presence.catPosition();
   assert.deepEqual(cat, defaultCatPosition(LEFT.workArea));
-  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), cat);
+  assert.deepEqual(catFromBounds(state.win.bounds), cat);
   assert.deepEqual(state.moved.at(-1), cat);
   assert.deepEqual(state.saves.at(-1).cat, cat);
 });
@@ -458,10 +458,11 @@ test("catFromBounds reads the cat back from any layout", () => {
   const cat = { x: 321, y: 456 };
   const { presence } = harness();
   presence.cat = cat;
-  for (const bubble of [false, true]) {
+  for (const [bubble, quick] of [[false, false], [true, false], [false, true], [true, true]]) {
     presence.bubble = bubble;
+    presence.quick = quick;
     const layout = presence.computeLayout();
-    assert.deepEqual(catFromBounds(layout.bounds, layout), cat);
+    assert.deepEqual(catFromBounds(layout.bounds), cat);
   }
   assert.equal(FRAME_WIDTH % 2, 0);
   assert.ok(FRAME_HEIGHT > 0);
@@ -490,10 +491,12 @@ test("the topmost watcher reasserts once per lost event and never loops", () => 
 
 // ---- Quick Bubble (Issue #17) ----
 
-test("the Quick Bubble resizes the window around a fixed cat and goes back to the small window", () => {
+test("the Quick Bubble opens and closes without moving or resizing the native window (Issue #42)", () => {
   const { presence, state } = harness();
+  presence.apply();
   const cat = presence.catPosition();
-  const small = { ...state.win.bounds };
+  const fixed = { ...state.win.bounds };
+  state.win.calls.length = 0;
   const before = state.layouts.length;
   assert.equal(presence.setQuickBubble(true), true);
   assert.equal(presence.setQuickBubble(true), false, "a repeated snapshot is a no-op");
@@ -501,15 +504,59 @@ test("the Quick Bubble resizes the window around a fixed cat and goes back to th
   const layout = state.layouts.at(-1);
   assert.equal(layout.bubble, null);
   assert.equal(layout.quick.placement, "above");
-  assert.ok(state.win.bounds.height > small.height + QUICK_MAX_HEIGHT);
-  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), cat, "the cat did not move");
+  assert.ok(state.win.bounds.height >= QUICK_MAX_HEIGHT + CAT_BODY.height, "room for the tallest bubble was already there");
+  assert.deepEqual(catFromBounds(state.win.bounds), cat, "the cat did not move");
   assert.deepEqual(presence.catPosition(), cat);
   const rect = quickBubbleRect(presence.layout);
   assert.equal(rect.width, QUICK_WIDTH);
   assert.ok(containsRect(PRIMARY.workArea, rect));
+  assert.ok(containsRect(state.win.bounds, rect));
   assert.equal(presence.setQuickBubble(false), true);
-  assert.deepEqual(state.win.bounds, small);
   assert.deepEqual(state.layouts.at(-1), { bubble: null, quick: null });
+  assert.deepEqual(state.win.bounds, fixed);
+  assert.deepEqual(state.win.calls, [], "no setBounds, show, or any other native call");
+});
+
+test("no bubble transition touches the native window: preview, Quick Bubble, and back (Issue #42)", () => {
+  for (const spot of [null, { x: 800, y: -CAT_BODY.y }, { x: -CAT_BODY.x, y: 500 }, { x: 1920 - CAT_BODY.x - CAT_BODY.width, y: 500 }]) {
+    const { presence, state } = harness();
+    if (spot) presence.moveTo(spot);
+    else presence.apply();
+    const fixed = { ...state.win.bounds };
+    state.win.calls.length = 0;
+    // The panel opening closes the bubble and the preview; a finished reply shows the preview.
+    for (const flags of [
+      { preview: true, quick: false },
+      { preview: false, quick: true },
+      { preview: true, quick: true },
+      { preview: false, quick: false },
+      { preview: false, quick: true },
+      { preview: true, quick: false },
+      { preview: false, quick: false },
+    ]) presence.setBubbles(flags);
+    assert.deepEqual(state.win.calls, [], `native calls at ${JSON.stringify(spot)}`);
+    assert.deepEqual(state.win.bounds, fixed);
+  }
+});
+
+test("a repeated summon does not re-set bounds that already match, but recovers a moved window", () => {
+  const { presence, state } = harness();
+  presence.apply();
+  state.win.calls.length = 0;
+  return presence.summon({ source: "quick-bubble-shortcut", activate: false }).then(async () => {
+    assert.equal(state.win.calls.includes("setBounds"), false, "nothing to fix, so no native resize");
+    // Within DIP rounding of where it should be: still left alone.
+    state.win.bounds = { ...state.win.bounds, x: state.win.bounds.x + 1, height: state.win.bounds.height - 1 };
+    state.win.calls.length = 0;
+    await presence.summon({ source: "tray" });
+    assert.equal(state.win.calls.includes("setBounds"), false);
+    // Something else really moved it: summon puts it back.
+    state.win.bounds = { ...state.win.bounds, x: state.win.bounds.x + 300 };
+    state.win.calls.length = 0;
+    await presence.summon({ source: "tray" });
+    assert.equal(state.win.calls.includes("setBounds"), true);
+    assert.deepEqual(catFromBounds(state.win.bounds), presence.catPosition());
+  });
 });
 
 test("the Quick Bubble flips below a cat at the top edge without moving him", () => {
@@ -517,7 +564,7 @@ test("the Quick Bubble flips below a cat at the top edge without moving him", ()
   const cat = presence.moveTo({ x: 800, y: -CAT_BODY.y });
   presence.setQuickBubble(true);
   assert.equal(state.layouts.at(-1).quick.placement, "below");
-  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), cat);
+  assert.deepEqual(catFromBounds(state.win.bounds), cat);
   assert.ok(containsRect(PRIMARY.workArea, quickBubbleRect(presence.layout)));
 });
 
@@ -537,7 +584,7 @@ test("dragging with the Quick Bubble open keeps the bubble anchored to the moved
   presence.setQuickBubble(true);
   for (const target of [{ x: 10, y: 400 }, { x: 1800, y: 400 }, { x: 900, y: -50 }, { x: 900, y: 2000 }]) {
     const placed = presence.moveTo(target);
-    assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), placed);
+    assert.deepEqual(catFromBounds(state.win.bounds), placed);
     assert.ok(containsRect(PRIMARY.workArea, quickBubbleRect(presence.layout)), JSON.stringify(target));
   }
 });
@@ -552,7 +599,7 @@ test("a monitor change with the Quick Bubble open relocates the cat and re-ancho
   screen.emit("display-removed");
   assert.ok(containsRect(PRIMARY.workArea, bodyRect(presence.catPosition())));
   assert.ok(containsRect(PRIMARY.workArea, quickBubbleRect(presence.layout)), "bubble follows him to the remaining monitor");
-  assert.deepEqual(catFromBounds(state.win.bounds, presence.layout), presence.catPosition());
+  assert.deepEqual(catFromBounds(state.win.bounds), presence.catPosition());
   // A resolution / DPI change reflows it inside the new work area.
   screen.displays = [{ ...display(1, 0, 0, 1280, 720), scaleFactor: 1.5 }];
   screen.emit("display-metrics-changed");

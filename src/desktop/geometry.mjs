@@ -3,7 +3,8 @@ import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 /**
  * Pet window geometry, in Electron screen coordinates (DIP).
  * `cat` is the top-left of the 208×109 frame canvas on screen. The window is
- * laid out around it, so opening or closing the speech bubble never moves the cat.
+ * laid out around it with room reserved for every bubble, so showing or hiding a
+ * bubble never moves or resizes the native window (Issue #42).
  * Displays are plain `{ id, bounds, workArea }` objects; Electron's Display fits.
  */
 
@@ -48,12 +49,33 @@ export const QUICK_MIN_HEIGHT = 96;
 export const QUICK_POINTER = 11;
 /** Space between that tip and the cat's body. */
 export const QUICK_GAP = 2;
+const QUICK_REACH = QUICK_GAP + QUICK_POINTER;
 /** Transparent room around the bubble so its drop shadow is not cut off by the window. */
 export const QUICK_SHADOW_ROOM = 36;
 /** The bubble keeps this far from the work area's edges. */
 export const QUICK_EDGE = 4;
 /** The pointer stays this far from the bubble's side (the corner radius plus room). */
 export const QUICK_POINTER_MARGIN = 28;
+
+/**
+ * The pet window's fixed vertical layout (Issue #42). Resizing a transparent window
+ * makes Windows present the previous frame at the new origin for a frame or two, so a
+ * window that grew for the Quick Bubble showed Dinosaurio up and to the left for an
+ * instant. The window therefore always reserves room for the tallest bubble above him
+ * *and* below him, and the cat's frame sits at a constant `PET_CAT_TOP` from its top,
+ * horizontally centred. Bubbles only change what the page draws, never the window.
+ */
+export const PET_ABOVE = Math.max(
+  PET_TOP_PAD,
+  BUBBLE_SPACE,
+  QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM + QUICK_REACH - CAT_BODY.y,
+);
+export const PET_BELOW = Math.max(
+  BUBBLE_SPACE,
+  CAT_BODY.y + CAT_BODY.height + QUICK_REACH + QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM - FRAME_HEIGHT,
+);
+export const PET_CAT_TOP = PET_ABOVE;
+export const PET_WINDOW_HEIGHT = PET_ABOVE + FRAME_HEIGHT + PET_BELOW;
 
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 
@@ -206,7 +228,7 @@ export function defaultCatPosition(workArea) {
  *   maximum, the roomier side wins and `maxHeight` shrinks to what is left.
  * - It never leaves the work area and never overlaps the idle body.
  *
- * `inset` is the distance from the pet window's bottom edge (above) or top edge
+ * `inset` is the distance from the cat frame's bottom edge (above) or top edge
  * (below) to the bubble's edge nearest the cat, which is where the renderer pins it.
  */
 export function quickBubbleLayout(cat, workArea = null) {
@@ -223,7 +245,7 @@ export function quickBubbleLayout(cat, workArea = null) {
   const left = frameCenterX + offsetX - half;
   const pointerX = Math.round(clamp(bodyCenterX - left, QUICK_POINTER_MARGIN, QUICK_WIDTH - QUICK_POINTER_MARGIN));
 
-  const reach = QUICK_GAP + QUICK_POINTER;
+  const reach = QUICK_REACH;
   const bodyTop = cat.y + CAT_BODY.y;
   const bodyBottom = bodyTop + CAT_BODY.height;
   const roomAbove = workArea ? bodyTop - reach - (workArea.y + QUICK_EDGE) : Infinity;
@@ -249,49 +271,20 @@ export function quickBubbleRect(layout) {
   const quick = layout?.quick;
   if (!quick) return null;
   const { bounds } = layout;
+  const frameTop = bounds.y + layout.catOffset.y;
   const x = bounds.x + bounds.width / 2 + quick.offsetX - QUICK_WIDTH / 2;
   const y = quick.placement === "above"
-    ? bounds.y + bounds.height - quick.inset - quick.maxHeight
-    : bounds.y + quick.inset;
+    ? frameTop + FRAME_HEIGHT - quick.inset - quick.maxHeight
+    : frameTop + quick.inset;
   return { x, y, width: QUICK_WIDTH, height: quick.maxHeight };
 }
 
 /**
- * Window bounds around a fixed cat. The window is always centered on the cat
- * horizontally, so the renderer can center the canvas and stay correct during a
- * resize. The bubble goes above the cat, or below when there is no room above,
- * and shifts sideways to stay inside the work area.
- *
- * `quick` lays the window out for the Quick Bubble instead (it wins over the
- * speech `bubble`, because the preview is hidden while the Quick Bubble is open).
+ * Where the short reply preview goes: above the cat, or below when it does not fit
+ * above, shifted sideways (within half a frame) to stay inside the work area.
  */
-export function petLayout(cat, { bubble = false, quick = false, workArea = null } = {}) {
+export function speechBubbleLayout(cat, workArea = null) {
   const centerX = cat.x + FRAME_WIDTH / 2;
-  if (quick) {
-    const place = quickBubbleLayout(cat, workArea);
-    const halfWidth = Math.max(FRAME_WIDTH / 2 + PET_SIDE_PAD, Math.abs(place.offsetX) + QUICK_WIDTH / 2 + QUICK_SHADOW_ROOM);
-    const reach = QUICK_GAP + QUICK_POINTER;
-    // The window holds the full-height bubble plus its shadow, whatever the content needs now.
-    const above = FRAME_HEIGHT - CAT_BODY.y + reach + QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM;
-    const below = CAT_BODY.y + CAT_BODY.height + reach + QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM;
-    const height = place.placement === "above" ? above : below;
-    const x = centerX - halfWidth;
-    const y = place.placement === "above" ? cat.y + FRAME_HEIGHT - height : cat.y;
-    return {
-      bounds: { x, y, width: halfWidth * 2, height },
-      catOffset: { x: cat.x - x, y: cat.y - y },
-      bubble: null,
-      quick: place,
-    };
-  }
-  if (!bubble) {
-    return {
-      bounds: { x: cat.x - PET_SIDE_PAD, y: cat.y - PET_TOP_PAD, width: PET_WIDTH, height: PET_HEIGHT },
-      catOffset: { x: PET_SIDE_PAD, y: PET_TOP_PAD },
-      bubble: null,
-      quick: null,
-    };
-  }
   const half = BUBBLE_WIDTH / 2;
   let offsetX = 0;
   let placement = "above";
@@ -304,15 +297,35 @@ export function petLayout(cat, { bubble = false, quick = false, workArea = null 
     const fitsBelow = cat.y + FRAME_HEIGHT + BUBBLE_GAP + BUBBLE_MAX_HEIGHT <= workArea.y + workArea.height;
     if (!fitsAbove && fitsBelow) placement = "below";
   }
-  const halfWidth = Math.max(FRAME_WIDTH / 2 + PET_SIDE_PAD, Math.abs(offsetX) + half + BUBBLE_SIDE_ROOM);
-  const height = FRAME_HEIGHT + BUBBLE_SPACE;
-  const x = centerX - halfWidth;
-  const y = placement === "above" ? cat.y + FRAME_HEIGHT - height : cat.y;
+  return { placement, offsetX };
+}
+
+/**
+ * Window bounds around a fixed cat. They depend only on where the cat is (and his work
+ * area), never on which bubble is showing, so opening or closing the Quick Bubble or the
+ * reply preview never calls `setBounds` (Issue #42). The window is centered on the cat
+ * horizontally and keeps his frame `PET_CAT_TOP` from its top, so the renderer can pin him
+ * with constants and is right from its first frame, whatever the layout IPC is doing.
+ * Its width covers both bubbles' sideways shift, so it changes only when a drag or a
+ * display change brings him near a work-area edge.
+ *
+ * `quick` and `bubble` choose which bubble the renderer is told to draw (the Quick Bubble
+ * wins, because the preview is hidden while it is open).
+ */
+export function petLayout(cat, { bubble = false, quick = false, workArea = null } = {}) {
+  const centerX = cat.x + FRAME_WIDTH / 2;
+  const place = quickBubbleLayout(cat, workArea);
+  const speech = speechBubbleLayout(cat, workArea);
+  const halfWidth = Math.max(
+    FRAME_WIDTH / 2 + PET_SIDE_PAD,
+    Math.abs(place.offsetX) + QUICK_WIDTH / 2 + QUICK_SHADOW_ROOM,
+    Math.abs(speech.offsetX) + BUBBLE_WIDTH / 2 + BUBBLE_SIDE_ROOM,
+  );
   return {
-    bounds: { x, y, width: halfWidth * 2, height },
-    catOffset: { x: cat.x - x, y: cat.y - y },
-    bubble: { placement, offsetX },
-    quick: null,
+    bounds: { x: centerX - halfWidth, y: cat.y - PET_CAT_TOP, width: halfWidth * 2, height: PET_WINDOW_HEIGHT },
+    catOffset: { x: halfWidth - FRAME_WIDTH / 2, y: PET_CAT_TOP },
+    bubble: bubble && !quick ? speech : null,
+    quick: quick ? place : null,
   };
 }
 

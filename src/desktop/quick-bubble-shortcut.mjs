@@ -153,3 +153,41 @@ export function createQuickBubbleShortcut(deps) {
     },
   };
 }
+
+/**
+ * Delivers main's composer-focus request to the pet page only once that page can receive
+ * it. A request sent while the window has no page yet (startup creates the window before
+ * loading it), or while it is navigating or reloading, would be dropped by Electron, so it
+ * waits here for `loaded()` instead. On delivery it is re-checked against `isOpen()`: a
+ * bubble the person closed in the meantime must not take focus later. The preload then
+ * buffers it until React subscribes. One pending request at most; it carries no data.
+ *
+ * @param {{ send(): void, isOpen(): boolean }} deps
+ */
+export function createComposerFocusRequest({ send, isOpen }) {
+  let ready = false;
+  let pending = false;
+  const deliver = () => {
+    pending = false;
+    if (isOpen()) send();
+  };
+  return {
+    /** The shortcut opened the bubble and wants the composer focused. */
+    request() {
+      if (ready) deliver();
+      else pending = true;
+    },
+    /** The pet page started (re)loading, or its renderer is gone: hold requests. */
+    loading() {
+      ready = false;
+    },
+    /** The pet page finished loading: deliver a held request if the bubble is still open. */
+    loaded() {
+      ready = true;
+      if (pending) deliver();
+    },
+    get pending() {
+      return pending;
+    },
+  };
+}

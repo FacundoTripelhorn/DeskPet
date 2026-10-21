@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { PET_CAT_TOP } from "../desktop/geometry.mjs";
+import { FRAME_HEIGHT } from "../pet/catalog.mjs";
 import { restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { sendOutcome } from "./connection.mjs";
 import { messageNote } from "./history.mjs";
@@ -60,11 +62,13 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
   const [actionError, setActionError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
 
-  // Focus as soon as the box exists. Waiting for a frame left a gap after the global shortcut
-  // where the first keys reached the page instead of the box (frames can be slow to start).
-  // If the window is not focused yet, the box becomes its active element and gets the keys
+  // Focus in the same commit that sets the request. A passive effect is not enough: for the
+  // shortcut the request arrives over IPC, a default-priority update, and React may defer its
+  // passive effects until some later event, so the box stayed unfocused (a click is a discrete
+  // event, whose effects flush at once, so it never showed). Waiting for a frame had the same
+  // gap. If the window is not focused yet, the box becomes its active element and gets the keys
   // once the window is.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focusRequest) return undefined;
     inputRef.current?.focus();
     onFocusDone();
@@ -128,7 +132,10 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
   const style: CSSProperties & Record<"--qb-pointer-x", string> = {
     marginLeft: layout.offsetX - 170,
     maxHeight: layout.maxHeight,
-    ...(above ? { bottom: layout.inset } : { top: layout.inset }),
+    // `inset` is measured from the cat's frame, which sits PET_CAT_TOP from the window's top (Issue #42).
+    ...(above
+      ? { bottom: `calc(100% - ${PET_CAT_TOP + FRAME_HEIGHT - layout.inset}px)` }
+      : { top: PET_CAT_TOP + layout.inset }),
     "--qb-pointer-x": `${layout.pointerX}px`,
   };
   const hint = model.working ? "Esc hides · Stop cancels" : model.empty ? "" : "Type to reply";

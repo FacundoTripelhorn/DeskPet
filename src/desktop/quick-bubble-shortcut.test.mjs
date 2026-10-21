@@ -9,7 +9,7 @@ import { chunk, countMethod, createFakeAgent, INIT_RESULT, lastMessage, waitFor 
 import { dispatchIpc } from "../app/ipc.mjs";
 import { displayMatching, displayNearestPoint } from "./geometry.mjs";
 import { PetPresence } from "./presence.mjs";
-import { HELD_PRESS_MS, createQuickBubbleShortcut, quickShortcutAction } from "./quick-bubble-shortcut.mjs";
+import { HELD_PRESS_MS, createComposerFocusRequest, createQuickBubbleShortcut, quickShortcutAction } from "./quick-bubble-shortcut.mjs";
 
 const PRIMARY = {
   id: 1,
@@ -38,7 +38,7 @@ function fakeWindow(calls) {
     focused: false,
     isDestroyed: () => false,
     getBounds: () => ({ ...win.bounds }),
-    setBounds(next) { win.bounds = { ...next }; },
+    setBounds(next) { calls.push("pet:setBounds"); win.bounds = { ...next }; },
     isMinimized: () => win.minimized,
     restore() { win.minimized = false; },
     isVisible: () => win.visible,
@@ -78,6 +78,11 @@ function harness({ agent = createFakeAgent(), hidden = false, clock } = {}) {
     win.visible = false;
     controller.setPetHidden(true);
   }
+  // main's broadcast(): every snapshot sets the bubbles on the pet window's layout.
+  controller.subscribe((snapshot) => presence.setBubbles({
+    preview: Boolean(snapshot.speechPreview?.text),
+    quick: snapshot.quickBubbleOpen === true,
+  }));
   const shortcut = createQuickBubbleShortcut({
     state: () => {
       const snapshot = controller.snapshot();
@@ -416,4 +421,63 @@ test("opening while Cursor is missing stays UI-only and shows the existing state
   } finally {
     await h.controller.shutdown();
   }
+});
+
+test("neither the shortcut nor a click resizes the pet window when the bubble opens or closes (Issue #42)", async () => {
+  const h = harness();
+  try {
+    await h.presence.summon({ source: "startup", activate: false });
+    const fixed = { ...h.win.bounds };
+    h.calls.length = 0;
+    // Shortcut: open, close, open, close.
+    for (let index = 0; index < 4; index += 1) await h.shortcut.press();
+    // A click on Dinosaurio and Esc go through the pet window's own route.
+    await dispatchIpc(h.controller, "set-quick-bubble", { open: true });
+    await dispatchIpc(h.controller, "set-quick-bubble", { open: false });
+    // Panel and back, by shortcut.
+    await dispatchIpc(h.controller, "set-quick-bubble", { open: true });
+    h.openPanel();
+    assert.equal(await h.shortcut.press(), "switched");
+    assert.equal(count(h.calls, "pet:setBounds"), 0, "no native move or resize at any step");
+    assert.deepEqual(h.win.bounds, fixed);
+    assert.ok(count(h.calls, "summon") >= 3, "the shortcut still summoned (raised) him every time it opened");
+  } finally {
+    await h.controller.shutdown();
+  }
+});
+
+test("a focus request made before the pet page has loaded waits for it (startup race)", () => {
+  const sent = [];
+  let open = true;
+  const focus = createComposerFocusRequest({ send: () => sent.push("focus"), isOpen: () => open });
+  // The window exists but its page has not loaded: Electron would drop a message now.
+  focus.loading();
+  focus.request();
+  assert.deepEqual(sent, []);
+  assert.equal(focus.pending, true);
+  focus.loaded();
+  assert.deepEqual(sent, ["focus"], "delivered once the page can receive it");
+  assert.equal(focus.pending, false);
+  // Once loaded, requests go straight through.
+  focus.request();
+  assert.deepEqual(sent, ["focus", "focus"]);
+  // A reload holds requests again, and a held request for a bubble closed meanwhile is dropped.
+  focus.loading();
+  focus.request();
+  open = false;
+  focus.loaded();
+  assert.deepEqual(sent, ["focus", "focus"]);
+  assert.equal(focus.pending, false);
+});
+
+test("several requests while loading collapse into one delivery", () => {
+  const sent = [];
+  const focus = createComposerFocusRequest({ send: () => sent.push("focus"), isOpen: () => true });
+  focus.request();
+  focus.request();
+  focus.request();
+  assert.deepEqual(sent, [], "a fresh requester is not ready until the page reports loaded");
+  focus.loaded();
+  focus.loaded();
+  assert.deepEqual(sent, ["focus"]);
 });

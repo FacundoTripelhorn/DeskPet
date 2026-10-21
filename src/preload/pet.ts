@@ -38,7 +38,11 @@ contextBridge.exposeInMainWorld("deskpetPet", {
     focusListeners.add(callback);
     if (focusPending) {
       focusPending = false;
-      callback();
+      // Not inside the caller's own subscribe (a React effect), where the page cannot commit
+      // the request synchronously; right after it instead.
+      queueMicrotask(() => {
+        if (focusListeners.has(callback)) callback();
+      });
     }
     return () => focusListeners.delete(callback);
   },
