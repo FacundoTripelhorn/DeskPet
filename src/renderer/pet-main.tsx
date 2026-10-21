@@ -4,7 +4,7 @@ import { BUBBLE_GAP, BUBBLE_WIDTH } from "../desktop/geometry.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { Dinosaurio } from "./Dinosaurio";
 import { QuickBubble } from "./QuickBubble";
-import { catClickAction, createBlurGuard, shouldDismissOnKey, shouldDismissOnPointer } from "./quick-bubble.mjs";
+import { catClickAction, createBlurGuard, shouldDismissOnKey, shouldDismissOnPointer, shouldPassThrough } from "./quick-bubble.mjs";
 import type { PetBridge, PetLayout, QuickLayout } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
@@ -103,6 +103,27 @@ function PetWindow() {
       window.removeEventListener("focus", guard.onFocus);
     };
   }, [quickOpen]);
+
+  // The stage ignores pointer events itself, so a pointer that leaves the bubble or the cat for the
+  // transparent margin around them is targeted at the page, not at the stage. Track it on the document
+  // so the window turns click-through again, and again when the pointer leaves the window.
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const insideBubble = Boolean(target?.closest(".speech-bubble, .quick-bubble"));
+      const overCat = target === canvasRef.current && overCatAt(event.clientX, event.clientY);
+      setPassthrough(shouldPassThrough({ insideBubble, overCat, dragging: drag.current !== null }));
+    };
+    const onLeave = () => {
+      if (!drag.current) setPassthrough(true);
+    };
+    document.addEventListener("pointermove", onMove, true);
+    document.documentElement.addEventListener("pointerleave", onLeave);
+    return () => {
+      document.removeEventListener("pointermove", onMove, true);
+      document.documentElement.removeEventListener("pointerleave", onLeave);
+    };
+  }, []);
 
   // When the bubble goes away, its area must not keep catching clicks until the next mouse move.
   useEffect(() => {

@@ -8,6 +8,7 @@ import {
   bubbleAlerts,
   bubbleMessages,
   bubbleText,
+  cancelOutcome,
   catClickAction,
   createBlurGuard,
   quickBubbleModel,
@@ -15,6 +16,7 @@ import {
   shouldDismissOnKey,
   shouldDismissOnPointer,
   shouldFocusComposer,
+  shouldPassThrough,
 } from "./quick-bubble.mjs";
 import { restoreDraft } from "./composer.mjs";
 import { sendOutcome } from "./connection.mjs";
@@ -283,4 +285,22 @@ test("a send the bubble loses is restored without dropping what was typed since"
   assert.equal(sendOutcome({ ok: false, error: "The reply did not finish", unsent: false }).restore, false);
   assert.equal(sendOutcome({ ok: true }).restore, false);
   assert.equal(sendOutcome(undefined, { threw: true }).restore, true);
+});
+
+test("a failed Stop keeps its error and can be retried; a good one waits for the snapshot", () => {
+  assert.deepEqual(cancelOutcome({ ok: true }), { ok: true, error: null });
+  assert.deepEqual(cancelOutcome({ ok: false, error: "Nothing is running." }), { ok: false, error: "Nothing is running." });
+  assert.deepEqual(cancelOutcome({ ok: false }), { ok: false, error: "Could not stop the reply." });
+  assert.deepEqual(cancelOutcome({ ok: false, error: "" }), { ok: false, error: "Could not stop the reply." });
+  assert.deepEqual(cancelOutcome(undefined, { threw: true }), { ok: false, error: "Could not stop the reply." });
+  assert.deepEqual(cancelOutcome(null), { ok: false, error: "Could not stop the reply." });
+});
+
+test("the window is click-through everywhere except the bubble, the cat's pixels, and during a drag", () => {
+  assert.equal(shouldPassThrough({ insideBubble: true, overCat: false, dragging: false }), false);
+  assert.equal(shouldPassThrough({ insideBubble: false, overCat: true, dragging: false }), false);
+  // The transparent margin and shadow around the bubble, and a transparent pixel of the cat's frame.
+  assert.equal(shouldPassThrough({ insideBubble: false, overCat: false, dragging: false }), true);
+  // A drag keeps the window solid even if the pointer outruns the cat.
+  assert.equal(shouldPassThrough({ insideBubble: false, overCat: false, dragging: true }), false);
 });

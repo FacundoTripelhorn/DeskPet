@@ -3,7 +3,7 @@ import { restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { sendOutcome } from "./connection.mjs";
 import { messageNote } from "./history.mjs";
 import { Icon } from "./icons";
-import { bubbleAlerts, bubbleText, quickBubbleModel } from "./quick-bubble.mjs";
+import { bubbleAlerts, bubbleText, cancelOutcome, quickBubbleModel } from "./quick-bubble.mjs";
 import type { ChatMessage, PetBridge, QuickLayout, Snapshot } from "./types";
 
 const INPUT_MAX = 66;
@@ -107,12 +107,18 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
     if (stopping || !model.canStop) return;
     setStopping(true);
     setActionError(null);
+    let outcome;
     try {
-      const result = await bridge.cancel();
-      if (!result.ok) setActionError(result.error ?? "Could not stop the reply.");
+      outcome = cancelOutcome(await bridge.cancel());
     } catch {
-      setActionError("Could not stop the reply.");
+      outcome = cancelOutcome(undefined, { threw: true });
     }
+    if (!outcome.ok) {
+      // Keep the error visible and let the person try Stop again while the turn is still running.
+      setActionError(outcome.error);
+      setStopping(false);
+    }
+    // A cancel that worked stays pending until the snapshot shows the turn has ended.
   }
 
   const { notice, error } = bubbleAlerts(snapshot, actionError);

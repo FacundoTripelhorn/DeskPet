@@ -100,6 +100,16 @@ test("Esc, outside clicks and blur only hide the bubble; Stop is the one place t
   assert.match(petMain, /guard\.dispose\(\)/, "a pending blur check is cleared when the bubble closes or reopens");
 });
 
+test("a failed Stop re-enables the button, and leaving the bubble restores click-through", () => {
+  const stop = bubble.slice(bubble.indexOf("async function onStop()"), bubble.indexOf("const { notice, error }"));
+  assert.match(stop, /cancelOutcome\(await bridge\.cancel\(\)\)/);
+  assert.match(stop, /cancelOutcome\(undefined, \{ threw: true \}\)/);
+  assert.match(stop, /if \(!outcome\.ok\) \{[\s\S]*setStopping\(false\)/, "a failure clears the pending state");
+  assert.match(petMain, /document\.addEventListener\("pointermove", onMove, true\)/, "the stage ignores pointer events, so the document tracks leaving the bubble");
+  assert.match(petMain, /document\.documentElement\.addEventListener\("pointerleave", onLeave\)/);
+  assert.match(petMain, /shouldPassThrough\(\{ insideBubble, overCat, dragging: drag\.current !== null \}\)/);
+});
+
 test("the composer takes focus only from the person's click", () => {
   assert.doesNotMatch(bubble, /autoFocus/);
   assert.doesNotMatch(petMain, /autoFocus/);

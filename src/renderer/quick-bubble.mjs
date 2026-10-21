@@ -156,6 +156,27 @@ export function bubbleAlerts(snapshot, actionError = /** @type {string | null} *
 }
 
 /**
+ * What Stop did. A failed or thrown cancel keeps its error and lets the person try Stop again;
+ * only a successful one waits for the snapshot to show the turn has ended.
+ */
+export function cancelOutcome(result, { threw = false } = {}) {
+  const fallback = "Could not stop the reply.";
+  if (threw || !result) return { ok: false, error: fallback };
+  if (result.ok) return { ok: true, error: null };
+  return { ok: false, error: typeof result.error === "string" && result.error ? result.error : fallback };
+}
+
+/**
+ * Whether the pet window should be click-through at this pointer position. Only the cat's pixels and
+ * the bubble (and the reply preview) take clicks, so leaving them for the transparent margin around
+ * the bubble must hand clicks back to the desktop. A drag in progress keeps the window solid.
+ */
+export function shouldPassThrough({ insideBubble, overCat, dragging }) {
+  if (dragging) return false;
+  return !(insideBubble || overCat);
+}
+
+/**
  * What a click on Dinosaurio (a press that did not become a drag) does, in order:
  * nothing open: open the bubble, and focus the composer because the person just clicked;
  * bubble open: go to the panel on the same conversation (docs/DESIGN.md 6.10);
