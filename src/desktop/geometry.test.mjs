@@ -12,6 +12,11 @@ import {
   DEFAULT_INSET,
   PET_HEIGHT,
   PET_WIDTH,
+  QUICK_EDGE,
+  QUICK_MAX_HEIGHT,
+  QUICK_MIN_HEIGHT,
+  QUICK_POINTER_MARGIN,
+  QUICK_WIDTH,
   bodyRect,
   containsRect,
   defaultCatPosition,
@@ -22,6 +27,8 @@ import {
   panelBounds,
   panelShellLayout,
   petLayout,
+  quickBubbleLayout,
+  quickBubbleRect,
   relativeIn,
   resolvePlacement,
 } from "./geometry.mjs";
@@ -305,4 +312,135 @@ test("the tail can relocate after a display change without moving Dinosaurio", (
   assert.equal(after.tail.edge, "right");
   assert.deepEqual(cat, { x: 1200, y: 600 });
   assert.ok(containsRect(resized.workArea, after.bounds));
+});
+
+// ---- Quick Bubble (Issue #17) ----
+
+const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+function quickAt(cat, area) {
+  const layout = petLayout(cat, { quick: true, workArea: area });
+  return { layout, rect: quickBubbleRect(layout), body: bodyRect(cat) };
+}
+
+function assertQuickIsSound(cat, area, label) {
+  const { layout, rect, body } = quickAt(cat, area);
+  assert.ok(containsRect(area, rect), `${label}: bubble ${JSON.stringify(rect)} leaves ${JSON.stringify(area)}`);
+  assert.equal(overlaps(rect, body), false, `${label}: bubble covers the cat`);
+  assert.equal(rect.width, QUICK_WIDTH);
+  assert.ok(rect.height >= QUICK_MIN_HEIGHT && rect.height <= QUICK_MAX_HEIGHT, `${label}: height ${rect.height}`);
+  const { pointerX } = layout.quick;
+  assert.ok(pointerX >= QUICK_POINTER_MARGIN && pointerX <= QUICK_WIDTH - QUICK_POINTER_MARGIN, `${label}: pointer ${pointerX}`);
+  // The pointer lands on the cat's body, not on empty screen.
+  const tipX = rect.x + pointerX;
+  assert.ok(tipX >= body.x - 1 && tipX <= body.x + body.width + 1 || pointerX === QUICK_POINTER_MARGIN || pointerX === QUICK_WIDTH - QUICK_POINTER_MARGIN, `${label}: pointer misses the cat`);
+  // The cat does not move when the window grows around him.
+  assert.deepEqual({ x: layout.bounds.x + layout.catOffset.x, y: layout.bounds.y + layout.catOffset.y }, cat, `${label}: cat moved`);
+  assert.ok(containsRect(layout.bounds, rect), `${label}: bubble outside its own window`);
+  return layout;
+}
+
+test("the Quick Bubble sits above a cat in the middle of the screen, centered on his body", () => {
+  const cat = { x: 800, y: 600 };
+  const layout = assertQuickIsSound(cat, PRIMARY.workArea, "middle");
+  assert.equal(layout.quick.placement, "above");
+  assert.equal(layout.quick.maxHeight, QUICK_MAX_HEIGHT);
+  const rect = quickBubbleRect(layout);
+  assert.equal(rect.x + QUICK_WIDTH / 2, cat.x + CAT_BODY.x + CAT_BODY.width / 2);
+  assert.equal(layout.bubble, null, "the reply preview is not laid out at the same time");
+});
+
+test("the Quick Bubble flips below near the top edge and stays on screen", () => {
+  const layout = assertQuickIsSound({ x: 800, y: 10 }, PRIMARY.workArea, "top");
+  assert.equal(layout.quick.placement, "below");
+  const { rect } = quickAt({ x: 800, y: 10 }, PRIMARY.workArea);
+  assert.ok(rect.y > 10 + CAT_BODY.y + CAT_BODY.height, "below the body");
+});
+
+test("the Quick Bubble stays above a cat resting on the taskbar edge", () => {
+  const area = PRIMARY.workArea;
+  const cat = { x: 800, y: area.y + area.height - CAT_BODY.y - CAT_BODY.height };
+  assert.equal(assertQuickIsSound(cat, area, "bottom").quick.placement, "above");
+});
+
+test("the Quick Bubble slides sideways at the left and right edges and the pointer follows the cat", () => {
+  const area = PRIMARY.workArea;
+  const left = assertQuickIsSound({ x: area.x - CAT_BODY.x, y: 500 }, area, "left");
+  const right = assertQuickIsSound({ x: area.x + area.width - CAT_BODY.x - CAT_BODY.width, y: 500 }, area, "right");
+  assert.ok(left.quick.offsetX > 0, "shifted right of the cat");
+  assert.ok(right.quick.offsetX < 0, "shifted left of the cat");
+  assert.equal(quickBubbleRect(left).x, area.x + QUICK_EDGE);
+  assert.equal(quickBubbleRect(right).x + QUICK_WIDTH, area.x + area.width - QUICK_EDGE);
+  assert.ok(left.quick.pointerX < QUICK_WIDTH / 2);
+  assert.ok(right.quick.pointerX > QUICK_WIDTH / 2);
+});
+
+test("the Quick Bubble fits at all four corners of every work area", () => {
+  for (const area of [PRIMARY.workArea, LEFT.workArea]) {
+    const left = area.x - CAT_BODY.x;
+    const right = area.x + area.width - CAT_BODY.x - CAT_BODY.width;
+    const top = area.y - CAT_BODY.y;
+    const bottom = area.y + area.height - CAT_BODY.y - CAT_BODY.height;
+    for (const [name, cat] of Object.entries({ topLeft: { x: left, y: top }, topRight: { x: right, y: top }, bottomLeft: { x: left, y: bottom }, bottomRight: { x: right, y: bottom } })) {
+      assertQuickIsSound(cat, area, name);
+    }
+  }
+});
+
+test("the Quick Bubble is sound everywhere across monitors with different origins, taskbars and DPI", () => {
+  const top = display(3, 0, -1080, 1920, 1080, { taskbar: 0 });
+  const sideTaskbar = { id: 4, scaleFactor: 1.25, bounds: { x: 1920, y: 0, width: 1536, height: 864 }, workArea: { x: 1920 + 60, y: 0, width: 1536 - 60, height: 864 } };
+  // A 4K display at 200%: Electron reports DIP, so the work area is 1920x1040, not 3840x2080.
+  const hiDpi = display(5, 4000, 100, 1920, 1080, { taskbar: 40, scaleFactor: 2 });
+  for (const item of [PRIMARY, LEFT, top, sideTaskbar, hiDpi]) {
+    const area = item.workArea;
+    for (let ix = 0; ix <= 8; ix++) {
+      for (let iy = 0; iy <= 8; iy++) {
+        const span = { x: area.width - CAT_BODY.width, y: area.height - CAT_BODY.height };
+        const cat = { x: Math.round(area.x - CAT_BODY.x + (span.x * ix) / 8), y: Math.round(area.y - CAT_BODY.y + (span.y * iy) / 8) };
+        assertQuickIsSound(cat, area, `display ${item.id} @${ix},${iy}`);
+      }
+    }
+  }
+});
+
+test("the Quick Bubble does not change window size while a reply grows, and ignores content height", () => {
+  const cat = { x: 800, y: 600 };
+  const a = petLayout(cat, { quick: true, workArea: PRIMARY.workArea });
+  const b = petLayout(cat, { quick: true, workArea: PRIMARY.workArea });
+  assert.deepEqual(a, b);
+  assert.equal(a.bounds.height >= QUICK_MAX_HEIGHT + CAT_BODY.height, true, "sized for the tallest bubble");
+});
+
+test("the Quick Bubble placement is stable as the cat moves one pixel at a time", () => {
+  const area = PRIMARY.workArea;
+  let last = null;
+  let flips = 0;
+  for (let y = area.y; y < area.y + area.height - 90; y++) {
+    const { placement } = quickBubbleLayout({ x: 800, y }, area);
+    if (last && placement !== last) flips += 1;
+    last = placement;
+  }
+  assert.equal(flips, 1, "one flip, from below to above, never flickering");
+});
+
+test("a work area too small for the bubble shrinks it to its minimum instead of overflowing silently", () => {
+  const tiny = { x: 0, y: 0, width: 800, height: 120 };
+  const place = quickBubbleLayout({ x: 300, y: 10 }, tiny);
+  assert.equal(place.maxHeight, QUICK_MIN_HEIGHT);
+  const roomy = quickBubbleLayout({ x: 300, y: 600 }, PRIMARY.workArea);
+  assert.equal(roomy.maxHeight, QUICK_MAX_HEIGHT);
+});
+
+test("without a work area the bubble centers above the cat", () => {
+  const place = quickBubbleLayout({ x: 100, y: 100 }, null);
+  assert.equal(place.placement, "above");
+  assert.equal(place.maxHeight, QUICK_MAX_HEIGHT);
+});
+
+test("petLayout without quick reports quick: null and keeps the old geometry", () => {
+  const plain = petLayout({ x: 300, y: 300 });
+  assert.equal(plain.quick, null);
+  assert.deepEqual(plain.bounds, { x: 292, y: 284, width: PET_WIDTH, height: PET_HEIGHT });
+  assert.equal(petLayout({ x: 300, y: 300 }, { bubble: true, workArea: PRIMARY.workArea }).quick, null);
 });

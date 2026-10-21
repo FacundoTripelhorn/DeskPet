@@ -155,8 +155,11 @@ function publicError(error: unknown): string {
 }
 
 function broadcast(snapshot: Snapshot): void {
-  // Resizing for the speech bubble keeps the cat in place, so petPosition does not change.
-  presence?.setBubble(Boolean(snapshot.speechPreview?.text));
+  // Resizing for either bubble keeps the cat in place, so petPosition does not change.
+  presence?.setBubbles({
+    preview: Boolean(snapshot.speechPreview?.text),
+    quick: snapshot.quickBubbleOpen === true,
+  });
   for (const win of [petWindow, panelWindow]) {
     if (!win || win.isDestroyed()) continue;
     try {
@@ -214,6 +217,20 @@ function showPanel(): void {
   panelWindow.setAlwaysOnTop(true, TOPMOST_LEVEL);
   panelWindow.show();
   panelWindow.focus();
+}
+
+/**
+ * The pet window is shown without focus. It takes focus only when the person opens the Quick Bubble
+ * with a click, so typing works; closing hands it back. Best effort: Windows may keep the focus.
+ */
+function syncPetFocus(open: boolean): void {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  try {
+    if (open) petWindow.focus();
+    else if (petWindow.isFocused()) petWindow.blur();
+  } catch (error) {
+    presenceLog(`Pet focus change failed: ${publicError(error)}`);
+  }
 }
 
 function wireContents(contents: WebContents): void {
@@ -464,6 +481,33 @@ function installHandlers(): void {
       windows: () => [petWindow],
       run: () => dispatchIpc(controller, "set-panel-open", { open: true }),
       after: () => showPanel(),
+    },
+    {
+      // A click on Dinosaurio while the panel is open closes it: the panel's own close, with no input.
+      channel: "deskpet:pet-close-panel",
+      windows: () => [petWindow],
+      run: () => dispatchIpc(controller, "set-panel-open", { open: false }),
+      after: (snapshot) => {
+        if (!snapshot.panelOpen) panelWindow?.hide();
+      },
+    },
+    {
+      // Quick Bubble (Issue #17). Only the pet window may use these three, and only the
+      // bubble's own visibility, send and stop are reachable. No session, path or command is.
+      channel: "deskpet:set-quick-bubble",
+      windows: () => [petWindow],
+      run: (payload) => dispatchIpc(controller, "set-quick-bubble", payload),
+      after: (snapshot) => syncPetFocus(snapshot.quickBubbleOpen === true),
+    },
+    {
+      channel: "deskpet:quick-send",
+      windows: () => [petWindow],
+      run: (payload) => dispatchIpc(controller, "quick-send-prompt", payload),
+    },
+    {
+      channel: "deskpet:quick-cancel",
+      windows: () => [petWindow],
+      run: (payload) => dispatchIpc(controller, "quick-cancel", payload),
     },
     {
       channel: "deskpet:move-pet",

@@ -39,7 +39,7 @@ When this document and the prototype disagree, this document wins. When this doc
 
 ### Keyboard focus in the pet window
 
-The Quick Bubble needs typing. The pet window takes focus **only** after an explicit click on Dinosaurio or the bubble, never on its own. Passthrough turns off over the bubble's rectangle while it is open and back on when it closes. Esc and a click elsewhere close it.
+The Quick Bubble needs typing. The pet window takes focus **only** after an explicit click on Dinosaurio (which opens the bubble and focuses its composer) or a later click in the bubble, never on its own: a bubble that is open without that click, for any other reason, does not take the keyboard. Passthrough turns off over the bubble's rectangle while it is open and back on when it closes. Esc and a click elsewhere close it, and neither stops running work (Issue #17).
 
 ## 3. Colour tokens
 
@@ -246,9 +246,24 @@ What clicking Dinosaurio opens.
 - **Grows into the panel:** when the reply has a code block or is longer than about 260 characters, the link reads **Continue in panel**. Clicking it, or clicking Dinosaurio again, hides the bubble and opens the panel on the same conversation. Code shows as "[code]" in the bubble.
 - **Permission:** the card's compact form (command, Allow once, Deny) appears inside the bubble with "Waiting for you".
 - The context chip in the bubble opens the panel with the context menu open.
-- Esc: stops a streaming reply, otherwise closes the bubble. Clicking the desktop outside Dinosaurio and the Quick Bubble closes it without cancelling a running conversation.
+- Esc closes the bubble. **It never stops a running reply.** Clicking the desktop outside Dinosaurio and the Quick Bubble closes it the same way, and so does the pet window losing focus. Stopping is a separate, explicit **Stop** button. *(Amended for Issue #17: the first revision said Esc stops a streaming reply. Dismissing must never cancel work, so the hint while streaming reads "Esc hides · Stop cancels".)*
 
 This needs new pet-window bridge calls (send, cancel, answer permission, open panel). They go through the same validation as the panel's IPC, and the pet window's preload exposes only those calls.
+
+#### Built in Issue #17
+
+- **Same conversation.** The bubble reads the controller's snapshot and sends through the same `sendPrompt`, queue and cancel as the panel. There is no second session or message list. Opening the bubble starts nothing: no `agent acp`, no session, no message. The first send creates the session exactly as the panel's first send does.
+- **Open state.** `quickBubbleOpen` is controller UI state like `panelOpen`. The bubble and panel are never open together: opening the panel closes the bubble, and the bubble cannot open over the panel or while Dinosaurio is put away. Opening it clears the reply preview and holds the preview back, because the bubble already shows the reply.
+- **What it shows.** The latest message you sent and everything after it (a streaming or finished reply, queued follow-ups, "Not sent"), as plain text: code becomes "[code]", nothing is rendered as markup. A real activity line (spinner plus the controller's own `activity`, or "Thinking…") while working. Real errors, and the compact Cursor-not-found / sign-in notice with **Open in panel**. A failure the notice already explains shows once, as the notice. No timers, no invented progress.
+- **Composer.** Enter sends (or queues while working), Shift+Enter is a new line, IME composition never submits. The send button reads Send or Queue as in the panel. The draft is kept when the bubble closes and reopens, and a send that never reached Cursor puts the text back without dropping anything typed since. A second Enter in the same tick cannot send twice.
+- **Panel link.** **Open in panel** (**Continue in panel** when the reply is over about 260 characters, has code or a table, or has more than four steps) and a second click on Dinosaurio open the panel on the same conversation.
+- **Where it goes.** Width 340 DIP, height up to 260 DIP. It is placed around the cat's real body box (`CAT_BODY`, not the 208×109 frame) so the pointer lands on him. It centers on his body and slides sideways to stay 4 DIP inside the work area, and the pointer slides with it. It sits above him and flips below when the full-height bubble does not fit above; the choice uses the maximum height, so a growing reply never makes it jump. Everything is in DIP using each display's work area, so monitor origin, taskbar edge and DPI scale are handled by Electron's own numbers. The window is sized for the tallest bubble and never resizes while a reply streams, so the cat does not move and streaming does not cause window churn.
+- **Click-through.** The stage stays click-through. Only the bubble's element and the cat's opaque pixels turn passthrough off, and it turns back on when the bubble closes.
+- **Dismissal.** Esc (not during IME composition), a press outside the bubble and cat, and the window losing focus (a click on another app, since the rest of the window is click-through) all just hide the bubble. A blur in the first 150 ms (the focus handoff) is not dropped: it is re-checked when the grace ends, and the bubble hides only if the window is still unfocused then.
+
+Not built here, on purpose: the permission card (Issue #19), notifications and "Needs you" (#18), docking (#21), final character art (#22), concurrent sessions (#30). The context chip is a label, not a button: the design's "opens the panel with the context menu open" needs panel-side intent plumbing and is left out rather than faked. Moving a bubble draft into the panel's composer and the pose change to "look" while the bubble is open (7.2) are also deferred.
+
+**Click sequence.** Clicking Dinosaurio again steps through: bubble, then panel, then closed. The first click opens the bubble, the second opens the panel on the same conversation, and the third closes the panel (the section 8 toggle). Closing the panel only hides it; it never stops a running reply. It uses a pet-window-only route that is the panel's own close with a fixed `{ open: false }` payload.
 
 ### 6.11 Desktop bubbles
 
@@ -333,7 +348,8 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 |---|---|---|
 | Enter | composer, Quick Bubble | Send (or queue while working) |
 | Shift+Enter | composer | New line |
-| Esc | in order | Closes the tray menu, then an open overlay, then stops a running reply (denying a waiting permission), then closes the bubble, then the panel |
+| Esc | in order | Closes the tray menu, then an open overlay, then stops a running reply (denying a waiting permission), then closes the panel |
+| Esc | Quick Bubble | Hides it. Never stops a running reply; **Stop** does (Issue #17) |
 | Esc | Needs you bubble | Hides it only |
 | Ctrl+K | focused conversation panel | Opens the existing History view; never intercepts Ctrl+K in other applications |
 | Ctrl+Alt+Shift+H | global (if not already reserved by another app) | Shows Dinosaurio and opens the panel directly in History, even when hidden; can be changed or disabled with `DESKPET_HISTORY_SHORTCUT` |

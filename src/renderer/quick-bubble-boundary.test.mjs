@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { QUICK_WIDTH } from "../desktop/geometry.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, "..", "..");
+const read = (...parts) => readFileSync(path.join(root, ...parts), "utf8");
+const main = read("src", "main", "index.ts");
+const petPreload = read("src", "preload", "pet.ts");
+const panelPreload = read("src", "preload", "panel.ts");
+const bubble = read("src", "renderer", "QuickBubble.tsx");
+const petMain = read("src", "renderer", "pet-main.tsx");
+const css = read("src", "renderer", "styles.css");
+
+const channels = (source) => [...source.matchAll(/"(deskpet:[a-z-]+)"/g)].map((match) => match[1]);
+const route = (channel) => {
+  const start = main.indexOf(`channel: "${channel}"`);
+  assert.ok(start > 0, `${channel} is routed`);
+  return main.slice(start, main.indexOf("\n    },", start));
+};
+
+test("the pet preload exposes exactly the old calls plus three narrow Quick Bubble ones", () => {
+  assert.deepEqual([...new Set(channels(petPreload))].sort(), [
+    "deskpet:get-snapshot",
+    "deskpet:move-pet",
+    "deskpet:open-panel",
+    "deskpet:pet-close-panel",
+    "deskpet:pet-layout",
+    "deskpet:quick-cancel",
+    "deskpet:quick-send",
+    "deskpet:set-passthrough",
+    "deskpet:set-quick-bubble",
+    "deskpet:snapshot",
+  ]);
+  assert.doesNotMatch(petPreload, /require\(|child_process|\bfs\b|shell|openExternal|process\.env/);
+});
+
+test("the pet preload forwards only the fields each Quick Bubble call needs", () => {
+  assert.match(petPreload, /"deskpet:set-quick-bubble", \{ open: open === true \}/);
+  assert.match(petPreload, /"deskpet:quick-send", \{ text: payload\?\.text \}/);
+  assert.match(petPreload, /"deskpet:quick-cancel"\)/);
+});
+
+test("only the pet window may use the Quick Bubble routes, and the panel preload cannot", () => {
+  for (const channel of ["deskpet:set-quick-bubble", "deskpet:quick-send", "deskpet:quick-cancel"]) {
+    assert.match(route(channel), /windows: \(\) => \[petWindow\]/, channel);
+    assert.equal(panelPreload.includes(channel), false, `${channel} is not a panel call`);
+  }
+  assert.match(route("deskpet:quick-send"), /dispatchIpc\(controller, "quick-send-prompt", payload\)/);
+  assert.match(route("deskpet:quick-cancel"), /dispatchIpc\(controller, "quick-cancel", payload\)/);
+  assert.match(route("deskpet:set-quick-bubble"), /dispatchIpc\(controller, "set-quick-bubble", payload\)/);
+  // The panel keeps its own send and cancel, and the pet window still cannot reach them.
+  assert.match(route("deskpet:send-prompt"), /windows: \(\) => \[panelWindow\]/);
+  assert.match(route("deskpet:cancel"), /windows: \(\) => \[panelWindow\]/);
+});
+
+test("the pet window can close the panel only through a fixed, input-free route", () => {
+  const close = route("deskpet:pet-close-panel");
+  assert.match(close, /windows: \(\) => \[petWindow\]/);
+  assert.match(close, /dispatchIpc\(controller, "set-panel-open", \{ open: false \}\)/, "the payload is fixed in the main process");
+  assert.match(close, /if \(!snapshot\.panelOpen\) panelWindow\?\.hide\(\)/);
+  assert.match(petPreload, /closePanel: \(\) => ipcRenderer\.invoke\("deskpet:pet-close-panel"\)/, "no renderer-supplied fields");
+  // Closing the panel is never a cancel.
+  assert.doesNotMatch(close, /cancel/);
+});
+
+test("every route still checks the sender, and the security flags are unchanged", () => {
+  assert.match(main, /assertSender\(event, route\.windows\(\)\)/);
+  const flags = main.match(/contextIsolation: true,\s+nodeIntegration: false,\s+sandbox: true,\s+webSecurity: true/g) ?? [];
+  assert.equal(flags.length, 2, "pet and panel windows");
+  assert.doesNotMatch(main, /nodeIntegration: true|contextIsolation: false|sandbox: false|webSecurity: false/);
+});
+
+test("the main process takes focus only when the bubble opens and never auto-approves anything", () => {
+  assert.match(main, /after: \(snapshot\) => syncPetFocus\(snapshot\.quickBubbleOpen === true\)/);
+  const focus = main.slice(main.indexOf("function syncPetFocus"), main.indexOf("function wireContents"));
+  assert.match(focus, /if \(open\) petWindow\.focus\(\)/);
+  assert.match(main, /presence\?\.setBubbles\(\{\s+preview: Boolean\(snapshot\.speechPreview\?\.text\),\s+quick: snapshot\.quickBubbleOpen === true/);
+  assert.doesNotMatch(main + bubble + petMain, /allow_once|allow_always|autoApprove|approvePermission/i);
+});
+
+test("the pet window is still shown without focus and starts click-through", () => {
+  assert.match(main, /win\.setIgnoreMouseEvents\(true, \{ forward: true \}\);\s+if \(!presence\?\.isHidden\(\)\) win\.showInactive\(\)/);
+});
+
+test("Esc, outside clicks and blur only hide the bubble; Stop is the one place that cancels", () => {
+  assert.equal((petMain.match(/\.cancel\(/g) ?? []).length, 0, "pet-main never cancels");
+  assert.equal((bubble.match(/bridge\.cancel\(/g) ?? []).length, 1, "only the Stop handler cancels");
+  assert.match(bubble, /async function onStop\(\)[\s\S]*bridge\.cancel\(\)/);
+  const dismiss = petMain.slice(petMain.indexOf("const dismiss"), petMain.indexOf("const onKey"));
+  assert.equal(dismiss.trim(), "const dismiss = () => void api?.setQuickBubble(false);");
+  assert.match(petMain, /shouldDismissOnKey\(event\)/);
+  assert.match(petMain, /document\.addEventListener\("pointerdown", onPointer, true\)/);
+  assert.match(petMain, /createBlurGuard\(/);
+  assert.match(petMain, /window\.addEventListener\("blur", guard\.onBlur\)/);
+  assert.match(petMain, /window\.addEventListener\("focus", guard\.onFocus\)/);
+  assert.match(petMain, /guard\.dispose\(\)/, "a pending blur check is cleared when the bubble closes or reopens");
+});
+
+test("a failed Stop re-enables the button, and leaving the bubble restores click-through", () => {
+  const stop = bubble.slice(bubble.indexOf("async function onStop()"), bubble.indexOf("const { notice, error }"));
+  assert.match(stop, /cancelOutcome\(await bridge\.cancel\(\)\)/);
+  assert.match(stop, /cancelOutcome\(undefined, \{ threw: true \}\)/);
+  assert.match(stop, /if \(!outcome\.ok\) \{[\s\S]*setStopping\(false\)/, "a failure clears the pending state");
+  assert.match(petMain, /document\.addEventListener\("pointermove", onMove, true\)/, "the stage ignores pointer events, so the document tracks leaving the bubble");
+  assert.match(petMain, /document\.documentElement\.addEventListener\("pointerleave", onLeave\)/);
+  assert.match(petMain, /shouldPassThrough\(\{ insideBubble, overCat, dragging: drag\.current !== null \}\)/);
+});
+
+test("the composer takes focus only from the person's click", () => {
+  assert.doesNotMatch(bubble, /autoFocus/);
+  assert.doesNotMatch(petMain, /autoFocus/);
+  const focusCalls = bubble.match(/\.focus\(\)/g) ?? [];
+  assert.equal(focusCalls.length, 2, "the click-requested focus and the draft restore after a failed send");
+  assert.match(bubble, /if \(!focusRequest\) return undefined;/);
+  assert.match(petMain, /setFocusRequest\(click\.focusComposer\)/);
+  assert.equal((petMain.match(/setFocusRequest\(true\)/g) ?? []).length, 0, "nothing else requests focus");
+});
+
+test("model text is plain text: no HTML injection in the bubble", () => {
+  assert.doesNotMatch(bubble, /dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML/);
+  assert.doesNotMatch(bubble, /RichMessage/);
+  assert.match(bubble, /bubbleText\(message\.content\)/);
+  assert.match(bubble, /bubbleAlerts\(snapshot, actionError\)/, "one notice, no duplicated status error");
+});
+
+test("the bubble is interactive but the stage stays click-through, and the bubble blocks window drags", () => {
+  assert.match(css, /\.pet-stage \{[^}]*pointer-events: none;/);
+  assert.match(css, /\.quick-bubble \{[^}]*pointer-events: auto;/);
+  assert.match(bubble, /onPointerDown=\{\(event\) => event\.stopPropagation\(\)\}/);
+  assert.match(petMain, /closest\("\.speech-bubble, \.quick-bubble"\)/, "hit-testing treats the bubble as interactive");
+  assert.match(petMain, /setPassthrough\(!overCat\(event\)\)/, "passthrough still follows hit-testing");
+});
+
+test("the bubble draft lives outside the bubble so closing it keeps the text", () => {
+  assert.match(petMain, /const \[draft, setDraft\] = useState\(""\)/);
+  assert.doesNotMatch(bubble, /useState\(draft|useState<string>/);
+});
+
+test("layout constants agree between the main process, the renderer and the CSS", () => {
+  assert.equal(QUICK_WIDTH, 340);
+  assert.match(css, /\.quick-bubble \{[^}]*width: 340px;/);
+  assert.match(bubble, /marginLeft: layout\.offsetX - 170/);
+  assert.match(css, /\.qb-thread \{[^}]*max-height: 132px;/);
+});
+
+test("the bubble honors forced colors and reduced motion", () => {
+  const forced = css.slice(css.lastIndexOf("@media (forced-colors: active)"));
+  assert.match(forced, /\.quick-bubble/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s+\.qb-ring \{\s+animation: none;/);
+  assert.match(css, /--qb-pointer-x/);
+});
+
+test("the production CSP is untouched and the bubble needs no inline script or remote font", () => {
+  const prod = main.slice(main.indexOf("const PROD_CSP"), main.indexOf("]", main.indexOf("const PROD_CSP")));
+  assert.match(prod, /"default-src 'self'"/);
+  assert.match(prod, /"script-src 'self'"/);
+  assert.match(prod, /"connect-src 'self'"/);
+  assert.doesNotMatch(prod, /unsafe-eval|script-src[^"]*unsafe-inline/);
+  assert.doesNotMatch(bubble, /<script|eval\(|new Function|https?:\/\//);
+  assert.doesNotMatch(css.slice(css.indexOf("Quick Bubble (Issue #17")), /url\(|@import/);
+});
+
+test("the bubble has labels for assistive tech and no fake agent states", () => {
+  assert.match(bubble, /role="dialog"/);
+  assert.match(bubble, /aria-label="Message Dinosaurio"/);
+  assert.match(bubble, /aria-label=\{stopping \? "Stopping…" : "Stop reply"\}/);
+  // Progress text comes from the snapshot only. No timers or invented steps.
+  assert.doesNotMatch(bubble, /setInterval|setTimeout|Math\.random|reconnect|Reconnecting|Resum/i);
+});

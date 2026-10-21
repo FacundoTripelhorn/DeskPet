@@ -169,6 +169,8 @@ export class DeskPetController {
     this.error = null;
     this.statusError = false;
     this.panelOpen = false;
+    /** Quick Bubble visibility (Issue #17). UI state only: it never starts or stops Cursor. */
+    this.quickBubbleOpen = false;
     this.petHidden = false;
     this.petPosition = null;
     this.auth = { checked: false, authenticated: false, method: null, reasonCode: null, reason: null };
@@ -219,6 +221,7 @@ export class DeskPetController {
       error: this.error,
       errorKind: this.error ? (this.statusError ? "status" : "run") : null,
       panelOpen: this.panelOpen,
+      quickBubbleOpen: this.quickBubbleOpen,
       petPosition: this.petPosition ? { ...this.petPosition } : null,
       conversation: {
         id: this.conversation.id,
@@ -316,9 +319,35 @@ export class DeskPetController {
 
   setPanelOpen(open) {
     this.panelOpen = open === true;
-    if (this.panelOpen) this.clearSpeechPreview();
+    if (this.panelOpen) {
+      // The panel and the Quick Bubble show the same conversation, so only one is ever open.
+      this.quickBubbleOpen = false;
+      this.clearSpeechPreview();
+    }
     this.publish();
     return this.snapshot();
+  }
+
+  /**
+   * Show or hide the Quick Bubble. This is presentation only, like `panelOpen`:
+   * it does not create a session, start Cursor, cancel a turn, or touch the queue,
+   * so dismissing the bubble can never stop work that is running. It cannot open
+   * while the panel is open or Dinosaurio is put away, and opening it replaces the
+   * short reply preview, because the bubble already shows the reply.
+   */
+  setQuickBubbleOpen(open) {
+    if (this.closed) return this.snapshot();
+    const next = open === true && !this.panelOpen && !this.petHidden;
+    if (next === this.quickBubbleOpen) return this.snapshot();
+    this.quickBubbleOpen = next;
+    if (next) this.clearSpeechPreview();
+    this.publish();
+    return this.snapshot();
+  }
+
+  /** The pet window may send and stop only through a bubble the person can see. */
+  assertQuickBubbleOpen() {
+    if (!this.quickBubbleOpen) throw unsentError("The Quick Bubble is closed. Click Dinosaurio to open it.");
   }
 
   setDesktopPreviews(enabled) {
@@ -338,7 +367,10 @@ export class DeskPetController {
     const next = hidden === true;
     if (next === this.petHidden) return this.snapshot();
     this.petHidden = next;
-    if (next) this.clearSpeechPreview();
+    if (next) {
+      this.quickBubbleOpen = false;
+      this.clearSpeechPreview();
+    }
     this.publish();
     return this.snapshot();
   }
@@ -1024,6 +1056,7 @@ export class DeskPetController {
   async shutdown() {
     if (this.closed) return this.snapshot();
     this.closed = true;
+    this.quickBubbleOpen = false;
     this.clearSpeechPreview();
     if (this.conversation.status === "active") {
       const interrupted = this.turnInFlight();
@@ -1335,7 +1368,7 @@ export class DeskPetController {
 
   armSpeechPreview(message) {
     this.clearSpeechPreview();
-    if (this.panelOpen || this.petHidden || this.desktopPreviews !== true) return;
+    if (this.panelOpen || this.quickBubbleOpen || this.petHidden || this.desktopPreviews !== true) return;
     const text = speechPreviewText(message?.content);
     if (!text) return;
     this.speechPreview = { messageId: message.id, text };
