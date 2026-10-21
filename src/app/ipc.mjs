@@ -10,12 +10,23 @@ import {
 } from "./validate.mjs";
 
 /**
+ * The only address the renderer can ask DeskPet to open. It is fixed here, so no
+ * message from a page, a reply, or a file can choose where the browser goes.
+ */
+export const CURSOR_INSTALL_GUIDE_URL = "https://cursor.com/docs/cli/installation";
+
+/** What the panel shows when the browser cannot be opened. The OS error text is never returned or logged. */
+export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
+
+/**
  * Narrow action list for the Electron bridge.
  * The renderer never names a shell command, a filesystem path, or an ACP method.
  * Directory selection comes from the main-process folder dialog (`chooseDirectory`).
  * The Cursor session starts with the first `send-prompt`; there is no separate create action.
  * Saved conversations are named by their DeskPet id only; the files stay in the main process.
  * `placePet` lets the main process clamp a drag target before it is stored.
+ * `dismiss-first-run-help` and `open-install-guide` take no input. The first can only hide the
+ * optional welcome; the second asks the main process to open `CURSOR_INSTALL_GUIDE_URL`.
  */
 const ACTIONS = new Set([
   "get-snapshot",
@@ -34,6 +45,8 @@ const ACTIONS = new Set([
   "cancel",
   "set-panel-open",
   "set-desktop-previews",
+  "dismiss-first-run-help",
+  "open-install-guide",
   "move-pet",
   "quit",
 ]);
@@ -112,6 +125,25 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       return controller.snapshot();
     case "set-desktop-previews":
       return controller.setDesktopPreviews(validatePreviews(payload));
+    case "dismiss-first-run-help":
+      assertEmpty(payload);
+      return controller.dismissFirstRunHelp();
+    case "open-install-guide":
+      assertEmpty(payload);
+      if (typeof deps.openInstallGuide !== "function") throw new Error("Opening the install guide is unavailable.");
+      try {
+        await deps.openInstallGuide();
+      } catch (error) {
+        // The OS message can name a browser path or a user folder; keep at most its code.
+        const code = typeof error?.code === "string" && /^E[A-Z0-9_]{1,30}$/.test(error.code) ? ` (${error.code})` : "";
+        try {
+          deps.log?.(`Opening the install guide failed${code}.`);
+        } catch {
+          // Logging must never change the result.
+        }
+        throw new Error(INSTALL_GUIDE_FAILED);
+      }
+      return controller.snapshot();
     case "move-pet": {
       const requested = validateMove(payload);
       const placed = typeof deps.placePet === "function" ? validateMove(deps.placePet(requested)) : requested;

@@ -27,15 +27,45 @@ export function permissionExplanation(decision) {
   return "DeskPet did not grant this permission. Interactive approval is not available, and the selected folder is not a confinement boundary.";
 }
 
+/**
+ * What the panel says when Cursor, the operating system or the launcher fails.
+ * Their own error text never reaches the renderer: it can name files, folders,
+ * a user name or an account, and no pattern can reliably remove all of that.
+ * Each operation shows one of these fixed messages instead, and the main-process
+ * log gets only the kind of failure and a system error code (see `noteFailure`).
+ */
+export const DIAGNOSTIC = Object.freeze({
+  cliLaunch: "Cursor CLI could not be launched.",
+  cliCheck: "Cursor CLI could not be checked.",
+  unreachable: "Cursor could not be reached.",
+  notLoggedIn: "Cursor CLI is not logged in. Run agent login, then check again.",
+  terminalLogin: "Cursor needs you to run agent login in a terminal.",
+  sessionStart: "Could not start a Cursor conversation.",
+  send: "Could not send the message.",
+  stalled: "The Cursor turn stalled. The session is still open. Cancel to stop the turn.",
+  turnFailed: "The Cursor turn failed.",
+  disconnected: "Cursor disconnected.",
+});
+
+/** Known ACP stop reasons get a plain explanation; anything else is a generic failure. */
+const STOP_REASON_TEXT = Object.freeze({
+  max_tokens: "The reply reached Cursor's length limit.",
+  max_turn_requests: "Cursor stopped after too many steps in one turn.",
+  refusal: "Cursor declined to continue this request.",
+});
+
+/** An error that carries text from Cursor or the OS rather than from DeskPet. */
+function fromProvider(error) {
+  return error?.rpcError === true || error?.transportError === true;
+}
+
 function mapAuth(auth) {
   const method = auth?.method === "cursor_login" ? "cursor_login" : null;
   if (auth?.authenticated === true) {
     return { checked: true, authenticated: true, method, reasonCode: null, reason: null };
   }
   const reasonCode = auth?.reason === "terminal-login-required" ? "terminal-login-required" : "not-authenticated";
-  const reason = reasonCode === "terminal-login-required"
-    ? "Cursor needs you to run agent login in a terminal."
-    : sanitizeUserText(auth?.reason) || "Cursor CLI is not logged in. Run agent login, then check again.";
+  const reason = reasonCode === "terminal-login-required" ? DIAGNOSTIC.terminalLogin : DIAGNOSTIC.notLoggedIn;
   return { checked: true, authenticated: false, method, reasonCode, reason };
 }
 
@@ -118,6 +148,17 @@ export class DeskPetController {
     this.activity = null;
     this.speechPreview = null;
     this.desktopPreviews = options.desktopPreviews !== false;
+    /**
+     * Optional first-run help. It stays hidden until a stored preference says it is
+     * still wanted, so a missing store or a failed load never shows help by surprise.
+     */
+    this.firstRunStore = options.firstRunStore ?? null;
+    /** The latest first-run write, so shutdown can wait for it. Never rejects. */
+    this.firstRunWrite = Promise.resolve();
+    this.shutdownWaitMs = Number.isFinite(options.shutdownWaitMs) ? options.shutdownWaitMs : STORE_CLOSE_MS;
+    /** Main-process log for failure kinds and codes only; never message text. */
+    this.log = typeof options.log === "function" ? options.log : () => {};
+    this.helpDismissed = true;
     this.previewMs = options.previewMs ?? 8_000;
     this.previewTimer = null;
     this.tools = [];
@@ -170,6 +211,7 @@ export class DeskPetController {
       activity: this.activity,
       speechPreview: this.speechPreview ? { ...this.speechPreview } : null,
       desktopPreviews: this.desktopPreviews === true,
+      firstRun: { helpDismissed: this.helpDismissed },
       tools: this.tools.map((tool) => ({ ...tool })),
       permissions: this.permissions.map((item) => ({ ...item })),
       queued: this.queued,
@@ -250,9 +292,13 @@ export class DeskPetController {
       };
     } catch (error) {
       const message = String(error?.message ?? "");
+      // The launcher's own messages name install folders, which can include a user name.
       const detail = /not found on PATH/i.test(message)
         ? "Cursor CLI (agent) was not found on PATH."
-        : sanitizeUserText(message) || "Cursor CLI could not be launched.";
+        : /Refusing to install software/i.test(message)
+          ? "Cursor CLI was found, but its install looks incomplete."
+          : DIAGNOSTIC.cliLaunch;
+      if (detail === DIAGNOSTIC.cliLaunch) this.noteFailure("CLI launch", error);
       return { available: false, detail };
     }
   }
@@ -399,19 +445,81 @@ export class DeskPetController {
       });
       if (next) {
         this.auth = next;
-        this.clearStatusError();
+        // A check that still finds no login must keep saying so.
+        if (next.authenticated) this.clearStatusError();
+        else this.noteStatusError(next.reason);
       }
     } catch (error) {
+      // Cursor could not be reached, which says nothing about whether you are signed in.
       this.auth = {
         checked: true,
         authenticated: false,
         method: null,
-        reasonCode: "not-authenticated",
-        reason: sanitizeUserText(error.message) || "Cursor CLI could not be checked.",
+        reasonCode: "connection-failed",
+        reason: DIAGNOSTIC.cliCheck,
       };
+      this.noteFailure("status check", error);
       this.noteStatusError(this.auth.reason);
     }
     this.publish();
+    return this.snapshot();
+  }
+
+  /**
+   * Log that an operation failed, without its message: only whether Cursor
+   * answered with an error or the connection failed, and a system code such as
+   * ENOENT when there is one.
+   */
+  noteFailure(operation, error) {
+    const kind = error?.rpcError === true ? "Cursor returned an error"
+      : error?.transportError === true ? "connection failed"
+        : "failed";
+    const code = typeof error?.code === "string" && /^E[A-Z0-9_]{1,30}$/.test(error.code) ? ` (${error.code})` : "";
+    try {
+      this.log(`Cursor ${operation}: ${kind}${code}.`);
+    } catch {
+      // Logging must never change what happens next.
+    }
+  }
+
+  /**
+   * Cursor could not be reached or did not finish its handshake. Like a failed
+   * status check, this is a status problem: "Check again" can clear it, and it
+   * says nothing about whether you are signed in.
+   */
+  connectionFailure(error) {
+    const reason = DIAGNOSTIC.unreachable;
+    this.noteFailure("connection", error);
+    this.auth = { checked: true, authenticated: false, method: null, reasonCode: "connection-failed", reason };
+    const failure = new Error(reason);
+    failure.statusError = true;
+    return failure;
+  }
+
+  /** Read the stored first-run preference. Nothing here starts Cursor. */
+  async loadFirstRun() {
+    if (!this.firstRunStore) return this.snapshot();
+    const { record } = await this.firstRunStore.load();
+    this.helpDismissed = record ? record.helpDismissed : false;
+    this.publish();
+    return this.snapshot();
+  }
+
+  /** Remember that the optional help is no longer needed. Safe to repeat. */
+  markHelpSeen() {
+    if (this.helpDismissed) return Promise.resolve();
+    this.helpDismissed = true;
+    if (!this.firstRunStore) return Promise.resolve();
+    this.firstRunWrite = this.firstRunStore.save({ version: 1, helpDismissed: true }).then(() => undefined, () => undefined);
+    return this.firstRunWrite;
+  }
+
+  /** The panel's own dismiss control. It changes only the help, never the conversation. */
+  async dismissFirstRunHelp() {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    const saved = this.markHelpSeen();
+    this.publish();
+    await saved;
     return this.snapshot();
   }
 
@@ -463,7 +571,13 @@ export class DeskPetController {
         const opened = await this.openAdapter(cwd);
         // A cached failed login would never change, so read it again after `agent login`.
         const recheck = this.auth.checked && !this.auth.authenticated;
-        this.auth = mapAuth(recheck ? await opened.recheckAuth() : await opened.getAuthStatus());
+        let status;
+        try {
+          status = recheck ? await opened.recheckAuth() : await opened.getAuthStatus();
+        } catch (error) {
+          throw this.connectionFailure(error);
+        }
+        this.auth = mapAuth(status);
         return opened;
       });
       if (!this.auth.authenticated) {
@@ -474,7 +588,15 @@ export class DeskPetController {
       if (this.closed) throw new Error("DeskPet is shutting down.");
       this.setup = "starting";
       this.publish();
-      const created = await adapter.createSession({ cwd });
+      let created;
+      try {
+        created = await adapter.createSession({ cwd });
+      } catch (error) {
+        // Cursor exiting or not answering is a connection problem. The agent
+        // refusing session/new, or a cancelled start, stays a run error.
+        if (error?.transportError === true && !this.closed) throw this.connectionFailure(error);
+        throw error;
+      }
       if (this.closed || this.adapter !== adapter) throw new Error("The Cursor session was closed before it could be used.");
       const session = {
         deskpetSessionId: randomUUID(),
@@ -501,13 +623,20 @@ export class DeskPetController {
       this.phase = "idle";
       this.pet = "idle";
       this.setup = null;
+      // A conversation that really started means the help did its job.
+      void this.markHelpSeen();
       this.publish();
       return session;
     } catch (error) {
       this.setup = null;
-      const message = sanitizeUserText(error?.message) || "Could not start a Cursor conversation.";
-      if (error?.statusError === true) this.noteStatusError(message);
-      else this.noteRunError(message);
+      // Status errors already carry one of DeskPet's fixed messages.
+      const status = error?.statusError === true;
+      const message = status ? error.message : DIAGNOSTIC.sessionStart;
+      if (status) this.noteStatusError(message);
+      else {
+        this.noteFailure("session start", error);
+        this.noteRunError(message);
+      }
       this.publish();
       throw unsentError(message);
     }
@@ -581,9 +710,16 @@ export class DeskPetController {
       this.publish();
       return this.snapshot();
     } catch (error) {
-      if (error?.reported !== true) this.noteRunError(sanitizeUserText(error.message));
+      // DeskPet's own queue and session messages are safe to show; Cursor's are not.
+      // The turn may already have reached Cursor, so say what happened to it.
+      const provider = fromProvider(error);
+      const message = error?.transportError === true ? DIAGNOSTIC.disconnected
+        : provider ? DIAGNOSTIC.turnFailed
+          : sanitizeUserText(error?.message) || DIAGNOSTIC.send;
+      if (provider) this.noteFailure("prompt", error);
+      if (error?.reported !== true) this.noteRunError(message);
       this.publish();
-      throw new Error(sanitizeUserText(error.message));
+      throw new Error(message);
     }
   }
 
@@ -899,15 +1035,17 @@ export class DeskPetController {
     const adapter = this.adapter;
     if (adapter && !adapter.disposed) await adapter.dispose();
     for (const session of this.sessions) session.active = false;
-    if (this.store) {
-      let timer = null;
-      const late = new Promise((resolveLate) => {
-        timer = setTimeout(resolveLate, STORE_CLOSE_MS);
-        timer.unref?.();
-      });
-      await Promise.race([this.store.close(), late]).catch(() => {});
-      clearTimeout(timer);
-    }
+    // Let pending writes (History, and the first-run preference saved when the first
+    // conversation started) reach the disk, for a bounded time so Quit never hangs.
+    const writes = [this.firstRunWrite];
+    if (this.store) writes.push(Promise.resolve().then(() => this.store.close()).catch(() => {}));
+    let timer = null;
+    const late = new Promise((resolveLate) => {
+      timer = setTimeout(resolveLate, this.shutdownWaitMs);
+      timer.unref?.();
+    });
+    await Promise.race([Promise.all(writes), late]).catch(() => {});
+    clearTimeout(timer);
     this.publish();
     return this.snapshot();
   }
@@ -964,6 +1102,10 @@ export class DeskPetController {
 
   onEvent(event) {
     if (this.ignoreDisconnect && event?.type === "provider_disconnected") return;
+    // Before a conversation has a session there is nothing to disconnect from. Whatever was
+    // waiting on Cursor (the first message or a status check) reports its own failure, and
+    // the next attempt starts a fresh handshake.
+    if (event?.type === "provider_disconnected" && this.sessions.length === 0) return;
     const wasInFlight = this.turnInFlight();
     this.pet = petAnimationForEvent(this.pet, event);
     this.phase = panelPhaseForEvent(this.phase, event);
@@ -1047,7 +1189,7 @@ export class DeskPetController {
       }
       case "run_stalled":
         this.activity = null;
-        this.noteRunError(sanitizeUserText(event.message || "The Cursor turn stalled. The session is still open. Cancel to stop the turn."));
+        this.noteRunError(DIAGNOSTIC.stalled);
         break;
       case "run_resumed":
         this.error = null;
@@ -1074,7 +1216,7 @@ export class DeskPetController {
       case "run_failed":
         this.finishAssistant("error");
         this.activity = null;
-        this.noteRunError(sanitizeUserText(event.message || "The Cursor turn failed."));
+        this.noteRunError(Object.hasOwn(STOP_REASON_TEXT, event.stopReason ?? "") ? STOP_REASON_TEXT[event.stopReason] : DIAGNOSTIC.turnFailed);
         this.touch();
         this.persist(true);
         break;
@@ -1082,7 +1224,7 @@ export class DeskPetController {
         this.finishAssistant("error");
         this.activity = null;
         for (const session of this.sessions) session.active = false;
-        this.noteRunError(sanitizeUserText(event.message || "Cursor disconnected."));
+        this.noteRunError(DIAGNOSTIC.disconnected);
         this.queued = 0;
         if (!this.closed && this.conversation.status === "active") {
           this.markWaitingUnsent();

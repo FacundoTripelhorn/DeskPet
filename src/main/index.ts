@@ -6,6 +6,7 @@ import {
   ipcMain,
   screen,
   session,
+  shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type Rectangle,
@@ -15,7 +16,8 @@ import path from "node:path";
 import { DeskPetController } from "../app/controller.mjs";
 import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-store.mjs";
 import { generalChatDirectory } from "../app/general-chat.mjs";
-import { dispatchIpc } from "../app/ipc.mjs";
+import { FIRST_RUN_FILE, FirstRunStore } from "../app/first-run-store.mjs";
+import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
@@ -99,9 +101,15 @@ const conversationStore = new ConversationStore({
   directory: path.join(app.getPath("userData"), CONVERSATIONS_FOLDER),
   log: (message: string) => console.info(`DeskPet history: ${message}`),
 });
+const firstRunStore = new FirstRunStore({
+  file: path.join(app.getPath("userData"), FIRST_RUN_FILE),
+  log: (message: string) => console.info(`DeskPet first run: ${message}`),
+});
 const controller = new DeskPetController({
   generalChatDirectory: () => generalChatDirectory(app.getPath("userData")),
   conversationStore,
+  firstRunStore,
+  log: (message: string) => console.info(`DeskPet Cursor: ${message}`),
 });
 let petWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
@@ -438,6 +446,20 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, "set-desktop-previews", payload),
     },
     {
+      channel: "deskpet:dismiss-first-run-help",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "dismiss-first-run-help", payload),
+    },
+    {
+      channel: "deskpet:open-install-guide",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "open-install-guide", payload, {
+        // The address is a constant. Nothing from the page can choose where the browser goes.
+        openInstallGuide: () => shell.openExternal(CURSOR_INSTALL_GUIDE_URL),
+        log: (message: string) => console.info(`DeskPet: ${message}`),
+      }),
+    },
+    {
       channel: "deskpet:open-panel",
       windows: () => [petWindow],
       run: () => dispatchIpc(controller, "set-panel-open", { open: true }),
@@ -646,6 +668,8 @@ async function start(): Promise<void> {
   installHandlers();
   // Reading History never starts Cursor; the snapshot updates when it is ready.
   void controller.loadHistory();
+  // Reading the saved first-run choice never starts Cursor either.
+  await controller.loadFirstRun();
   const store = new PositionStore({ file: path.join(app.getPath("userData"), POSITION_FILE), log: presenceLog });
   presence = new PetPresence({
     screen,

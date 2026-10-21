@@ -2,42 +2,22 @@ import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { copyText } from "./clipboard";
+import { ConnectionNotice, type ConnectionNoticeData } from "./ConnectionNotice";
+import { connectionNotice, panelStatus, sendOutcome, visibleError } from "./connection.mjs";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { PanelSettings } from "./PanelSettings";
 import { RichMessage } from "./RichMessage";
+import { Welcome } from "./Welcome";
+import { welcomeVisible } from "./first-run-help.mjs";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
 import { contextText, displayed, leaveOptions, relativeTime } from "./history.mjs";
-import type { ChatMessage, PanelPhase, PanelTailLayout, Snapshot } from "./types";
+import type { ChatMessage, PanelTailLayout } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
 const api = window.deskpetPanel;
 const GREETING = "What can I help you with?";
-
-const PHASE_LABEL: Record<PanelPhase, string> = {
-  idle: "Listening",
-  working: "Working",
-  completed: "Done",
-  cancelled: "Stopped",
-  disconnected: "Disconnected",
-  error: "Something went wrong",
-  stalled: "No reply for a while",
-};
-
-/** One truthful, compact status from normalized events; no invented timer or approval. */
-function statusFor(snapshot: Snapshot): { text: string; tone: string } {
-  if (snapshot.setup === "connecting") return { text: "Connecting to Cursor…", tone: "setup" };
-  if (snapshot.setup === "starting") return { text: "Starting conversation…", tone: "setup" };
-  const phase = snapshot.phase;
-  if (phase === "idle") return { text: snapshot.messages.length ? "Ready" : "Listening", tone: "idle" };
-  if (phase === "working") {
-    const streaming = [...snapshot.messages].reverse().find((message) => message.role === "assistant" && message.status === "streaming");
-    const thinking = !snapshot.activity && (!streaming || streaming.content.length === 0);
-    return { text: thinking ? "Thinking…" : PHASE_LABEL.working, tone: "working" };
-  }
-  return { text: PHASE_LABEL[phase], tone: phase };
-}
 
 function Panel() {
   const snapshot = useSnapshot(api);
@@ -168,13 +148,15 @@ function Panel() {
   const { hasSession, ended, running, settingUp, started, canSend, sendLabel, canStartNew } = composerState(snapshot, text);
   const shown = displayed(snapshot);
   const leave = leaveOptions(snapshot);
-  const status = statusFor(snapshot);
+  const notice = connectionNotice(snapshot) as ConnectionNoticeData | null;
+  const status = panelStatus(snapshot, { checking });
   const statusLabel = navigationLabel ?? (shown.readOnly ? "Saved conversation" : status.text);
   const statusTone = navigationLabel ? "setup" : shown.readOnly ? "saved" : status.tone;
   const contextLabel = shown.readOnly ? shown.context.label : snapshot.context.label;
   const headerContext = contextLabel === "General chat" ? "General" : contextLabel;
-  const shownError = actionError || snapshot.error;
+  const shownError = visibleError(snapshot, actionError, notice);
   const statusError = snapshot.errorKind === "status" || !snapshot.cli.available || (snapshot.auth.checked && !snapshot.auth.authenticated);
+  const showWelcome = welcomeVisible(snapshot, { readOnly: shown.readOnly, noticeVisible: Boolean(notice) });
   const placeholder = ended ? "Start a new conversation to keep talking"
     : running ? "Add another message…" : "Write to Dinosaurio…";
   const contextNotice = contextSwitchNotice(snapshot, Boolean(navigationLabel));
@@ -189,9 +171,33 @@ function Panel() {
   async function onCheck() {
     setChecking(true);
     setActionError(null);
-    const result = await api?.refreshStatus();
-    setChecking(false);
-    if (result && !result.ok) setActionError(result.error ?? "Could not check Cursor.");
+    try {
+      const result = await api?.refreshStatus();
+      if (result && !result.ok) setActionError(result.error ?? "Could not check Cursor.");
+    } catch {
+      setActionError("Could not check Cursor.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function onInstallGuide() {
+    setActionError(null);
+    try {
+      const result = await api?.openInstallGuide();
+      if (result && !result.ok) setActionError(result.error ?? "Could not open the install guide.");
+    } catch {
+      setActionError("Could not open the install guide.");
+    }
+  }
+
+  /** Hiding the help changes nothing about chatting; a failed save only means it may show again. */
+  async function onDismissWelcome() {
+    try {
+      await api?.dismissFirstRunHelp();
+    } catch {
+      // The main process owns this preference. The card closes on the next snapshot, or stays.
+    }
   }
 
   /** Honest feedback during potentially slow IPC or native folder selection. */
@@ -307,11 +313,18 @@ function Panel() {
     setConfirmNew(false);
     stickToBottom.current = true;
     // Resolves when the whole Cursor turn ends, so nothing here may gate later sends.
-    const result = await api?.sendPrompt({ text: outgoing });
-    if (result && !result.ok) {
-      if (result.unsent) setText((current) => restoreDraft(current, outgoing));
-      setActionError(result.error ?? "Could not send the message.");
+    let outcome;
+    try {
+      outcome = sendOutcome(await api?.sendPrompt({ text: outgoing }));
+    } catch {
+      outcome = sendOutcome(undefined, { threw: true });
     }
+    if (outcome.restore) {
+      // Text typed while the send was in flight stays, after the restored message.
+      setText((current) => restoreDraft(current, outgoing));
+      requestAnimationFrame(() => composerRef.current?.focus());
+    }
+    if (outcome.error) setActionError(outcome.error);
   }
 
   async function onRemoveQueued(id: string) {
@@ -356,7 +369,7 @@ function Panel() {
         <Icon name="warning" />
         <span>{shownError}</span>
       </p>
-      {statusError && !hasSession && !shown.readOnly && (
+      {statusError && !notice && !hasSession && !shown.readOnly && (
         <button type="button" className="small" onClick={() => void onCheck()} disabled={checking || settingUp}>
           {checking ? "Checking…" : "Check Cursor"}
         </button>
@@ -457,12 +470,16 @@ function Panel() {
                 </p>
               </div>
             )}
+            {notice && !shown.readOnly && (
+              <ConnectionNotice notice={notice} checking={checking} onCheck={() => void onCheck()} onInstallGuide={() => void onInstallGuide()} />
+            )}
             <div className="chat" ref={chatRef} onScroll={onChatScroll} aria-live={shown.readOnly ? undefined : "polite"}>
               {shown.messages.length === 0 && !shown.readOnly && (
                 <article className="bubble bubble-assistant bubble-greeting">
                   <p>{GREETING}</p>
                 </article>
               )}
+              {showWelcome && <Welcome onDismiss={() => void onDismissWelcome()} />}
               {shown.messages.map((message: ChatMessage) => (
                 <RichMessage
                   key={message.id}

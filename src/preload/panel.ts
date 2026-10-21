@@ -46,5 +46,7 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
   removeQueued: (id: unknown) => ipcRenderer.invoke("deskpet:remove-queued", { id }),
   closePanel: () => ipcRenderer.invoke("deskpet:close-panel", { open: false }),
   setDesktopPreviews: (enabled: boolean) => ipcRenderer.invoke("deskpet:set-desktop-previews", { enabled }),
+  dismissFirstRunHelp: () => ipcRenderer.invoke("deskpet:dismiss-first-run-help"),
+  openInstallGuide: () => ipcRenderer.invoke("deskpet:open-install-guide"),
   quit: () => ipcRenderer.invoke("deskpet:quit"),
 });

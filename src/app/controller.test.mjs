@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { CONVERSATION_ENDED, DeskPetController } from "./controller.mjs";
+import { CONVERSATION_ENDED, DIAGNOSTIC, DeskPetController } from "./controller.mjs";
 import { PERMISSION_REJECTION_EXPLANATION } from "./controller.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 import { speechPreviewText } from "./messages.mjs";
@@ -324,7 +324,8 @@ test("a Cursor process crash disconnects the UI and does not spawn a replacement
     const running = controller.sendPrompt("Keep going");
     await waitFor(() => countMethod(agent, "session/prompt") === 1);
     agent.exit(1, null);
-    await assert.rejects(running, /exited code=1/);
+    // Cursor's own exit text stays out of the panel; DeskPet says what happened.
+    await assert.rejects(running, (error) => error.message === DIAGNOSTIC.disconnected);
     await waitFor(() => controller.snapshot().phase === "disconnected");
     const snapshot = controller.snapshot();
     assert.equal(snapshot.pet, "error");
@@ -439,8 +440,10 @@ test("a successful status retry clears the previous status error", async () => {
   try {
     const failed = await controller.refreshStatus();
     assert.equal(failed.auth.authenticated, false);
-    assert.equal(failed.auth.reasonCode, "not-authenticated");
-    assert.match(failed.error, /cursor status failed/);
+    // Cursor could not be reached, which is not the same as being signed out.
+    assert.equal(failed.auth.reasonCode, "connection-failed");
+    // The launcher's own error text is not shown; the reason is a fixed message.
+    assert.equal(failed.error, DIAGNOSTIC.cliCheck);
 
     failSpawn = false;
     const pending = controller.refreshStatus();
@@ -515,7 +518,7 @@ test("a status check keeps an open session and its run error", async () => {
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "refusal" });
     const failed = await running;
     assert.equal(failed.phase, "error");
-    assert.match(failed.error, /Unexpected stopReason/);
+    assert.equal(failed.error, "Cursor declined to continue this request.");
     const refreshed = await controller.refreshStatus();
     assert.equal(refreshed.error, failed.error);
     assert.equal(refreshed.phase, "error");
@@ -1212,7 +1215,8 @@ test("a failed session/new leaves no active session and the retry sends once", a
     await handshakeNumber(agent, 1);
     await waitFor(() => countMethod(agent, "session/new") === 1);
     agent.fail(lastMessage(agent, "session/new").id, { message: "session/new exploded" });
-    await assert.rejects(failed, (error) => error.unsent === true && /exploded/.test(error.message));
+    // Cursor's own error text is not forwarded to the panel.
+    await assert.rejects(failed, (error) => error.unsent === true && error.message === DIAGNOSTIC.sessionStart);
     const broken = controller.snapshot();
     assert.equal(broken.sessions.length, 0);
     assert.equal(broken.activeSessionId, null);
@@ -1333,7 +1337,8 @@ test("an ended conversation does not start a hidden replacement session", async 
   try {
     const { running } = await startGeneralSession(controller, agent);
     agent.exit(1, null);
-    await assert.rejects(running, /exited code=1/);
+    // Cursor's own exit text stays out of the panel; DeskPet says what happened.
+    await assert.rejects(running, (error) => error.message === DIAGNOSTIC.disconnected);
     await waitFor(() => controller.snapshot().phase === "disconnected");
     await assert.rejects(controller.sendPrompt("Still there?"), (error) => error.unsent === true && error.message === CONVERSATION_ENDED);
     const ended = controller.snapshot();
