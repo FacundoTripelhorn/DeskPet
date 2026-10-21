@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { createPendingSignal } from "./pending-signal.mjs";
 
 // The layout can arrive before React subscribes, so the preload keeps the latest one.
 let lastLayout: unknown;
@@ -9,14 +10,10 @@ ipcRenderer.on("deskpet:pet-layout", (_event: IpcRendererEvent, layout: unknown)
 });
 
 // Main asks for the composer's focus only after an explicit gesture (the global Quick Bubble
-// shortcut or the tray's Quick Chat). The request carries no data. A window created by that
-// gesture can get it before React subscribes, so one request waits for the first listener.
-let focusPending = false;
-const focusListeners = new Set<() => void>();
-ipcRenderer.on("deskpet:focus-quick-composer", () => {
-  if (focusListeners.size === 0) focusPending = true;
-  for (const listener of focusListeners) listener();
-});
+// shortcut or the tray's Quick Chat). The request carries no data. It can arrive before React
+// subscribes, so one request waits until a listener really receives it (see pending-signal.mjs).
+const focusRequest = createPendingSignal();
+ipcRenderer.on("deskpet:focus-quick-composer", () => focusRequest.fire());
 
 contextBridge.exposeInMainWorld("deskpetPet", {
   getSnapshot: () => ipcRenderer.invoke("deskpet:get-snapshot"),
@@ -35,16 +32,7 @@ contextBridge.exposeInMainWorld("deskpetPet", {
   },
   onFocusComposer: (callback: () => void) => {
     if (typeof callback !== "function") return () => undefined;
-    focusListeners.add(callback);
-    if (focusPending) {
-      focusPending = false;
-      // Not inside the caller's own subscribe (a React effect), where the page cannot commit
-      // the request synchronously; right after it instead.
-      queueMicrotask(() => {
-        if (focusListeners.has(callback)) callback();
-      });
-    }
-    return () => focusListeners.delete(callback);
+    return focusRequest.subscribe(() => callback());
   },
   openPanel: () => ipcRenderer.invoke("deskpet:open-panel"),
   closePanel: () => ipcRenderer.invoke("deskpet:pet-close-panel"),

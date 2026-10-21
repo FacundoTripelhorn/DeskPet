@@ -143,7 +143,8 @@ test("main asks the pet page for focus only from the Quick Bubble shortcut path 
   // The shortcut summons without activating; focus is requested only after the bubble opened.
   assert.match(main, /presence\.summon\(\{ source: "quick-bubble-shortcut", activate: false \}\)/);
   // The pet preload's focus channel takes no data and the panel preload does not have it.
-  assert.match(petPreload, /ipcRenderer\.on\("deskpet:focus-quick-composer", \(\) => \{/);
+  assert.match(petPreload, /ipcRenderer\.on\("deskpet:focus-quick-composer", \(\) => focusRequest\.fire\(\)\);/, "no data from main is read");
+  assert.match(petPreload, /return focusRequest\.subscribe\(\(\) => callback\(\)\);/, "the page's callback gets no arguments either");
   assert.equal(panelPreload.includes("deskpet:focus-quick-composer"), false);
 });
 
