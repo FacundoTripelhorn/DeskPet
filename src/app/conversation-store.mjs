@@ -95,9 +95,16 @@ export class ConversationStore {
     this.skipped = 0;
   }
 
-  /** Record what a conversation file on disk says about unread replies. */
+  /**
+   * Record what a conversation file on disk says about unread replies. A change makes the index
+   * dirty: an index written while an older copy was on disk must be written again once a newer
+   * copy lands, or it would keep the older count (seen with overlapping batched writes).
+   */
   noteDisk(record) {
-    if (record?.id) this.diskUnread.set(record.id, unreadIdsIn(record.unreadMessageIds, record.messages).length);
+    if (!record?.id) return;
+    const count = unreadIdsIn(record.unreadMessageIds, record.messages).length;
+    if (this.diskUnread.get(record.id) !== count) this.indexDirty = true;
+    this.diskUnread.set(record.id, count);
   }
 
   get indexFile() {

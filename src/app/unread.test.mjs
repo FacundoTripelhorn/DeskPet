@@ -883,3 +883,25 @@ test("the index never claims a read its conversation file does not have", async 
   assert.equal(reopened.summary(record.id).unreadCount, 1);
   await reopened.close();
 });
+
+test("overlapping writes leave the index with the newest file's unread count (Windows CI)", async () => {
+  // A batched write of an older copy is still in progress when the finished reply's copy (with
+  // an unread id) arrives. The older write's index must not be the last word.
+  const directory = join(userData(), "conversations");
+  const store = new ConversationStore({ directory, delayMs: 60_000 });
+  await store.load();
+  const record = storedRecord();
+  await store.save(record, { immediate: true });
+  const hold = holdWrite(store, record.id);
+  void store.save({ ...record, updatedAt: 2_500 });
+  const older = store.flush(); // the older copy's write is now held mid-way
+  await waitFor(() => hold.held, "older write in progress");
+  void store.save({ ...record, updatedAt: 3_000, unreadMessageIds: ["a3"] });
+  const newer = store.flush();
+  hold.release("ok");
+  await Promise.all([older, newer]);
+  hold.heal();
+  assert.deepEqual(JSON.parse(readFileSync(join(directory, `${record.id}.json`), "utf8")).unreadMessageIds, ["a3"]);
+  assert.equal(JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0].unreadCount, 1);
+  await store.close();
+});
