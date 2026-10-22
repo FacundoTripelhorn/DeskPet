@@ -7,6 +7,7 @@ import {
   validatePrompt,
   validateQueuedMessageRef,
   validateRename,
+  validateSeen,
 } from "./validate.mjs";
 
 /**
@@ -31,6 +32,12 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * only shows or hides the bubble. `quick-send-prompt` and `quick-cancel` are the panel's
  * `send-prompt` and `cancel` with the same validation, and they work only while the bubble is
  * open. None of them can name a path, a command, a session, or a conversation.
+ * Unread replies (Issue #26): `mark-seen` (panel) and `quick-mark-seen` (pet) report reply ids
+ * whose end is on screen. They change something only when the main process says, through
+ * `deps.isFocused`, that the reporting window is visible and focused right now, and only for the
+ * conversation that surface shows. Without that dependency they fail closed. `mark-conversation-read`
+ * and `mark-all-read` are the explicit fallbacks. `open-unread` takes no input and opens the
+ * panel on the newest unread conversation the bubble does not show; it marks nothing read.
  */
 const ACTIONS = new Set([
   "get-snapshot",
@@ -52,6 +59,11 @@ const ACTIONS = new Set([
   "quick-send-prompt",
   "quick-cancel",
   "set-desktop-previews",
+  "mark-seen",
+  "quick-mark-seen",
+  "mark-conversation-read",
+  "mark-all-read",
+  "open-unread",
   "dismiss-first-run-help",
   "open-install-guide",
   "move-pet",
@@ -150,6 +162,22 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       return controller.cancel();
     case "set-desktop-previews":
       return controller.setDesktopPreviews(validatePreviews(payload));
+    case "mark-seen":
+    case "quick-mark-seen": {
+      const { conversationId, messageIds } = validateSeen(payload);
+      // A window in the background, minimized, or hidden has not shown anything to anyone.
+      if (typeof deps.isFocused !== "function" || deps.isFocused() !== true) return controller.snapshot();
+      return controller.acknowledgeSeen(action === "mark-seen" ? "panel" : "quick", conversationId, messageIds);
+    }
+    case "mark-conversation-read":
+      return controller.markConversationRead(validateConversationRef(payload));
+    case "mark-all-read":
+      assertEmpty(payload);
+      return controller.markAllRead();
+    case "open-unread":
+      assertEmpty(payload);
+      // Only the Quick Bubble asks for this, and it already shows the active conversation.
+      return controller.openUnread({ elsewhere: true });
     case "dismiss-first-run-help":
       assertEmpty(payload);
       return controller.dismissFirstRunHelp();

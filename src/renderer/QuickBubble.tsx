@@ -5,7 +5,8 @@ import { restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { sendOutcome } from "./connection.mjs";
 import { messageNote } from "./history.mjs";
 import { Icon } from "./icons";
-import { bubbleAlerts, bubbleText, cancelOutcome, quickBubbleModel } from "./quick-bubble.mjs";
+import { bubbleAlerts, bubbleReadableReplies, bubbleText, cancelOutcome, quickBubbleModel } from "./quick-bubble.mjs";
+import { attending, createSeenReporter, measureRows, repliesSeen, unreadElsewhere } from "./read-tracking.mjs";
 import type { ChatMessage, PetBridge, QuickLayout, Snapshot } from "./types";
 
 const INPUT_MAX = 66;
@@ -29,7 +30,7 @@ function Row({ message }: { message: ChatMessage }) {
   const streaming = message.status === "streaming";
   const text = bubbleText(message.content);
   return (
-    <p className={`qb-msg qb-assistant qb-${message.status}`}>
+    <p className={`qb-msg qb-assistant qb-${message.status}`} data-message-id={message.id}>
       {text ? <span className="qb-text">{text}</span> : null}
       {streaming && <span className="qb-caret" aria-hidden="true" />}
       {note && <span className="qb-note">{note}</span>}
@@ -87,6 +88,38 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
     if (!model.working && threadRef.current) threadRef.current.scrollTop = 0;
   }, [model.working]);
   useEffect(() => { if (!model.working) setStopping(false); }, [model.working]);
+
+  // Issue #26: a short finished reply the open bubble shows whole, with its end inside the
+  // thread, while this window has focus, is read. Main checks the focus again on its side.
+  const reporter = useRef<ReturnType<typeof createSeenReporter> | null>(null);
+  reporter.current ??= createSeenReporter({
+    send: (conversationId: string, messageIds: string[]) => bridge.markSeen({ conversationId, messageIds }),
+  });
+  const checkSeen = useRef(() => {});
+  checkSeen.current = () => {
+    const node = threadRef.current;
+    const readable = bubbleReadableReplies(snapshot);
+    if (!node || readable.length === 0) return;
+    const box = node.getBoundingClientRect();
+    const ids = repliesSeen({
+      unreadIds: readable,
+      rows: measureRows(node.querySelectorAll("[data-message-id]")),
+      viewport: { top: box.top, bottom: box.bottom },
+      attending: attending({ hasFocus: document.hasFocus(), visibility: document.visibilityState, overlay: false }),
+    });
+    if (ids.length > 0) reporter.current?.report(snapshot.conversation.id, ids);
+  };
+  const unreadKey = (snapshot.conversation.unreadMessageIds ?? []).join(",");
+  useEffect(() => checkSeen.current(), [snapshot.messages, unreadKey, model.working]);
+  useEffect(() => {
+    const onFocus = () => {
+      reporter.current?.reset();
+      checkSeen.current();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+  const elsewhere = unreadElsewhere(snapshot.unread, snapshot.conversation.id);
 
   async function onSend() {
     const outgoing = draft;
@@ -155,6 +188,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
           onScroll={() => {
             const node = threadRef.current;
             if (node) stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24;
+            checkSeen.current();
           }}
         >
           {(model.messages as ChatMessage[]).map((message) => <Row key={message.id} message={message} />)}
@@ -174,6 +208,16 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
       {error && (
         <p className="qb-alert" role="alert">
           <Icon name="warning" /> <span>{error}</span>
+        </p>
+      )}
+      {elsewhere && (
+        <p className="qb-unread" role="status">
+          <span className="qb-unread-dot" aria-hidden="true" />
+          <span className="qb-unread-text">
+            {elsewhere.kind === "one" ? elsewhere.text : `New replies in ${elsewhere.rows.length} other conversations`}
+          </span>
+          {/* Opens the panel on it. Opening is not reading: the panel marks it read once seen. */}
+          <button type="button" className="qb-link" onClick={() => void bridge.openUnread()}>Open</button>
         </p>
       )}
       {(!model.empty || notice) && (

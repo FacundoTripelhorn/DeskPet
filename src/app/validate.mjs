@@ -31,6 +31,22 @@ export function validateQueuedMessageRef(payload) {
   return payload.id;
 }
 
+const MAX_SEEN = 50;
+
+/**
+ * "These replies are on screen" (Issue #26): a conversation id and the ids of its replies,
+ * all DeskPet UUIDs. No text, no position, nothing about the window: whether the window is
+ * focused and visible is the main process's own check, never the renderer's claim.
+ */
+export function validateSeen(payload) {
+  exactObject(payload, ["conversationId", "messageIds"], "Seen replies");
+  if (!isConversationId(payload.conversationId)) throw new Error("Conversation id is invalid.");
+  const ids = payload.messageIds;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_SEEN) throw new Error("Seen replies must list 1 to 50 ids.");
+  if (!ids.every(isConversationId)) throw new Error("Seen reply id is invalid.");
+  return { conversationId: payload.conversationId, messageIds: [...new Set(ids)] };
+}
+
 export function validateRename(payload) {
   exactObject(payload, ["id", "title"], "Rename");
   if (!isConversationId(payload.id)) throw new Error("Conversation id is invalid.");

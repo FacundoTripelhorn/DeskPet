@@ -40,10 +40,13 @@ export function Dinosaurio({
   animation,
   scale = DESKTOP_SCALE,
   canvasRef,
+  label = "Dinosaurio, a golden cat",
 }: {
   animation: PetAnimation;
   scale?: number;
   canvasRef?: RefObject<HTMLCanvasElement | null>;
+  /** Accessible name; the pet window adds whether a reply is unread (Issue #26). */
+  label?: string;
 }) {
   const localRef = useRef<HTMLCanvasElement>(null);
   const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
@@ -115,7 +118,7 @@ export function Dinosaurio({
       style={{ width: pixelsWide, height: pixelsHigh }}
       data-pet=""
       role="img"
-      aria-label="Dinosaurio, a golden cat"
+      aria-label={label}
     />
   );
 }

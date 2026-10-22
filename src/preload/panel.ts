@@ -57,6 +57,13 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
   removeQueued: (id: unknown) => ipcRenderer.invoke("deskpet:remove-queued", { id }),
   closePanel: () => ipcRenderer.invoke("deskpet:close-panel", { open: false }),
   setDesktopPreviews: (enabled: boolean) => ipcRenderer.invoke("deskpet:set-desktop-previews", { enabled }),
+  // Unread replies (Issue #26): ids only. Whether the panel is focused is main's own check.
+  markSeen: (payload: { conversationId?: unknown; messageIds?: unknown }) => ipcRenderer.invoke("deskpet:mark-seen", {
+    conversationId: payload?.conversationId,
+    messageIds: payload?.messageIds,
+  }),
+  markConversationRead: (id: unknown) => ipcRenderer.invoke("deskpet:mark-read", { id }),
+  markAllRead: () => ipcRenderer.invoke("deskpet:mark-all-read"),
   dismissFirstRunHelp: () => ipcRenderer.invoke("deskpet:dismiss-first-run-help"),
   openInstallGuide: () => ipcRenderer.invoke("deskpet:open-install-guide"),
   quit: () => ipcRenderer.invoke("deskpet:quit"),

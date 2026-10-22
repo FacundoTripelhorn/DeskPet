@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP } from "../desktop/geometry.mjs";
+import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP, UNREAD_MARK } from "../desktop/geometry.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { Dinosaurio } from "./Dinosaurio";
 import { QuickBubble } from "./QuickBubble";
@@ -236,11 +236,21 @@ function PetWindow() {
   }
 
   const preview = snapshot?.speechPreview?.text ?? "";
+  // Issue #26: a finished reply nobody has seen yet. It stays after the preview expires and
+  // whether previews are on or off, until the reply is really read or marked read.
+  const unread = (snapshot?.unread?.total ?? 0) > 0;
   const quick = quickOpen ? layout.quick : null;
   // The window never resizes for a bubble (Issue #42): it is centered on the cat and keeps his
   // frame PET_CAT_TOP from its top. So he is pinned with constants, correct from the first frame
   // and whatever order the layout and snapshot arrive in. Bubbles are placed from his frame.
   const catStyle: CSSProperties = { marginLeft: -FRAME_WIDTH / 2, top: PET_CAT_TOP };
+  // Placed from the same constants as the cat, beside his ears and outside every sprite pixel.
+  const unreadStyle: CSSProperties = {
+    marginLeft: UNREAD_MARK.x - FRAME_WIDTH / 2,
+    top: PET_CAT_TOP + UNREAD_MARK.y,
+    width: UNREAD_MARK.size,
+    height: UNREAD_MARK.size,
+  };
   const bubbleStyle: CSSProperties = {
     marginLeft: (layout.bubble?.offsetX ?? 0) - BUBBLE_WIDTH / 2,
     ...(layout.bubble?.placement === "below"
@@ -282,8 +292,14 @@ function PetWindow() {
         />
       )}
       <div className="pet-cat" style={catStyle}>
-        <Dinosaurio animation={animation} canvasRef={canvasRef} />
+        <Dinosaurio
+          animation={animation}
+          canvasRef={canvasRef}
+          label={unread ? "Dinosaurio, a golden cat. A reply is waiting to be read." : undefined}
+        />
       </div>
+      {/* Decoration only: never clickable, so drags and click-through work as before. */}
+      {unread && <span className="pet-unread" style={unreadStyle} aria-hidden="true" />}
     </div>
   );
 }

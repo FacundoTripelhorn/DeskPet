@@ -7,13 +7,15 @@ interface HistoryProps {
   onOpen(id: string): void;
   onRename(id: string, title: string): Promise<boolean>;
   onRemove(id: string): Promise<boolean>;
+  /** Explicit "Mark as read" for a conversation with unread replies (Issue #26). */
+  onMarkRead(id: string): Promise<boolean>;
   onNew(): void;
   onClose(): void;
   newControl: ReactNode;
 }
 
 /** Recent conversations. Opening one never touches the active Cursor session. */
-export function History({ snapshot, onOpen, onRename, onRemove, onNew, onClose, newControl }: HistoryProps) {
+export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNew, onClose, newControl }: HistoryProps) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
@@ -56,9 +58,10 @@ export function History({ snapshot, onOpen, onRename, onRemove, onNew, onClose, 
         <ul className="history-list">
           {items.map((item) => {
             const badge = historyBadge(item);
+            const unread = (item.unread ?? 0) > 0;
             const selected = snapshot.selectedConversationId === item.id || (!snapshot.viewing && item.current);
             return (
-              <li key={item.id} className={`history-item${selected ? " history-selected" : ""}`}>
+              <li key={item.id} className={`history-item${selected ? " history-selected" : ""}${unread ? " history-unread" : ""}`}>
                 {renaming === item.id ? (
                   <div className="history-rename">
                     <input
@@ -82,11 +85,16 @@ export function History({ snapshot, onOpen, onRename, onRemove, onNew, onClose, 
                     aria-current={selected ? "true" : undefined}
                     onClick={() => onOpen(item.id)}
                   >
-                    <span className="history-title">{item.title}</span>
+                    <span className="history-title">
+                      {unread && <span className="unread-dot" aria-hidden="true" />}
+                      {item.title}
+                    </span>
                     <span className="history-meta">
                       <span className={`context-chip context-${item.context.kind}`}>{contextText(item.context)}</span>
                       <span>{relativeTime(item.updatedAt, now)}</span>
                       {badge && <span className={`history-badge badge-${badge.tone}`}>{badge.text}</span>}
+                      {/* A word as well as the dot, so it is not colour alone (Issue #26). */}
+                      {unread && <span className="history-badge badge-unread">New reply</span>}
                     </span>
                   </button>
                 )}
@@ -104,6 +112,16 @@ export function History({ snapshot, onOpen, onRename, onRemove, onNew, onClose, 
                   </div>
                 ) : renaming !== item.id && (
                   <div className="history-actions">
+                    {unread && (
+                      <button
+                        type="button"
+                        className="small quiet"
+                        onClick={() => void onMarkRead(item.id)}
+                        aria-label={`Mark “${item.title}” as read`}
+                      >
+                        Mark as read
+                      </button>
+                    )}
                     <button type="button" className="small quiet" onClick={() => startRename(item)}>Rename</button>
                     <button
                       type="button"

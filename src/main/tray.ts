@@ -11,6 +11,10 @@ export interface TrayActions {
   /** Open the Quick Bubble and focus its composer (the shortcut's open, never its close). */
   openQuickBubble(): void;
   openConversation(): void;
+  /** Open the panel on the newest conversation with an unread reply (Issue #26). Reads nothing. */
+  openUnread(): void;
+  /** The explicit "Mark all as read" fallback (Issue #26). */
+  markAllRead(): void;
   resetPosition(): void;
   quit(): void;
 }
@@ -18,6 +22,8 @@ export interface TrayActions {
 export interface DeskPetTray {
   tray: Tray;
   setHidden(hidden: boolean): void;
+  /** Whether any reply is unread. The tray is the route to it while Dinosaurio is hidden. */
+  setUnread(unread: boolean): void;
   destroy(): void;
 }
 
@@ -52,7 +58,6 @@ export function createDeskPetTray(
   initiallyHidden: boolean,
 ): DeskPetTray {
   const tray = new Tray(trayIcon());
-  tray.setToolTip(trayTooltip(shortcuts));
   // GTK rejects accelerator hints on tray menus, so Linux keeps the tooltip only.
   const hintFor = (shortcut: TrayShortcut) => (shortcut.accelerator && process.platform !== "linux"
     ? { accelerator: shortcut.accelerator, registerAccelerator: false }
@@ -60,14 +65,26 @@ export function createDeskPetTray(
   const hint = hintFor(shortcuts.summon);
   const quickHint = hintFor(shortcuts.quickBubble);
   let hidden: boolean | null = null;
+  let unread: boolean | null = null;
 
-  const setHidden = (next: boolean): void => {
-    if (tray.isDestroyed() || next === hidden) return;
-    hidden = next;
-    const visibility: MenuItemConstructorOptions = next
+  const render = (nextHidden: boolean, nextUnread: boolean): void => {
+    if (tray.isDestroyed() || (nextHidden === hidden && nextUnread === unread)) return;
+    hidden = nextHidden;
+    unread = nextUnread;
+    tray.setToolTip(trayTooltip(shortcuts, { unread: nextUnread }));
+    const visibility: MenuItemConstructorOptions = nextHidden
       ? { label: "Show Dinosaurio", ...hint, click: () => actions.summon() }
       : { label: "Hide Dinosaurio", ...hint, click: () => actions.hide() };
+    // Shown only while something is unread, so the menu never offers an action that does nothing.
+    const unreadItems: MenuItemConstructorOptions[] = nextUnread
+      ? [
+        { label: "Read New Reply", click: () => actions.openUnread() },
+        { label: "Mark All Replies as Read", click: () => actions.markAllRead() },
+        { type: "separator" },
+      ]
+      : [];
     tray.setContextMenu(Menu.buildFromTemplate([
+      ...unreadItems,
       { label: "Bring Dinosaurio to Front", click: () => actions.summon() },
       visibility,
       { label: "Quick Chat", ...quickHint, click: () => actions.openQuickBubble() },
@@ -78,11 +95,12 @@ export function createDeskPetTray(
     ]));
   };
 
-  setHidden(initiallyHidden);
+  render(initiallyHidden, false);
   tray.on("click", () => actions.summon());
   return {
     tray,
-    setHidden,
+    setHidden: (next: boolean) => render(next, unread ?? false),
+    setUnread: (next: boolean) => render(hidden ?? false, next),
     destroy: () => {
       if (!tray.isDestroyed()) tray.destroy();
     },

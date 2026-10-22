@@ -17,6 +17,8 @@ const USER_STATUSES = new Set(["pending", "queued", "complete", "unsent"]);
 const ASSISTANT_STATUSES = new Set(["streaming", "complete", "cancelled", "error", "interrupted"]);
 const STEP_STATUSES = new Set(["in_progress", "completed", "denied", "error", "updated", "cancelled"]);
 const MAX_STEPS = 40;
+/** Unread replies kept per conversation (Issue #26). The newest are kept if there are more. */
+export const MAX_UNREAD = 100;
 
 /**
  * ACP titles are untrusted: an execute title can literally be a command with
@@ -120,6 +122,38 @@ function normalizeMessage(value, index, fallbackTime, redactContent) {
 }
 
 /**
+ * A reply that can be unread (Issue #26): an assistant message that finished normally and has
+ * something to read. A streaming reply is never unread yet. A cancelled, failed or interrupted
+ * reply is not an unread response either; the person stopped it, or the error is shown as an error.
+ */
+export function isReadableReply(message) {
+  return Boolean(message)
+    && message.role === "assistant"
+    && message.status === "complete"
+    && ((typeof message.content === "string" && message.content.length > 0) || (message.steps?.length ?? 0) > 0);
+}
+
+/**
+ * The unread reply ids that still mean something for these messages: unique, in transcript
+ * order, only finished readable replies, at most `MAX_UNREAD` (the newest). An id that names a
+ * message the transcript does not have, or one that is not a finished reply, is dropped, so a
+ * damaged or hand-edited file can never show a marker for something that cannot be read.
+ */
+export function unreadIdsIn(ids, messages) {
+  if (!Array.isArray(ids) || ids.length === 0 || !Array.isArray(messages)) return [];
+  const wanted = new Set(ids.filter((id) => typeof id === "string" && id.length > 0 && id.length <= MAX_ID));
+  if (wanted.size === 0) return [];
+  const kept = [];
+  for (const message of messages) {
+    if (wanted.has(message?.id) && isReadableReply(message)) {
+      kept.push(message.id);
+      wanted.delete(message.id);
+    }
+  }
+  return kept.slice(-MAX_UNREAD);
+}
+
+/**
  * Validates a conversation and keeps only the documented fields, including
  * bounded redacted step metadata. Raw tool input, full permissions, and all
  * unrecognized fields are never written to disk.
@@ -145,6 +179,9 @@ export function normalizeConversation(value, { redact = false } = {}) {
     && value.providerSessionId.length <= MAX_ID
     ? value.providerSessionId
     : null;
+  // Optional within version 1 (Issue #26): a file without it has no unread replies, so older
+  // transcripts never show a marker. It is written only when something is unread.
+  const unread = unreadIdsIn(value.unreadMessageIds, messages);
   return {
     version: CONVERSATION_VERSION,
     id: value.id,
@@ -157,6 +194,7 @@ export function normalizeConversation(value, { redact = false } = {}) {
     updatedAt,
     status: STATUSES.has(value.status) ? value.status : "ended",
     messages,
+    ...(unread.length ? { unreadMessageIds: unread } : {}),
   };
 }
 
@@ -175,6 +213,8 @@ export function migrateConversation(value) {
  * Incoming messages with a known id replace that row (status, text, timestamps).
  * New ids are appended in incoming order. Messages that exist only in
  * `previous` stay, so a live window cannot erase earlier history.
+ * Top-level fields, including `unreadMessageIds`, come from `incoming`: the newest copy is the
+ * one that knows what was read, so an older copy can never bring a read reply back as unread.
  */
 export function mergeTranscript(previous, incoming) {
   if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return previous ?? incoming;
@@ -248,7 +288,13 @@ export function summarize(record) {
     updatedAt: record.updatedAt,
     status: record.status,
     messageCount: record.messages.length,
+    ...unreadCountField(unreadIdsIn(record.unreadMessageIds, record.messages).length),
   };
+}
+
+/** The index caches how many replies are unread, so the marker never has to open every file. */
+function unreadCountField(count) {
+  return Number.isInteger(count) && count > 0 ? { unreadCount: Math.min(count, MAX_UNREAD) } : {};
 }
 
 export function normalizeSummary(value) {
@@ -266,6 +312,7 @@ export function normalizeSummary(value) {
     updatedAt: finite(value.updatedAt) ? Math.max(value.updatedAt, createdAt) : createdAt,
     status: STATUSES.has(value.status) ? value.status : "ended",
     messageCount: Number.isInteger(value.messageCount) && value.messageCount >= 0 ? value.messageCount : 0,
+    ...unreadCountField(value.unreadCount),
   };
 }
 

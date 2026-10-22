@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { TurnQueue } from "../session/turn-queue.mjs";
-import { CONVERSATION_VERSION, DEFAULT_TITLE, titleFromText } from "./conversation-record.mjs";
+import { CONVERSATION_VERSION, DEFAULT_TITLE, MAX_UNREAD, isReadableReply, titleFromText } from "./conversation-record.mjs";
 import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
 import { activityLabel, speechPreviewText } from "./messages.mjs";
 import { panelPhaseForEvent, petAnimationForEvent } from "./pet-state.mjs";
@@ -144,6 +144,12 @@ export class DeskPetController {
     this.pet = "idle";
     this.messages = [];
     this.removedMessageIds = new Set();
+    /**
+     * Finished replies of the active conversation the person has not seen yet (Issue #26), in
+     * arrival order. Saved conversations keep theirs in the store. Only `run_completed` adds an
+     * id; only a real view on a focused surface, or an explicit "Mark as read", removes one.
+     */
+    this.unread = new Set();
     this.assistantRaw = "";
     this.activity = null;
     this.speechPreview = null;
@@ -229,6 +235,7 @@ export class DeskPetController {
         status: this.conversationStatus(),
         live: Boolean(active),
         saved: Boolean(this.store?.has(this.conversation.id)),
+        unreadMessageIds: [...this.unread],
       },
       viewing: this.viewingSnapshot(),
       selectedConversationId: this.selectedConversationId(),
@@ -236,7 +243,36 @@ export class DeskPetController {
         loaded: this.historyLoaded,
         items: this.historyItems(Boolean(active)),
       },
+      unread: this.unreadSummary(),
       storageNotice: this.saveNotice ?? this.historyNotice,
+    };
+  }
+
+  /**
+   * Every conversation with unread replies, newest first, and how many replies that is in all.
+   * The active conversation counts from memory; saved ones from the store's list, so nothing
+   * here reads a file. Desktop previews have no say: turning them off hides no unread reply.
+   */
+  unreadSummary() {
+    const currentId = this.conversation.id;
+    const rows = [];
+    for (const summary of this.store?.list() ?? []) {
+      if (summary.id === currentId || !((summary.unreadCount ?? 0) > 0)) continue;
+      rows.push({ id: summary.id, title: summary.title, count: summary.unreadCount, current: false, at: summary.updatedAt });
+    }
+    if (this.unread.size > 0) {
+      rows.push({
+        id: currentId,
+        title: this.conversation.title ?? DEFAULT_TITLE,
+        count: this.unread.size,
+        current: true,
+        at: this.conversation.updatedAt ?? 0,
+      });
+    }
+    rows.sort((a, b) => b.at - a.at || (a.current === b.current ? 0 : a.current ? -1 : 1));
+    return {
+      total: rows.reduce((sum, row) => sum + row.count, 0),
+      conversations: rows.map(({ at: _at, ...row }) => row),
     };
   }
 
@@ -259,6 +295,7 @@ export class DeskPetController {
         messageCount: summary.messageCount,
         current,
         live: current && live,
+        unread: current ? this.unread.size : (summary.unreadCount ?? 0),
       };
     });
   }
@@ -276,6 +313,7 @@ export class DeskPetController {
       readOnly: true,
       note: SAVED_READ_ONLY,
       messages: record.messages.map((message) => ({ ...message })),
+      unreadMessageIds: [...(record.unreadMessageIds ?? [])],
     };
   }
 
@@ -899,6 +937,120 @@ export class DeskPetController {
     return this.snapshot();
   }
 
+  noteUnread(id) {
+    this.unread.delete(id);
+    this.unread.add(id);
+    while (this.unread.size > MAX_UNREAD) this.unread.delete(this.unread.values().next().value);
+  }
+
+  /**
+   * The conversation a surface is really showing, or null when it shows none. The panel shows
+   * the saved conversation it is viewing, else the active one, and only while it is open. The
+   * Quick Bubble always shows the active conversation, and only while it is open. Whether the
+   * window is focused and visible is checked by the main process before this is asked.
+   */
+  shownConversation(surface) {
+    if (surface === "panel") return this.panelOpen ? (this.viewing?.id ?? this.conversation.id) : null;
+    if (surface === "quick") return this.quickBubbleOpen && !this.petHidden ? this.conversation.id : null;
+    return null;
+  }
+
+  /**
+   * A focused surface reports that the end of these replies is on screen (Issue #26). Only
+   * replies of the conversation that surface shows right now are cleared; anything else in the
+   * report is ignored, so a late report after switching conversations, closing the panel, or a
+   * background window can never mark a reply read. Repeating a report changes nothing.
+   * Reports are passive, so a failed save is shown as the usual storage notice, not thrown.
+   */
+  async acknowledgeSeen(surface, conversationId, messageIds) {
+    if (this.closed) return this.snapshot();
+    if (this.shownConversation(surface) !== conversationId) return this.snapshot();
+    if (conversationId === this.conversation.id) {
+      let changed = false;
+      for (const id of messageIds) changed = this.unread.delete(id) || changed;
+      if (changed) {
+        // Reading is not activity: updatedAt (and the History order) stays as it was.
+        this.persist(true);
+        this.publish();
+      }
+      return this.snapshot();
+    }
+    const viewing = this.viewing;
+    if (!this.store || viewing?.id !== conversationId) return this.snapshot();
+    const unread = new Set(viewing.unreadMessageIds ?? []);
+    const seen = messageIds.filter((id) => unread.has(id));
+    if (seen.length === 0) return this.snapshot();
+    try {
+      await this.store.markRead(conversationId, seen);
+      this.applyStoredRead(conversationId, seen);
+    } catch {
+      // Still unread on disk, so it stays unread here. The store raised the save notice.
+    }
+    if (!this.closed) this.publish();
+    return this.snapshot();
+  }
+
+  /** The person's explicit "Mark as read" for one conversation. */
+  async markConversationRead(id) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (id === this.conversation.id) {
+      if (this.unread.size > 0) {
+        this.unread.clear();
+        this.persist(true);
+      }
+      this.publish();
+      return this.snapshot();
+    }
+    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
+    await this.store.markRead(id, null);
+    this.applyStoredRead(id, null);
+    this.publish();
+    return this.snapshot();
+  }
+
+  /** The person's explicit "Mark all as read". A conversation that fails to save stays unread. */
+  async markAllRead() {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.unread.size > 0) {
+      this.unread.clear();
+      this.persist(true);
+    }
+    let failed = false;
+    for (const row of this.unreadSummary().conversations) {
+      if (row.current) continue;
+      try {
+        await this.store.markRead(row.id, null);
+        this.applyStoredRead(row.id, null);
+      } catch {
+        failed = true;
+      }
+    }
+    this.publish();
+    if (failed) throw new Error("DeskPet could not mark every reply as read.");
+    return this.snapshot();
+  }
+
+  applyStoredRead(id, messageIds) {
+    if (this.viewing?.id !== id) return;
+    const drop = messageIds ? new Set(messageIds) : null;
+    const remaining = drop ? (this.viewing.unreadMessageIds ?? []).filter((messageId) => !drop.has(messageId)) : [];
+    const { unreadMessageIds: _old, ...rest } = this.viewing;
+    this.viewing = remaining.length ? { ...rest, unreadMessageIds: remaining } : rest;
+  }
+
+  /**
+   * Open the panel on the newest conversation with an unread reply: the tray's route to it,
+   * even while Dinosaurio is hidden. `elsewhere` (the Quick Bubble's "Open") skips the active
+   * conversation, which the bubble itself shows. Opening reads nothing by itself: the reply is
+   * read once the focused panel actually shows it.
+   */
+  async openUnread({ elsewhere = false } = {}) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    const target = this.unreadSummary().conversations.find((row) => !elsewhere || !row.current) ?? null;
+    if (target) await this.selectConversation(target.current ? null : target.id);
+    return this.setPanelOpen(true);
+  }
+
   /**
    * Latest live window of the active conversation. The store merges this into
    * the complete persisted transcript; it is not a full-history snapshot.
@@ -921,6 +1073,8 @@ export class DeskPetController {
       updatedAt: conversation.updatedAt ?? conversation.createdAt,
       status: conversation.status,
       messages: messages.map((message) => ({ ...message })),
+      // Always present, even when empty: this copy is the newest and decides what is unread.
+      unreadMessageIds: [...this.unread],
       ...(this.removedMessageIds.size ? { removedMessageIds: [...this.removedMessageIds] } : {}),
     };
   }
@@ -1026,6 +1180,8 @@ export class DeskPetController {
     this.sessions = [];
     this.messages = [];
     this.removedMessageIds.clear();
+    // The conversation was saved first (endConversation), so its unread replies stay in History.
+    this.unread.clear();
     this.assistantRaw = "";
     this.activity = null;
     this.clearSpeechPreview();
@@ -1233,6 +1389,9 @@ export class DeskPetController {
         this.activity = null;
         this.error = null;
         this.statusError = false;
+        // The one place a reply becomes unread. Partial text never does, and a repeated
+        // completion without a streaming reply finishes nothing, so it adds nothing.
+        if (finished && isReadableReply(finished)) this.noteUnread(finished.id);
         if (finished) this.armSpeechPreview(finished);
         this.touch();
         this.persist(true);

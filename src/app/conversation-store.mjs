@@ -12,6 +12,7 @@ import {
   parseIndex,
   reviveConversation,
   summarize,
+  unreadIdsIn,
 } from "./conversation-record.mjs";
 
 export const CONVERSATIONS_FOLDER = "conversations";
@@ -293,8 +294,15 @@ export class ConversationStore {
     const incomingCount = Array.isArray(record.messages) ? record.messages.length : 0;
     const mergedCount = Array.isArray(merged.messages) ? merged.messages.length : incomingCount;
     const knownCount = this.summaries.get(head.id)?.messageCount ?? 0;
+    // The list entry says right away how many replies are unread (Issue #26), so the marker
+    // and History never wait for the batched write.
+    const unread = unreadIdsIn(merged.unreadMessageIds, merged.messages).length;
     this.pending.set(head.id, merged);
-    this.summaries.set(head.id, { ...summarize(head), messageCount: Math.max(mergedCount, knownCount) });
+    this.summaries.set(head.id, {
+      ...summarize(head),
+      messageCount: Math.max(mergedCount, knownCount),
+      ...(unread > 0 ? { unreadCount: unread } : {}),
+    });
     this.indexDirty = true;
     if (immediate) return this.flush();
     this.arm();
@@ -474,6 +482,53 @@ export class ConversationStore {
       } catch (error) {
         this.onWriteError(error);
         throw new Error("DeskPet could not save the new name.");
+      }
+      this.onWriteOk();
+      return this.summary(id);
+    });
+  }
+
+  /**
+   * Mark replies of a saved conversation as read (Issue #26); `messageIds` null marks all of
+   * them. The newest copy (a waiting save, else the file) is the base, and the write runs in
+   * the same queue as every other write, so an older copy can never bring a read reply back.
+   * Nothing is written when nothing was unread. A failed write leaves the replies unread, keeps
+   * any waiting transcript for the next attempt, and rejects.
+   */
+  markRead(id, messageIds = null) {
+    if (!isConversationId(id) || !this.summaries.has(id)) return Promise.reject(new Error("That conversation is no longer in History."));
+    const drop = Array.isArray(messageIds) ? new Set(messageIds) : null;
+    return this.enqueue(async () => {
+      const waiting = this.pending.get(id);
+      const current = waiting ? normalizeConversation(waiting) : await this.readFile(id);
+      if (!current) {
+        this.indexDirty = true;
+        await this.writeIndex().catch(() => {});
+        throw new Error("DeskPet could not read that saved conversation.");
+      }
+      const before = current.unreadMessageIds ?? [];
+      const remaining = drop ? before.filter((messageId) => !drop.has(messageId)) : [];
+      if (remaining.length === before.length) return this.summary(id);
+      this.pending.delete(id);
+      const next = { ...current, unreadMessageIds: remaining };
+      try {
+        await this.writeConversation(next);
+      } catch (error) {
+        // Still unread on disk: keep the waiting transcript for the next attempt.
+        if (waiting && !this.pending.has(id)) this.pending.set(id, waiting);
+        this.onWriteError(error);
+        throw new Error("DeskPet could not save that the reply was read.");
+      }
+      this.summaries.set(id, summarize(normalizeConversation(next)));
+      try {
+        await this.writeIndex();
+      } catch (error) {
+        // The conversation file, the source of truth, already says read. The index is a cache
+        // and is rewritten with the next save.
+        this.indexDirty = true;
+        this.arm();
+        this.onWriteError(error);
+        return this.summary(id);
       }
       this.onWriteOk();
       return this.summary(id);

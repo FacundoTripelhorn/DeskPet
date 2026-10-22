@@ -46,12 +46,15 @@ Only the Electron main process reads or writes this folder. The renderer names a
 - Times are milliseconds since the epoch.
 - `status`: `active` (DeskPet had a live Cursor session for it when it was written), `ended`, or `interrupted` (the session went away while a turn was running, queued, or starting).
 - Message `status`: user `complete`, `queued`, `unsent`; assistant `streaming`, `complete`, `cancelled`, `error`, `interrupted`. `pending` messages (waiting for the first session) are not written.
+- `unreadMessageIds` (optional, Issue #26): ids of finished assistant replies not seen yet, in transcript order. Written only when something is unread, so a conversation with nothing unread is byte-for-byte the version 1 format. On read, an id is kept only if it names a `complete` assistant message with text or steps in this file; duplicates and anything else are dropped, and at most the newest 100 are kept. A file without the field, including every file from an older DeskPet, has nothing unread. The newest copy of a conversation decides: a later save carries the current list, so a read reply never comes back. An older DeskPet ignores and drops the field when it rewrites the file, which at worst clears the marker.
 
 `index.json`:
 
 ```json
 { "version": 1, "selectedId": "uuid or null", "conversations": [ { "id": "…", "title": "…", "titleSource": "auto", "provider": "cursor", "context": { "kind": "general", "label": "General chat" }, "createdAt": 0, "updatedAt": 0, "status": "ended", "messageCount": 2 } ] }
 ```
+
+Index entries may also carry `unreadCount` (Issue #26), a positive integer, so the unread marker and History know about saved conversations without opening every file. It is absent when nothing is unread, and it is recomputed from the files whenever the index is rebuilt.
 
 The index is a cache of the conversation files and has no paths. The files are the source of truth.
 
@@ -72,7 +75,8 @@ Retention is explicit and non-destructive by default.
 
 - Every write goes to `<file>.<random>.tmp` and is renamed into place. A briefly locked file (`EPERM`, `EACCES`, `EBUSY`, common with Windows indexers and antivirus) is retried three times. `flush: true` asks Node to sync the temp file before the rename.
 - Writes are serialized through one queue, so two writes never overlap.
-- A streaming reply is batched: at most one write per second while text arrives. A sent message, a completed, cancelled, or failed reply, a discarded queued message, a disconnect, a rename, and New conversation write right away. Quitting writes the active conversation, stops Cursor, and waits up to 3 seconds for the write.
+- A streaming reply is batched: at most one write per second while text arrives. A sent message, a completed, cancelled, or failed reply, a discarded queued message, a disconnect, a rename, a reply being read, and New conversation write right away. Reading a reply does not change `updatedAt`, so it never reorders History.
+- Marking a saved conversation's replies read goes through the same write queue as everything else and starts from its newest copy (a waiting save, else the file). If that write fails, the reply stays unread and the usual save notice shows. Quitting writes the active conversation, stops Cursor, and waits up to 3 seconds for the write.
 - A failed write keeps the conversation in memory and keeps the newest copy for the next attempt. The panel shows a short notice. The Cursor session is not touched.
 
 ## Reading and recovery
