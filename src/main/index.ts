@@ -21,6 +21,7 @@ import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
+import { createRendererTrust, type RendererPage } from "../desktop/renderer-trust.mjs";
 import { createComposerFocusRequest, createQuickBubbleShortcut } from "../desktop/quick-bubble-shortcut.mjs";
 import {
   DEFAULT_SUMMON_SHORTCUT,
@@ -101,6 +102,16 @@ const PROD_CSP = [
 
 const here = __dirname;
 const isDev = process.env.DESKPET_DEV === "1";
+// The only renderer URLs main loads, accepts IPC from, and lets a window navigate to (Issue #36).
+const rendererTrust = createRendererTrust({
+  dev: isDev,
+  devOrigin: DEV_URL,
+  rendererDirectory: path.join(here, "renderer"),
+  windows: process.platform === "win32",
+});
+// Which page each of DeskPet's windows was created for. IPC is accepted only from a window that
+// is still showing its own page.
+const windowPages = new WeakMap<BrowserWindow, RendererPage>();
 
 const conversationStore = new ConversationStore({
   directory: path.join(app.getPath("userData"), CONVERSATIONS_FOLDER),
@@ -137,27 +148,19 @@ function presenceLog(message: string): void {
   console.info(`DeskPet presence: ${message}`);
 }
 
-function isTrustedUrl(url: string): boolean {
-  if (isDev) return url.startsWith(DEV_URL);
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "file:"
-      && (parsed.pathname.endsWith("/pet.html") || parsed.pathname.endsWith("/panel.html"));
-  } catch {
-    return false;
-  }
-}
-
-function assertTrusted(event: IpcMainInvokeEvent | IpcMainEvent): void {
-  const url = event.senderFrame?.url ?? "";
-  if (!isTrustedUrl(url)) throw new Error("Untrusted sender.");
-}
-
+/**
+ * The sender must be one of `allowed` (window identity) and that window's frame must be on its own
+ * exact entrypoint (see renderer-trust.mjs). Neither check replaces the other.
+ */
 function assertSender(event: IpcMainInvokeEvent | IpcMainEvent, allowed: Array<BrowserWindow | null>): void {
-  assertTrusted(event);
-  if (!allowed.some((win) => win && !win.isDestroyed() && event.sender === win.webContents)) {
-    throw new Error("Untrusted window.");
-  }
+  rendererTrust.assertSender(
+    { sender: event.sender, frameUrl: event.senderFrame?.url ?? "" },
+    allowed.map((win) => {
+      if (!win || win.isDestroyed()) return null;
+      const page = windowPages.get(win);
+      return page ? { contents: win.webContents, page } : null;
+    }),
+  );
 }
 
 function publicError(error: unknown): string {
@@ -196,15 +199,9 @@ function preloadPath(name: "preload-pet.cjs" | "preload-panel.cjs"): string {
   return path.join(here, name);
 }
 
-function rendererTarget(page: "pet" | "panel"): { url?: string; file?: string } {
-  if (isDev) return { url: `${DEV_URL}${page}.html` };
-  return { file: path.join(here, "renderer", `${page}.html`) };
-}
-
-async function loadPage(win: BrowserWindow, page: "pet" | "panel"): Promise<void> {
-  const target = rendererTarget(page);
-  if (target.url) await win.loadURL(target.url);
-  else if (target.file) await win.loadFile(target.file);
+async function loadPage(win: BrowserWindow, page: RendererPage): Promise<void> {
+  // Built like the URL it is checked against, so unusual folder names (%, #, spaces) still match.
+  await win.loadURL(rendererTrust.entryUrl(page));
 }
 
 function placePanel(): void {
@@ -282,10 +279,10 @@ function keepPanelDraft(): void {
   }
 }
 
-function wireContents(contents: WebContents): void {
+function wireContents(contents: WebContents, page: RendererPage): void {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   contents.on("will-navigate", (event, url) => {
-    if (!isTrustedUrl(url)) event.preventDefault();
+    if (!rendererTrust.allowsNavigation(page, url)) event.preventDefault();
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
 }
@@ -322,7 +319,8 @@ function createPetWindow(bounds: Rectangle): BrowserWindow {
     },
   });
   win.setAlwaysOnTop(true, TOPMOST_LEVEL);
-  wireContents(win.webContents);
+  windowPages.set(win, "pet");
+  wireContents(win.webContents, "pet");
   win.once("ready-to-show", () => {
     if (win.isDestroyed()) return;
     win.setIgnoreMouseEvents(true, { forward: true });
@@ -378,7 +376,8 @@ function createPanelWindow(): BrowserWindow {
     },
   });
   win.setAlwaysOnTop(true, TOPMOST_LEVEL);
-  wireContents(win.webContents);
+  windowPages.set(win, "panel");
+  wireContents(win.webContents, "panel");
   win.webContents.on("did-finish-load", () => {
     if (!win.isDestroyed()) {
       // A (re)loaded panel starts with an empty composer.
