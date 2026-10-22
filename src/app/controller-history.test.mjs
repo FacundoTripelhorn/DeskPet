@@ -56,6 +56,18 @@ function texts(messages) {
   return messages.map((message) => `${message.role}:${message.content}:${message.status}`);
 }
 
+test("loading History publishes the state it leaves, so pages never depend on the initial request (Issue #35)", async () => {
+  const root = userData();
+  const { controller } = setup(root);
+  const published = [];
+  controller.subscribe((snapshot) => published.push(snapshot));
+  const loaded = await controller.loadHistory();
+  assert.ok(published.length > 0, "History published");
+  assert.deepEqual(published.at(-1), loaded, "the last publish is the loaded state");
+  assert.deepEqual(published.at(-1), controller.snapshot());
+  await controller.shutdown();
+});
+
 test("a conversation survives a restart and is shown as saved, not connected", async () => {
   const root = userData();
   const first = setup(root);
