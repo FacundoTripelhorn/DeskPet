@@ -1,5 +1,6 @@
-import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
+import { FRAME_WIDTH } from "../pet/catalog.mjs";
 import {
+  PET_CAT_TOP,
   bodyRect,
   defaultCatPosition,
   isReachable,
@@ -13,6 +14,15 @@ import {
 } from "./geometry.mjs";
 
 const DISPLAY_EVENTS = ["display-added", "display-removed", "display-metrics-changed"];
+
+/** How far (DIP) bounds read back from a window may drift from what was set, from DIP rounding. */
+const BOUNDS_SLACK = 2;
+
+function nearRect(a, b, slack = BOUNDS_SLACK) {
+  if (!a || !b) return false;
+  return Math.abs(a.x - b.x) <= slack && Math.abs(a.y - b.y) <= slack
+    && Math.abs(a.width - b.width) <= slack && Math.abs(a.height - b.height) <= slack;
+}
 
 function sameBubble(a, b) {
   if (!a || !b) return a === b;
@@ -30,14 +40,13 @@ function sameLayout(a, b) {
 }
 
 /**
- * The window is centered on the cat; the cat touches its bottom edge unless a
- * bubble (the speech preview or the Quick Bubble) is below him.
+ * The window is centered on the cat and keeps his frame `PET_CAT_TOP` from its top,
+ * whatever bubble is showing (Issue #42), so the cat reads back from the bounds alone.
  */
-export function catFromBounds(bounds, layout) {
-  const below = layout?.bubble?.placement === "below" || layout?.quick?.placement === "below";
+export function catFromBounds(bounds) {
   return {
     x: Math.round(bounds.x + bounds.width / 2 - FRAME_WIDTH / 2),
-    y: below ? bounds.y : bounds.y + bounds.height - FRAME_HEIGHT,
+    y: bounds.y + PET_CAT_TOP,
   };
 }
 
@@ -180,14 +189,26 @@ export class PetPresence {
    * Applies the layout to the window. Never publishes a snapshot, so it cannot
    * loop through broadcast. Bounds read back from the window can differ by a
    * few pixels after DIP rounding, so they are compared with what was last
-   * applied. `force` sets them again anyway, for recovery and display changes.
+   * applied. `force` (recovery, display changes) also checks where the window
+   * really is and puts it back if something else moved it. A native move or
+   * resize is skipped when nothing changed, because resizing a transparent window
+   * can show a stale frame at the new origin (Issue #42).
    */
   apply({ force = false } = {}) {
     const layout = this.computeLayout();
     this.layout = layout;
     const win = this.liveWindow();
     if (!win) return layout;
-    if (force || this.appliedWindow !== win || !sameRect(this.appliedBounds, layout.bounds)) {
+    const changed = this.appliedWindow !== win || !sameRect(this.appliedBounds, layout.bounds);
+    let displaced = false;
+    if (force && !changed) {
+      try {
+        displaced = !nearRect(win.getBounds(), layout.bounds);
+      } catch {
+        displaced = true;
+      }
+    }
+    if (changed || displaced) {
       win.setBounds(layout.bounds);
       this.appliedWindow = win;
       this.appliedBounds = { ...layout.bounds };
@@ -258,7 +279,7 @@ export class PetPresence {
     if (!win || !win.isVisible() || win.isMinimized()) return false;
     const displays = this.displays();
     if (displays.length === 0) return true;
-    return isReachable(catFromBounds(win.getBounds(), this.layout), displays)
+    return isReachable(catFromBounds(win.getBounds()), displays)
       && (this.cat === null || isReachable(this.cat, displays));
   }
 
@@ -275,15 +296,16 @@ export class PetPresence {
   }
 
   /**
-   * The Quick Bubble's window. It never moves the cat. Opening or closing it
-   * only re-lays out the window around him, and it never takes focus: focus
-   * is the caller's decision, after an explicit click.
+   * The Quick Bubble. Opening or closing it never moves the cat and never resizes
+   * or moves the native window (Issue #42): the window already has room for it, so
+   * only the renderer's layout changes. It never takes focus either: focus is the
+   * caller's decision, after an explicit click or the global shortcut.
    */
   setQuickBubble(on) {
     return this.setBubbles({ preview: this.bubble, quick: on });
   }
 
-  /** Both flags at once, so one snapshot never resizes the window twice. */
+  /** Both flags at once, so one snapshot sends the renderer one layout. Bounds do not change. */
   setBubbles({ preview, quick }) {
     const nextPreview = preview === true;
     const nextQuick = quick === true;
@@ -360,8 +382,8 @@ export class PetPresence {
     const displays = this.displays();
     // The tracked spot wins over the window's reported bounds. If something
     // else moved the window, the forced apply below puts it back.
-    const windowOffscreen = displays.length > 0 && !isReachable(catFromBounds(win.getBounds(), this.layout), displays);
-    let cat = this.cat ?? catFromBounds(win.getBounds(), this.layout);
+    const windowOffscreen = displays.length > 0 && !isReachable(catFromBounds(win.getBounds()), displays);
+    let cat = this.cat ?? catFromBounds(win.getBounds());
     let relocated = false;
     if (displays.length > 0 && !isReachable(cat, displays)) {
       relocated = true;

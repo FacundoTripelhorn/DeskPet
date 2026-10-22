@@ -900,6 +900,11 @@ button.header-action[aria-expanded="true"] {
   min-width: 0;
 }
 
+/* Issue #33: the Quick Bubble shortcut kept the panel because of unsent text. */
+.draft-kept-note {
+  margin: 0 0 var(--dp-space);
+}
+
 .composer-compact .composer-entry textarea {
   display: block;
   width: 100%;

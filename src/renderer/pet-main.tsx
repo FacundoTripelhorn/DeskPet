@@ -1,6 +1,7 @@
 import { StrictMode, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { BUBBLE_GAP, BUBBLE_WIDTH } from "../desktop/geometry.mjs";
+import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP } from "../desktop/geometry.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { Dinosaurio } from "./Dinosaurio";
 import { QuickBubble } from "./QuickBubble";
@@ -48,11 +49,26 @@ function PetWindow() {
   const passing = useRef(true);
   // The unsent text lives here, not in the bubble, so closing and reopening it keeps the draft.
   const [draft, setDraft] = useState("");
-  // True only between the person's own click on Dinosaurio and the composer taking focus.
+  // True only between an explicit gesture (the person's click on Dinosaurio, or main's request after
+  // the global Quick Bubble shortcut) and the composer taking focus.
   const [focusRequest, setFocusRequest] = useState(false);
   const openedAt = useRef(0);
+  // Whether the bubble was open on the last render, so a pending focus request is dropped only
+  // when the bubble really closes, not on the first render before any snapshot has arrived.
+  const wasOpen = useRef(false);
   const quickOpen = snapshot?.quickBubbleOpen === true;
   const onFocusDone = useCallback(() => setFocusRequest(false), []);
+  // Main sends this only after the controller confirmed the bubble opened for the shortcut, so
+  // focus is never inferred from a snapshot. A bubble closing clears a pending request (the effect
+  // below). At startup the request can arrive before the first snapshot says the bubble is open, so
+  // the initial closed render keeps it; every open is itself an explicit gesture.
+  // flushSync commits the request in this task, so the composer's layout effect focuses it now.
+  // A plain state update from an IPC callback is default priority, and right after the bubble's
+  // own commit React could leave it waiting for an unrelated later event, so the box stayed
+  // unfocused although the request had arrived.
+  useEffect(() => api?.onFocusComposer(function requestComposerFocus() {
+    flushSync(() => setFocusRequest(true));
+  }), []);
   const drag = useRef<{
     x: number;
     y: number;
@@ -65,9 +81,11 @@ function PetWindow() {
 
   useEffect(() => {
     if (!quickOpen) {
-      setFocusRequest(false);
+      if (wasOpen.current) setFocusRequest(false);
+      wasOpen.current = false;
       return undefined;
     }
+    wasOpen.current = true;
     openedAt.current = Date.now();
     // Dismissal never cancels work: it only hides the bubble. Stop is its own button.
     const dismiss = () => void api?.setQuickBubble(false);
@@ -218,13 +236,16 @@ function PetWindow() {
   }
 
   const preview = snapshot?.speechPreview?.text ?? "";
-  // The window is centered on the cat. The cat sits on its bottom edge unless the bubble is below it.
   const quick = quickOpen ? layout.quick : null;
-  const below = (quick ?? layout.bubble)?.placement === "below";
-  const catStyle: CSSProperties = below ? { marginLeft: -FRAME_WIDTH / 2, top: 0 } : { marginLeft: -FRAME_WIDTH / 2, bottom: 0 };
+  // The window never resizes for a bubble (Issue #42): it is centered on the cat and keeps his
+  // frame PET_CAT_TOP from its top. So he is pinned with constants, correct from the first frame
+  // and whatever order the layout and snapshot arrive in. Bubbles are placed from his frame.
+  const catStyle: CSSProperties = { marginLeft: -FRAME_WIDTH / 2, top: PET_CAT_TOP };
   const bubbleStyle: CSSProperties = {
     marginLeft: (layout.bubble?.offsetX ?? 0) - BUBBLE_WIDTH / 2,
-    ...(below ? { top: FRAME_HEIGHT + BUBBLE_GAP } : { bottom: FRAME_HEIGHT + BUBBLE_GAP }),
+    ...(layout.bubble?.placement === "below"
+      ? { top: PET_CAT_TOP + FRAME_HEIGHT + BUBBLE_GAP }
+      : { bottom: `calc(100% - ${PET_CAT_TOP - BUBBLE_GAP}px)` }),
   };
 
   return (

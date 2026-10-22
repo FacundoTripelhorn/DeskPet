@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
+import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, draftHoldsPanel, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 
 function snapshot(overrides = {}) {
   return { sessions: [], setup: null, phase: "idle", queued: 0, ...overrides };
@@ -97,4 +97,14 @@ test("project picker explains blocking states and becomes available after work c
   assert.match(contextSwitchNotice(snapshot({ queued: 2 })).detail, /remove/);
   assert.match(contextSwitchNotice(snapshot(), true).title, /wait/);
   assert.equal(contextSwitchNotice(snapshot({ phase: "completed", queued: 0 })), null);
+});
+
+test("only real, visible panel text holds the panel against the Quick Bubble shortcut", () => {
+  assert.equal(draftHoldsPanel("half a question"), true);
+  assert.equal(draftHoldsPanel("line one\nline two"), true);
+  assert.equal(draftHoldsPanel(""), false);
+  assert.equal(draftHoldsPanel("  \n\t "), false);
+  assert.equal(draftHoldsPanel(undefined), false);
+  // A saved conversation replaces the composer, so the text waits in the panel unseen either way.
+  assert.equal(draftHoldsPanel("half a question", { readOnly: true }), false);
 });

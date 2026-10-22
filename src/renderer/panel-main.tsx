@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
+import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, draftHoldsPanel, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { copyText } from "./clipboard";
 import { ConnectionNotice, type ConnectionNoticeData } from "./ConnectionNotice";
 import { connectionNotice, panelStatus, sendOutcome, visibleError } from "./connection.mjs";
@@ -33,6 +33,8 @@ function Panel() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [tail, setTail] = useState<PanelTailLayout | null>(null);
+  // Set when the Quick Bubble shortcut kept the panel because of unsent text (Issue #33).
+  const [draftKept, setDraftKept] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
@@ -50,6 +52,15 @@ function Panel() {
 
   // Release the synchronous double-send guard after React commits new draft.
   useEffect(() => { sendLock.current = false; }, [text]);
+
+  // Tell main only whether unsent text is here, so the Quick Bubble shortcut never hides the
+  // panel over it. While a saved conversation is shown the composer is replaced and the text
+  // just waits in this window, so it does not hold the panel open.
+  const hasDraft = text.trim() !== "";
+  const holdsPanel = draftHoldsPanel(text, { readOnly: Boolean(snapshot && displayed(snapshot).readOnly) });
+  useEffect(() => { api?.setDraftPresent(holdsPanel); }, [holdsPanel]);
+  useEffect(() => { if (!hasDraft) setDraftKept(false); }, [hasDraft]);
+  useEffect(() => { if (snapshot && !snapshot.panelOpen) setDraftKept(false); }, [snapshot?.panelOpen]);
 
   useEffect(() => {
     if (!contextMenuOpen) return undefined;
@@ -106,6 +117,26 @@ function Panel() {
       setContextMenuOpen(false);
       setContextConfirm(null);
       setHistoryOpen(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!api) return undefined;
+    // The shortcut wanted the Quick Bubble but this composer holds unsent text: show the text,
+    // put the caret at its end, and say why the panel stayed.
+    return api.onKeepDraft(() => {
+      setConfirmNew(false);
+      setSettingsOpen(false);
+      setHistoryOpen(false);
+      setContextMenuOpen(false);
+      setContextConfirm(null);
+      setDraftKept(true);
+      requestAnimationFrame(() => {
+        const box = composerRef.current;
+        if (!box) return;
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+      });
     });
   }, []);
 
@@ -526,6 +557,11 @@ function Panel() {
               void onSend();
             }}
           >
+            {draftKept && (
+              <p className="note draft-kept-note" role="status">
+                Your unsent message is still here. Send or clear it to switch to the Quick Bubble.
+              </p>
+            )}
             <div className="composer-entry">
               <textarea
                 ref={composerRef}
