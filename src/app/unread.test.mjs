@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { DeskPetController } from "./controller.mjs";
+import { DeskPetController, SAVE_FAILED } from "./controller.mjs";
 import { MAX_UNREAD, normalizeConversation, summarize, unreadIdsIn } from "./conversation-record.mjs";
 import { ConversationStore, INDEX_FILE } from "./conversation-store.mjs";
 import { chunk, countMethod, createFakeAgent, handshakeNumber, lastMessage, prompts, waitFor } from "./fake-cursor-agent.mjs";
@@ -557,4 +557,124 @@ test("a failed write leaves the reply unread and says so", async () => {
   assert.equal(errors.length, 1);
   store.fs = { ...store.fs, writeFile: realWrite };
   await store.close();
+});
+
+// ---- Codex review on #45 ----
+
+/** Make every write into the conversations folder fail (disk full) until `restore()`. */
+function failWrites(store, match = () => true) {
+  const real = store.fs;
+  store.fs = {
+    ...real,
+    writeFile: async (file, ...rest) => {
+      if (match(String(file))) {
+        const error = new Error("disk full");
+        error.code = "ENOSPC";
+        throw error;
+      }
+      return real.writeFile(file, ...rest);
+    },
+  };
+  return () => { store.fs = real; };
+}
+
+test("a read that cannot be saved stays unread, and explicit Mark as read reports the failure", async () => {
+  const root = userData();
+  const { controller, store, id, replyId } = await withUnreadReply(root);
+  try {
+    await store.flush();
+    const restore = failWrites(store);
+    controller.setPanelOpen(true);
+    const passive = await dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
+    assert.equal(passive.unread.total, 1, "not reported as read while only memory has it");
+    assert.deepEqual(passive.conversation.unreadMessageIds, [replyId]);
+    assert.equal(passive.storageNotice, SAVE_FAILED, "the usual save notice says why");
+    await assert.rejects(() => dispatchIpc(controller, "mark-conversation-read", { id }), /disk full|could not/i);
+    await assert.rejects(() => dispatchIpc(controller, "mark-all-read", undefined), /could not mark every reply/);
+    assert.equal(controller.snapshot().unread.total, 1);
+    assert.deepEqual(file(root, id).unreadMessageIds, [replyId], "the file still says unread");
+
+    // The disk recovers: reading works and is saved, and a restart agrees.
+    restore();
+    const read = await dispatchIpc(controller, "mark-conversation-read", { id });
+    assert.equal(read.unread.total, 0);
+    assert.equal(read.storageNotice, null);
+    assert.equal("unreadMessageIds" in file(root, id), false);
+  } finally {
+    await controller.shutdown();
+  }
+  const reopened = setup(root);
+  try {
+    assert.equal((await reopened.controller.loadHistory()).unread.total, 0);
+  } finally {
+    await reopened.controller.shutdown();
+  }
+});
+
+test("a save made while a read is being confirmed cannot write the reply back as unread", async () => {
+  const root = userData();
+  const { controller, store, id, replyId } = await withUnreadReply(root);
+  try {
+    await store.flush();
+    // Hold the next conversation-file write until the test lets it go.
+    const real = store.fs;
+    let release;
+    const gate = new Promise((resolveGate) => { release = resolveGate; });
+    let held = false;
+    store.fs = {
+      ...real,
+      writeFile: async (target, ...rest) => {
+        if (!held && String(target).includes(id)) {
+          held = true;
+          await gate;
+        }
+        return real.writeFile(target, ...rest);
+      },
+    };
+    controller.setPanelOpen(true);
+    const reading = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
+    await waitFor(() => held, "write in progress");
+    assert.equal(controller.snapshot().unread.total, 1, "unread until the disk confirms");
+    // Another save of the conversation arrives meanwhile (any later event would do this).
+    controller.persist(true);
+    release();
+    const done = await reading;
+    store.fs = real;
+    assert.equal(done.unread.total, 0);
+    await store.flush();
+    assert.equal("unreadMessageIds" in file(root, id), false, "the later copy also says read");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a stale unread count left by a failed index write is repaired, at startup and by Mark as read", async () => {
+  const directory = join(userData(), "conversations");
+  const record = storedRecord({ unreadMessageIds: ["a3"] });
+  const first = new ConversationStore({ directory, delayMs: 60_000 });
+  await first.load();
+  await first.save(record, { immediate: true });
+  // The conversation file is written as read, but the index write fails, and DeskPet quits
+  // before the delayed retry: the index on disk still says one unread reply.
+  const restore = failWrites(first, (target) => target.includes(INDEX_FILE));
+  await first.markRead(record.id, null);
+  restore();
+  assert.equal(JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0].unreadCount, 1, "stale cache on disk");
+  assert.equal("unreadMessageIds" in JSON.parse(readFileSync(join(directory, `${record.id}.json`), "utf8")), false);
+
+  // Startup checks the cached count against the file.
+  const second = new ConversationStore({ directory });
+  await second.load();
+  assert.equal("unreadCount" in second.summary(record.id), false, "no phantom marker after restart");
+  await second.close();
+  assert.equal("unreadCount" in JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0], false, "and the index is rewritten");
+
+  // Mark as read on a cache the file does not support repairs it instead of doing nothing.
+  const third = new ConversationStore({ directory });
+  await third.load();
+  third.summaries.set(record.id, { ...third.summary(record.id), unreadCount: 2 });
+  const repaired = await third.markRead(record.id, null);
+  assert.equal("unreadCount" in repaired, false);
+  assert.equal("unreadCount" in JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0], false);
+  await third.close();
 });

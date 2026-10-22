@@ -150,6 +150,12 @@ export class DeskPetController {
      * id; only a real view on a focused surface, or an explicit "Mark as read", removes one.
      */
     this.unread = new Set();
+    /**
+     * Replies the person has read whose saved copy is not confirmed yet. Every copy written from
+     * now on leaves them out, so no concurrent save can write them back as unread; they leave
+     * `unread` (and the marker) only once the store confirms the file has the read state.
+     */
+    this.readPending = new Set();
     this.assistantRaw = "";
     this.activity = null;
     this.speechPreview = null;
@@ -966,12 +972,10 @@ export class DeskPetController {
     if (this.closed) return this.snapshot();
     if (this.shownConversation(surface) !== conversationId) return this.snapshot();
     if (conversationId === this.conversation.id) {
-      let changed = false;
-      for (const id of messageIds) changed = this.unread.delete(id) || changed;
-      if (changed) {
-        // Reading is not activity: updatedAt (and the History order) stays as it was.
-        this.persist(true);
-        this.publish();
+      try {
+        await this.commitActiveRead(messageIds);
+      } catch {
+        // Still unread on disk, so it stays unread here. The store raised the save notice.
       }
       return this.snapshot();
     }
@@ -994,11 +998,7 @@ export class DeskPetController {
   async markConversationRead(id) {
     if (this.closed) throw new Error("DeskPet is shutting down.");
     if (id === this.conversation.id) {
-      if (this.unread.size > 0) {
-        this.unread.clear();
-        this.persist(true);
-      }
-      this.publish();
+      await this.commitActiveRead([...this.unread]);
       return this.snapshot();
     }
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
@@ -1011,11 +1011,12 @@ export class DeskPetController {
   /** The person's explicit "Mark all as read". A conversation that fails to save stays unread. */
   async markAllRead() {
     if (this.closed) throw new Error("DeskPet is shutting down.");
-    if (this.unread.size > 0) {
-      this.unread.clear();
-      this.persist(true);
-    }
     let failed = false;
+    try {
+      await this.commitActiveRead([...this.unread]);
+    } catch {
+      failed = true;
+    }
     for (const row of this.unreadSummary().conversations) {
       if (row.current) continue;
       try {
@@ -1028,6 +1029,51 @@ export class DeskPetController {
     this.publish();
     if (failed) throw new Error("DeskPet could not mark every reply as read.");
     return this.snapshot();
+  }
+
+  /**
+   * Mark replies of the active conversation read, and say so only once the conversation file has
+   * it (Codex review on #45). Until then the replies stay unread on screen; every copy saved
+   * meanwhile already leaves them out. If the write fails they stay unread, the newest copy is
+   * saved again with them unread, and this rejects. Reading is not activity: `updatedAt` (and the
+   * History order) is unchanged. Without a store there is no disk to wait for.
+   */
+  async commitActiveRead(messageIds) {
+    const ids = messageIds.filter((id) => this.unread.has(id) && !this.readPending.has(id));
+    if (ids.length === 0) return;
+    const record = this.store ? this.activeRecordReading(ids) : null;
+    if (!record) {
+      for (const id of ids) this.unread.delete(id);
+      this.publish();
+      return;
+    }
+    const conversationId = this.conversation.id;
+    try {
+      await this.store.saveConfirmed(record);
+    } catch (error) {
+      if (this.conversation.id === conversationId) {
+        for (const id of ids) this.readPending.delete(id);
+        // The failed copy said "read"; replace it with one that says what is true.
+        this.persist(false);
+        if (!this.closed) this.publish();
+      }
+      throw error;
+    }
+    if (this.conversation.id === conversationId) {
+      for (const id of ids) {
+        this.readPending.delete(id);
+        this.unread.delete(id);
+      }
+    }
+    if (!this.closed) this.publish();
+  }
+
+  /** The active record with `ids` already counted as read, for a confirmed save. */
+  activeRecordReading(ids) {
+    for (const id of ids) this.readPending.add(id);
+    const record = this.activeRecord();
+    if (!record) for (const id of ids) this.readPending.delete(id);
+    return record;
   }
 
   applyStoredRead(id, messageIds) {
@@ -1074,7 +1120,7 @@ export class DeskPetController {
       status: conversation.status,
       messages: messages.map((message) => ({ ...message })),
       // Always present, even when empty: this copy is the newest and decides what is unread.
-      unreadMessageIds: [...this.unread],
+      unreadMessageIds: [...this.unread].filter((id) => !this.readPending.has(id)),
       ...(this.removedMessageIds.size ? { removedMessageIds: [...this.removedMessageIds] } : {}),
     };
   }
@@ -1182,6 +1228,7 @@ export class DeskPetController {
     this.removedMessageIds.clear();
     // The conversation was saved first (endConversation), so its unread replies stay in History.
     this.unread.clear();
+    this.readPending.clear();
     this.assistantRaw = "";
     this.activity = null;
     this.clearSpeechPreview();

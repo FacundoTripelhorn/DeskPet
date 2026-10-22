@@ -148,7 +148,10 @@ export class ConversationStore {
         continue;
       }
       this.summaries.set(summary.id, summary);
-      if (summary.status === "active") toRead.add(summary.id);
+      // The index is a cache. An unread count is checked against its file, so a count left
+      // behind by an index write that failed before quitting cannot show a marker for a reply
+      // the file already says is read (Issue #26). Only conversations with a count are opened.
+      if (summary.status === "active" || (summary.unreadCount ?? 0) > 0) toRead.add(summary.id);
     }
     for (const id of fileIds) {
       if (!this.summaries.has(id)) {
@@ -309,6 +312,50 @@ export class ConversationStore {
     return Promise.resolve();
   }
 
+  /**
+   * `save` that says whether the disk has it (Issue #26). It resolves only once this copy, or a
+   * newer copy of the same conversation, is in the conversation file, and rejects when that write
+   * failed. `flush` cannot tell its callers this: it reports failures through `onWriteError` and
+   * keeps the copy for a later attempt. Used where a change must not be reported as done while it
+   * exists only in memory, such as a reply being read. A failure is also reported through
+   * `onWriteError`, and the copy is kept for the next attempt, as with any other save.
+   */
+  saveConfirmed(record) {
+    if (this.closed) return Promise.reject(new Error("DeskPet is shutting down."));
+    const id = record?.id;
+    if (!isConversationId(id)) return Promise.reject(new Error("Unknown conversation."));
+    void this.save(record);
+    return this.enqueue(async () => {
+      // A copy that arrives while one is being written makes that write skip, so write again
+      // until a copy at least as new as this one is on disk. Each pass takes the newest copy.
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const waiting = this.pending.get(id);
+        // Nothing waiting: an earlier write already took this copy and succeeded (a failed one
+        // puts it back), or the conversation was removed, which leaves nothing to confirm.
+        if (!waiting) {
+          if (!this.summaries.has(id)) throw new Error("That conversation is no longer in History.");
+          return;
+        }
+        this.pending.delete(id);
+        let wrote;
+        try {
+          wrote = await this.writeConversation(waiting);
+        } catch (error) {
+          if (this.summaries.has(id) && !this.pending.has(id)) this.pending.set(id, waiting);
+          this.onWriteError(error);
+          throw error;
+        }
+        if (wrote) {
+          this.indexDirty = true;
+          this.arm();
+          this.onWriteOk();
+          return;
+        }
+      }
+      throw new Error("Conversation history is changing too quickly to confirm the save.");
+    });
+  }
+
   setSelected(id) {
     const next = isConversationId(id) && this.summaries.has(id) ? id : null;
     if (next === this.selectedId) return;
@@ -380,15 +427,16 @@ export class ConversationStore {
     }
   }
 
+  /** Resolves true when this copy was written, false when it was skipped (a newer copy is waiting, or the conversation is gone). */
   async writeConversation(record) {
-    if (!record?.id || !this.summaries.has(record.id)) return;
+    if (!record?.id || !this.summaries.has(record.id)) return false;
     // A later save already queued a newer copy; do not write or index this snapshot.
-    if (this.pending.has(record.id)) return;
+    if (this.pending.has(record.id)) return false;
     const previous = this.transcripts.get(record.id) ?? await this.readForMerge(record.id);
     const combined = mergeTranscript(previous, record);
     const normalized = normalizeConversation(combined, { redact: true });
-    if (!normalized || !this.summaries.has(normalized.id)) return;
-    if (this.pending.has(normalized.id)) return;
+    if (!normalized || !this.summaries.has(normalized.id)) return false;
+    if (this.pending.has(normalized.id)) return false;
     const text = JSON.stringify(normalized);
     if (Buffer.byteLength(`${text}\n`, "utf8") > MAX_CONVERSATION_BYTES) {
       const error = new Error("Conversation is too large to save.");
@@ -396,9 +444,11 @@ export class ConversationStore {
       throw error;
     }
     await this.atomicWrite(this.fileFor(normalized.id), text);
-    if (this.pending.has(normalized.id)) return;
+    // Written. A newer copy that arrived meanwhile owns the list entry and is written next.
+    if (this.pending.has(normalized.id)) return true;
     this.transcripts.set(normalized.id, normalized);
     this.summaries.set(normalized.id, summarize(normalized));
+    return true;
   }
 
   /**
@@ -508,7 +558,25 @@ export class ConversationStore {
       }
       const before = current.unreadMessageIds ?? [];
       const remaining = drop ? before.filter((messageId) => !drop.has(messageId)) : [];
-      if (remaining.length === before.length) return this.summary(id);
+      if (remaining.length === before.length) {
+        // Nothing to write in the file, but the cached count may disagree with it (an index
+        // write that failed earlier). The file is the source of truth: repair the cache, so a
+        // marker the file does not support always clears on "Mark as read".
+        const cached = this.summaries.get(id)?.unreadCount ?? 0;
+        if (cached !== before.length) {
+          const { unreadCount: _stale, ...rest } = this.summaries.get(id);
+          this.summaries.set(id, before.length > 0 ? { ...rest, unreadCount: before.length } : rest);
+          try {
+            await this.writeIndex();
+            this.indexDirty = false;
+          } catch (error) {
+            this.indexDirty = true;
+            this.arm();
+            this.onWriteError(error);
+          }
+        }
+        return this.summary(id);
+      }
       this.pending.delete(id);
       const next = { ...current, unreadMessageIds: remaining };
       try {
