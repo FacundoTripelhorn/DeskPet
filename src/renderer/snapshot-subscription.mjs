@@ -8,8 +8,21 @@
  *
  * 1. The live listener is registered first, so no published snapshot falls in a gap before it.
  * 2. Only then is the current snapshot requested.
- * 3. The response is applied only if no live snapshot has arrived since step 1. Any live snapshot
- *    was published after the subscription started, so it is at least as new as the response.
+ * 3. The response is applied only if no live snapshot has arrived since step 1.
+ *
+ * Step 3 rests on two properties of the existing architecture, not on when an event arrives:
+ * - Main delivers `deskpet:snapshot` events and `invoke` replies to a page in the order it sends
+ *   them, so every event received before the response was sent before main read that response.
+ * - The controller publishes after every change a page can see (`publish()`), and main forwards
+ *   every publish. A change made after main read the response therefore reaches the page as a
+ *   later event, and the live listener always applies it.
+ * A received event can be older than the response it suppresses, for example main's
+ * `did-finish-load` snapshot, sent before the page subscribed but delivered just after, while
+ * History loads. The page then shows that event until the change that made the response newer
+ * publishes, which it always does; it never ends on a snapshot older than the latest published
+ * one. Dropping the response instead could leave a page showing an old state over a newer event
+ * with nothing left to correct it, which is the bug this fixes. A controller change that never
+ * publishes would already be invisible to every page that is open, and must be fixed there.
  *
  * Nothing is applied after the returned cleanup runs: a late response or a late event belongs to
  * an obsolete subscription (an unmounted page, or the first setup of React StrictMode's setup,

@@ -86,6 +86,21 @@ test("a live snapshot wins over an older initial response that resolves last (Is
   assert.deepEqual(view.shown, snap("completed"), "later live snapshots still apply");
 });
 
+test("an older event delivered after subscribing is corrected by the publish that follows (Codex review)", async () => {
+  // main's did-finish-load snapshot was sent before the page subscribed but is delivered just after.
+  // History then changes the controller; the response reads that change before History publishes.
+  const source = fakeSource();
+  const view = page();
+  subscribeSnapshot(source, view.apply);
+  source.publish(snap("idle", { history: "loading" }));
+  source.requests[0].resolve(snap("idle", { history: "partly loaded" }));
+  await flush();
+  assert.deepEqual(view.shown, snap("idle", { history: "loading" }), "the response is not applied over an event");
+  // The controller publishes after every change a page can see; that publish arrives after the reply.
+  source.publish(snap("idle", { history: "loaded" }));
+  assert.deepEqual(view.shown, snap("idle", { history: "loaded" }), "the page ends on the latest published state");
+});
+
 test("a live snapshot published between subscribing and the request is not lost", async () => {
   const source = fakeSource();
   const view = page();
