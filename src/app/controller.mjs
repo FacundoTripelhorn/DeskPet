@@ -831,7 +831,8 @@ export class DeskPetController {
       this.conversation.status = "ended";
       this.touch();
     }
-    this.saveActive(true);
+    // A read still being confirmed is saved as unread; commitActiveRead settles it (or not) later.
+    this.saveActive(true, { settledOnly: true });
   }
 
   /**
@@ -1059,6 +1060,8 @@ export class DeskPetController {
         // already showed these replies unread, so there is nothing new to publish.
         this.persist(false);
       }
+      // A conversation that ended meanwhile was saved with these replies unread, which is still
+      // true on disk, so nothing is left to undo for it.
       throw error;
     }
     if (this.conversation.id === conversationId) {
@@ -1066,6 +1069,10 @@ export class DeskPetController {
         this.readPending.delete(id);
         this.unread.delete(id);
       }
+    } else if (!this.closed && this.store.has(conversationId)) {
+      // The conversation ended while this was confirmed, and its last copy said unread. The read
+      // did reach the disk, so record it there. If that write fails the reply stays unread.
+      await this.store.markRead(conversationId, ids);
     }
     if (!this.closed) this.publish();
   }
@@ -1103,7 +1110,12 @@ export class DeskPetController {
    * Latest live window of the active conversation. The store merges this into
    * the complete persisted transcript; it is not a full-history snapshot.
    */
-  activeRecord() {
+  /**
+   * `settledOnly` writes replies whose read is still being confirmed as unread: the last copy of a
+   * conversation that is leaving (New conversation, quit) must not claim a read the disk may never
+   * get (Codex review on #45). The confirmation applies its own outcome afterwards.
+   */
+  activeRecord({ settledOnly = false } = {}) {
     const conversation = this.conversation;
     const messages = this.messages.filter((message) => message.status !== "pending");
     if (!conversation.createdAt || !conversation.status || messages.length === 0) return null;
@@ -1122,15 +1134,15 @@ export class DeskPetController {
       status: conversation.status,
       messages: messages.map((message) => ({ ...message })),
       // Always present, even when empty: this copy is the newest and decides what is unread.
-      unreadMessageIds: [...this.unread].filter((id) => !this.readPending.has(id)),
+      unreadMessageIds: settledOnly ? [...this.unread] : [...this.unread].filter((id) => !this.readPending.has(id)),
       ...(this.removedMessageIds.size ? { removedMessageIds: [...this.removedMessageIds] } : {}),
     };
   }
 
   /** Never blocks on disk: the store batches the write and reports failures later. */
-  saveActive(immediate) {
+  saveActive(immediate, options = {}) {
     if (!this.store) return;
-    const record = this.activeRecord();
+    const record = this.activeRecord(options);
     if (!record) return;
     const known = this.store.has(record.id);
     void this.store.save(record, { immediate });
@@ -1272,7 +1284,8 @@ export class DeskPetController {
       this.conversation.status = interrupted ? "interrupted" : "ended";
       this.touch();
     }
-    this.saveActive(true);
+    // A read still being confirmed at quit is not promised: it is saved as unread.
+    this.saveActive(true, { settledOnly: true });
     const adapter = this.adapter;
     if (adapter && !adapter.disposed) await adapter.dispose();
     for (const session of this.sessions) session.active = false;

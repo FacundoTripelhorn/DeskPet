@@ -77,6 +77,13 @@ export class ConversationStore {
     this.retryDelay = retryDelay;
     this.summaries = new Map();
     this.transcripts = new Map();
+    /**
+     * How many unread replies each conversation's file on disk has, as far as this store knows:
+     * from the index at startup, then from every file it reads or writes. The index is written
+     * from this, never from a copy still waiting to be written, so the index cannot claim a read
+     * (or an unread reply) its file does not have (Issue #26, Codex review on #45).
+     */
+    this.diskUnread = new Map();
     this.selectedId = null;
     this.pending = new Map();
     this.indexDirty = false;
@@ -86,6 +93,11 @@ export class ConversationStore {
     this.closed = false;
     /** Saved conversations left out because they could not be used. */
     this.skipped = 0;
+  }
+
+  /** Record what a conversation file on disk says about unread replies. */
+  noteDisk(record) {
+    if (record?.id) this.diskUnread.set(record.id, unreadIdsIn(record.unreadMessageIds, record.messages).length);
   }
 
   get indexFile() {
@@ -148,9 +160,10 @@ export class ConversationStore {
         continue;
       }
       this.summaries.set(summary.id, summary);
-      // The index is a cache. An unread count is checked against its file, so a count left
-      // behind by an index write that failed before quitting cannot show a marker for a reply
-      // the file already says is read (Issue #26). Only conversations with a count are opened.
+      this.diskUnread.set(summary.id, summary.unreadCount ?? 0);
+      // The index is a cache (Issue #26). An unread count is checked against its file, so a count
+      // left behind by an index write that failed before quitting cannot show a marker the file
+      // does not support. Only conversations with a count are opened.
       if (summary.status === "active" || (summary.unreadCount ?? 0) > 0) toRead.add(summary.id);
     }
     for (const id of fileIds) {
@@ -250,11 +263,13 @@ export class ConversationStore {
       return null;
     }
     this.transcripts.set(id, record);
+    this.noteDisk(record);
     return record;
   }
 
   forget(id) {
     this.transcripts.delete(id);
+    this.diskUnread.delete(id);
     if (this.summaries.delete(id)) this.indexDirty = true;
     if (this.selectedId === id) {
       this.selectedId = null;
@@ -444,6 +459,7 @@ export class ConversationStore {
       throw error;
     }
     await this.atomicWrite(this.fileFor(normalized.id), text);
+    this.noteDisk(normalized);
     // Written. A newer copy that arrived meanwhile owns the list entry and is written next.
     if (this.pending.has(normalized.id)) return true;
     this.transcripts.set(normalized.id, normalized);
@@ -476,14 +492,22 @@ export class ConversationStore {
       throw error;
     }
     this.transcripts.set(id, record);
+    this.noteDisk(record);
     return record;
   }
 
   async writeIndex() {
+    // Unread counts describe the files on disk, not copies still waiting to be written.
+    const conversations = this.list().map((summary) => {
+      if (!this.diskUnread.has(summary.id)) return summary;
+      const { unreadCount: _cached, ...rest } = summary;
+      const onDisk = this.diskUnread.get(summary.id);
+      return onDisk > 0 ? { ...rest, unreadCount: onDisk } : rest;
+    });
     const record = {
       version: INDEX_VERSION,
       selectedId: this.selectedId,
-      conversations: this.list(),
+      conversations,
     };
     await this.atomicWrite(this.indexFile, JSON.stringify(record));
   }

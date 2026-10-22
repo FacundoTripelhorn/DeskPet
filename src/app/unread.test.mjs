@@ -776,3 +776,110 @@ test("a report that went stale after a switch does not block reading that reply 
     await controller.shutdown();
   }
 });
+
+/**
+ * Hold the next write of this conversation's file until `release(outcome)`; "fail" makes it, and
+ * every later write of that file, fail as a full disk does until `heal()`.
+ */
+function holdWrite(store, id) {
+  const real = store.fs;
+  let held = false;
+  let failing = false;
+  let release;
+  const gate = new Promise((resolveGate) => { release = resolveGate; });
+  store.fs = {
+    ...real,
+    writeFile: async (target, ...rest) => {
+      if (String(target).includes(id)) {
+        if (!held) {
+          held = true;
+          failing = (await gate) === "fail";
+        }
+        if (failing) {
+          const error = new Error("disk full");
+          error.code = "ENOSPC";
+          throw error;
+        }
+      }
+      return real.writeFile(target, ...rest);
+    },
+  };
+  return {
+    get held() { return held; },
+    release,
+    heal: () => { failing = false; store.fs = real; },
+  };
+}
+
+test("New conversation during a read that then fails to save keeps the reply unread everywhere", async () => {
+  const root = userData();
+  const { controller, store, id, replyId } = await withUnreadReply(root);
+  try {
+    await store.flush();
+    const hold = holdWrite(store, id);
+    controller.setPanelOpen(true);
+    const reading = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
+    await waitFor(() => hold.held, "read being confirmed");
+    // The person starts a new conversation while that save is still on its way to the disk.
+    await controller.newConversation();
+    hold.release("fail");
+    await reading;
+    await store.flush();
+    const snapshot = controller.snapshot();
+    assert.deepEqual(snapshot.unread.conversations.map((row) => [row.id, row.count]), [[id, 1]], "History still shows it unread");
+    assert.equal(snapshot.history.items.find((item) => item.id === id).unread, 1);
+    assert.deepEqual(file(root, id).unreadMessageIds, [replyId], "the file was never read");
+    assert.equal(index(root).conversations.find((item) => item.id === id).unreadCount, 1, "the index does not claim a read");
+  } finally {
+    await controller.shutdown();
+  }
+  // Quit while the disk was still failing: the marker comes back, because the read never landed.
+  const reopened = setup(root);
+  try {
+    const loaded = await reopened.controller.loadHistory();
+    assert.equal(loaded.unread.total, 1);
+  } finally {
+    await reopened.controller.shutdown();
+  }
+});
+
+test("New conversation during a read that then saves applies the read to the ended conversation", async () => {
+  const root = userData();
+  const { controller, store, id, replyId } = await withUnreadReply(root);
+  try {
+    await store.flush();
+    const hold = holdWrite(store, id);
+    controller.setPanelOpen(true);
+    const reading = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
+    await waitFor(() => hold.held, "read being confirmed");
+    await controller.newConversation();
+    hold.release("ok");
+    await reading;
+    await store.flush();
+    hold.heal();
+    assert.equal(controller.snapshot().unread.total, 0);
+    assert.equal("unreadMessageIds" in file(root, id), false);
+    assert.equal("unreadCount" in index(root).conversations.find((item) => item.id === id), false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("the index never claims a read its conversation file does not have", async () => {
+  const directory = join(userData(), "conversations");
+  const store = new ConversationStore({ directory, delayMs: 60_000 });
+  await store.load();
+  const record = storedRecord({ unreadMessageIds: ["a3"] });
+  await store.save(record, { immediate: true });
+  // A newer copy says read, but writing the conversation file fails while the index write works.
+  const restore = failWrites(store, (target) => target.includes(record.id));
+  await store.save({ ...record, unreadMessageIds: [] }, { immediate: true });
+  restore();
+  assert.equal(JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0].unreadCount, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(directory, `${record.id}.json`), "utf8")).unreadMessageIds, ["a3"]);
+  // DeskPet stops here (no close). After a restart the reply is still unread, as on disk.
+  const reopened = new ConversationStore({ directory });
+  await reopened.load();
+  assert.equal(reopened.summary(record.id).unreadCount, 1);
+  await reopened.close();
+});
