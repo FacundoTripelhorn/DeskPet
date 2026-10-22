@@ -151,11 +151,12 @@ export class DeskPetController {
      */
     this.unread = new Set();
     /**
-     * Replies the person has read whose saved copy is not confirmed yet. Every copy written from
-     * now on leaves them out, so no concurrent save can write them back as unread; they leave
-     * `unread` (and the marker) only once the store confirms the file has the read state.
+     * Replies the person has read whose saved copy is not confirmed yet, each mapped to a promise
+     * that settles when its confirmation (and its bookkeeping) is done. Every copy written from now
+     * on leaves them out, so no concurrent save can write them back as unread; they leave `unread`
+     * (and the marker) only once the store confirms the file has the read state.
      */
-    this.readPending = new Set();
+    this.readPending = new Map();
     this.assistantRaw = "";
     this.activity = null;
     this.speechPreview = null;
@@ -1042,15 +1043,40 @@ export class DeskPetController {
    * History order) is unchanged. Without a store there is no disk to wait for.
    */
   async commitActiveRead(messageIds) {
-    const ids = messageIds.filter((id) => this.unread.has(id) && !this.readPending.has(id));
+    const wanted = [...new Set(messageIds)];
+    // A reply whose read is already being confirmed is not done yet (Codex review on #45): wait
+    // for that confirmation, then take whatever is still unread, so an explicit "Mark as read"
+    // reports the real outcome instead of trusting a save that may still fail. Each wait is for a
+    // confirmation that really finishes, so this ends; the bound is only a safeguard.
+    for (let round = 0; round < 5; round += 1) {
+      const inFlight = [...new Set(wanted.map((id) => this.readPending.get(id)).filter(Boolean))];
+      if (inFlight.length === 0) break;
+      await Promise.all(inFlight);
+    }
+    const ids = wanted.filter((id) => this.unread.has(id) && !this.readPending.has(id));
     if (ids.length === 0) return;
-    const record = this.store ? this.activeRecordReading(ids) : null;
-    if (!record) {
+    if (!this.store) {
       for (const id of ids) this.unread.delete(id);
       this.publish();
       return;
     }
-    const conversationId = this.conversation.id;
+    // Counted as read in every copy saved from here on, so no concurrent save writes them back.
+    for (const id of ids) this.readPending.set(id, null);
+    const record = this.activeRecord();
+    if (!record) {
+      for (const id of ids) this.readPending.delete(id);
+      return;
+    }
+    const run = this.confirmActiveRead(record, ids);
+    // What a later caller waits for: the whole confirmation, including its bookkeeping.
+    const settled = run.then(() => undefined, () => undefined);
+    for (const id of ids) this.readPending.set(id, settled);
+    await run;
+  }
+
+  /** Save `record` (with `ids` read) and apply the outcome. Rejects when the save failed. */
+  async confirmActiveRead(record, ids) {
+    const conversationId = record.id;
     try {
       await this.store.saveConfirmed(record);
     } catch (error) {
@@ -1075,14 +1101,6 @@ export class DeskPetController {
       await this.store.markRead(conversationId, ids);
     }
     if (!this.closed) this.publish();
-  }
-
-  /** The active record with `ids` already counted as read, for a confirmed save. */
-  activeRecordReading(ids) {
-    for (const id of ids) this.readPending.add(id);
-    const record = this.activeRecord();
-    if (!record) for (const id of ids) this.readPending.delete(id);
-    return record;
   }
 
   applyStoredRead(id, messageIds) {

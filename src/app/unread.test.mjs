@@ -905,3 +905,50 @@ test("overlapping writes leave the index with the newest file's unread count (Wi
   assert.equal(JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0].unreadCount, 1);
   await store.close();
 });
+
+test("Mark as read during an in-flight read waits for it and reports a save that failed", async () => {
+  const root = userData();
+  const { controller, store, id, replyId } = await withUnreadReply(root);
+  try {
+    await store.flush();
+    const hold = holdWrite(store, id);
+    controller.setPanelOpen(true);
+    const passive = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
+    await waitFor(() => hold.held, "passive read being confirmed");
+    let settled = false;
+    const explicit = dispatchIpc(controller, "mark-conversation-read", { id }).finally(() => { settled = true; });
+    const all = dispatchIpc(controller, "mark-all-read", undefined).catch((error) => error);
+    for (let tick = 0; tick < 20; tick += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false, "no success is reported while the reply's save is still on its way");
+    hold.release("fail"); // the passive save fails, and so does the explicit retry
+    await passive;
+    await assert.rejects(explicit, /disk full/);
+    assert.match(String((await all)?.message), /could not mark every reply/);
+    assert.equal(controller.snapshot().unread.total, 1);
+    assert.deepEqual(file(root, id).unreadMessageIds, [replyId]);
+    hold.heal();
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("Mark as read during an in-flight read reports success only once that read lands", async () => {
+  const root = userData();
+  const { controller, store, id, replyId } = await withUnreadReply(root);
+  try {
+    await store.flush();
+    const hold = holdWrite(store, id);
+    controller.setPanelOpen(true);
+    const passive = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
+    await waitFor(() => hold.held, "passive read being confirmed");
+    const explicit = dispatchIpc(controller, "mark-conversation-read", { id });
+    hold.release("ok");
+    await passive;
+    const done = await explicit;
+    hold.heal();
+    assert.equal(done.unread.total, 0);
+    assert.equal("unreadMessageIds" in file(root, id), false);
+  } finally {
+    await controller.shutdown();
+  }
+});
