@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SEEN_TOLERANCE, attending, createSeenReporter, measureRows, repliesSeen, unreadBelow, unreadElsewhere } from "./read-tracking.mjs";
+import { MAX_REPORTS, SEEN_TOLERANCE, attending, createSeenReporter, measureRows, repliesSeen, unreadBelow, unreadElsewhere } from "./read-tracking.mjs";
 import { bubbleReadableReplies } from "./quick-bubble.mjs";
 
 const viewport = { top: 100, bottom: 500 };
@@ -41,23 +41,50 @@ test("New reply below appears only for an unread reply ending under the visible 
   assert.equal(unreadBelow({ unreadIds: [], rows: [{ id: "a", top: 450, bottom: 700 }], viewport }), false);
 });
 
-test("repeated checks send each reply once; reset or a failed delivery allows another try", async () => {
+test("a reply is never sent twice at once, and is sent again after main answered", async () => {
   const sent = [];
-  let result = { ok: true };
-  const reporter = createSeenReporter({ send: async (conversationId, ids) => { sent.push([conversationId, ids]); return result; } });
+  let answer;
+  const reporter = createSeenReporter({
+    send: (conversationId, ids) => {
+      sent.push([conversationId, ids]);
+      return new Promise((resolve) => { answer = resolve; });
+    },
+  });
   assert.deepEqual(reporter.report("c1", ["r1", "r1", "r2"]), ["r1", "r2"]);
-  assert.deepEqual(reporter.report("c1", ["r1", "r2"]), [], "same snapshot again");
+  assert.deepEqual(reporter.report("c1", ["r1", "r2"]), [], "in flight: repeated snapshots and scrolls wait");
   assert.deepEqual(reporter.report("c2", ["r1"]), ["r1"], "keyed by conversation");
-  await Promise.resolve();
-  reporter.reset();
-  assert.deepEqual(reporter.report("c1", ["r1"]), ["r1"], "focus came back: main may accept now");
-  result = undefined; // the bridge gave no result: it never arrived
-  assert.deepEqual(reporter.report("c1", ["r3"]), ["r3"]);
+  answer({ ok: true });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(reporter.report("c1", ["r3"]), ["r3"], "retried after a lost report");
-  const failing = createSeenReporter({ send: () => { throw new Error("no bridge"); } });
-  assert.deepEqual(failing.report("c1", ["r1"]), []);
-  assert.equal(sent.length, 5);
+  // Main answered but the reply is still on screen and unread (a failed save, or a stale
+  // report after a switch): the next check retries instead of waiting for a focus change.
+  assert.deepEqual(reporter.report("c2", ["r1"]), ["r1"]);
+  assert.equal(sent.length, 3);
+});
+
+test("retries are bounded per stretch of attention, and reset starts a new one", async () => {
+  let sends = 0;
+  const reporter = createSeenReporter({ send: async () => { sends += 1; return { ok: true }; } });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  for (let check = 0; check < 10; check += 1) {
+    reporter.report("c1", ["r1"]);
+    await settle();
+  }
+  assert.equal(sends, MAX_REPORTS, "a reply that stays unread is not resent forever");
+  reporter.reset();
+  reporter.report("c1", ["r1"]);
+  assert.equal(sends, MAX_REPORTS + 1, "focus, visibility or another conversation allows more");
+});
+
+test("a report that throws or rejects is forgotten, so the next check can try again", async () => {
+  const throwing = createSeenReporter({ send: () => { throw new Error("no bridge"); } });
+  assert.deepEqual(throwing.report("c1", ["r1"]), []);
+  assert.deepEqual(throwing.report("c1", ["r1"]), [], "a bridge that throws sends nothing, and is not stuck in flight");
+  let calls = 0;
+  const rejecting = createSeenReporter({ send: async () => { calls += 1; throw new Error("ipc"); } });
+  rejecting.report("c1", ["r1"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  rejecting.report("c1", ["r1"]);
+  assert.equal(calls, 2);
 });
 
 test("rows are measured from data-message-id elements only", () => {

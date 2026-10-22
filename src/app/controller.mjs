@@ -988,7 +988,9 @@ export class DeskPetController {
       await this.store.markRead(conversationId, seen);
       this.applyStoredRead(conversationId, seen);
     } catch {
-      // Still unread on disk, so it stays unread here. The store raised the save notice.
+      // Still unread on disk, so it stays unread here. The store raised the save notice. Nothing
+      // a page shows changed, so nothing is published: a page re-checks on its own triggers.
+      return this.snapshot();
     }
     if (!this.closed) this.publish();
     return this.snapshot();
@@ -1053,9 +1055,9 @@ export class DeskPetController {
     } catch (error) {
       if (this.conversation.id === conversationId) {
         for (const id of ids) this.readPending.delete(id);
-        // The failed copy said "read"; replace it with one that says what is true.
+        // The failed copy said "read"; replace it with one that says what is true. The snapshot
+        // already showed these replies unread, so there is nothing new to publish.
         this.persist(false);
-        if (!this.closed) this.publish();
       }
       throw error;
     }
@@ -1202,6 +1204,9 @@ export class DeskPetController {
   }
 
   noteSaveFailed() {
+    // Publish only when the notice appears: a write that keeps failing changes nothing a page
+    // shows, and a publish would make pages re-check and retry for no reason (Issue #26).
+    if (this.saveNotice === SAVE_FAILED) return;
     this.saveNotice = SAVE_FAILED;
     this.publish();
   }

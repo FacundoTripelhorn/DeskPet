@@ -59,42 +59,56 @@ export function attending({ hasFocus, visibility, overlay }) {
   return hasFocus === true && visibility === "visible" && overlay !== true;
 }
 
+/** How many times one reply is reported in one stretch of attention while it stays unread. */
+export const MAX_REPORTS = 3;
+
 /**
- * Sends each seen reply at most once per stretch of attention, so repeated snapshots, scroll
- * events and re-renders do not repeat the same report. `reset()` (the window regaining focus or
- * visibility, or another conversation on screen) lets a report main declined be sent again.
- * A report that failed to arrive is forgotten so the next check retries it.
+ * Sends seen replies to main. A reply is never sent twice at once, and once main has answered it
+ * may be sent again, so a reply still on screen and still unread (a save that failed, or a report
+ * main found stale after a conversation switch) is retried by the next check instead of waiting
+ * for the window to lose and regain focus (Codex review on #45). A reply that was really read
+ * stops being reported because it is no longer unread.
  *
- * @param {{ send: (conversationId: string, messageIds: string[]) => Promise<{ ok: boolean } | undefined> }} deps
+ * Retries are bounded without timers: one reply is reported at most `MAX_REPORTS` times per
+ * stretch of attention. `reset()` (the window regaining focus or visibility, or another
+ * conversation on screen) starts a new stretch. So a disk that keeps failing cannot turn
+ * snapshots or scroll events into a stream of writes.
+ *
+ * @param {{ send: (conversationId: string, messageIds: string[]) => Promise<unknown> | unknown }} deps
  */
 export function createSeenReporter({ send }) {
-  let attempted = new Set();
+  const inFlight = new Set();
+  let tries = new Map();
   const key = (conversationId, id) => `${conversationId}:${id}`;
   return {
     /** @param {string} conversationId @param {string[]} ids @returns {string[]} what was sent */
     report(conversationId, ids) {
       if (typeof conversationId !== "string" || !Array.isArray(ids)) return [];
-      const fresh = [...new Set(ids)].filter((id) => !attempted.has(key(conversationId, id)));
+      const fresh = [...new Set(ids)].filter((id) => {
+        const k = key(conversationId, id);
+        return !inFlight.has(k) && (tries.get(k) ?? 0) < MAX_REPORTS;
+      });
       if (fresh.length === 0) return [];
-      const batch = attempted;
-      for (const id of fresh) batch.add(key(conversationId, id));
-      const forget = () => {
-        for (const id of fresh) batch.delete(key(conversationId, id));
+      const counted = tries;
+      for (const id of fresh) {
+        const k = key(conversationId, id);
+        inFlight.add(k);
+        counted.set(k, (counted.get(k) ?? 0) + 1);
+      }
+      const done = () => {
+        for (const id of fresh) inFlight.delete(key(conversationId, id));
       };
-      let pending;
       try {
-        pending = Promise.resolve(send(conversationId, fresh));
+        Promise.resolve(send(conversationId, fresh)).then(done, done);
       } catch {
-        forget();
+        done();
         return [];
       }
-      pending.then((result) => {
-        if (!result) forget();
-      }, forget);
       return fresh;
     },
+    /** A new stretch of attention: replies may be reported again. Reports in flight stay so. */
     reset() {
-      attempted = new Set();
+      tries = new Map();
     },
   };
 }

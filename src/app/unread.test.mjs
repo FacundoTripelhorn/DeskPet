@@ -10,6 +10,7 @@ import { ConversationStore, INDEX_FILE } from "./conversation-store.mjs";
 import { chunk, countMethod, createFakeAgent, handshakeNumber, lastMessage, prompts, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc, knownIpcActions } from "./ipc.mjs";
 import { validateSeen } from "./validate.mjs";
+import { MAX_REPORTS, createSeenReporter } from "../renderer/read-tracking.mjs";
 
 /*
  * Issue #26: unread assistant replies. Every wait here is on observable state (waitFor), never a
@@ -677,4 +678,101 @@ test("a stale unread count left by a failed index write is repaired, at startup 
   assert.equal("unreadCount" in repaired, false);
   assert.equal("unreadCount" in JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0], false);
   await third.close();
+});
+
+/**
+ * A page as the renderer wires it: a reporter that sends through IPC, and a check that reports
+ * what the conversation on screen still has unread. `settle` waits until nothing is in flight.
+ */
+function fakePage(controller, deps = focused) {
+  let inFlight = 0;
+  let sends = 0;
+  const reporter = createSeenReporter({
+    send: (conversationId, ids) => {
+      sends += 1;
+      inFlight += 1;
+      return dispatchIpc(controller, "mark-seen", seen(conversationId, ids), deps).finally(() => { inFlight -= 1; });
+    },
+  });
+  const check = () => {
+    const snapshot = controller.snapshot();
+    const shown = snapshot.viewing ?? snapshot.conversation;
+    const ids = shown.unreadMessageIds ?? [];
+    if (snapshot.panelOpen && ids.length > 0) reporter.report(shown.id, ids);
+  };
+  return {
+    reporter,
+    check,
+    get sends() { return sends; },
+    settle: () => waitFor(() => inFlight === 0, "reports answered"),
+  };
+}
+
+test("a reply still unread after a failed save is retried by later checks, boundedly, without a publish loop", async () => {
+  const root = userData();
+  const { controller, store, id } = await withUnreadReply(root);
+  try {
+    await store.flush();
+    controller.setPanelOpen(true);
+    const page = fakePage(controller);
+    let publishes = 0;
+    controller.subscribe(() => {
+      publishes += 1;
+      page.check(); // the page re-checks on every snapshot, as the panel does
+    });
+    const restore = failWrites(store);
+    page.check();
+    await page.settle();
+    const afterFirst = publishes;
+    assert.equal(controller.snapshot().unread.total, 1);
+    assert.equal(controller.snapshot().storageNotice, SAVE_FAILED);
+
+    // More checks (scrolls, re-renders) retry, but a disk that keeps failing gets a bounded
+    // number of attempts and never triggers a publish of its own.
+    for (let scroll = 0; scroll < 10; scroll += 1) {
+      page.check();
+      await page.settle();
+    }
+    assert.equal(page.sends, MAX_REPORTS, "bounded retries per stretch of attention");
+    assert.equal(publishes, afterFirst, "a repeated failure publishes nothing, so it cannot loop");
+    assert.equal(controller.snapshot().unread.total, 1);
+
+    // The disk recovers and the panel regains focus: the reply is read and saved.
+    restore();
+    page.reporter.reset();
+    page.check();
+    await page.settle();
+    assert.equal(controller.snapshot().unread.total, 0);
+    assert.equal("unreadMessageIds" in file(root, id), false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("a report that went stale after a switch does not block reading that reply later", async () => {
+  const root = userData();
+  const { agent, controller, id: firstId, replyId: firstReply } = await withUnreadReply(root);
+  try {
+    await controller.newConversation();
+    const { running } = await firstMessage(controller, agent, "Second", "sess-2", 2);
+    chunk(agent, "sess-2", "Second answer.");
+    endTurn(agent);
+    await running;
+    const page = fakePage(controller);
+    controller.setPanelOpen(true);
+    await controller.selectConversation(firstId);
+    // The page measured the first conversation's reply, but the person switched before main
+    // handled it: the controller declines it as stale.
+    await controller.selectConversation(null);
+    page.reporter.report(firstId, [firstReply]);
+    await page.settle();
+    assert.equal(controller.snapshot().unread.conversations.some((row) => row.id === firstId), true);
+    // Back to the first conversation in the same stretch of focus: it is read now.
+    await controller.selectConversation(firstId);
+    page.check();
+    await page.settle();
+    assert.equal(controller.snapshot().unread.conversations.some((row) => row.id === firstId), false);
+  } finally {
+    await controller.shutdown();
+  }
 });

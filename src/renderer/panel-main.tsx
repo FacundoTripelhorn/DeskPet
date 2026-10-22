@@ -62,6 +62,7 @@ function Panel() {
     send: (conversationId: string, messageIds: string[]) => (api ? api.markSeen({ conversationId, messageIds }) : Promise.resolve(undefined)),
   });
   const checkSeen = useRef(() => {});
+  const shownIdRef = useRef<string | null>(null);
   checkSeen.current = () => {
     const node = chatRef.current;
     const current = snapshotRef.current;
@@ -70,6 +71,11 @@ function Panel() {
       return;
     }
     const onScreen = displayed(current);
+    // Another conversation on screen is a new stretch of attention for the reporter.
+    if (shownIdRef.current !== onScreen.id) {
+      shownIdRef.current = onScreen.id;
+      reporter.current?.reset();
+    }
     const unreadIds = onScreen.readOnly ? (current.viewing?.unreadMessageIds ?? []) : (current.conversation.unreadMessageIds ?? []);
     const box = node.getBoundingClientRect();
     const rows = measureRows(node.querySelectorAll("[data-message-id]"));
