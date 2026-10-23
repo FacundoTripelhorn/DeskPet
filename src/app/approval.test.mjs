@@ -465,6 +465,44 @@ test("only exactly described commands are asked about; everything else is still 
   }
 });
 
+test("a tool call described in an earlier turn cannot describe a request in this one", async () => {
+  const t = await running();
+  try {
+    // Turn one: Cursor describes call-reused as a harmless command, and the turn ends.
+    describeTool(t.agent, "call-reused", { command: "ls" });
+    t.agent.reply(lastMessage(t.agent, "session/prompt").id, { stopReason: "end_turn" });
+    await t.turn;
+    // Turn two: a permission for the same toolCallId, with no new description.
+    t.turn = t.controller.sendPrompt("Again");
+    t.turn.catch(() => {});
+    await waitFor(() => prompts(t.agent).at(-1) === "Again");
+    const { rpcId } = await ask(t, "ls", { toolCallId: "call-reused", describe: false });
+    await waitFor(() => answers(t.agent, rpcId).length === 1, "answered automatically");
+    assert.equal(answers(t.agent, rpcId)[0].result.outcome.optionId, "reject-once");
+    assert.equal(t.controller.snapshot().approvals.length, 0, "no card shows the old command");
+  } finally {
+    await finish(t);
+  }
+});
+
+test("without a one-time reject option, the request is cancelled; reject-always is never chosen", async () => {
+  const t = await running();
+  try {
+    describeTool(t.agent, "call-ra", { command: "npm test" });
+    const rpcId = nextRpc++;
+    t.agent.request(rpcId, "session/request_permission", {
+      sessionId: "sess-1",
+      toolCall: { toolCallId: "call-ra", kind: "execute" },
+      options: [OPTIONS[0], { optionId: "reject-always", name: "Never", kind: "reject_always" }],
+    });
+    await waitFor(() => answers(t.agent, rpcId).length === 1);
+    assert.deepEqual(answers(t.agent, rpcId)[0].result, { outcome: { outcome: "cancelled" } });
+    assert.equal(t.agent.messages.some((m) => /always/.test(m.result?.outcome?.optionId ?? "")), false);
+  } finally {
+    await finish(t);
+  }
+});
+
 test("the card gets the exact command and every other field Cursor sent", async () => {
   const t = await running();
   try {

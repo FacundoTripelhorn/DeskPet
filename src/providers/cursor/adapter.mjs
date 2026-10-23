@@ -202,6 +202,9 @@ export class CursorAdapter {
     this.busy = true;
     this.cancelRequested = false;
     this.phase = "prompt";
+    // Tool descriptions belong to the turn that sent them. A permission in this turn can only
+    // name a command described in this turn, even if Cursor reuses a toolCallId (Codex on #46).
+    this.observedTools.clear();
     this.emit({ type: "run_started", sessionId });
     try {
       const result = await this.connection.request("session/prompt", {
