@@ -4,7 +4,7 @@ import { FRAME_HEIGHT } from "../pet/catalog.mjs";
 import { restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { sendOutcome } from "./connection.mjs";
 import { messageNote } from "./history.mjs";
-import { shortCommand } from "./approval-view.mjs";
+import { shortCommand, visibleCharacters } from "./approval-view.mjs";
 import { Icon } from "./icons";
 import { bubbleAlerts, bubbleReadableReplies, bubbleText, cancelOutcome, quickBubbleModel } from "./quick-bubble.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadElsewhere } from "./read-tracking.mjs";
@@ -197,7 +197,9 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
       {needs && (
         <div className="qb-unread qb-needs" role="status">
           <Icon name="terminal" />
-          <span className="qb-unread-text" title={needs.command}>
+          {/* The tooltip uses the same markers as the line: a native tooltip would otherwise show
+              bidi or invisible characters raw (Codex on #46). */}
+          <span className="qb-unread-text" title={visibleCharacters(needs.command)}>
             <strong>Needs you</strong> · Run <code>{shortCommand(needs.command, 32)}</code>?
             {snapshot.approvals.length > 1 ? ` (+${snapshot.approvals.length - 1} more)` : ""}
           </span>

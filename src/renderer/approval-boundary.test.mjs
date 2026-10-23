@@ -8,6 +8,7 @@ import {
   APPROVAL_ARM_MS,
   approvalFolder,
   approvalsForMessage,
+  visibleCharacters,
   commandSegments,
   hasHiddenCharacters,
   needsYouDescription,
@@ -160,6 +161,12 @@ test("the Quick Bubble and the desktop only point to the panel (approved Q1, D1,
   assert.match(bubble, /<div className="qb-unread qb-needs" role="status">/);
   assert.match(bubble, /<strong>Needs you<\/strong> · Run <code>\{shortCommand\(needs\.command, 32\)\}<\/code>\?/);
   assert.match(bubble, /onClick=\{\(\) => void bridge\.reviewRequest\(\)\}>Review</);
+  // No surface shows Cursor's command raw, not even in a native tooltip.
+  assert.match(bubble, /title=\{visibleCharacters\(needs\.command\)\}/);
+  for (const source of [bubble, petMain, card, panelMain]) {
+    assert.doesNotMatch(source, /title=\{[^}]*\.command\}/);
+  }
+  assert.equal(visibleCharacters("a\u202eb\u200bc"), "a⟨U+202E⟩b⟨U+200B⟩c");
   assert.ok(bubble.indexOf('className="qb-unread qb-needs"') < bubble.indexOf('className="qb-thread"'), "it is the first row");
   assert.match(petMain, /className="speech-bubble speech-needs"/);
   assert.match(petMain, /void api\.reviewRequest\(\);/);

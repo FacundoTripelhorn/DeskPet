@@ -2,9 +2,9 @@
  * How a waiting command request is shown (Issue #19). Pure functions; the components use them.
  */
 
-import { commandSegments } from "../app/hidden-characters.mjs";
+import { commandSegments, visibleCharacters } from "../app/hidden-characters.mjs";
 
-export { commandSegments };
+export { commandSegments, visibleCharacters };
 
 /** Mirrors the controller's APPROVAL_ARM_MS (a test keeps them equal). The main process enforces it. */
 export const APPROVAL_ARM_MS = 1_000;
