@@ -271,6 +271,9 @@ test("when the turn ends, or DeskPet quits, a waiting request is cancelled and r
   await t.turn;
   assert.deepEqual(answers(t.agent, rpcId).map((m) => m.result), [{ outcome: { outcome: "cancelled" } }]);
   assert.equal(steps(t).at(-1).title, "Didn't run npm test · the reply ended first");
+  // The decision is settled before the turn's final event, so the turn stays finished (Codex on #46).
+  assert.equal(t.controller.snapshot().phase, "completed");
+  assert.equal(t.controller.snapshot().pet, "completed");
   arm(t);
   assert.equal((await answer(t, approval, "allow")).ok, false);
 
@@ -283,6 +286,22 @@ test("when the turn ends, or DeskPet quits, a waiting request is cancelled and r
   await t.controller.shutdown();
   assert.deepEqual(answers(t.agent, next.rpcId).map((m) => m.result), [{ outcome: { outcome: "cancelled" } }]);
   assert.equal(steps(t).at(-1).title, "Didn't run npm run lint · DeskPet closed");
+});
+
+test("a turn that fails while a request waits ends as failed, with the request cancelled first", async () => {
+  const t = await running();
+  try {
+    const { rpcId } = await ask(t, "npm test");
+    await waitingFor(t, rpcId);
+    const prompt = lastMessage(t.agent, "session/prompt");
+    t.agent.child.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: prompt.id, error: { code: -32603, message: "boom" } })}\n`);
+    await t.turn.catch(() => {});
+    assert.deepEqual(answers(t.agent, rpcId).map((m) => m.result), [{ outcome: { outcome: "cancelled" } }]);
+    assert.equal(t.controller.snapshot().phase, "error");
+    assert.equal(t.controller.snapshot().approvals.length, 0);
+  } finally {
+    await finish(t);
+  }
 });
 
 test("unknown, malformed and stale request ids never approve anything", async () => {

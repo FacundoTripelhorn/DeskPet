@@ -218,6 +218,9 @@ export class CursorAdapter {
         },
       });
       this.assertGeneration(generation, "prompt");
+      // A request still open when the turn is over is answered before the turn's final event, so
+      // its decision never lands after (and undoes) "completed" or "cancelled" (Codex review on #46).
+      this.settleAllPermissions("ended");
       const stopReason = result?.stopReason ?? "";
       if (stopReason === "cancelled") {
         this.emit({ type: "run_cancelled", sessionId, stopReason });
@@ -228,11 +231,12 @@ export class CursorAdapter {
       }
       return { stopReason };
     } catch (error) {
+      this.settleAllPermissions("ended");
       this.emit({ type: "run_failed", sessionId, message: error.message });
       error.reported = true;
       throw error;
     } finally {
-      // A request still waiting when its turn is over can no longer be answered usefully.
+      // Nothing should be left by now; this only guarantees no request outlives its turn.
       this.settleAllPermissions("ended");
       if (this.generation === generation) {
         this.busy = false;
