@@ -111,6 +111,15 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
   };
   const unreadKey = (snapshot.conversation.unreadMessageIds ?? []).join(",");
   useEffect(() => checkSeen.current(), [snapshot.messages, unreadKey, model.working]);
+  // The thread can grow with no new snapshot (a larger work area raises the bubble's maximum
+  // height): a reply's end that comes into view is read then too (Codex review on #45).
+  useEffect(() => {
+    const node = threadRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => checkSeen.current());
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [model.empty]);
   useEffect(() => {
     const onFocus = () => {
       reporter.current?.reset();

@@ -148,3 +148,9 @@ test("the panel re-checks visible replies whenever the chat list resizes", () =>
   assert.match(observer, /if \(stickToBottom\.current\) node\.scrollTop = node\.scrollHeight;[\s\S]*checkSeen\.current\(\);/,
     "after keeping the reader's place, a resize that reveals a reply's end reads it");
 });
+
+test("the Quick Bubble re-checks visible replies whenever its thread resizes", () => {
+  const effect = bubble.slice(bubble.indexOf("const observer = new ResizeObserver("), bubble.indexOf("}, [model.empty]);"));
+  assert.match(effect, /new ResizeObserver\(\(\) => checkSeen\.current\(\)\);\s+observer\.observe\(node\);\s+return \(\) => observer\.disconnect\(\);/);
+  assert.ok(bubble.indexOf("const node = threadRef.current;\n    if (!node || typeof ResizeObserver") > 0, "it observes the thread itself");
+});
