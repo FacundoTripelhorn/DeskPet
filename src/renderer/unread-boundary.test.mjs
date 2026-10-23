@@ -3,10 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { decodePng } from "../../scripts/png-rgba.mjs";
-import { CAT_BODY, PET_CAT_TOP, UNREAD_MARK } from "../desktop/geometry.mjs";
 import { trayTooltip } from "../desktop/shortcut.mjs";
-import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
+import { BADGE_SIZE } from "../pet/badge-anchor.mjs";
 
 /* Issue #26: the unread marker and the routes that read replies, checked at their boundaries. */
 
@@ -33,61 +31,46 @@ const rule = (selector) => {
   return css.slice(start, css.indexOf("}", start));
 };
 
-test("the marker box is clear of every opaque pixel in every frame he plays, with a margin", () => {
-  const MARGIN = 2;
-  const files = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))];
-  assert.ok(files.length > 20);
-  for (const file of files) {
-    const { width, height, rgba } = decodePng(readFileSync(path.join(root, "src", "pet", "sprites", "dinosaurio", file)));
-    assert.equal(width, FRAME_WIDTH);
-    assert.equal(height, FRAME_HEIGHT);
-    for (let y = UNREAD_MARK.y - MARGIN; y < UNREAD_MARK.y + UNREAD_MARK.size + MARGIN; y += 1) {
-      for (let x = UNREAD_MARK.x - MARGIN; x < UNREAD_MARK.x + UNREAD_MARK.size + MARGIN; x += 1) {
-        assert.ok(rgba[(y * width + x) * 4 + 3] <= 24, `${file} has an opaque pixel under the marker at ${x},${y}`);
-      }
-    }
-  }
+test("the badge is placed from each drawn frame, never from per-pet constants (approved design E)", () => {
+  const dino = read("src", "renderer", "Dinosaurio.tsx");
+  // Every frame drawn reports its anchor, computed from that frame's own pixels and cached.
+  assert.match(dino, /context\.drawImage\(image, 0, 0\);\s+onAnchorRef\.current\?\.\(anchorFor\(file\)\);/);
+  assert.match(dino, /anchor = badgeAnchor\(context\.getImageData\(0, 0, scratch\.width, scratch\.height\)\);/);
+  // The page moves its own element; it does not re-render per frame.
+  assert.match(petMain, /badge\.style\.left = `\$\{anchor\.x\}px`;\s+badge\.style\.top = `\$\{anchor\.y\}px`;/);
+  assert.doesNotMatch(petMain, /UNREAD_MARK|setState\([^)]*anchor/);
+  // Size agrees between the rule and the stylesheet.
+  assert.equal(BADGE_SIZE, 18);
+  assert.match(rule(".pet-badge"), /min-width: 18px;\s+height: 18px;/);
 });
 
-test("the marker sits beside his head, inside the frame and below the Quick Bubble's pointer", () => {
-  assert.ok(UNREAD_MARK.x >= 0 && UNREAD_MARK.x + UNREAD_MARK.size <= FRAME_WIDTH);
-  assert.ok(UNREAD_MARK.y >= CAT_BODY.y, "the bubble above ends at CAT_BODY's top");
-  assert.ok(UNREAD_MARK.y + UNREAD_MARK.size <= CAT_BODY.y + CAT_BODY.height / 3, "head height, not his body");
-  assert.ok(Object.isFrozen(UNREAD_MARK));
-  // Placed from the same constants that pin the cat (Issue #42), so it never moves him.
-  assert.match(petMain, /marginLeft: UNREAD_MARK\.x - FRAME_WIDTH \/ 2,\s+top: PET_CAT_TOP \+ UNREAD_MARK\.y/);
-  assert.ok(PET_CAT_TOP > 0);
-});
-
-test("the marker is decoration: separate from the sprite, never clickable, never focusable", () => {
-  assert.match(petMain, /<span className="pet-unread" style=\{unreadStyle\} aria-hidden="true" \/>/);
-  assert.doesNotMatch(petMain.slice(petMain.indexOf('className="pet-unread"') - 200, petMain.indexOf('className="pet-unread"') + 120), /onClick|onPointer|tabIndex/);
-  assert.match(rule(".pet-unread"), /pointer-events: none;/);
-  // Passthrough still comes only from the bubble and the cat's pixels.
+test("the badge is decoration: inside the pet's frame layer, never clickable, the count also in words", () => {
+  assert.match(petMain, /\{badge && !quickOpen && <span ref=\{setBadge\} className="pet-badge" aria-hidden="true">\{badge\}<\/span>\}/);
+  const at = petMain.indexOf('className="pet-badge"');
+  assert.doesNotMatch(petMain.slice(at - 200, at + 120), /onClick|onPointer|tabIndex/);
+  assert.match(rule(".pet-badge"), /pointer-events: none;/);
+  // Passthrough still comes only from the bubbles and the pet's pixels.
   assert.match(petMain, /closest\("\.speech-bubble, \.quick-bubble"\)/);
-  assert.doesNotMatch(petMain, /closest\([^)]*pet-unread/);
-  // It says the same thing in words for assistive tech.
-  assert.match(petMain, /A reply is waiting to be read\./);
+  assert.doesNotMatch(petMain, /closest\([^)]*pet-badge/);
+  assert.match(petMain, /label=\{description \? `Dinosaurio, a golden cat\. \$\{description\}` : undefined\}/);
 });
 
-test("the marker follows unread state only: not previews, not the bubble timeout", () => {
-  assert.match(petMain, /const unread = \(snapshot\?\.unread\?\.total \?\? 0\) > 0;/);
+test("the badge follows unread state only: not previews, not the bubble timeout", () => {
+  assert.match(petMain, /const unreadTotal = snapshot\?\.unread\?\.total \?\? 0;/);
+  assert.match(petMain, /const badge = badgeLabel\(unreadTotal\);/);
   assert.doesNotMatch(petMain, /desktopPreviews/);
-  assert.match(petMain, /\{unread && <span className="pet-unread"/);
 });
 
-test("the marker has no motion to reduce, honors forced colors, and never pulses", () => {
+test("the badge has no motion of its own, honors forced colors, and never pulses", () => {
   const section = css.slice(css.indexOf("/* Unread replies (Issue #26"), css.indexOf("/* Quick Bubble (Issue #17"));
   assert.ok(section.length > 0);
-  // It only becomes visible after a beat: no fade, no movement, no loop.
-  assert.match(rule(".pet-unread"), /animation: pet-unread-in 0s linear 450ms both;/);
+  assert.match(rule(".pet-badge"), /animation: pet-unread-in 0s linear 450ms both;/);
   const keyframes = section.slice(section.indexOf("@keyframes pet-unread-in"), section.indexOf(".unread-dot"));
   assert.match(keyframes, /from \{ visibility: hidden; \}\s+to \{ visibility: visible; \}/);
   assert.doesNotMatch(keyframes, /opacity|scale|transform|translate/);
   assert.doesNotMatch(section, /infinite|alternate|transition/);
   const forced = section.slice(section.indexOf("@media (forced-colors: active)"));
-  assert.match(forced, /\.pet-unread/);
-  assert.match(forced, /background: Highlight;/);
+  assert.match(forced, /\.pet-badge \{\s+forced-color-adjust: none;\s+background: Highlight;\s+color: HighlightText;/);
 });
 
 test("seen reports are accepted only from the reporting window, and only while main sees it focused", () => {

@@ -17,7 +17,7 @@ When this document and the prototype disagree, this document wins. When this doc
 - **Replies read as prose.** Your messages are tinted bubbles. His replies are plain text with real code blocks. Tool steps sit inside the reply that caused them and fold to one line when the turn ends.
 - **He asks before running commands.** A permission request is a card inside the reply, with **Allow once** and **Deny**. It also reaches you on the desktop when the panel is closed.
 - **Warm by day, deep navy by night.** Day is Hearth's linen palette. Night uses the navy palette. Both follow Windows dark mode by default.
-- **Quiet on the desktop.** One bubble at a time, no badges, no counters, no motion that is not driven by a real session event. The one exception is a small, still dot beside Dinosaurio's ears while a finished reply is unread (6.14, Issue #26); it never shows a number.
+- **Quiet on the desktop.** One bubble at a time, no badges, no counters, no motion that is not driven by a real session event. The one exception is a small count badge on the pet's head while finished replies are unread (6.14, Issue #26).
 - **Ready for more agents.** Cursor is the only agent today. When a second one exists, each conversation belongs to one agent, and the same panel switches between their sessions (section 13). With one agent, none of that shows.
 
 ## 2. Surfaces and windows
@@ -326,13 +326,13 @@ The page measures what is on screen and reports reply ids; the main process acce
 
 | Surface | Shows | Route |
 |---|---|---|
-| Desktop | A 12×12 DIP dot (`--dp-state` fill, `--dp-surface` ring, 1 px `--dp-line` outline) beside his ears, at frame (164, 18) (`UNREAD_MARK`). It is drawn over the window, never into the sprite; that box is clear of every opaque pixel in every frame, so it never covers his face or changes the art. It does not take clicks, so dragging, the cat's hit test and click-through are unchanged. It appears 450 ms after the reply becomes unread (a reply read at once in the focused panel never flashes it), with no fade or movement, and stays still. His accessible name adds "A reply is waiting to be read." | Click him: the Quick Bubble shows the active conversation's reply, or a line for other conversations |
+| Desktop | A notification badge with the number of unread replies across every conversation, "9+" above nine, on the pet's head (approved design E). No conversation names. 18 DIP tall, `--dp-danger` fill, `--dp-surface` text and 2 px ring; forced colors use `Highlight`/`HighlightText`. **Pet-agnostic:** its place comes from each drawn frame's own pixels: the top-right corner of the figure's upper part, with the badge tucked a third over it (`src/pet/badge-anchor.mjs`), computed at runtime from whatever sprites are loaded and cached per frame. New art (Issue #22) or another pet needs no constant, table or build step; tests check the rule on synthetic shapes and on every frame of the installed pet. It moves only when the pet's frame changes, and holds still with reduced motion. It is drawn over the window, never into the sprite, and takes no clicks, so dragging, the hit test and click-through are unchanged. It appears 450 ms after a reply becomes unread (a reply read at once in the focused panel never flashes it), with no fade. It steps aside while the Quick Bubble is open, which sits where it would be and already shows the waiting reply. The pet's accessible name adds "{n} replies are waiting to be read." | Click him: the Quick Bubble shows the active conversation's reply, or a banner for other conversations |
 | Quick Bubble | A banner as the bubble's first row, before the reply: "**New reply** · {title}" or "**New replies** · {n} other conversations", with **Open** | Opens the panel on the newest of them |
 | Panel | Under the header, for conversations other than the one on screen: "New reply in "{title}"" with **Open** and **Mark as read**, or "New replies in {n} conversations" with **Show** (History) and **Mark all as read**. It sits in a polite live region. For the conversation on screen, **New reply below** when an unread reply ends under the visible list; it scrolls there. | |
 | History | A dot and the word **New reply** on the row, and **Mark as read** in its actions | **Open** shows it |
 | Tray | Tooltip starts "new reply to read"; menu adds **Read New Reply** and **Mark All Replies as Read** while anything is unread | Works while Dinosaurio is hidden |
 
-No surface shows a count of replies on the desktop. Forced colors draw the dot in `Highlight` with a `CanvasText` outline.
+Only the desktop badge shows a count; it never names a conversation. Forced colors draw the dots in `Highlight` with a `CanvasText` outline.
 
 **Kept locally.** Unread reply ids are stored with each conversation in DeskPet's local history (`docs/CONVERSATION_STORAGE.md`) and survive restarts, History navigation and closing the panel. Reading them never starts Cursor and never implies the Cursor session continues (D-015, Issue #7 phase 3).
 
@@ -421,7 +421,7 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Status timer | text updates once a second | Same |
 | Dinosaurio | existing clips | Holds the first frame (existing) |
 | Something needs you | Dinosaurio looks up once (1.4 s), then listens | Shows the listening pose |
-| Unread reply | The dot appears after 450 ms, no fade, then stays still | Same (there is no motion to reduce) |
+| Unread reply | The badge appears after 450 ms, no fade; it moves only with the pet's own frames | Same: the pet holds one frame, so the badge holds still |
 
 No bouncing, pulsing badges or attention loops. The pet's frame changes are the only ambient motion.
 

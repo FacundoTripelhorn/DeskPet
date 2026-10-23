@@ -33,15 +33,6 @@ export const DEFAULT_INSET = 36;
 export const CAT_BODY = { x: 60, y: 18, width: 104, height: 87 };
 
 /**
- * The unread-reply marker (Issue #26), in frame pixels: a 12x12 box just right of his ears.
- * It is drawn over the window, never into the sprite, and this box (plus a 2 px margin) is clear
- * of every opaque pixel in every frame he plays, so it never covers his face or changes the art
- * (checked by src/renderer/unread-boundary.test.mjs). It starts at CAT_BODY's top, below the
- * Quick Bubble's pointer, and stays inside the fixed pet window (Issue #42).
- */
-export const UNREAD_MARK = Object.freeze({ x: 164, y: 18, size: 12 });
-
-/**
  * Quick Bubble (Issue #17, docs/DESIGN.md 2 and 6.10), all in DIP.
  * The width and maximum height are the design's. The bubble is laid out around
  * `CAT_BODY`, the cat's real footprint, not the 208x109 frame, so its pointer

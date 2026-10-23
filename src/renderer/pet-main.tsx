@@ -1,9 +1,10 @@
 import { StrictMode, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP, UNREAD_MARK } from "../desktop/geometry.mjs";
+import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP } from "../desktop/geometry.mjs";
+import { badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
-import { Dinosaurio } from "./Dinosaurio";
+import { Dinosaurio, type BadgeAnchor } from "./Dinosaurio";
 import { QuickBubble } from "./QuickBubble";
 import { catClickAction, createBlurGuard, shouldDismissOnKey, shouldDismissOnPointer, shouldPassThrough } from "./quick-bubble.mjs";
 import type { PetBridge, PetLayout, QuickLayout } from "./types";
@@ -57,6 +58,25 @@ function PetWindow() {
   // when the bubble really closes, not on the first render before any snapshot has arrived.
   const wasOpen = useRef(false);
   const quickOpen = snapshot?.quickBubbleOpen === true;
+  // Issue #26 (approved design E): the unread badge rides the pet's outline. The anchor comes
+  // from each drawn frame and is applied to the element directly, so no frame re-renders the page.
+  const badgeRef = useRef<HTMLSpanElement | null>(null);
+  const anchorRef = useRef<BadgeAnchor | null>(null);
+  const placeBadge = useCallback(() => {
+    const badge = badgeRef.current;
+    const anchor = anchorRef.current;
+    if (!badge || !anchor) return;
+    badge.style.left = `${anchor.x}px`;
+    badge.style.top = `${anchor.y}px`;
+  }, []);
+  const onAnchor = useCallback((anchor: BadgeAnchor) => {
+    anchorRef.current = anchor;
+    placeBadge();
+  }, [placeBadge]);
+  const setBadge = useCallback((node: HTMLSpanElement | null) => {
+    badgeRef.current = node;
+    placeBadge();
+  }, [placeBadge]);
   const onFocusDone = useCallback(() => setFocusRequest(false), []);
   // Main sends this only after the controller confirmed the bubble opened for the shortcut, so
   // focus is never inferred from a snapshot. A bubble closing clears a pending request (the effect
@@ -236,21 +256,18 @@ function PetWindow() {
   }
 
   const preview = snapshot?.speechPreview?.text ?? "";
-  // Issue #26: a finished reply nobody has seen yet. It stays after the preview expires and
-  // whether previews are on or off, until the reply is really read or marked read.
-  const unread = (snapshot?.unread?.total ?? 0) > 0;
+  // Issue #26: finished replies nobody has seen yet, counted across every conversation. The badge
+  // stays after the preview expires and whether previews are on or off, until they are read. It
+  // steps aside while the Quick Bubble is open: the bubble sits where it would be and already
+  // shows the waiting reply.
+  const unreadTotal = snapshot?.unread?.total ?? 0;
+  const badge = badgeLabel(unreadTotal);
+  const description = badgeDescription(unreadTotal);
   const quick = quickOpen ? layout.quick : null;
   // The window never resizes for a bubble (Issue #42): it is centered on the cat and keeps his
   // frame PET_CAT_TOP from its top. So he is pinned with constants, correct from the first frame
   // and whatever order the layout and snapshot arrive in. Bubbles are placed from his frame.
   const catStyle: CSSProperties = { marginLeft: -FRAME_WIDTH / 2, top: PET_CAT_TOP };
-  // Placed from the same constants as the cat, beside his ears and outside every sprite pixel.
-  const unreadStyle: CSSProperties = {
-    marginLeft: UNREAD_MARK.x - FRAME_WIDTH / 2,
-    top: PET_CAT_TOP + UNREAD_MARK.y,
-    width: UNREAD_MARK.size,
-    height: UNREAD_MARK.size,
-  };
   const bubbleStyle: CSSProperties = {
     marginLeft: (layout.bubble?.offsetX ?? 0) - BUBBLE_WIDTH / 2,
     ...(layout.bubble?.placement === "below"
@@ -295,11 +312,13 @@ function PetWindow() {
         <Dinosaurio
           animation={animation}
           canvasRef={canvasRef}
-          label={unread ? "Dinosaurio, a golden cat. A reply is waiting to be read." : undefined}
+          label={description ? `Dinosaurio, a golden cat. ${description}` : undefined}
+          onAnchor={onAnchor}
         />
+        {/* Decoration only (the count is in his accessible name): never clickable, so drags and
+            click-through work as before. */}
+        {badge && !quickOpen && <span ref={setBadge} className="pet-badge" aria-hidden="true">{badge}</span>}
       </div>
-      {/* Decoration only: never clickable, so drags and click-through work as before. */}
-      {unread && <span className="pet-unread" style={unreadStyle} aria-hidden="true" />}
     </div>
   );
 }

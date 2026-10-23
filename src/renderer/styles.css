@@ -1528,23 +1528,35 @@ button.context-option:focus-visible {
   .conn-notice, .welcome { border-color: CanvasText; }
 }
 
-/* Unread replies (Issue #26, DESIGN 6.14). One quiet dot beside Dinosaurio's ears while a finished
-   reply is unread, a line in the panel and the Quick Bubble pointing at it, and a word in History.
-   No counts on the desktop, no pulsing, nothing clickable over the cat. */
-.pet-unread {
+/* Unread replies (Issue #26, DESIGN 6.14). A count badge on the pet's outline while replies are
+   unread, a line in the panel and a banner in the Quick Bubble pointing at them, and a word in
+   History. No pulsing, nothing clickable over the pet. */
+.pet-badge {
+  /* Placed per frame from the pet's own outline (src/pet/badge-anchor.mjs); left/top come from there. */
   position: absolute;
-  left: 50%;
+  left: 0;
+  top: 0;
   box-sizing: border-box;
-  border-radius: 50%;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: 2px solid var(--dp-surface);
-  background: var(--dp-state);
-  /* A thin outer line keeps the dot readable on light and dark wallpapers alike. */
-  box-shadow: 0 0 0 1px var(--dp-line);
-  /* Decoration only: the cat's pixels decide clicks, drags and click-through, as before. */
+  border-radius: 999px;
+  background: var(--dp-danger);
+  color: var(--dp-surface);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  /* Decoration only: the pet's pixels decide clicks, drags and click-through, as before. */
   pointer-events: none;
   /* Appears after a short beat, so a reply read at once in the focused panel never flashes it.
-     No fade and no movement, so reduced motion needs nothing different. Presentation only: the
-     unread state itself is immediate and does not depend on this. */
+     No fade and no movement of its own, so reduced motion needs nothing different. Presentation
+     only: the unread state itself is immediate and does not depend on this. */
   animation: pet-unread-in 0s linear 450ms both;
 }
 
@@ -1641,11 +1653,18 @@ button.context-option:focus-visible {
 }
 
 @media (forced-colors: active) {
-  .pet-unread,
   .unread-dot,
   .qb-unread-dot {
     forced-color-adjust: none;
     background: Highlight;
+    border-color: Canvas;
+    box-shadow: 0 0 0 1px CanvasText;
+  }
+
+  .pet-badge {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
     border-color: Canvas;
     box-shadow: 0 0 0 1px CanvasText;
   }
