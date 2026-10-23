@@ -1023,3 +1023,27 @@ test("a whitespace-only reply is not unread, now or from a stored file", async (
   }));
   assert.deepEqual(record.unreadMessageIds, ["a2"]);
 });
+
+test("quitting while a read is being saved keeps the outcome that really happened", async () => {
+  for (const [outcome, expected] of [["ok", 0], ["fail", 1]]) {
+    const root = userData();
+    const { controller, store, id, replyId } = await withUnreadReply(root);
+    await store.flush();
+    const hold = holdWrite(store, id);
+    controller.setPanelOpen(true);
+    const passive = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
+    await waitFor(() => hold.held, "read being confirmed");
+    const quitting = controller.shutdown(); // Quit while that save is on its way
+    hold.release(outcome);
+    await passive;
+    await quitting;
+    hold.heal();
+    const reopened = setup(root);
+    try {
+      const loaded = await reopened.controller.loadHistory();
+      assert.equal(loaded.unread.total, expected, outcome === "ok" ? "a read that landed is not undone by the last copy" : "a read that failed stays unread");
+    } finally {
+      await reopened.controller.shutdown();
+    }
+  }
+});

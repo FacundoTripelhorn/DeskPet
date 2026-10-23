@@ -1083,6 +1083,19 @@ export class DeskPetController {
     await run;
   }
 
+  /** Wait, at most `ms`, for every read confirmation in flight to finish. Never rejects. */
+  async settleReads(ms) {
+    const inFlight = [...new Set(this.readPending.values())].filter(Boolean);
+    if (inFlight.length === 0) return;
+    let timer = null;
+    const late = new Promise((resolveLate) => {
+      timer = setTimeout(resolveLate, ms);
+      timer.unref?.();
+    });
+    await Promise.race([Promise.all(inFlight), late]);
+    clearTimeout(timer);
+  }
+
   /** Save `record` (with `ids` read) and apply the outcome. Rejects when the save failed. */
   async confirmActiveRead(record, ids) {
     const conversationId = record.id;
@@ -1311,7 +1324,11 @@ export class DeskPetController {
       this.conversation.status = interrupted ? "interrupted" : "ended";
       this.touch();
     }
-    // A read still being confirmed at quit is not promised: it is saved as unread.
+    // A read still being confirmed decides the last copy, so wait for it (bounded, like the
+    // writes below): one that lands is saved read, one that fails stays unread. Writing the last
+    // copy first would let it overwrite a read that succeeded a moment later (Codex review on #45).
+    await this.settleReads(this.shutdownWaitMs);
+    // Anything still unconfirmed after that is not promised: it is saved as unread.
     this.saveActive(true, { settledOnly: true });
     const adapter = this.adapter;
     if (adapter && !adapter.disposed) await adapter.dispose();
