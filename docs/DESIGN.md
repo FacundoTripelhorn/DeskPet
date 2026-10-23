@@ -17,7 +17,7 @@ When this document and the prototype disagree, this document wins. When this doc
 - **Replies read as prose.** Your messages are tinted bubbles. His replies are plain text with real code blocks. Tool steps sit inside the reply that caused them and fold to one line when the turn ends.
 - **He asks before running commands.** A permission request is a card inside the reply, with **Allow once** and **Deny**. It also reaches you on the desktop when the panel is closed.
 - **Warm by day, deep navy by night.** Day is Hearth's linen palette. Night uses the navy palette. Both follow Windows dark mode by default.
-- **Quiet on the desktop.** One bubble at a time, no badges, no counters, no motion that is not driven by a real session event.
+- **Quiet on the desktop.** One bubble at a time, no badges, no counters, no motion that is not driven by a real session event. The one exception is a small count badge on the pet's head while finished replies are unread (6.14, Issue #26).
 - **Ready for more agents.** Cursor is the only agent today. When a second one exists, each conversation belongs to one agent, and the same panel switches between their sessions (section 13). With one agent, none of that shows.
 
 ## 2. Surfaces and windows
@@ -165,7 +165,7 @@ A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge 
 
 ### 6.4 Composer
 
-**Stage-2 Windows usability feedback (Issue #13):** the 380×560 panel must prioritize the scrollable conversation. Its composer is a compact single-line entry that grows only while typing (up to ~112 DIP), with Send/Stop beside the text field and context/new-chat actions in a small secondary row. Technical session diagnostics, activity history and the current desktop-preview option live behind the header's Settings & diagnostics action, not in a permanently tall composer. The existing Ctrl+Enter send behavior remains until Issue #15; no unfinished theme or notification preferences are presented as functional. Persistent unread replies are separately tracked in Issue #26.
+**Stage-2 Windows usability feedback (Issue #13):** the 380×560 panel must prioritize the scrollable conversation. Its composer is a compact single-line entry that grows only while typing (up to ~112 DIP), with Send/Stop beside the text field and context/new-chat actions in a small secondary row. Technical session diagnostics, activity history and the current desktop-preview option live behind the header's Settings & diagnostics action, not in a permanently tall composer. The existing Ctrl+Enter send behavior remains until Issue #15; no unfinished theme or notification preferences are presented as functional. Persistent unread replies are Issue #26, built as described in 6.14.
 
 
 - **Text area:** grows from 38 to 120 px, then scrolls. **Enter sends; Shift+Enter adds a line.** This replaces today's Ctrl+Enter.
@@ -185,7 +185,7 @@ A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge 
 - No attachment button until attachments exist. Do not ship a disabled placeholder icon.
 - The draft survives closing the panel and switching conversations. An unsent message goes back into the composer (existing `restoreDraft`).
 
-**Stage-4 implementation (Issue #15):** the composer sends on Enter while Shift+Enter adds a newline (Ctrl+Enter still works for compatibility; IME composition must not send). The compact context chip opens a functional menu above the composer for General or a native project folder picker. When a Cursor session already exists, switching prompts for explicit confirmation, then saves the old transcript and starts a fresh conversation in the chosen context; cancelling the native picker does not end the old session. Current work and queued prompts block context switching. Recent-folder selection is deferred until a trustworthy main-process-managed picker exists; never send a filesystem path through renderer IPC. Queued messages show an actual **Remove** control; removal is validated by message UUID, only succeeds while the instruction remains pending, and must survive History transcript merges and restart. Pending unread-message state remains Issue #26.
+**Stage-4 implementation (Issue #15):** the composer sends on Enter while Shift+Enter adds a newline (Ctrl+Enter still works for compatibility; IME composition must not send). The compact context chip opens a functional menu above the composer for General or a native project folder picker. When a Cursor session already exists, switching prompts for explicit confirmation, then saves the old transcript and starts a fresh conversation in the chosen context; cancelling the native picker does not end the old session. Current work and queued prompts block context switching. Recent-folder selection is deferred until a trustworthy main-process-managed picker exists; never send a filesystem path through renderer IPC. Queued messages show an actual **Remove** control; removal is validated by message UUID, only succeeds while the instruction remains pending, and must survive History transcript merges and restart. Unread replies are Issue #26 (6.14).
 
 ### 6.5 Permission card
 
@@ -298,13 +298,45 @@ One at a time, highest priority first:
 
 Esc on a Needs you bubble only hides it; it never answers. Desktop previews keep their existing off switch.
 
+A Reply ready preview is a notification: it expires on its own, and clicking it opens the panel. Neither its expiry nor turning previews off says anything about whether the reply was read; that is the unread state in 6.14.
+
 ### 6.12 Docked panel
 
 The Dock button pins the panel to the screen edge nearest the cat, full work-area height, 420 wide, no radius on the screen side and no tail. The cat moves to sit on the panel's inner bottom corner and returns to his remembered spot on undock. Dragging the cat while docked does nothing. The tray menu has **Dock panel to screen edge** and **Undock panel**.
 
 ### 6.13 Tray
 
-Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock panel to screen edge** / **Undock panel**, a divider, **Settings…** (later), **Quit DeskPet**. The panel no longer has a Quit button. The tray icon uses the surprised face while a permission waits.
+While a reply is unread, the menu starts with **Read New Reply** and **Mark All Replies as Read** (6.14). Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock panel to screen edge** / **Undock panel**, a divider, **Settings…** (later), **Quit DeskPet**. The panel no longer has a Quit button. The tray icon uses the surprised face while a permission waits.
+
+### 6.14 Unread replies (Issue #26)
+
+A finished reply the person has not seen stays **unread** until they really see it or say it is read. This is separate from the Reply ready preview, which expires on its own.
+
+**What becomes unread.** Only an assistant reply that reaches `complete` with something to read (text or steps). A streaming reply never counts, so partial text cannot be marked read or unread. A cancelled, failed or interrupted reply is not an unread response: the person stopped it, or the panel and Dinosaurio already show the error. Each conversation keeps its own unread replies, so several queued turns can leave several unread replies. Repeated events or snapshots add nothing twice.
+
+**What reads it.** Exactly one of:
+
+- The **panel** shows the conversation, the panel window is visible, not minimized and focused, History or Settings is not covering the conversation, and the reply's **end** is inside the message list. Following the bottom puts a new reply's end there; scrolling up to older messages does not read a reply below.
+- The **Quick Bubble** is open on a focused pet window, the reply is short and plain enough that the bubble shows it whole (no **Continue in panel**, and no tool steps, which the bubble does not draw), and its end is inside the bubble's thread.
+- The person chooses **Mark as read** (panel line or a History row), **Mark all as read** (panel line), or **Mark All Replies as Read** (tray).
+
+The page measures what is on screen and reports reply ids; the main process accepts the report only while it sees that window visible and focused itself, and the controller only for the conversation that surface shows right now. So none of these read anything: the panel open behind another app, a panel or bubble opened in the background, the reply finishing while another app has focus, a Reply ready preview showing or expiring, desktop previews being off, choosing a different conversation in History, opening a conversation (from History, the panel line, the bubble or the tray) before its reply is on screen, or a late report after switching.
+
+**Where it shows.**
+
+| Surface | Shows | Route |
+|---|---|---|
+| Desktop | A notification badge with the number of unread replies across every conversation, "9+" above nine, on the pet's head (approved design E). No conversation names. 18 DIP tall, `--dp-danger` fill, `--dp-surface` text and 2 px ring; forced colors use `Highlight`/`HighlightText`. **Pet-agnostic:** its place comes from each drawn frame's own pixels: at the height of the top-right corner of the figure's upper part, 6 DIP clear of the outline on the rows the badge covers (`src/pet/badge-anchor.mjs`; approved separation), computed at runtime from whatever sprites are loaded and cached per frame. New art (Issue #22) or another pet needs no constant, table or build step; tests check the rule on synthetic shapes and on every frame of the installed pet. It moves only when the pet's frame changes, and holds still with reduced motion. It is drawn over the window, never into the sprite, and takes no clicks, so dragging, the hit test and click-through are unchanged. It appears 450 ms after a reply becomes unread (a reply read at once in the focused panel never flashes it), with no fade. It steps aside while the Quick Bubble is open, which sits where it would be and already shows the waiting reply. The pet's accessible name adds "{n} replies are waiting to be read." | Click him: the Quick Bubble shows the active conversation's reply, or a banner for other conversations |
+| Quick Bubble | A banner as the bubble's first row, before the reply: "**New reply** · {title}" or "**New replies** · {n} other conversations", with **Open** | Opens the panel on the newest of them |
+| Panel | Under the header, for conversations other than the one on screen: "New reply in "{title}"" with **Open** and **Mark as read**, or "New replies in {n} conversations" with **Show** (History) and **Mark all as read**. It sits in a polite live region. For the conversation on screen, **New reply below** when an unread reply ends under the visible list; it scrolls there. | |
+| History | A dot and the word **New reply** on the row, and **Mark as read** in its actions | **Open** shows it |
+| Tray | Tooltip starts "new reply to read"; menu adds **Read New Reply** and **Mark All Replies as Read** while anything is unread | Works while Dinosaurio is hidden |
+
+Only the desktop badge shows a count; it never names a conversation. Forced colors draw the dots in `Highlight` with a `CanvasText` outline.
+
+**Kept locally.** Unread reply ids are stored with each conversation in DeskPet's local history (`docs/CONVERSATION_STORAGE.md`) and survive restarts, History navigation and closing the panel. Reading them never starts Cursor and never implies the Cursor session continues (D-015, Issue #7 phase 3).
+
+**Not here.** Richer desktop notifications (#18), searchable History (#20), concurrent sessions (#30). An unread reply above the visible part of the list (several unread replies in one long conversation) has no "above" pointer; History's **Mark as read** covers it.
 
 ## 7. Dinosaurio in the interface
 
@@ -389,6 +421,7 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Status timer | text updates once a second | Same |
 | Dinosaurio | existing clips | Holds the first frame (existing) |
 | Something needs you | Dinosaurio looks up once (1.4 s), then listens | Shows the listening pose |
+| Unread reply | The badge appears after 450 ms, no fade; it moves only with the pet's own frames | Same: the pet holds one frame, so the badge holds still |
 
 No bouncing, pulsing badges or attention loops. The pet's frame changes are the only ambient motion.
 

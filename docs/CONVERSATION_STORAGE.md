@@ -46,12 +46,15 @@ Only the Electron main process reads or writes this folder. The renderer names a
 - Times are milliseconds since the epoch.
 - `status`: `active` (DeskPet had a live Cursor session for it when it was written), `ended`, or `interrupted` (the session went away while a turn was running, queued, or starting).
 - Message `status`: user `complete`, `queued`, `unsent`; assistant `streaming`, `complete`, `cancelled`, `error`, `interrupted`. `pending` messages (waiting for the first session) are not written.
+- `unreadMessageIds` (optional, Issue #26): ids of finished assistant replies not seen yet, in transcript order. Written only when something is unread, so a conversation with nothing unread is byte-for-byte the version 1 format. On read, an id is kept only if it names a `complete` assistant message with text or steps in this file; duplicates and anything else are dropped, and at most the newest 100 are kept. A file without the field, including every file from an older DeskPet, has nothing unread. The newest copy of a conversation decides: a later save carries the current list, so a read reply never comes back. An older DeskPet ignores and drops the field when it rewrites the file, which at worst clears the marker.
 
 `index.json`:
 
 ```json
 { "version": 1, "selectedId": "uuid or null", "conversations": [ { "id": "…", "title": "…", "titleSource": "auto", "provider": "cursor", "context": { "kind": "general", "label": "General chat" }, "createdAt": 0, "updatedAt": 0, "status": "ended", "messageCount": 2 } ] }
 ```
+
+Index entries may also carry `unreadCount` (Issue #26), a positive integer, so the unread marker and History know about saved conversations without opening every file. It is absent when nothing is unread, and it is recomputed from the files whenever the index is rebuilt. The count written into the index always describes the conversation file as it is on disk, never a newer copy still waiting to be written, so the index cannot claim a reply was read while the file still has it unread. Because it is a cache, startup opens the file of every conversation whose entry has a count and takes the count from the file, and **Mark as read** on a conversation whose file has nothing unread repairs the entry. Startup also counts the unread replies of any conversation file written at or after the index (DeskPet stopped between the two writes), without moving, dropping or keeping anything; a damaged file stays listed and is handled when opened, as before. So an index write that failed before quitting can never leave a marker the file does not support, nor hide one it does.
 
 The index is a cache of the conversation files and has no paths. The files are the source of truth.
 
@@ -72,7 +75,8 @@ Retention is explicit and non-destructive by default.
 
 - Every write goes to `<file>.<random>.tmp` and is renamed into place. A briefly locked file (`EPERM`, `EACCES`, `EBUSY`, common with Windows indexers and antivirus) is retried three times. `flush: true` asks Node to sync the temp file before the rename.
 - Writes are serialized through one queue, so two writes never overlap.
-- A streaming reply is batched: at most one write per second while text arrives. A sent message, a completed, cancelled, or failed reply, a discarded queued message, a disconnect, a rename, and New conversation write right away. Quitting writes the active conversation, stops Cursor, and waits up to 3 seconds for the write.
+- A streaming reply is batched: at most one write per second while text arrives. A sent message, a completed, cancelled, or failed reply, a discarded queued message, a disconnect, a rename, a reply being read, and New conversation write right away. Reading a reply does not change `updatedAt`, so it never reorders History.
+- Marking replies read is reported only once the conversation file has it. For a saved conversation the write goes through the same queue as everything else and starts from its newest copy (a waiting save, else the file). For the active conversation, every copy saved from that moment leaves the reply out, and the reply leaves the marker only after the store confirms the file was written. If the write fails, the reply stays unread, **Mark as read** reports the failure, and the usual save notice shows. A conversation that ends (New conversation, quit) while a read is still being confirmed is saved with that reply unread; if the confirmation then succeeds, the read is applied to the ended conversation, and if it fails there is nothing to undo. Quitting writes the active conversation, stops Cursor, and waits up to 3 seconds for the write.
 - A failed write keeps the conversation in memory and keeps the newest copy for the next attempt. The panel shows a short notice. The Cursor session is not touched.
 
 ## Reading and recovery

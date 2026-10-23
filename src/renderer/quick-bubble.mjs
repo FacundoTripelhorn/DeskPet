@@ -46,6 +46,25 @@ export function replyNeedsPanel(message) {
 }
 
 /**
+ * Unread replies the bubble shows whole (Issue #26): finished, in the bubble's messages, short
+ * and plain enough that "Continue in panel" is not offered, and without tool steps, because the
+ * bubble draws a reply's text but not its steps (Codex review on #45). A long reply, one with
+ * code or a table, or one with steps stays unread until the panel, which shows all of it, does.
+ * The page still checks that the reply's end is inside the thread before reporting.
+ */
+export function bubbleReadableReplies(snapshot) {
+  const unread = new Set(snapshot?.conversation?.unreadMessageIds ?? []);
+  if (unread.size === 0) return [];
+  return bubbleMessages(snapshot.messages)
+    .filter((message) => message.role === "assistant"
+      && message.status === "complete"
+      && unread.has(message.id)
+      && (message.steps?.length ?? 0) === 0
+      && !replyNeedsPanel(message))
+    .map((message) => message.id);
+}
+
+/**
  * Everything the bubble renders, as plain data.
  * `draft` is the unsent text, only used to decide whether Send is enabled.
  */

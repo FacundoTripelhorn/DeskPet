@@ -12,6 +12,7 @@ import { welcomeVisible } from "./first-run-help.mjs";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
 import { contextText, displayed, leaveOptions, relativeTime } from "./history.mjs";
+import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow, unreadElsewhere } from "./read-tracking.mjs";
 import type { ChatMessage, PanelTailLayout } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
@@ -35,6 +36,8 @@ function Panel() {
   const [tail, setTail] = useState<PanelTailLayout | null>(null);
   // Set when the Quick Bubble shortcut kept the panel because of unsent text (Issue #33).
   const [draftKept, setDraftKept] = useState(false);
+  // An unread reply of the conversation on screen ends below what is visible (Issue #26).
+  const [newBelow, setNewBelow] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
@@ -49,6 +52,43 @@ function Panel() {
   settingsOpenRef.current = settingsOpen;
   const contextOpenRef = useRef(false);
   contextOpenRef.current = contextMenuOpen;
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+
+  // Issue #26: a reply is read when its end is on screen in this conversation while the panel is
+  // focused and visible and History or Settings is not covering it. Main checks the focus again.
+  const reporter = useRef<ReturnType<typeof createSeenReporter> | null>(null);
+  reporter.current ??= createSeenReporter({
+    send: (conversationId: string, messageIds: string[]) => (api ? api.markSeen({ conversationId, messageIds }) : Promise.resolve(undefined)),
+  });
+  const checkSeen = useRef(() => {});
+  const shownIdRef = useRef<string | null>(null);
+  checkSeen.current = () => {
+    const node = chatRef.current;
+    const current = snapshotRef.current;
+    if (!node || !current) {
+      setNewBelow(false);
+      return;
+    }
+    const onScreen = displayed(current);
+    // Another conversation on screen is a new stretch of attention for the reporter.
+    if (shownIdRef.current !== onScreen.id) {
+      shownIdRef.current = onScreen.id;
+      reporter.current?.reset();
+    }
+    const unreadIds = onScreen.readOnly ? (current.viewing?.unreadMessageIds ?? []) : (current.conversation.unreadMessageIds ?? []);
+    const box = node.getBoundingClientRect();
+    const rows = measureRows(node.querySelectorAll("[data-message-id]"));
+    const viewport = { top: box.top, bottom: box.bottom };
+    const looking = current.panelOpen && attending({
+      hasFocus: document.hasFocus(),
+      visibility: document.visibilityState,
+      overlay: historyOpenRef.current || settingsOpenRef.current,
+    });
+    const seen = repliesSeen({ unreadIds, rows, viewport, attending: looking });
+    if (seen.length > 0) reporter.current?.report(onScreen.id, seen);
+    setNewBelow(unreadBelow({ unreadIds, rows, viewport }));
+  };
 
   // Release the synchronous double-send guard after React commits new draft.
   useEffect(() => { sendLock.current = false; }, [text]);
@@ -89,6 +129,24 @@ function Panel() {
     node.scrollTop = node.scrollHeight;
   }, [snapshot?.messages, snapshot?.activity, snapshot?.viewing?.id, historyOpen, settingsOpen]);
 
+  // After the scroll above, so a reply the reader follows is measured where it now is.
+  useLayoutEffect(() => checkSeen.current(), [snapshot, historyOpen, settingsOpen]);
+
+  // Coming back to the panel (focus, or the window shown again) can read what is on screen. A
+  // report main declined while the panel was in the background may be sent again from here.
+  useEffect(() => {
+    const recheck = () => {
+      reporter.current?.reset();
+      checkSeen.current();
+    };
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, []);
+
   // Resizing the composer changes the remaining chat height. Keep the latest
   // reply visible only when the reader was already following the bottom.
   useEffect(() => {
@@ -96,6 +154,9 @@ function Panel() {
     if (!node) return undefined;
     const observer = new ResizeObserver(() => {
       if (stickToBottom.current) node.scrollTop = node.scrollHeight;
+      // A taller list can bring an unread reply's end into view with no scroll, focus or
+      // snapshot change (a shorter composer, a resized work area): check it (Codex review on #45).
+      checkSeen.current();
     });
     observer.observe(node);
     return () => observer.disconnect();
@@ -191,12 +252,57 @@ function Panel() {
   const placeholder = ended ? "Start a new conversation to keep talking"
     : running ? "Add another message…" : "Write to Dinosaurio…";
   const contextNotice = contextSwitchNotice(snapshot, Boolean(navigationLabel));
+  // Unread replies in conversations other than the one on screen (Issue #26).
+  const elsewhere = unreadElsewhere(snapshot.unread, shown.id);
   const contextBusy = Boolean(contextNotice);
 
   function onChatScroll() {
     const node = chatRef.current;
     if (!node) return;
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+    checkSeen.current();
+  }
+
+  /** "New reply below": scroll to it; seeing it is what reads it. */
+  function onJumpToNew() {
+    const node = chatRef.current;
+    if (!node) return;
+    stickToBottom.current = true;
+    node.scrollTop = node.scrollHeight;
+  }
+
+  /** Explicit "Mark as read" (Issue #26): no focus or scrolling needed. */
+  async function onMarkRead(id: string): Promise<boolean> {
+    setActionError(null);
+    try {
+      const result = await api?.markConversationRead(id);
+      if (result && !result.ok) {
+        setActionError(result.error ?? "Could not mark that reply as read.");
+        return false;
+      }
+      return true;
+    } catch {
+      setActionError("Could not mark that reply as read.");
+      return false;
+    }
+  }
+
+  async function onMarkAllRead() {
+    setActionError(null);
+    try {
+      const result = await api?.markAllRead();
+      if (result && !result.ok) setActionError(result.error ?? "Could not mark every reply as read.");
+    } catch {
+      setActionError("Could not mark every reply as read.");
+    }
+  }
+
+  function openHistory() {
+    setConfirmNew(false);
+    setSettingsOpen(false);
+    setContextMenuOpen(false);
+    setContextConfirm(null);
+    setHistoryOpen(true);
   }
 
   async function onCheck() {
@@ -483,6 +589,7 @@ function Panel() {
               onOpen={(id) => void onShow(id)}
               onRename={onRename}
               onRemove={onRemove}
+              onMarkRead={onMarkRead}
               onNew={onRequestNew}
               onClose={() => setHistoryOpen(false)}
               newControl={confirmRow}
@@ -504,6 +611,28 @@ function Panel() {
             {notice && !shown.readOnly && (
               <ConnectionNotice notice={notice} checking={checking} onCheck={() => void onCheck()} onInstallGuide={() => void onInstallGuide()} />
             )}
+            {/* Always mounted, so a new unread reply elsewhere is announced politely. */}
+            <div className="unread-live" role="status">
+              {elsewhere && (
+                <div className="unread-strip">
+                  <span className="unread-dot" aria-hidden="true" />
+                  <span className="unread-strip-text" title={elsewhere.text}>{elsewhere.text}</span>
+                  <span className="unread-strip-actions">
+                    {elsewhere.kind === "one" ? (
+                      <>
+                        <button type="button" className="small" onClick={() => void onShow(elsewhere.current ? null : elsewhere.id)}>Open</button>
+                        <button type="button" className="small quiet" onClick={() => void onMarkRead(elsewhere.id)}>Mark as read</button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" className="small" onClick={openHistory}>Show</button>
+                        <button type="button" className="small quiet" onClick={() => void onMarkAllRead()}>Mark all as read</button>
+                      </>
+                    )}
+                  </span>
+                </div>
+              )}
+            </div>
             <div className="chat" ref={chatRef} onScroll={onChatScroll} aria-live={shown.readOnly ? undefined : "polite"}>
               {shown.messages.length === 0 && !shown.readOnly && (
                 <article className="bubble bubble-assistant bubble-greeting">
@@ -522,6 +651,11 @@ function Panel() {
                 />
               ))}
             </div>
+            {newBelow && (
+              <button type="button" className="small new-below" onClick={onJumpToNew}>
+                New reply below
+              </button>
+            )}
 
             {snapshot.queueNote && !shown.readOnly && <p className="note">{snapshot.queueNote}</p>}
             {(shown.readOnly ? actionError : shownError) && errorRow}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { badgeAnchor } from "../pet/badge-anchor.mjs";
 import { CLIPS, DESKTOP_SCALE, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { createPetPlayer } from "../pet/player.mjs";
 import type { PetAnimation } from "./types";
@@ -34,19 +35,63 @@ function loadSprite(file: string): Promise<HTMLImageElement | null> {
   return load;
 }
 
+export interface BadgeAnchor {
+  x: number;
+  y: number;
+}
+
+/**
+ * Each frame's badge anchor (Issue #26), from that frame's own pixels, computed once per file.
+ * Nothing pet-specific: any sprite set that loads gets the same rule (src/pet/badge-anchor.mjs).
+ */
+const anchors = new Map<string, BadgeAnchor>();
+function anchorFor(file: string): BadgeAnchor {
+  const known = anchors.get(file);
+  if (known) return known;
+  const image = spriteImages.get(file);
+  let anchor = badgeAnchor({ width: FRAME_WIDTH, height: FRAME_HEIGHT, data: [] });
+  if (image) {
+    try {
+      const scratch = document.createElement("canvas");
+      scratch.width = image.naturalWidth;
+      scratch.height = image.naturalHeight;
+      const context = scratch.getContext("2d");
+      if (context) {
+        context.drawImage(image, 0, 0);
+        anchor = badgeAnchor(context.getImageData(0, 0, scratch.width, scratch.height));
+      }
+    } catch {
+      // A frame that cannot be read keeps the fallback corner.
+    }
+    anchors.set(file, anchor);
+  }
+  return anchor;
+}
+
 const frameFiles = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))];
 
 export function Dinosaurio({
   animation,
   scale = DESKTOP_SCALE,
   canvasRef,
+  label = "Dinosaurio, a golden cat",
+  onAnchor,
 }: {
   animation: PetAnimation;
   scale?: number;
   canvasRef?: RefObject<HTMLCanvasElement | null>;
+  /** Accessible name; the pet window adds whether a reply is unread (Issue #26). */
+  label?: string;
+  /**
+   * Called with the badge anchor of every frame drawn (Issue #26). The caller moves its own
+   * element, so the page does not re-render on each frame.
+   */
+  onAnchor?: (anchor: BadgeAnchor) => void;
 }) {
   const localRef = useRef<HTMLCanvasElement>(null);
   const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
+  const onAnchorRef = useRef(onAnchor);
+  onAnchorRef.current = onAnchor;
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   useEffect(() => {
@@ -79,6 +124,7 @@ export function Dinosaurio({
       }
       context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
       context.drawImage(image, 0, 0);
+      onAnchorRef.current?.(anchorFor(file));
     };
     player.subscribe((frame: { file: string }) => draw(frame.file));
     void Promise.all(frameFiles.map((file) => loadSprite(file)))
@@ -115,7 +161,7 @@ export function Dinosaurio({
       style={{ width: pixelsWide, height: pixelsHigh }}
       data-pet=""
       role="img"
-      aria-label="Dinosaurio, a golden cat"
+      aria-label={label}
     />
   );
 }

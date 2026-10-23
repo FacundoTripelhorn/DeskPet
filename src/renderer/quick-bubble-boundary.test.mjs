@@ -28,9 +28,13 @@ test("the pet preload exposes exactly the old calls plus the narrow Quick Bubble
     "deskpet:get-snapshot",
     "deskpet:move-pet",
     "deskpet:open-panel",
+    // Issue #26: open the panel on an unread reply (no input), and report replies the open
+    // bubble shows (ids only; main checks the pet window's focus itself).
+    "deskpet:open-unread",
     "deskpet:pet-close-panel",
     "deskpet:pet-layout",
     "deskpet:quick-cancel",
+    "deskpet:quick-mark-seen",
     "deskpet:quick-send",
     "deskpet:set-passthrough",
     "deskpet:set-quick-bubble",

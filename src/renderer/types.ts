@@ -44,6 +44,8 @@ export interface HistoryItem {
   current: boolean;
   /** The current conversation and its Cursor session is open right now. */
   live: boolean;
+  /** Finished replies in this conversation not seen yet (Issue #26). */
+  unread: number;
 }
 
 /** A saved conversation shown read-only. It has no Cursor session. */
@@ -57,6 +59,17 @@ export interface ViewedConversation {
   readOnly: true;
   note: string;
   messages: ChatMessage[];
+  /** Replies in this saved conversation not seen yet (Issue #26). */
+  unreadMessageIds: string[];
+}
+
+/** One conversation with finished replies not seen yet (Issue #26). */
+export interface UnreadConversation {
+  id: string;
+  title: string;
+  count: number;
+  /** The conversation the composer talks to. */
+  current: boolean;
 }
 
 export type SetupStage = "connecting" | "starting";
@@ -112,10 +125,17 @@ export interface Snapshot {
     status: ConversationStatus | null;
     live: boolean;
     saved: boolean;
+    /** Finished replies of the active conversation not seen yet (Issue #26). */
+    unreadMessageIds: string[];
   };
   viewing: ViewedConversation | null;
   selectedConversationId: string | null;
   history: { loaded: boolean; items: HistoryItem[] };
+  /**
+   * Unread replies across every conversation, newest conversation first (Issue #26). Independent
+   * of desktop previews: an expired or disabled preview never clears it.
+   */
+  unread: { total: number; conversations: UnreadConversation[] };
   /** A short, non-blocking note about local history (for example a failed save). */
   storageNotice: string | null;
 }
@@ -171,6 +191,13 @@ export interface PetBridge {
   sendPrompt(payload: { text: string }): Promise<IpcResult>;
   /** The explicit Stop action. Esc and outside clicks never call it. */
   cancel(): Promise<IpcResult>;
+  /**
+   * The open bubble shows these whole replies (Issue #26). Main marks them read only if the pet
+   * window is focused and the bubble shows that conversation.
+   */
+  markSeen(payload: { conversationId: string; messageIds: string[] }): Promise<IpcResult>;
+  /** Open the panel on the newest conversation with an unread reply. It reads nothing. */
+  openUnread(): Promise<IpcResult>;
   movePet(position: { x: number; y: number }): Promise<IpcResult>;
   setPassthrough(passthrough: boolean): void;
 }
@@ -200,6 +227,15 @@ export interface PanelBridge {
   removeQueued(id: string): Promise<IpcResult>;
   closePanel(): Promise<IpcResult>;
   setDesktopPreviews(enabled: boolean): Promise<IpcResult>;
+  /**
+   * The end of these replies is on screen (Issue #26). Main marks them read only if the panel is
+   * visible and focused and shows that conversation.
+   */
+  markSeen(payload: { conversationId: string; messageIds: string[] }): Promise<IpcResult>;
+  /** Explicit "Mark as read" for one conversation. */
+  markConversationRead(id: string): Promise<IpcResult>;
+  /** Explicit "Mark all as read". */
+  markAllRead(): Promise<IpcResult>;
   /** Hide the optional welcome help. It cannot bring it back or change anything else. */
   dismissFirstRunHelp(): Promise<IpcResult>;
   /** Open Cursor's CLI install guide in the browser. The address is fixed in the main process. */

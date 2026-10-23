@@ -124,7 +124,7 @@ function Message({ message, onCopy, copied, onRemoveQueued, removingQueued }: {
   const note = messageNote(message);
   const working = message.status === "streaming";
   return (
-    <article className={`bubble bubble-${message.role} bubble-${message.status}`}>
+    <article className={`bubble bubble-${message.role} bubble-${message.status}`} data-message-id={message.id}>
       {isAssistant ? (
         <>
           {message.content ? <MarkdownContent text={message.content} /> : working ? <p className="dp-thinking">Thinking…</p> : null}

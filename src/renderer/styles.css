@@ -1528,6 +1528,153 @@ button.context-option:focus-visible {
   .conn-notice, .welcome { border-color: CanvasText; }
 }
 
+/* Unread replies (Issue #26, DESIGN 6.14). A count badge on the pet's outline while replies are
+   unread, a line in the panel and a banner in the Quick Bubble pointing at them, and a word in
+   History. No pulsing, nothing clickable over the pet. */
+.pet-badge {
+  /* Placed per frame from the pet's own outline (src/pet/badge-anchor.mjs); left/top come from there. */
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--dp-surface);
+  border-radius: 999px;
+  background: var(--dp-danger);
+  color: var(--dp-surface);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  /* Decoration only: the pet's pixels decide clicks, drags and click-through, as before. */
+  pointer-events: none;
+  /* Appears after a short beat, so a reply read at once in the focused panel never flashes it.
+     No fade and no movement of its own, so reduced motion needs nothing different. Presentation
+     only: the unread state itself is immediate and does not depend on this. */
+  animation: pet-unread-in 0s linear 450ms both;
+}
+
+@keyframes pet-unread-in {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
+
+.unread-dot,
+.qb-unread-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dp-state);
+}
+
+.history-title .unread-dot {
+  margin-right: calc(var(--dp-space) + 2px);
+  vertical-align: 2px;
+}
+
+.badge-unread { border-color: var(--dp-state); }
+
+.unread-live {
+  flex-shrink: 0;
+}
+
+.unread-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dp-space) calc(var(--dp-space) + 2px);
+  margin-bottom: calc(var(--dp-space) * 2);
+  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-card);
+  background: var(--dp-surface-2);
+  color: var(--dp-text);
+  font-size: var(--dp-type-status-size);
+}
+
+/* The 380 DIP panel is narrow: the line gets its own row so the conversation title is readable,
+   and the actions sit on the next row, right-aligned, never wrapping mid-label. */
+.unread-strip-text {
+  flex: 1 1 calc(100% - 20px);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unread-strip-actions {
+  display: flex;
+  gap: var(--dp-space);
+  margin-left: auto;
+}
+
+.unread-strip-actions button {
+  white-space: nowrap;
+}
+
+.new-below {
+  flex-shrink: 0;
+  align-self: center;
+  margin-top: calc(var(--dp-space) * 2);
+}
+
+/* The Quick Bubble's banner for a reply waiting in another conversation: the first row, so it is
+   seen before the reply on screen (approved design B). */
+.qb-unread {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dp-space) + 3px);
+  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2 + 2px);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-card);
+  background: var(--dp-surface-2);
+  color: var(--dp-text);
+  font-size: var(--dp-type-status-size);
+}
+
+.qb-unread strong {
+  font-weight: 600;
+}
+
+.qb-unread-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .unread-dot,
+  .qb-unread-dot {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Canvas;
+    box-shadow: 0 0 0 1px CanvasText;
+  }
+
+  .pet-badge {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Canvas;
+    box-shadow: 0 0 0 1px CanvasText;
+  }
+
+  .unread-strip,
+  .qb-unread {
+    border: 1px solid CanvasText;
+  }
+}
+
 /* Quick Bubble (Issue #17, DESIGN 6.10). It sits in the pet window beside Dinosaurio;
    the main process sized the window for its tallest form, so it grows inside without resizing. */
 .quick-bubble {
@@ -1829,3 +1976,4 @@ button.context-option:focus-visible {
     background: CanvasText;
   }
 }
+

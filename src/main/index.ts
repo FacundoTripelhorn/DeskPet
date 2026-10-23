@@ -174,6 +174,8 @@ function broadcast(snapshot: Snapshot): void {
     preview: Boolean(snapshot.speechPreview?.text),
     quick: snapshot.quickBubbleOpen === true,
   });
+  // The tray is the route to an unread reply even while Dinosaurio is hidden (Issue #26).
+  tray?.setUnread((snapshot.unread?.total ?? 0) > 0);
   for (const win of [petWindow, panelWindow]) {
     if (!win || win.isDestroyed()) continue;
     try {
@@ -238,6 +240,21 @@ function syncPetFocus(open: boolean): void {
     else if (petWindow.isFocused()) petWindow.blur();
   } catch (error) {
     presenceLog(`Pet focus change failed: ${publicError(error)}`);
+  }
+}
+
+/**
+ * Whether a window can have shown anything to the person right now (Issue #26): it is on screen,
+ * not minimized, and has the keyboard focus. Read from the real window when a "seen" report
+ * arrives, never taken from the renderer. A window open in the background, behind another app,
+ * hidden or minimized fails this, so its reports change nothing.
+ */
+function windowShowing(win: BrowserWindow | null): boolean {
+  if (!win || win.isDestroyed()) return false;
+  try {
+    return win.isVisible() && !win.isMinimized() && win.isFocused();
+  } catch {
+    return false;
   }
 }
 
@@ -529,6 +546,23 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, "set-desktop-previews", payload),
     },
     {
+      // Issue #26: the panel says the end of these replies is on screen. Only the panel's own
+      // window, and only while main sees it visible and focused, can make that count.
+      channel: "deskpet:mark-seen",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "mark-seen", payload, { isFocused: () => windowShowing(panelWindow) }),
+    },
+    {
+      channel: "deskpet:mark-read",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "mark-conversation-read", payload),
+    },
+    {
+      channel: "deskpet:mark-all-read",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "mark-all-read", payload),
+    },
+    {
       channel: "deskpet:dismiss-first-run-help",
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, "dismiss-first-run-help", payload),
@@ -574,6 +608,20 @@ function installHandlers(): void {
       channel: "deskpet:quick-cancel",
       windows: () => [petWindow],
       run: (payload) => dispatchIpc(controller, "quick-cancel", payload),
+    },
+    {
+      // Issue #26: the open Quick Bubble shows these whole replies. Counts only while main sees
+      // the pet window visible and focused; the bubble closes when it loses focus.
+      channel: "deskpet:quick-mark-seen",
+      windows: () => [petWindow],
+      run: (payload) => dispatchIpc(controller, "quick-mark-seen", payload, { isFocused: () => windowShowing(petWindow) }),
+    },
+    {
+      // The bubble's "Open" for an unread reply: no input; opens the panel on the newest one.
+      channel: "deskpet:open-unread",
+      windows: () => [petWindow],
+      run: (payload) => dispatchIpc(controller, "open-unread", payload),
+      after: () => showPanel(),
     },
     {
       channel: "deskpet:move-pet",
@@ -655,6 +703,19 @@ function handleHiddenChange(hidden: boolean): void {
   }
   controller.setPetHidden(hidden);
   tray?.setHidden(hidden);
+}
+
+/** The tray's route to an unread reply (Issue #26), which works while Dinosaurio is hidden. */
+async function openUnread(source: string): Promise<void> {
+  await summonPet(source, false);
+  if (quitting) return;
+  try {
+    await controller.openUnread();
+  } catch (error) {
+    presenceLog(`Opening the unread reply failed: ${publicError(error)}`);
+    return;
+  }
+  showPanel();
 }
 
 async function openConversation(source: string): Promise<void> {
@@ -768,12 +829,18 @@ function installTray(): void {
       hide: () => hidePet("tray"),
       openQuickBubble: () => void quickBubbleShortcut.press({ mode: "open" }),
       openConversation: () => void openConversation("tray"),
+      openUnread: () => void openUnread("tray-unread"),
+      markAllRead: () => {
+        void controller.markAllRead().catch((error: unknown) => presenceLog(`Mark all as read failed: ${publicError(error)}`));
+      },
       resetPosition: () => resetPetPosition(),
       quit: () => void quitApp(),
     }, {
       summon: { accelerator, label: shortcutLabel(accelerator) },
       quickBubble: { accelerator: quickAccelerator, label: shortcutLabel(quickAccelerator) },
     }, presence?.isHidden() ?? false);
+    // History may have loaded before the tray existed; later snapshots keep it current.
+    tray.setUnread((controller.snapshot().unread?.total ?? 0) > 0);
   } catch (error) {
     tray = null;
     presenceLog(`Tray icon could not be created: ${publicError(error)}`);

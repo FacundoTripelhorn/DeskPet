@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { TurnQueue } from "../session/turn-queue.mjs";
-import { CONVERSATION_VERSION, DEFAULT_TITLE, titleFromText } from "./conversation-record.mjs";
+import { CONVERSATION_VERSION, DEFAULT_TITLE, MAX_UNREAD, isReadableReply, titleFromText } from "./conversation-record.mjs";
 import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
 import { activityLabel, speechPreviewText } from "./messages.mjs";
 import { panelPhaseForEvent, petAnimationForEvent } from "./pet-state.mjs";
@@ -144,6 +144,19 @@ export class DeskPetController {
     this.pet = "idle";
     this.messages = [];
     this.removedMessageIds = new Set();
+    /**
+     * Finished replies of the active conversation the person has not seen yet (Issue #26), in
+     * arrival order. Saved conversations keep theirs in the store. Only `run_completed` adds an
+     * id; only a real view on a focused surface, or an explicit "Mark as read", removes one.
+     */
+    this.unread = new Set();
+    /**
+     * Replies the person has read whose saved copy is not confirmed yet, each mapped to a promise
+     * that settles when its confirmation (and its bookkeeping) is done. Every copy written from now
+     * on leaves them out, so no concurrent save can write them back as unread; they leave `unread`
+     * (and the marker) only once the store confirms the file has the read state.
+     */
+    this.readPending = new Map();
     this.assistantRaw = "";
     this.activity = null;
     this.speechPreview = null;
@@ -229,6 +242,7 @@ export class DeskPetController {
         status: this.conversationStatus(),
         live: Boolean(active),
         saved: Boolean(this.store?.has(this.conversation.id)),
+        unreadMessageIds: [...this.unread],
       },
       viewing: this.viewingSnapshot(),
       selectedConversationId: this.selectedConversationId(),
@@ -236,7 +250,36 @@ export class DeskPetController {
         loaded: this.historyLoaded,
         items: this.historyItems(Boolean(active)),
       },
+      unread: this.unreadSummary(),
       storageNotice: this.saveNotice ?? this.historyNotice,
+    };
+  }
+
+  /**
+   * Every conversation with unread replies, newest first, and how many replies that is in all.
+   * The active conversation counts from memory; saved ones from the store's list, so nothing
+   * here reads a file. Desktop previews have no say: turning them off hides no unread reply.
+   */
+  unreadSummary() {
+    const currentId = this.conversation.id;
+    const rows = [];
+    for (const summary of this.store?.list() ?? []) {
+      if (summary.id === currentId || !((summary.unreadCount ?? 0) > 0)) continue;
+      rows.push({ id: summary.id, title: summary.title, count: summary.unreadCount, current: false, at: summary.updatedAt });
+    }
+    if (this.unread.size > 0) {
+      rows.push({
+        id: currentId,
+        title: this.conversation.title ?? DEFAULT_TITLE,
+        count: this.unread.size,
+        current: true,
+        at: this.conversation.updatedAt ?? 0,
+      });
+    }
+    rows.sort((a, b) => b.at - a.at || (a.current === b.current ? 0 : a.current ? -1 : 1));
+    return {
+      total: rows.reduce((sum, row) => sum + row.count, 0),
+      conversations: rows.map(({ at: _at, ...row }) => row),
     };
   }
 
@@ -259,6 +302,7 @@ export class DeskPetController {
         messageCount: summary.messageCount,
         current,
         live: current && live,
+        unread: current ? this.unread.size : (summary.unreadCount ?? 0),
       };
     });
   }
@@ -276,6 +320,7 @@ export class DeskPetController {
       readOnly: true,
       note: SAVED_READ_ONLY,
       messages: record.messages.map((message) => ({ ...message })),
+      unreadMessageIds: [...(record.unreadMessageIds ?? [])],
     };
   }
 
@@ -787,7 +832,8 @@ export class DeskPetController {
       this.conversation.status = "ended";
       this.touch();
     }
-    this.saveActive(true);
+    // A read still being confirmed is saved as unread; commitActiveRead settles it (or not) later.
+    this.saveActive(true, { settledOnly: true });
   }
 
   /**
@@ -899,11 +945,224 @@ export class DeskPetController {
     return this.snapshot();
   }
 
+  noteUnread(id) {
+    this.unread.delete(id);
+    this.unread.add(id);
+    while (this.unread.size > MAX_UNREAD) this.unread.delete(this.unread.values().next().value);
+  }
+
+  /**
+   * The conversation a surface is really showing, or null when it shows none. The panel shows
+   * the saved conversation it is viewing, else the active one, and only while it is open. The
+   * Quick Bubble always shows the active conversation, and only while it is open. Whether the
+   * window is focused and visible is checked by the main process before this is asked.
+   */
+  shownConversation(surface) {
+    if (surface === "panel") return this.panelOpen ? (this.viewing?.id ?? this.conversation.id) : null;
+    if (surface === "quick") return this.quickBubbleOpen && !this.petHidden ? this.conversation.id : null;
+    return null;
+  }
+
+  /**
+   * A focused surface reports that the end of these replies is on screen (Issue #26). Only
+   * replies of the conversation that surface shows right now are cleared; anything else in the
+   * report is ignored, so a late report after switching conversations, closing the panel, or a
+   * background window can never mark a reply read. Repeating a report changes nothing.
+   * Reports are passive, so a failed save is shown as the usual storage notice, not thrown.
+   */
+  async acknowledgeSeen(surface, conversationId, messageIds) {
+    if (this.closed) return this.snapshot();
+    if (this.shownConversation(surface) !== conversationId) return this.snapshot();
+    if (conversationId === this.conversation.id) {
+      try {
+        await this.commitActiveRead(messageIds);
+      } catch {
+        // Still unread on disk, so it stays unread here. The store raised the save notice.
+      }
+      return this.snapshot();
+    }
+    const viewing = this.viewing;
+    if (!this.store || viewing?.id !== conversationId) return this.snapshot();
+    const unread = new Set(viewing.unreadMessageIds ?? []);
+    const seen = messageIds.filter((id) => unread.has(id));
+    if (seen.length === 0) return this.snapshot();
+    try {
+      await this.store.markRead(conversationId, seen);
+      this.applyStoredRead(conversationId, seen);
+    } catch {
+      // Still unread on disk, so it stays unread here. The store raised the save notice. Nothing
+      // a page shows changed, so nothing is published: a page re-checks on its own triggers.
+      return this.snapshot();
+    }
+    if (!this.closed) this.publish();
+    return this.snapshot();
+  }
+
+  /** The person's explicit "Mark as read" for one conversation. */
+  async markConversationRead(id) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (id === this.conversation.id) {
+      await this.commitActiveRead([...this.unread]);
+      return this.snapshot();
+    }
+    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
+    await this.store.markRead(id, null);
+    this.applyStoredRead(id, null);
+    this.publish();
+    return this.snapshot();
+  }
+
+  /** The person's explicit "Mark all as read". A conversation that fails to save stays unread. */
+  async markAllRead() {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    let failed = false;
+    try {
+      await this.commitActiveRead([...this.unread]);
+    } catch {
+      failed = true;
+    }
+    for (const row of this.unreadSummary().conversations) {
+      if (row.current) continue;
+      try {
+        await this.store.markRead(row.id, null);
+        this.applyStoredRead(row.id, null);
+      } catch {
+        failed = true;
+      }
+    }
+    this.publish();
+    if (failed) throw new Error("DeskPet could not mark every reply as read.");
+    return this.snapshot();
+  }
+
+  /**
+   * Mark replies of the active conversation read, and say so only once the conversation file has
+   * it (Codex review on #45). Until then the replies stay unread on screen; every copy saved
+   * meanwhile already leaves them out. If the write fails they stay unread, the newest copy is
+   * saved again with them unread, and this rejects. Reading is not activity: `updatedAt` (and the
+   * History order) is unchanged. Without a store there is no disk to wait for.
+   */
+  async commitActiveRead(messageIds) {
+    const wanted = [...new Set(messageIds)];
+    const conversationId = this.conversation.id;
+    // A reply whose read is being confirmed (by this surface, another one, or another waiter's
+    // retry) is not done yet (Codex review on #45). Join every such confirmation until none of
+    // these replies has one in flight, then look again: each one is then either read, or still
+    // unread and retried here, so the caller always gets the real outcome and never a success
+    // that only another waiter's attempt could have earned. Each wait is for a confirmation that
+    // really finishes; the bound is only a safeguard.
+    for (let round = 0; round < 8; round += 1) {
+      const inFlight = [...new Set(wanted.map((id) => this.readPending.get(id)).filter(Boolean))];
+      if (inFlight.length > 0) {
+        await Promise.all(inFlight);
+        continue;
+      }
+      // The conversation ended while this waited (New conversation): its last copy kept these
+      // replies unread unless a confirmation already landed. Read them there, through the store,
+      // and report that result, rather than asking the new conversation.
+      if (this.conversation.id !== conversationId) {
+        if (!this.closed && this.store?.has(conversationId)) await this.store.markRead(conversationId, wanted);
+        if (!this.closed) this.publish();
+        return;
+      }
+      // Nothing of these is in flight now, so whatever is not unread really is read.
+      const ids = wanted.filter((id) => this.unread.has(id));
+      if (ids.length === 0) return;
+      if (!this.store) {
+        for (const id of ids) this.unread.delete(id);
+        this.publish();
+        return;
+      }
+      // Counted as read in every copy saved from here on, so no concurrent save writes them back.
+      for (const id of ids) this.readPending.set(id, null);
+      const record = this.activeRecord();
+      if (!record) {
+        for (const id of ids) this.readPending.delete(id);
+        return;
+      }
+      const run = this.confirmActiveRead(record, ids);
+      // What a later caller waits for: the whole confirmation, including its bookkeeping.
+      const settled = run.then(() => undefined, () => undefined);
+      for (const id of ids) this.readPending.set(id, settled);
+      await run;
+      return;
+    }
+    throw new Error("DeskPet could not confirm that the reply was read.");
+  }
+
+  /** Wait, at most `ms`, for every read confirmation in flight to finish. Never rejects. */
+  async settleReads(ms) {
+    const inFlight = [...new Set(this.readPending.values())].filter(Boolean);
+    if (inFlight.length === 0) return;
+    let timer = null;
+    const late = new Promise((resolveLate) => {
+      timer = setTimeout(resolveLate, ms);
+      timer.unref?.();
+    });
+    await Promise.race([Promise.all(inFlight), late]);
+    clearTimeout(timer);
+  }
+
+  /** Save `record` (with `ids` read) and apply the outcome. Rejects when the save failed. */
+  async confirmActiveRead(record, ids) {
+    const conversationId = record.id;
+    try {
+      await this.store.saveConfirmed(record);
+    } catch (error) {
+      if (this.conversation.id === conversationId) {
+        for (const id of ids) this.readPending.delete(id);
+        // The failed copy said "read"; replace it with one that says what is true. The snapshot
+        // already showed these replies unread, so there is nothing new to publish.
+        this.persist(false);
+      }
+      // A conversation that ended meanwhile was saved with these replies unread, which is still
+      // true on disk, so nothing is left to undo for it.
+      throw error;
+    }
+    if (this.conversation.id === conversationId) {
+      for (const id of ids) {
+        this.readPending.delete(id);
+        this.unread.delete(id);
+      }
+    } else if (!this.closed && this.store.has(conversationId)) {
+      // The conversation ended while this was confirmed, and its last copy said unread. The read
+      // did reach the disk, so record it there. If that write fails the reply stays unread.
+      await this.store.markRead(conversationId, ids);
+    }
+    if (!this.closed) this.publish();
+  }
+
+  applyStoredRead(id, messageIds) {
+    if (this.viewing?.id !== id) return;
+    const drop = messageIds ? new Set(messageIds) : null;
+    const remaining = drop ? (this.viewing.unreadMessageIds ?? []).filter((messageId) => !drop.has(messageId)) : [];
+    const { unreadMessageIds: _old, ...rest } = this.viewing;
+    this.viewing = remaining.length ? { ...rest, unreadMessageIds: remaining } : rest;
+  }
+
+  /**
+   * Open the panel on the newest conversation with an unread reply: the tray's route to it,
+   * even while Dinosaurio is hidden. `elsewhere` (the Quick Bubble's "Open") skips the active
+   * conversation, which the bubble itself shows. Opening reads nothing by itself: the reply is
+   * read once the focused panel actually shows it.
+   */
+  async openUnread({ elsewhere = false } = {}) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    const target = this.unreadSummary().conversations.find((row) => !elsewhere || !row.current) ?? null;
+    if (target) await this.selectConversation(target.current ? null : target.id);
+    return this.setPanelOpen(true);
+  }
+
   /**
    * Latest live window of the active conversation. The store merges this into
    * the complete persisted transcript; it is not a full-history snapshot.
    */
-  activeRecord() {
+  /**
+   * `settledOnly` writes replies whose read is still being confirmed as unread: the last copy of a
+   * conversation that is leaving (New conversation, quit) must not claim a read the disk may never
+   * get (Codex review on #45). The confirmation applies its own outcome afterwards.
+   */
+  activeRecord({ settledOnly = false } = {}) {
     const conversation = this.conversation;
     const messages = this.messages.filter((message) => message.status !== "pending");
     if (!conversation.createdAt || !conversation.status || messages.length === 0) return null;
@@ -921,14 +1180,16 @@ export class DeskPetController {
       updatedAt: conversation.updatedAt ?? conversation.createdAt,
       status: conversation.status,
       messages: messages.map((message) => ({ ...message })),
+      // Always present, even when empty: this copy is the newest and decides what is unread.
+      unreadMessageIds: settledOnly ? [...this.unread] : [...this.unread].filter((id) => !this.readPending.has(id)),
       ...(this.removedMessageIds.size ? { removedMessageIds: [...this.removedMessageIds] } : {}),
     };
   }
 
   /** Never blocks on disk: the store batches the write and reports failures later. */
-  saveActive(immediate) {
+  saveActive(immediate, options = {}) {
     if (!this.store) return;
-    const record = this.activeRecord();
+    const record = this.activeRecord(options);
     if (!record) return;
     const known = this.store.has(record.id);
     void this.store.save(record, { immediate });
@@ -1002,6 +1263,9 @@ export class DeskPetController {
   }
 
   noteSaveFailed() {
+    // Publish only when the notice appears: a write that keeps failing changes nothing a page
+    // shows, and a publish would make pages re-check and retry for no reason (Issue #26).
+    if (this.saveNotice === SAVE_FAILED) return;
     this.saveNotice = SAVE_FAILED;
     this.publish();
   }
@@ -1026,6 +1290,9 @@ export class DeskPetController {
     this.sessions = [];
     this.messages = [];
     this.removedMessageIds.clear();
+    // The conversation was saved first (endConversation), so its unread replies stay in History.
+    this.unread.clear();
+    this.readPending.clear();
     this.assistantRaw = "";
     this.activity = null;
     this.clearSpeechPreview();
@@ -1064,7 +1331,12 @@ export class DeskPetController {
       this.conversation.status = interrupted ? "interrupted" : "ended";
       this.touch();
     }
-    this.saveActive(true);
+    // A read still being confirmed decides the last copy, so wait for it (bounded, like the
+    // writes below): one that lands is saved read, one that fails stays unread. Writing the last
+    // copy first would let it overwrite a read that succeeded a moment later (Codex review on #45).
+    await this.settleReads(this.shutdownWaitMs);
+    // Anything still unconfirmed after that is not promised: it is saved as unread.
+    this.saveActive(true, { settledOnly: true });
     const adapter = this.adapter;
     if (adapter && !adapter.disposed) await adapter.dispose();
     for (const session of this.sessions) session.active = false;
@@ -1233,6 +1505,9 @@ export class DeskPetController {
         this.activity = null;
         this.error = null;
         this.statusError = false;
+        // The one place a reply becomes unread. Partial text never does, and a repeated
+        // completion without a streaming reply finishes nothing, so it adds nothing.
+        if (finished && isReadableReply(finished)) this.noteUnread(finished.id);
         if (finished) this.armSpeechPreview(finished);
         this.touch();
         this.persist(true);

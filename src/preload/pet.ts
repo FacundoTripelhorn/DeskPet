@@ -41,6 +41,12 @@ contextBridge.exposeInMainWorld("deskpetPet", {
   setQuickBubble: (open: boolean) => ipcRenderer.invoke("deskpet:set-quick-bubble", { open: open === true }),
   sendPrompt: (payload: { text?: unknown }) => ipcRenderer.invoke("deskpet:quick-send", { text: payload?.text }),
   cancel: () => ipcRenderer.invoke("deskpet:quick-cancel"),
+  // Unread replies (Issue #26): ids only. Whether the window is focused is main's own check.
+  markSeen: (payload: { conversationId?: unknown; messageIds?: unknown }) => ipcRenderer.invoke("deskpet:quick-mark-seen", {
+    conversationId: payload?.conversationId,
+    messageIds: payload?.messageIds,
+  }),
+  openUnread: () => ipcRenderer.invoke("deskpet:open-unread"),
   setPassthrough: (passthrough: boolean) => {
     ipcRenderer.send("deskpet:set-passthrough", passthrough === true);
   },

@@ -39,10 +39,11 @@ const assistantText = (snapshot) => snapshot.messages.filter((m) => m.role === "
 const endTurn = (agent) => agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
 const quickSend = (controller, text) => dispatchIpc(controller, "quick-send-prompt", { text });
 
-test("the bubble adds exactly three IPC actions", () => {
+test("the bubble has exactly its three IPC actions plus the unread report (Issue #26)", () => {
   const known = knownIpcActions();
-  for (const action of ["set-quick-bubble", "quick-send-prompt", "quick-cancel"]) assert.equal(known.includes(action), true, action);
-  assert.deepEqual(known.filter((action) => action.includes("quick")).sort(), ["quick-cancel", "quick-send-prompt", "set-quick-bubble"]);
+  for (const action of ["set-quick-bubble", "quick-send-prompt", "quick-cancel", "quick-mark-seen"]) assert.equal(known.includes(action), true, action);
+  // quick-mark-seen can only clear unread replies the open bubble shows on a focused pet window.
+  assert.deepEqual(known.filter((action) => action.includes("quick")).sort(), ["quick-cancel", "quick-mark-seen", "quick-send-prompt", "set-quick-bubble"]);
 });
 
 test("opening the bubble starts nothing: no process, no session, no message", async () => {
