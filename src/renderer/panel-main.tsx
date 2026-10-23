@@ -154,6 +154,9 @@ function Panel() {
     if (!node) return undefined;
     const observer = new ResizeObserver(() => {
       if (stickToBottom.current) node.scrollTop = node.scrollHeight;
+      // A taller list can bring an unread reply's end into view with no scroll, focus or
+      // snapshot change (a shorter composer, a resized work area): check it (Codex review on #45).
+      checkSeen.current();
     });
     observer.observe(node);
     return () => observer.disconnect();

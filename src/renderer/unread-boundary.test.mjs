@@ -142,3 +142,9 @@ test("the Quick Bubble shows a waiting reply as a banner before the thread (appr
   assert.match(rule(".qb-unread"), /background: var\(--dp-surface-2\);/);
   assert.match(css.slice(css.lastIndexOf("@media (forced-colors: active)", css.indexOf("/* Quick Bubble (Issue #17"))), /\.qb-unread \{\s+border: 1px solid CanvasText;/);
 });
+
+test("the panel re-checks visible replies whenever the chat list resizes", () => {
+  const observer = panelMain.slice(panelMain.indexOf("new ResizeObserver(() => {"), panelMain.indexOf("observer.observe(node);"));
+  assert.match(observer, /if \(stickToBottom\.current\) node\.scrollTop = node\.scrollHeight;[\s\S]*checkSeen\.current\(\);/,
+    "after keeping the reader's place, a resize that reveals a reply's end reads it");
+});
