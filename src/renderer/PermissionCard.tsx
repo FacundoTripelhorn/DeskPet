@@ -16,6 +16,17 @@ import type { PendingApproval } from "./types";
  * - A held key (auto-repeat) never activates a button, and after the first answer both buttons
  *   wait for the result, so a double click sends one answer.
  */
+/** Exact text: whitespace kept (CSS pre-wrap), hidden characters as visible markers. */
+function ExactText({ text }: { text: string }) {
+  return (
+    <>
+      {commandSegments(text).map((segment, index) => (segment.hidden
+        ? <span key={index} className="permission-hidden" title={`Invisible or unusual character ${segment.code}`}>{segment.text}</span>
+        : <span key={index}>{segment.text}</span>))}
+    </>
+  );
+}
+
 export function PermissionCard({ approval, where, folder, onAnswer }: {
   approval: PendingApproval;
   where: string;
@@ -83,11 +94,7 @@ export function PermissionCard({ approval, where, folder, onAnswer }: {
         <h3 id={titleId}>Run a command?</h3>
         <span className="permission-where">{where}</span>
       </div>
-      <pre className="permission-command" aria-label="Command">
-        {commandSegments(approval.command).map((segment, index) => (segment.hidden
-          ? <span key={index} className="permission-hidden" title={`Invisible or unusual character ${segment.code}`}>{segment.text}</span>
-          : <span key={index}>{segment.text}</span>))}
-      </pre>
+      <pre className="permission-command" aria-label="Command"><ExactText text={approval.command} /></pre>
       {approval.details.length > 0 && (
         <div className="permission-details">
           <span className="permission-details-label">Also sent:</span>
@@ -95,7 +102,8 @@ export function PermissionCard({ approval, where, folder, onAnswer }: {
             {approval.details.map(([name, text]) => (
               <div key={name} className="permission-detail">
                 <dt>{name}</dt>
-                <dd>{commandSegments(text).map((segment) => segment.text).join("")}</dd>
+                {/* Shown as exactly as the command: two values that differ never look alike (Codex on #46). */}
+                <dd><ExactText text={text} /></dd>
               </div>
             ))}
           </dl>

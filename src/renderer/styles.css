@@ -2065,7 +2065,10 @@ button.context-option:focus-visible {
   margin: 0 calc(var(--dp-space) * 2) 0 2px;
   color: var(--dp-text);
   font-family: var(--dp-font-mono);
+  /* Like the command: repeated spaces and line breaks stay as sent. */
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 .permission-why {
