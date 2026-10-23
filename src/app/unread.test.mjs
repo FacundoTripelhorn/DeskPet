@@ -998,3 +998,28 @@ test("an unread reply whose index write failed before quitting is found at start
   await second.close();
   assert.equal(JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0].unreadCount, 1, "and the index is repaired");
 });
+
+test("a whitespace-only reply is not unread, now or from a stored file", async () => {
+  const root = userData();
+  const { agent, controller } = setup(root);
+  try {
+    await controller.loadHistory();
+    const { running } = await firstMessage(controller, agent, "Say nothing visible", "sess-1");
+    chunk(agent, "sess-1", "\n\n  \n");
+    endTurn(agent);
+    await running;
+    assert.equal(lastReply(controller).status, "complete");
+    assert.equal(controller.snapshot().unread.total, 0, "nothing to see, so nothing that could ever be marked seen");
+  } finally {
+    await controller.shutdown();
+  }
+  const record = normalizeConversation(storedRecord({
+    messages: [
+      { id: "u1", role: "user", createdAt: 1_000, content: "Q", status: "complete" },
+      { id: "a1", role: "assistant", createdAt: 1_001, content: " \n\t", status: "complete" },
+      { id: "a2", role: "assistant", createdAt: 1_002, content: "Real", status: "complete" },
+    ],
+    unreadMessageIds: ["a1", "a2"],
+  }));
+  assert.deepEqual(record.unreadMessageIds, ["a2"]);
+});

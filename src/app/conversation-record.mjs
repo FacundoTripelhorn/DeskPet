@@ -123,14 +123,16 @@ function normalizeMessage(value, index, fallbackTime, redactContent) {
 
 /**
  * A reply that can be unread (Issue #26): an assistant message that finished normally and has
- * something to read. A streaming reply is never unread yet. A cancelled, failed or interrupted
+ * something to read: visible text, or tool steps. A streaming reply is never unread yet. A cancelled, failed or interrupted
  * reply is not an unread response either; the person stopped it, or the error is shown as an error.
  */
 export function isReadableReply(message) {
   return Boolean(message)
     && message.role === "assistant"
     && message.status === "complete"
-    && ((typeof message.content === "string" && message.content.length > 0) || (message.steps?.length ?? 0) > 0);
+    // Visible text, not raw length: a whitespace-only reply renders as nothing, so it could never
+    // be seen and its marker could never clear (Codex review on #45).
+    && ((typeof message.content === "string" && message.content.trim().length > 0) || (message.steps?.length ?? 0) > 0);
 }
 
 /**
