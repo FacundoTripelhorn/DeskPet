@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
 import { PET_CAT_TOP } from "../desktop/geometry.mjs";
-import { BADGE_SIZE, badgeAnchor, badgeDescription, badgeLabel } from "./badge-anchor.mjs";
+import { BADGE_GAP, BADGE_SIZE, badgeAnchor, badgeDescription, badgeLabel } from "./badge-anchor.mjs";
 import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH } from "./catalog.mjs";
 
 /*
@@ -27,20 +27,32 @@ function frame(width, height, rects) {
 
 const overlap = Math.round(BADGE_SIZE / 3);
 
-test("the badge tucks onto the top-right corner of the figure's upper part", () => {
+test("the badge sits a clear gap right of the figure's upper part, at its top's height", () => {
+  assert.equal(BADGE_GAP, 6, "the approved separation");
   // A sitting pet: a head on a body.
   const sitting = frame(200, 100, [[80, 20, 110, 45], [70, 46, 120, 99]]);
-  assert.deepEqual(badgeAnchor(sitting), { x: 111 - overlap, y: 20 - (BADGE_SIZE - overlap), found: true });
+  assert.deepEqual(badgeAnchor(sitting), { x: 111 + BADGE_GAP, y: 20 - (BADGE_SIZE - overlap), found: true });
   // The same pet moved anywhere: the badge moves with it.
   const moved = frame(200, 100, [[30, 50, 60, 75], [20, 76, 70, 99]]);
-  assert.deepEqual(badgeAnchor(moved), { x: 61 - overlap, y: 50 - (BADGE_SIZE - overlap), found: true });
+  assert.deepEqual(badgeAnchor(moved), { x: 61 + BADGE_GAP, y: 50 - (BADGE_SIZE - overlap), found: true });
+});
+
+test("a sloped or turned head gets the same gap at the badge's height, not from a lower edge", () => {
+  // The head's outline steps right as it goes down: x 100, then 112, then widest (x 118) below
+  // where the badge sits.
+  const turned = frame(200, 100, [[60, 20, 100, 29], [60, 30, 112, 39], [60, 40, 118, 49], [50, 50, 140, 99]]);
+  const anchor = badgeAnchor(turned);
+  // The corner near the right edge is the step at y 30; the badge covers rows 18..35, where the
+  // outline reaches x 112 (not the 118 lower down).
+  assert.equal(anchor.y, 30 - (BADGE_SIZE - overlap));
+  assert.equal(anchor.x, 113 + BADGE_GAP);
 });
 
 test("a low, wide pose uses the top of the figure, not a paw or tail at the bottom", () => {
   // Lying down: head at the top right, a long tail along the ground reaching further right.
   const lying = frame(200, 100, [[60, 70, 120, 90], [100, 62, 125, 70], [121, 95, 190, 99]]);
   const anchor = badgeAnchor(lying);
-  assert.equal(anchor.x, 126 - overlap, "the head, not the tail at x 190");
+  assert.equal(anchor.x, 126 + BADGE_GAP, "the head, not the tail at x 190");
   assert.equal(anchor.y, 62 - (BADGE_SIZE - overlap));
 });
 
@@ -50,13 +62,12 @@ test("a blank or unreadable frame falls back to the frame's top-right corner", (
   assert.equal(badgeAnchor(undefined).found, false);
 });
 
-test("a figure touching the frame's right edge keeps the badge partly over it", () => {
+test("a figure touching the frame's right edge never pushes the badge past the frame", () => {
   const edge = frame(100, 60, [[60, 10, 99, 59]]);
-  const anchor = badgeAnchor(edge);
-  assert.ok(anchor.x <= 100 - overlap);
+  assert.equal(badgeAnchor(edge).x, 100, "beside the frame, where the pet window has room");
 });
 
-test("for every frame of the installed pet, the badge sits on its outline and inside the window", () => {
+test("for every frame of the installed pet, the badge sits the gap beside its outline and inside the window", () => {
   const files = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((f) => f.file)))];
   // Whichever pet directory the catalog's frames live in (today: dinosaurio).
   const spriteRoot = path.join(here, "sprites");
@@ -82,14 +93,18 @@ test("for every frame of the installed pet, the badge sits on its outline and in
       }
     }
     assert.ok(covered / total <= 0.12, `${file}: badge covers ${(100 * covered / total).toFixed(1)}% of it`);
-    // Touching it: some opaque pixel is within a few pixels of the badge.
-    let near = false;
-    for (let y = Math.max(0, anchor.y - 2); y < Math.min(height, anchor.y + BADGE_SIZE + 4) && !near; y += 1) {
-      for (let x = Math.max(0, anchor.x - 4); x < Math.min(width, anchor.x + 8) && !near; x += 1) {
-        if (rgba[(y * width + x) * 4 + 3] > 24) near = true;
+    // Beside it, exactly the gap away: on the badge's rows, the outline ends BADGE_GAP pixels
+    // left of the badge, and nothing opaque fills that gap.
+    let edge = -1;
+    for (let y = Math.max(0, anchor.y); y < Math.min(height, anchor.y + BADGE_SIZE); y += 1) {
+      for (let x = Math.min(width - 1, anchor.x + 23); x > edge; x -= 1) {
+        if (rgba[(y * width + x) * 4 + 3] > 24) {
+          edge = x;
+          break;
+        }
       }
     }
-    assert.ok(near, `${file}: badge is beside the figure, not floating`);
+    assert.equal(anchor.x - 1 - edge, BADGE_GAP, `${file}: the badge is ${BADGE_GAP} px clear of the outline`);
   }
 });
 

@@ -9,9 +9,12 @@
  * - Its upper part is the top `UPPER_SHARE` of the figure's height (at least `MIN_BAND` rows,
  *   at most `MAX_BAND`). For a sitting or standing pet that is the head; lying down it is the
  *   top of the head; with a raised tail it can be the tail tip, which still reads as "on him".
- * - The badge's lower-left corner tucks onto the upper part's top-right corner (the right edge,
- *   and the highest pixel near it), overlapping it by about a third of the badge, the way an
- *   app-icon badge sits on the icon's corner.
+ * - Height: from the upper part's top-right corner (the highest pixel near its right edge), the
+ *   badge's bottom a third of the badge below that point, as an app-icon badge sits on the
+ *   icon's corner.
+ * - Across: `BADGE_GAP` pixels clear of the outline at the badge's own height (approved: a
+ *   small separation, never touching). Measured on the rows the badge occupies, so a sloped or
+ *   turned head gets the same gap as an upright one.
  *
  * Coordinates are frame pixels from the frame's top-left. `y` may be negative: the pet window
  * reserves room above the frame (docs/DESIGN.md "Pet window geometry").
@@ -19,6 +22,8 @@
 
 /** The badge's height in frame pixels (and its minimum width). The stylesheet uses the same. */
 export const BADGE_SIZE = 18;
+/** Clear space between the figure's right edge and the badge, in frame pixels (approved: 6). */
+export const BADGE_GAP = 6;
 export const ALPHA_THRESHOLD = 24;
 const UPPER_SHARE = 0.3;
 const MIN_BAND = 6;
@@ -63,7 +68,7 @@ export function badgeAnchor(image, { size = BADGE_SIZE } = {}) {
   const overlap = Math.round(size / 3);
   // The corner itself: the highest opaque pixel near that right edge. A turned head can have its
   // highest point (an ear) on the left and its right edge lower down; the badge tucks onto the
-  // right edge's own top, so it never hovers over empty space.
+  // right edge's own top, so it never hovers at a height unrelated to the head.
   let corner = top;
   const from = Math.max(0, right - 2 * overlap);
   search: for (let y = top; y < Math.min(height, top + band); y += 1) {
@@ -74,9 +79,25 @@ export function badgeAnchor(image, { size = BADGE_SIZE } = {}) {
       }
     }
   }
+  const y = corner - (size - overlap);
+  // The outline beside the badge: the rightmost opaque pixel on the rows it covers, looking no
+  // further right than the badge itself would reach (a tail far off to the side is not "beside").
+  const reach = Math.min(width - 1, right + BADGE_GAP + size);
+  let edge = -1;
+  for (let row = Math.max(0, y); row < Math.min(height, y + size); row += 1) {
+    for (let x = reach; x > edge; x -= 1) {
+      if (opaque(x, row)) {
+        edge = x;
+        break;
+      }
+    }
+  }
+  if (edge < 0) edge = right;
   return {
-    x: Math.min(width - overlap, right + 1 - overlap),
-    y: corner - (size - overlap),
+    // Clear of the outline by the gap; never starting past the frame's right edge (the window
+    // has room beside the frame for the badge itself).
+    x: Math.min(width, edge + 1 + BADGE_GAP),
+    y,
     found: true,
   };
 }
