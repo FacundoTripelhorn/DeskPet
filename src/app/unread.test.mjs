@@ -952,3 +952,29 @@ test("Mark as read during an in-flight read reports success only once that read 
     await controller.shutdown();
   }
 });
+
+test("Mark as read that waits through a New conversation reports the ended conversation's real outcome", async () => {
+  const root = userData();
+  const { controller, store, id, replyId } = await withUnreadReply(root);
+  try {
+    await store.flush();
+    const hold = holdWrite(store, id);
+    controller.setPanelOpen(true);
+    const passive = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
+    await waitFor(() => hold.held, "passive read being confirmed");
+    const explicit = dispatchIpc(controller, "mark-conversation-read", { id });
+    await controller.newConversation(); // the person moves on before the save fails
+    hold.release("fail");
+    await passive;
+    await assert.rejects(explicit, /could not save that the reply was read/, "not reported as done");
+    assert.deepEqual(controller.snapshot().unread.conversations.map((row) => [row.id, row.count]), [[id, 1]]);
+    assert.deepEqual(file(root, id).unreadMessageIds, [replyId]);
+    // Once the disk recovers, the same action on the ended conversation works.
+    hold.heal();
+    const read = await dispatchIpc(controller, "mark-conversation-read", { id });
+    assert.equal(read.unread.total, 0);
+    assert.equal("unreadMessageIds" in file(root, id), false);
+  } finally {
+    await controller.shutdown();
+  }
+});

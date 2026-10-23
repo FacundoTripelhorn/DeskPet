@@ -1044,6 +1044,7 @@ export class DeskPetController {
    */
   async commitActiveRead(messageIds) {
     const wanted = [...new Set(messageIds)];
+    const conversationId = this.conversation.id;
     // A reply whose read is already being confirmed is not done yet (Codex review on #45): wait
     // for that confirmation, then take whatever is still unread, so an explicit "Mark as read"
     // reports the real outcome instead of trusting a save that may still fail. Each wait is for a
@@ -1052,6 +1053,14 @@ export class DeskPetController {
       const inFlight = [...new Set(wanted.map((id) => this.readPending.get(id)).filter(Boolean))];
       if (inFlight.length === 0) break;
       await Promise.all(inFlight);
+    }
+    // The conversation ended while this waited (New conversation): its last copy kept these
+    // replies unread unless a confirmation already landed. Read them there, through the store,
+    // and report that result, rather than asking the new conversation (Codex review on #45).
+    if (this.conversation.id !== conversationId) {
+      if (!this.closed && this.store?.has(conversationId)) await this.store.markRead(conversationId, wanted);
+      if (!this.closed) this.publish();
+      return;
     }
     const ids = wanted.filter((id) => this.unread.has(id) && !this.readPending.has(id));
     if (ids.length === 0) return;
