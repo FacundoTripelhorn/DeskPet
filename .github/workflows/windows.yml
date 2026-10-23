@@ -25,15 +25,7 @@ jobs:
         run: npm ci
 
       - name: Test
-        shell: bash
-        run: |
-          set +e
-          npm test > test-output.txt 2>&1
-          status=$?
-          if [ $status -ne 0 ]; then
-            grep -n -E -A25 "^\s*not ok" test-output.txt | grep -v -E "^\S*-\s*(---|\.\.\.)$" | head -120 | awk 'BEGIN{ORS=""; print "::error title=failing tests::"} {gsub(/%/,"%25"); print $0 "%0A"} END{print "\n"}'
-          fi
-          exit $status
+        run: npm test
 
       - name: Typecheck
         run: npm run typecheck
