@@ -229,6 +229,8 @@ export interface PanelBridge {
   onOpenHistory(callback: () => void): () => void;
   /** The Quick Bubble shortcut kept the panel open because its composer holds unsent text. */
   onKeepDraft(callback: () => void): () => void;
+  /** "Review" asked the panel to show a waiting command card (Issue #19): close overlays. */
+  onShowRequest(callback: () => void): () => void;
   /** Report whether the composer holds unsent text. Only the boolean leaves the panel. */
   setDraftPresent(present: boolean): void;
   onLayout(callback: (layout: PanelTailLayout) => void): () => void;

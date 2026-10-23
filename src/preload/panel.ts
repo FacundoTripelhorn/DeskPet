@@ -16,6 +16,14 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     ipcRenderer.on("deskpet:keep-panel-draft", listener);
     return () => ipcRenderer.removeListener("deskpet:keep-panel-draft", listener);
   },
+  // Issue #19: "Review" (tray, Quick Bubble, desktop) asks the panel to show the waiting card,
+  // closing Settings or History on top of it. No data comes with it; it answers nothing.
+  onShowRequest: (callback: () => void) => {
+    if (typeof callback !== "function") return () => undefined;
+    const listener = () => callback();
+    ipcRenderer.on("deskpet:show-request", listener);
+    return () => ipcRenderer.removeListener("deskpet:show-request", listener);
+  },
   // Only whether unsent text exists, never the text, so main does not hide the panel over it.
   setDraftPresent: (present: boolean) => {
     ipcRenderer.send("deskpet:panel-draft", present === true);

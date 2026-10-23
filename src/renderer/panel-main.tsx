@@ -172,6 +172,19 @@ function Panel() {
     });
   }, []);
 
+  // Issue #19: "Review" from the tray, the Quick Bubble or the desktop shows the waiting card,
+  // so whatever covers the conversation closes. Nothing is answered.
+  useEffect(() => {
+    if (!api) return undefined;
+    return api.onShowRequest(() => {
+      setConfirmNew(false);
+      setSettingsOpen(false);
+      setHistoryOpen(false);
+      setContextMenuOpen(false);
+      setContextConfirm(null);
+    });
+  }, []);
+
   useEffect(() => {
     if (!api) return undefined;
     return api.onOpenHistory(() => {

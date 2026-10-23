@@ -656,7 +656,10 @@ function installHandlers(): void {
       channel: "deskpet:review-request",
       windows: () => [petWindow],
       run: (payload) => dispatchIpc(controller, "review-request", payload),
-      after: () => showPanel(),
+      after: () => {
+        notifyShowRequest();
+        showPanel();
+      },
     },
     {
       channel: "deskpet:move-pet",
@@ -758,7 +761,18 @@ async function reviewRequest(source: string): Promise<void> {
   await summonPet(source, false);
   if (quitting) return;
   controller.reviewApprovals();
+  notifyShowRequest();
   showPanel();
+}
+
+/** Issue #19: close Settings or History in the panel so the waiting card is what shows. */
+function notifyShowRequest(): void {
+  if (!panelWindow || panelWindow.isDestroyed()) return;
+  try {
+    panelWindow.webContents.send("deskpet:show-request");
+  } catch {
+    // A panel that is still loading shows the conversation, and so the card, by default.
+  }
 }
 
 async function openConversation(source: string): Promise<void> {

@@ -144,7 +144,13 @@ test("only the panel can answer: one route, the panel's sender, main's focus che
   assert.match(petPreload, /reviewRequest: \(\) => ipcRenderer\.invoke\("deskpet:review-request"\)/);
   const review = route("deskpet:review-request");
   assert.match(review, /windows: \(\) => \[petWindow\]/);
-  assert.match(review, /after: \(\) => showPanel\(\)/);
+  // Review closes Settings or History in the panel, so the card is what shows (Codex on #46).
+  assert.match(review, /after: \(\) => \{\s+notifyShowRequest\(\);\s+showPanel\(\);/);
+  assert.match(main, /async function reviewRequest\(source: string\)[\s\S]*?controller\.reviewApprovals\(\);\s+notifyShowRequest\(\);\s+showPanel\(\);/);
+  assert.match(main, /panelWindow\.webContents\.send\("deskpet:show-request"\)/);
+  const show = panelMain.slice(panelMain.indexOf("api.onShowRequest("), panelMain.indexOf("api.onOpenHistory("));
+  assert.match(show, /setSettingsOpen\(false\);\s+setHistoryOpen\(false\);/);
+  assert.doesNotMatch(show, /answer|approval|permission/i);
   assert.equal(panelPreload.includes("review-request"), false);
 });
 
