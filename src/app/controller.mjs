@@ -1045,42 +1045,49 @@ export class DeskPetController {
   async commitActiveRead(messageIds) {
     const wanted = [...new Set(messageIds)];
     const conversationId = this.conversation.id;
-    // A reply whose read is already being confirmed is not done yet (Codex review on #45): wait
-    // for that confirmation, then take whatever is still unread, so an explicit "Mark as read"
-    // reports the real outcome instead of trusting a save that may still fail. Each wait is for a
-    // confirmation that really finishes, so this ends; the bound is only a safeguard.
-    for (let round = 0; round < 5; round += 1) {
+    // A reply whose read is being confirmed (by this surface, another one, or another waiter's
+    // retry) is not done yet (Codex review on #45). Join every such confirmation until none of
+    // these replies has one in flight, then look again: each one is then either read, or still
+    // unread and retried here, so the caller always gets the real outcome and never a success
+    // that only another waiter's attempt could have earned. Each wait is for a confirmation that
+    // really finishes; the bound is only a safeguard.
+    for (let round = 0; round < 8; round += 1) {
       const inFlight = [...new Set(wanted.map((id) => this.readPending.get(id)).filter(Boolean))];
-      if (inFlight.length === 0) break;
-      await Promise.all(inFlight);
-    }
-    // The conversation ended while this waited (New conversation): its last copy kept these
-    // replies unread unless a confirmation already landed. Read them there, through the store,
-    // and report that result, rather than asking the new conversation (Codex review on #45).
-    if (this.conversation.id !== conversationId) {
-      if (!this.closed && this.store?.has(conversationId)) await this.store.markRead(conversationId, wanted);
-      if (!this.closed) this.publish();
+      if (inFlight.length > 0) {
+        await Promise.all(inFlight);
+        continue;
+      }
+      // The conversation ended while this waited (New conversation): its last copy kept these
+      // replies unread unless a confirmation already landed. Read them there, through the store,
+      // and report that result, rather than asking the new conversation.
+      if (this.conversation.id !== conversationId) {
+        if (!this.closed && this.store?.has(conversationId)) await this.store.markRead(conversationId, wanted);
+        if (!this.closed) this.publish();
+        return;
+      }
+      // Nothing of these is in flight now, so whatever is not unread really is read.
+      const ids = wanted.filter((id) => this.unread.has(id));
+      if (ids.length === 0) return;
+      if (!this.store) {
+        for (const id of ids) this.unread.delete(id);
+        this.publish();
+        return;
+      }
+      // Counted as read in every copy saved from here on, so no concurrent save writes them back.
+      for (const id of ids) this.readPending.set(id, null);
+      const record = this.activeRecord();
+      if (!record) {
+        for (const id of ids) this.readPending.delete(id);
+        return;
+      }
+      const run = this.confirmActiveRead(record, ids);
+      // What a later caller waits for: the whole confirmation, including its bookkeeping.
+      const settled = run.then(() => undefined, () => undefined);
+      for (const id of ids) this.readPending.set(id, settled);
+      await run;
       return;
     }
-    const ids = wanted.filter((id) => this.unread.has(id) && !this.readPending.has(id));
-    if (ids.length === 0) return;
-    if (!this.store) {
-      for (const id of ids) this.unread.delete(id);
-      this.publish();
-      return;
-    }
-    // Counted as read in every copy saved from here on, so no concurrent save writes them back.
-    for (const id of ids) this.readPending.set(id, null);
-    const record = this.activeRecord();
-    if (!record) {
-      for (const id of ids) this.readPending.delete(id);
-      return;
-    }
-    const run = this.confirmActiveRead(record, ids);
-    // What a later caller waits for: the whole confirmation, including its bookkeeping.
-    const settled = run.then(() => undefined, () => undefined);
-    for (const id of ids) this.readPending.set(id, settled);
-    await run;
+    throw new Error("DeskPet could not confirm that the reply was read.");
   }
 
   /** Wait, at most `ms`, for every read confirmation in flight to finish. Never rejects. */

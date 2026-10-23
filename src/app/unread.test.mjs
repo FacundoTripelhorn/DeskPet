@@ -1047,3 +1047,33 @@ test("quitting while a read is being saved keeps the outcome that really happene
     }
   }
 });
+
+test("two Mark as read actions waiting on the same failed read both report the real outcome", async () => {
+  const root = userData();
+  const { controller, store, id, replyId } = await withUnreadReply(root);
+  try {
+    await store.flush();
+    const hold = holdWrite(store, id);
+    controller.setPanelOpen(true);
+    const passive = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
+    await waitFor(() => hold.held, "passive read being confirmed");
+    // The panel's Mark as read and the tray's Mark all wait on that same confirmation.
+    const one = dispatchIpc(controller, "mark-conversation-read", { id }).then(() => "ok", (error) => error.message);
+    const all = controller.markAllRead().then(() => "ok", (error) => error.message);
+    hold.release("fail"); // the confirmation fails, and so does every retry
+    await passive;
+    const outcomes = await Promise.all([one, all]);
+    assert.ok(outcomes.every((outcome) => outcome !== "ok"), `neither claims success: ${outcomes.join(" | ")}`);
+    assert.equal(controller.snapshot().unread.total, 1);
+    // Once the disk recovers, both kinds of action succeed.
+    hold.heal();
+    const results = await Promise.all([
+      dispatchIpc(controller, "mark-conversation-read", { id }).then(() => "ok"),
+      controller.markAllRead().then(() => "ok"),
+    ]);
+    assert.deepEqual(results, ["ok", "ok"]);
+    assert.equal(controller.snapshot().unread.total, 0);
+  } finally {
+    await controller.shutdown();
+  }
+});
