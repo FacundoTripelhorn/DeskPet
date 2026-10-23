@@ -149,3 +149,13 @@ test("the tray is the route to an unread reply while Dinosaurio is hidden", () =
   assert.ok(long.startsWith("DeskPet: new reply to read"), "never cut off by long shortcuts");
   assert.equal(trayTooltip({ summon: off, quickBubble: off }), "DeskPet: Dinosaurio", "unchanged without unread replies");
 });
+
+test("the Quick Bubble shows a waiting reply as a banner before the thread (approved design B)", () => {
+  const banner = bubble.indexOf('<div className="qb-unread" role="status">');
+  assert.ok(banner > 0, "a polite status banner");
+  assert.ok(banner < bubble.indexOf('className="qb-thread"'), "it comes before the reply on screen");
+  assert.match(bubble, /<strong>New reply<\/strong> · \{elsewhere\.rows\[0\]\.title\}/);
+  assert.match(bubble, /onClick=\{\(\) => void bridge\.openUnread\(\)\}>Open</);
+  assert.match(rule(".qb-unread"), /background: var\(--dp-surface-2\);/);
+  assert.match(css.slice(css.lastIndexOf("@media (forced-colors: active)", css.indexOf("/* Quick Bubble (Issue #17"))), /\.qb-unread \{\s+border: 1px solid CanvasText;/);
+});

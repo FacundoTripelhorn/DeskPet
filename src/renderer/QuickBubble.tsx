@@ -181,6 +181,19 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
       aria-label="Quick chat with Dinosaurio"
       onPointerDown={(event) => event.stopPropagation()}
     >
+      {/* Issue #26: a reply waiting in another conversation, first, as a banner (approved design B). */}
+      {elsewhere && (
+        <div className="qb-unread" role="status">
+          <span className="qb-unread-dot" aria-hidden="true" />
+          <span className="qb-unread-text" title={elsewhere.text}>
+            {elsewhere.kind === "one"
+              ? <><strong>New reply</strong> · {elsewhere.rows[0].title}</>
+              : <><strong>New replies</strong> · {elsewhere.rows.length} other conversations</>}
+          </span>
+          {/* Opens the panel on it. Opening is not reading: the panel marks it read once seen. */}
+          <button type="button" className="qb-link" onClick={() => void bridge.openUnread()}>Open</button>
+        </div>
+      )}
       {!model.empty && (
         <div
           className="qb-thread"
@@ -208,16 +221,6 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
       {error && (
         <p className="qb-alert" role="alert">
           <Icon name="warning" /> <span>{error}</span>
-        </p>
-      )}
-      {elsewhere && (
-        <p className="qb-unread" role="status">
-          <span className="qb-unread-dot" aria-hidden="true" />
-          <span className="qb-unread-text">
-            {elsewhere.kind === "one" ? elsewhere.text : `New replies in ${elsewhere.rows.length} other conversations`}
-          </span>
-          {/* Opens the panel on it. Opening is not reading: the panel marks it read once seen. */}
-          <button type="button" className="qb-link" onClick={() => void bridge.openUnread()}>Open</button>
         </p>
       )}
       {(!model.empty || notice) && (

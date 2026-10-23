@@ -1614,13 +1614,22 @@ button.context-option:focus-visible {
   margin-top: calc(var(--dp-space) * 2);
 }
 
+/* The Quick Bubble's banner for a reply waiting in another conversation: the first row, so it is
+   seen before the reply on screen (approved design B). */
 .qb-unread {
   display: flex;
   align-items: center;
-  gap: calc(var(--dp-space) + 2px);
-  margin: 0;
+  gap: calc(var(--dp-space) + 3px);
+  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2 + 2px);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-card);
+  background: var(--dp-surface-2);
   color: var(--dp-text);
   font-size: var(--dp-type-status-size);
+}
+
+.qb-unread strong {
+  font-weight: 600;
 }
 
 .qb-unread-text {
@@ -1641,7 +1650,8 @@ button.context-option:focus-visible {
     box-shadow: 0 0 0 1px CanvasText;
   }
 
-  .unread-strip {
+  .unread-strip,
+  .qb-unread {
     border: 1px solid CanvasText;
   }
 }
