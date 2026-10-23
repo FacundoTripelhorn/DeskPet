@@ -485,6 +485,22 @@ test("a tool call described in an earlier turn cannot describe a request in this
   }
 });
 
+test("a tool call from another session cannot describe a request in this one", async () => {
+  const t = await running();
+  try {
+    t.agent.notify("session/update", {
+      sessionId: "sess-other",
+      update: { sessionUpdate: "tool_call", toolCallId: "call-foreign", kind: "execute", title: "`ls`", status: "pending", rawInput: { command: "ls" } },
+    });
+    const { rpcId } = await ask(t, "ls", { toolCallId: "call-foreign", describe: false });
+    await waitFor(() => answers(t.agent, rpcId).length === 1, "answered automatically");
+    assert.equal(answers(t.agent, rpcId)[0].result.outcome.optionId, "reject-once");
+    assert.equal(t.controller.snapshot().approvals.length, 0, "no card shows the other session's command");
+  } finally {
+    await finish(t);
+  }
+});
+
 test("without a one-time reject option, the request is cancelled; reject-always is never chosen", async () => {
   const t = await running();
   try {

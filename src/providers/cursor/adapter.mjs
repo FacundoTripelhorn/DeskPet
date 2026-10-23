@@ -408,7 +408,10 @@ export class CursorAdapter {
       this.emit({ type: "run_resumed", sessionId: this.sessionId });
     }
     if (message.method === "session/update") {
-      rememberToolCall(this.observedTools, message.params?.update);
+      // Only the open session's tool calls can describe a permission in it (Codex on #46).
+      if (this.sessionId && message.params?.sessionId === this.sessionId) {
+        rememberToolCall(this.observedTools, message.params?.update);
+      }
       this.emit(mapSessionUpdate(message.params ?? {}, this.phase));
       return;
     }
