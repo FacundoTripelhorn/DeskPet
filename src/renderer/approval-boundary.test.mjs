@@ -114,6 +114,16 @@ test("the card: exact command, two explicit buttons, nothing focused or answered
   assert.match(card, /setTimeout\(\(\) => setArmed\(document\.hasFocus\(\)\), Math\.max\(0, due\)\)/);
 });
 
+test("a card is revealed once it is really on screen, and again after an overlay closes", () => {
+  const effect = panelMain.slice(panelMain.indexOf("const revealedApprovals = useRef"), panelMain.indexOf("if (!api) return <p className=\"missing-preload\">"));
+  assert.ok(effect.length > 0);
+  // Retried when Settings, History or a saved conversation stops covering the conversation.
+  assert.match(effect, /\}, \[approvalKey, historyOpen, settingsOpen, snapshot\?\.viewing\?\.id\]\);/);
+  // Marked revealed only after its card was found and scrolled to (Codex on #46).
+  assert.match(effect, /if \(!chat \|\| !node\) return;\s+\/\/[^\n]*\n\s+node\.scrollIntoView\([\s\S]*?\);\s+for \(const id of pending\) \{\s+if \(chat\.querySelector\(`\[data-request-id="\$\{id\}"\]`\)\) revealedApprovals\.current\.add\(id\);/);
+  assert.equal((effect.match(/revealedApprovals\.current\.add\(/g) ?? []).length, 1);
+});
+
 test("Enter in the composer never answers a card; only the card's buttons call answerPermission", () => {
   assert.equal((panelMain.match(/api\?\.answerPermission\(/g) ?? []).length, 1);
   const handler = panelMain.slice(panelMain.indexOf("async function onAnswerPermission"), panelMain.indexOf("/** \"New reply below\""));

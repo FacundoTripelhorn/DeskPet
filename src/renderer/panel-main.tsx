@@ -242,25 +242,31 @@ function Panel() {
   }, []);
 
   // Issue #19: a card that just appeared is scrolled into view (without moving focus), so a
-  // request is never waiting below the fold. Repeated snapshots of the same request do nothing.
+  // request is never waiting below the fold. A request counts as revealed only once its card was
+  // actually found and scrolled to: if Settings, History or a saved conversation covered it, the
+  // reveal is tried again when the conversation shows (Codex on #46). Repeated snapshots of a
+  // revealed request do nothing.
   const approvalKey = (snapshot?.approvals ?? []).map((approval) => approval.requestId).join(",");
-  const seenApprovals = useRef(new Set<string>());
+  const revealedApprovals = useRef(new Set<string>());
   useLayoutEffect(() => {
     const ids = approvalKey ? approvalKey.split(",") : [];
-    const fresh = ids.filter((id) => !seenApprovals.current.has(id));
-    seenApprovals.current = new Set(ids);
-    if (fresh.length === 0) return;
+    for (const id of [...revealedApprovals.current]) if (!ids.includes(id)) revealedApprovals.current.delete(id);
+    const pending = ids.filter((id) => !revealedApprovals.current.has(id));
+    if (pending.length === 0) return;
     const reveal = () => {
       const chat = chatRef.current;
-      const node = chat?.querySelector(`[data-request-id="${fresh[fresh.length - 1]}"]`);
+      const node = chat?.querySelector(`[data-request-id="${pending[pending.length - 1]}"]`);
       if (!chat || !node) return;
       // The whole card when it fits, its buttons last; otherwise its top, so the command shows first.
       node.scrollIntoView({ block: node.getBoundingClientRect().height <= chat.clientHeight ? "end" : "start" });
+      for (const id of pending) {
+        if (chat.querySelector(`[data-request-id="${id}"]`)) revealedApprovals.current.add(id);
+      }
     };
     reveal();
     // A panel that loads while a request waits lays out again once its fonts arrive.
     void document.fonts?.ready.then(reveal);
-  }, [approvalKey]);
+  }, [approvalKey, historyOpen, settingsOpen, snapshot?.viewing?.id]);
 
   if (!api) return <p className="missing-preload">DeskPet preload is missing.</p>;
   if (!snapshot) {
