@@ -152,5 +152,6 @@ test("the panel re-checks visible replies whenever the chat list resizes", () =>
 test("the Quick Bubble re-checks visible replies whenever its thread resizes", () => {
   const effect = bubble.slice(bubble.indexOf("const observer = new ResizeObserver("), bubble.indexOf("}, [model.empty]);"));
   assert.match(effect, /new ResizeObserver\(\(\) => checkSeen\.current\(\)\);\s+observer\.observe\(node\);\s+return \(\) => observer\.disconnect\(\);/);
-  assert.ok(bubble.indexOf("const node = threadRef.current;\n    if (!node || typeof ResizeObserver") > 0, "it observes the thread itself");
+  // \s+ rather than a literal "\n": Windows checkouts use CRLF line endings (CI runs there).
+  assert.match(bubble, /const node = threadRef\.current;\s+if \(!node \|\| typeof ResizeObserver/, "it observes the thread itself");
 });
