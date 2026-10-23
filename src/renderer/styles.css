@@ -1576,8 +1576,9 @@ button.context-option:focus-visible {
 
 .unread-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: calc(var(--dp-space) + 2px);
+  gap: var(--dp-space) calc(var(--dp-space) + 2px);
   margin-bottom: calc(var(--dp-space) * 2);
   padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2);
   border: var(--dp-border) solid var(--dp-line);
@@ -1587,11 +1588,23 @@ button.context-option:focus-visible {
   font-size: var(--dp-type-status-size);
 }
 
+/* The 380 DIP panel is narrow: the line gets its own row so the conversation title is readable,
+   and the actions sit on the next row, right-aligned, never wrapping mid-label. */
 .unread-strip-text {
-  flex: 1 1 auto;
+  flex: 1 1 calc(100% - 20px);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unread-strip-actions {
+  display: flex;
+  gap: var(--dp-space);
+  margin-left: auto;
+}
+
+.unread-strip-actions button {
   white-space: nowrap;
 }
 

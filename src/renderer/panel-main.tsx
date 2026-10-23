@@ -614,17 +614,19 @@ function Panel() {
                 <div className="unread-strip">
                   <span className="unread-dot" aria-hidden="true" />
                   <span className="unread-strip-text" title={elsewhere.text}>{elsewhere.text}</span>
-                  {elsewhere.kind === "one" ? (
-                    <>
-                      <button type="button" className="small" onClick={() => void onShow(elsewhere.current ? null : elsewhere.id)}>Open</button>
-                      <button type="button" className="small quiet" onClick={() => void onMarkRead(elsewhere.id)}>Mark as read</button>
-                    </>
-                  ) : (
-                    <>
-                      <button type="button" className="small" onClick={openHistory}>Show</button>
-                      <button type="button" className="small quiet" onClick={() => void onMarkAllRead()}>Mark all as read</button>
-                    </>
-                  )}
+                  <span className="unread-strip-actions">
+                    {elsewhere.kind === "one" ? (
+                      <>
+                        <button type="button" className="small" onClick={() => void onShow(elsewhere.current ? null : elsewhere.id)}>Open</button>
+                        <button type="button" className="small quiet" onClick={() => void onMarkRead(elsewhere.id)}>Mark as read</button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" className="small" onClick={openHistory}>Show</button>
+                        <button type="button" className="small quiet" onClick={() => void onMarkAllRead()}>Mark all as read</button>
+                      </>
+                    )}
+                  </span>
                 </div>
               )}
             </div>
