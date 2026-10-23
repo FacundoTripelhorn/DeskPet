@@ -978,3 +978,23 @@ test("Mark as read that waits through a New conversation reports the ended conve
     await controller.shutdown();
   }
 });
+
+test("an unread reply whose index write failed before quitting is found at startup", async () => {
+  const directory = join(userData(), "conversations");
+  const first = new ConversationStore({ directory, delayMs: 60_000 });
+  await first.load();
+  const record = storedRecord();
+  await first.save(record, { immediate: true }); // file and index agree: nothing unread
+  // A reply becomes unread: its conversation file is written, the index write fails, DeskPet stops.
+  const restore = failWrites(first, (target) => target.includes(INDEX_FILE));
+  await first.save({ ...record, updatedAt: 3_000, unreadMessageIds: ["a3"] }, { immediate: true });
+  restore();
+  assert.deepEqual(JSON.parse(readFileSync(join(directory, `${record.id}.json`), "utf8")).unreadMessageIds, ["a3"]);
+  assert.equal("unreadCount" in JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0], false, "stale index");
+
+  const second = new ConversationStore({ directory });
+  await second.load();
+  assert.equal(second.summary(record.id).unreadCount, 1, "the marker and History badge come back");
+  await second.close();
+  assert.equal(JSON.parse(readFileSync(join(directory, INDEX_FILE), "utf8")).conversations[0].unreadCount, 1, "and the index is repaired");
+});

@@ -107,6 +107,39 @@ export class ConversationStore {
     this.diskUnread.set(record.id, count);
   }
 
+  async modifiedTime(file) {
+    try {
+      const stat = await this.fs.stat(file);
+      return Number.isFinite(stat?.mtimeMs) ? stat.mtimeMs : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether a conversation file changed at or after the index was written. Unknown is no. */
+  async writtenSince(id, indexTime) {
+    if (!Number.isFinite(indexTime)) return false;
+    const fileTime = await this.modifiedTime(this.fileFor(id));
+    return Number.isFinite(fileTime) && fileTime >= indexTime;
+  }
+
+  /**
+   * How many unread replies a conversation file has, or null when it cannot be used as it is.
+   * Read-only: it never moves a file aside, never forgets a conversation, never keeps a transcript.
+   */
+  async peekUnread(id) {
+    let parsed;
+    try {
+      parsed = await this.readJson(this.fileFor(id), MAX_CONVERSATION_BYTES);
+    } catch {
+      return null;
+    }
+    if (parsed?.version !== CONVERSATION_VERSION) return null;
+    const record = normalizeConversation(parsed);
+    if (!record || record.id !== id) return null;
+    return unreadIdsIn(record.unreadMessageIds, record.messages).length;
+  }
+
   get indexFile() {
     return join(this.directory, INDEX_FILE);
   }
@@ -161,6 +194,7 @@ export class ConversationStore {
       else if (fileIds.size > 0) status = "recovered";
     }
     const toRead = new Set();
+    const indexTime = index.status === "ok" ? await this.modifiedTime(this.indexFile) : null;
     for (const summary of index.record?.conversations ?? []) {
       if (!fileIds.has(summary.id)) {
         this.indexDirty = true;
@@ -171,7 +205,22 @@ export class ConversationStore {
       // The index is a cache (Issue #26). An unread count is checked against its file, so a count
       // left behind by an index write that failed before quitting cannot show a marker the file
       // does not support. Only conversations with a count are opened.
-      if (summary.status === "active" || (summary.unreadCount ?? 0) > 0) toRead.add(summary.id);
+      if (summary.status === "active" || (summary.unreadCount ?? 0) > 0) {
+        toRead.add(summary.id);
+        continue;
+      }
+      // The other direction (Codex review on #45): a file written after the index may have unread
+      // replies the index never heard of, because DeskPet stopped between the two writes. Only
+      // those files are looked at, and only to count: a damaged file stays listed, untouched, and
+      // is dealt with when it is opened, exactly as before.
+      if (await this.writtenSince(summary.id, indexTime)) {
+        const count = await this.peekUnread(summary.id);
+        if (count !== null && count > 0) {
+          this.summaries.set(summary.id, { ...summary, unreadCount: count });
+          this.diskUnread.set(summary.id, count);
+          this.indexDirty = true;
+        }
+      }
     }
     for (const id of fileIds) {
       if (!this.summaries.has(id)) {
