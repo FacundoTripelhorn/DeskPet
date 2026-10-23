@@ -105,16 +105,21 @@ test("the panel line names other conversations only, one by title or several by 
 });
 
 test("the Quick Bubble reads only short finished replies it shows whole", () => {
-  const snapshot = (content, status = "complete", unread = ["a1"]) => ({
+  const snapshot = (content, status = "complete", unread = ["a1"], steps = undefined) => ({
     conversation: { id: "c", unreadMessageIds: unread },
     messages: [
       { id: "u1", role: "user", createdAt: 1, content: "Q", status: "complete" },
-      { id: "a1", role: "assistant", createdAt: 2, content, status },
+      { id: "a1", role: "assistant", createdAt: 2, content, status, ...(steps ? { steps } : {}) },
     ],
   });
+  const step = (i) => ({ id: `s${i}`, title: "Read files", kind: "read", status: "completed" });
   assert.deepEqual(bubbleReadableReplies(snapshot("Short answer.")), ["a1"]);
   assert.deepEqual(bubbleReadableReplies(snapshot("x".repeat(400))), [], "long: Continue in panel");
   assert.deepEqual(bubbleReadableReplies(snapshot("```js\nx\n```")), [], "code is shown as [code]");
   assert.deepEqual(bubbleReadableReplies(snapshot("Short", "streaming")), []);
   assert.deepEqual(bubbleReadableReplies(snapshot("Short", "complete", [])), []);
+  // The bubble draws text only, never steps: a reply with any step is not shown whole there.
+  assert.deepEqual(bubbleReadableReplies(snapshot("Short answer.", "complete", ["a1"], [step(1)])), [], "one step");
+  assert.deepEqual(bubbleReadableReplies(snapshot("Short answer.", "complete", ["a1"], [1, 2, 3, 4].map(step))), [], "four steps");
+  assert.deepEqual(bubbleReadableReplies(snapshot("", "complete", ["a1"], [step(1)])), [], "steps and no text");
 });

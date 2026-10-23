@@ -317,7 +317,7 @@ A finished reply the person has not seen stays **unread** until they really see 
 **What reads it.** Exactly one of:
 
 - The **panel** shows the conversation, the panel window is visible, not minimized and focused, History or Settings is not covering the conversation, and the reply's **end** is inside the message list. Following the bottom puts a new reply's end there; scrolling up to older messages does not read a reply below.
-- The **Quick Bubble** is open on a focused pet window, the reply is short and plain enough that the bubble shows it whole (no **Continue in panel**), and its end is inside the bubble's thread.
+- The **Quick Bubble** is open on a focused pet window, the reply is short and plain enough that the bubble shows it whole (no **Continue in panel**, and no tool steps, which the bubble does not draw), and its end is inside the bubble's thread.
 - The person chooses **Mark as read** (panel line or a History row), **Mark all as read** (panel line), or **Mark All Replies as Read** (tray).
 
 The page measures what is on screen and reports reply ids; the main process accepts the report only while it sees that window visible and focused itself, and the controller only for the conversation that surface shows right now. So none of these read anything: the panel open behind another app, a panel or bubble opened in the background, the reply finishing while another app has focus, a Reply ready preview showing or expiring, desktop previews being off, choosing a different conversation in History, opening a conversation (from History, the panel line, the bubble or the tray) before its reply is on screen, or a late report after switching.
