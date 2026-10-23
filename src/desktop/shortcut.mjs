@@ -84,9 +84,10 @@ export const TRAY_TOOLTIP_MAX = 127;
  *
  * @param {{ summon: { accelerator: string | null, label: string }, quickBubble: { accelerator: string | null, label: string } }} shortcuts
  */
-export function trayTooltip(shortcuts, { unread = false } = {}) {
+export function trayTooltip(shortcuts, { unread = false, needsYou = false } = {}) {
   const parts = [];
-  // First, so a long shortcut list can never cut it off (Issue #26). A word, not a count.
+  // First, so a long shortcut list can never cut it off (Issues #19, #26). Words, not counts.
+  if (needsYou) parts.push("needs you");
   if (unread) parts.push("new reply to read");
   if (shortcuts?.quickBubble?.accelerator) parts.push(`${shortcuts.quickBubble.label} quick chat`);
   if (shortcuts?.summon?.accelerator) parts.push(`${shortcuts.summon.label} show/hide`);

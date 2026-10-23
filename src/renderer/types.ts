@@ -12,7 +12,22 @@ export interface MessageStep {
   id: string;
   title: string;
   kind: string;
-  status: "in_progress" | "completed" | "denied" | "error" | "updated" | "cancelled";
+  status: "in_progress" | "completed" | "denied" | "error" | "updated" | "cancelled" | "allowed" | "expired";
+}
+
+/**
+ * A command request waiting for the person (Issue #19). `command` is exactly what Cursor sent,
+ * unredacted, so the card can show what would run; `details` are the request's other fields.
+ */
+export interface PendingApproval {
+  requestId: string;
+  conversationId: string;
+  messageId: string;
+  command: string;
+  details: Array<[string, string]>;
+  fingerprint: string;
+  createdAt: number;
+  expiresAt: number;
 }
 
 export interface ChatMessage {
@@ -109,6 +124,9 @@ export interface Snapshot {
   firstRun: { helpDismissed: boolean };
   tools: Array<{ id: string; title: string; kind: string; status: string }>;
   permissions: Array<{ title: string; kind: string; decision: string; explanation: string }>;
+  approvals: PendingApproval[];
+  /** Desktop attention for waiting requests: the "!" badge count and the "Needs you" bubble. */
+  needsYou: { count: number; desktop: boolean };
   queued: number;
   queueNote: string | null;
   error: string | null;
@@ -198,6 +216,8 @@ export interface PetBridge {
   markSeen(payload: { conversationId: string; messageIds: string[] }): Promise<IpcResult>;
   /** Open the panel on the newest conversation with an unread reply. It reads nothing. */
   openUnread(): Promise<IpcResult>;
+  /** Open the panel on a waiting command request (Issue #19). The pet window cannot answer it. */
+  reviewRequest(): Promise<IpcResult>;
   movePet(position: { x: number; y: number }): Promise<IpcResult>;
   setPassthrough(passthrough: boolean): void;
 }
@@ -232,6 +252,11 @@ export interface PanelBridge {
    * visible and focused and shows that conversation.
    */
   markSeen(payload: { conversationId: string; messageIds: string[] }): Promise<IpcResult>;
+  /**
+   * Answer one waiting command request (Issue #19). Main allows it once only if the panel is
+   * focused, has been for a moment, and the request still waits with this fingerprint.
+   */
+  answerPermission(payload: { conversationId: string; requestId: string; decision: "allow" | "deny"; fingerprint: string }): Promise<IpcResult>;
   /** Explicit "Mark as read" for one conversation. */
   markConversationRead(id: string): Promise<IpcResult>;
   /** Explicit "Mark all as read". */

@@ -45,8 +45,9 @@ function permissionOption(options, kind) {
 /**
  * Conservative decision for a real `session/request_permission`.
  * Never selects allow-always. Command text, titles, and paths are not trust.
- * Interactive manual approval is not implemented. `CursorAdapter` does not set
- * `manualAllowOnce`, and that key is not a user-facing approval flow.
+ * This is the automatic path. A person's Allow once goes through `answerPermission` in the
+ * adapter (Issue #19, `approvals.mjs`), never through this function. `CursorAdapter` does not
+ * set `manualAllowOnce`; that key exists for the spike client only.
  * A missing reject option cancels the turn.
  */
 export function decidePermission(params, policy = {}) {

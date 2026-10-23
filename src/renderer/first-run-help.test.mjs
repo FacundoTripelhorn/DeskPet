@@ -34,6 +34,8 @@ test("the help is brief and makes no approval promise Dinosaurio cannot keep", (
   assert.ok(copy.length < 420);
   assert.doesNotMatch(copy, /always asks|asks (you )?(first|for permission)|before (it )?(runs|executing|running)|you (approve|confirm)|safe(ly)?|sandbox/i);
   assert.match(copy, /declined/);
+  // Issue #19: only what is true when Cursor sends a request; never "always" or "before it runs".
+  assert.match(copy, /When it asks to run a command, you can allow it once or deny it in the panel\./);
   assert.match(copy, /read files without asking/);
   assert.equal(WELCOME.dismiss, "Got it");
 });

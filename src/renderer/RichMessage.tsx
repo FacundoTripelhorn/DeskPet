@@ -113,12 +113,14 @@ function StepTrail({ steps, working }: { steps: MessageStep[]; working: boolean 
   );
 }
 
-function Message({ message, onCopy, copied, onRemoveQueued, removingQueued }: {
+function Message({ message, onCopy, copied, onRemoveQueued, removingQueued, waiting = false }: {
   message: ChatMessage;
   onCopy(message: ChatMessage): void;
   copied: boolean;
   onRemoveQueued(id: string): void;
   removingQueued: boolean;
+  /** A command card under this reply waits for the person (Issue #19): it is not "Thinking…". */
+  waiting?: boolean;
 }) {
   const isAssistant = message.role === "assistant";
   const note = messageNote(message);
@@ -127,9 +129,9 @@ function Message({ message, onCopy, copied, onRemoveQueued, removingQueued }: {
     <article className={`bubble bubble-${message.role} bubble-${message.status}`} data-message-id={message.id}>
       {isAssistant ? (
         <>
-          {message.content ? <MarkdownContent text={message.content} /> : working ? <p className="dp-thinking">Thinking…</p> : null}
+          {message.content ? <MarkdownContent text={message.content} /> : working && !waiting ? <p className="dp-thinking">Thinking…</p> : null}
           <StepTrail steps={message.steps ?? []} working={working} />
-          {working && <span className="dp-stream-caret" aria-hidden="true" />}
+          {working && !waiting && <span className="dp-stream-caret" aria-hidden="true" />}
         </>
       ) : message.content ? <p>{message.content}</p> : null}
       {message.role === "user" && message.status === "queued" ? (
@@ -163,6 +165,6 @@ function equalSteps(a?: MessageStep[], b?: MessageStep[]) {
 export const RichMessage = memo(Message, (a, b) =>
   a.message.id === b.message.id && a.message.role === b.message.role
   && a.message.content === b.message.content && a.message.status === b.message.status
-  && a.copied === b.copied && a.removingQueued === b.removingQueued
+  && a.copied === b.copied && a.removingQueued === b.removingQueued && a.waiting === b.waiting
   && equalSteps(a.message.steps, b.message.steps),
 );

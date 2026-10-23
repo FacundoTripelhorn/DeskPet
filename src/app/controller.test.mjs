@@ -6,7 +6,6 @@ import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { CONVERSATION_ENDED, DIAGNOSTIC, DeskPetController } from "./controller.mjs";
-import { PERMISSION_REJECTION_EXPLANATION } from "./controller.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 import { speechPreviewText } from "./messages.mjs";
 import { redactTranscript } from "./text.mjs";
@@ -249,7 +248,9 @@ test("a rejected permission is shown and never approved", async () => {
     const notice = controller.snapshot().permissions[0];
     assert.equal(notice.decision, "reject");
     assert.equal(notice.title, "`git status --short`");
-    assert.equal(notice.explanation, PERMISSION_REJECTION_EXPLANATION);
+    // Issue #19: no tool call described this command exactly, so nobody is asked; the notice
+    // says why. It still never approves, and still says the folder is no boundary.
+    assert.match(notice.explanation, /^DeskPet rejected this without asking: DeskPet couldn't see exactly what it was\./);
     assert.match(notice.explanation, /not a confinement boundary/);
     assert.equal(pets.includes("waiting"), true);
     const denied = agent.messages.find((message) => message.id === 7 && message.result);

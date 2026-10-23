@@ -64,7 +64,7 @@ export function PanelSettings({ snapshot, checking, onCheck, onClose, onDesktopP
             <ul className="notices">
               {snapshot.permissions.map((notice, index) => (
                 <li key={`${notice.title}-${index}`}>
-                  <strong>{notice.decision === "reject" ? "Permission rejected" : "Permission not approved"}</strong>
+                  <strong>{notice.decision === "allow-once" ? "Allowed once" : notice.decision === "reject" ? "Permission rejected" : "Permission not approved"}</strong>
                   <span>{notice.kind ? `${notice.kind}: ` : ""}{notice.title}</span>
                   <p>{notice.explanation}</p>
                 </li>
@@ -83,8 +83,8 @@ export function PanelSettings({ snapshot, checking, onCheck, onClose, onDesktopP
 
       <section className="settings-group settings-safety" aria-label="Permissions and safety">
         <h3>Permissions & security</h3>
-        <p>Permissions are rejected automatically. Some reads can still run without asking, including outside the selected folder. Choosing a project is context, not a sandbox.</p>
-        <p className="muted">An approval interface is not available yet. DeskPet does not silently approve command requests.</p>
+        <p>When Cursor asks to run a command it described exactly, the request waits in the panel for Allow once or Deny, and is denied after 10 minutes without an answer. Other permissions are rejected automatically. Nothing is approved automatically, and there is no "always allow".</p>
+        <p>Some reads can still run without asking, including outside the selected folder, and so can anything Cursor's own settings allow. Choosing a project is context, not a sandbox.</p>
       </section>
     </section>
   );

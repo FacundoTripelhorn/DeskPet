@@ -45,8 +45,9 @@ test("the badge is placed from each drawn frame, never from per-pet constants (a
 });
 
 test("the badge is decoration: inside the pet's frame layer, never clickable, the count also in words", () => {
-  assert.match(petMain, /\{badge && !quickOpen && <span ref=\{setBadge\} className="pet-badge" aria-hidden="true">\{badge\}<\/span>\}/);
-  const at = petMain.indexOf('className="pet-badge"');
+  // Issue #19 (approved D2): the same badge reads "!" in the state colour while a command waits.
+  assert.match(petMain, /\{badge && !quickOpen && <span ref=\{setBadge\} className=\{needsCount > 0 \? "pet-badge pet-badge-needs" : "pet-badge"\} aria-hidden="true">\{badge\}<\/span>\}/);
+  const at = petMain.indexOf('"pet-badge pet-badge-needs"');
   assert.doesNotMatch(petMain.slice(at - 200, at + 120), /onClick|onPointer|tabIndex/);
   assert.match(rule(".pet-badge"), /pointer-events: none;/);
   // Passthrough still comes only from the bubbles and the pet's pixels.
@@ -57,7 +58,9 @@ test("the badge is decoration: inside the pet's frame layer, never clickable, th
 
 test("the badge follows unread state only: not previews, not the bubble timeout", () => {
   assert.match(petMain, /const unreadTotal = snapshot\?\.unread\?\.total \?\? 0;/);
-  assert.match(petMain, /const badge = badgeLabel\(unreadTotal\);/);
+  // Issue #19: "!" while a command waits for an answer (approved D2), else the unread count.
+  assert.match(petMain, /const badge = needsCount > 0 \? "!" : badgeLabel\(unreadTotal\);/);
+  assert.match(petMain, /const needsCount = snapshot\?\.needsYou\?\.count \?\? 0;/);
   assert.doesNotMatch(petMain, /desktopPreviews/);
 });
 

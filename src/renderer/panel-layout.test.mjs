@@ -32,9 +32,10 @@ test("settings preserves real controls, CLI diagnostics and security warnings", 
   assert.match(settings, /\{loginLabel\(snapshot\)\}/);
   assert.match(settings, /onCheck/);
   assert.match(settings, /snapshot\.permissions/);
-  assert.match(settings, /Permissions are rejected automatically/);
+  // Issue #19: commands wait for Allow once or Deny in the panel; settings only describe that.
+  assert.match(settings, /Other permissions are rejected automatically\. Nothing is approved automatically, and there is no "always allow"\./);
   assert.match(settings, /Some reads can still run without asking/);
-  assert.doesNotMatch(settings, /Allow once|Approve all|nativeTheme\.themeSource/);
+  assert.doesNotMatch(settings, /<button[^>]*>\s*Allow|Approve all|answerPermission|nativeTheme\.themeSource/);
 });
 
 test("settings diagnostics distinguish missing CLI and authentication without guessing", () => {

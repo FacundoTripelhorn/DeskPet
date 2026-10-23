@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, draftHoldsPanel, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { copyText } from "./clipboard";
@@ -7,13 +7,15 @@ import { connectionNotice, panelStatus, sendOutcome, visibleError } from "./conn
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { PanelSettings } from "./PanelSettings";
 import { RichMessage } from "./RichMessage";
+import { PermissionCard } from "./PermissionCard";
+import { approvalFolder, approvalsForMessage } from "./approval-view.mjs";
 import { Welcome } from "./Welcome";
 import { welcomeVisible } from "./first-run-help.mjs";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
 import { contextText, displayed, leaveOptions, relativeTime } from "./history.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow, unreadElsewhere } from "./read-tracking.mjs";
-import type { ChatMessage, PanelTailLayout } from "./types";
+import type { ChatMessage, PanelTailLayout, PendingApproval } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
@@ -226,6 +228,27 @@ function Panel() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Issue #19: a card that just appeared is scrolled into view (without moving focus), so a
+  // request is never waiting below the fold. Repeated snapshots of the same request do nothing.
+  const approvalKey = (snapshot?.approvals ?? []).map((approval) => approval.requestId).join(",");
+  const seenApprovals = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    const ids = approvalKey ? approvalKey.split(",") : [];
+    const fresh = ids.filter((id) => !seenApprovals.current.has(id));
+    seenApprovals.current = new Set(ids);
+    if (fresh.length === 0) return;
+    const reveal = () => {
+      const chat = chatRef.current;
+      const node = chat?.querySelector(`[data-request-id="${fresh[fresh.length - 1]}"]`);
+      if (!chat || !node) return;
+      // The whole card when it fits, its buttons last; otherwise its top, so the command shows first.
+      node.scrollIntoView({ block: node.getBoundingClientRect().height <= chat.clientHeight ? "end" : "start" });
+    };
+    reveal();
+    // A panel that loads while a request waits lays out again once its fonts arrive.
+    void document.fonts?.ready.then(reveal);
+  }, [approvalKey]);
+
   if (!api) return <p className="missing-preload">DeskPet preload is missing.</p>;
   if (!snapshot) {
     return (
@@ -255,12 +278,32 @@ function Panel() {
   // Unread replies in conversations other than the one on screen (Issue #26).
   const elsewhere = unreadElsewhere(snapshot.unread, shown.id);
   const contextBusy = Boolean(contextNotice);
+  const shownIds = new Set(shown.messages.map((message: ChatMessage) => message.id));
 
   function onChatScroll() {
     const node = chatRef.current;
     if (!node) return;
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
     checkSeen.current();
+  }
+
+  /**
+   * Issue #19: the answer to one card. Main decides whether it counts; a refusal (too soon, not
+   * focused, no longer waiting) is shown like any other action error, and nothing is retried.
+   */
+  async function onAnswerPermission(approval: PendingApproval, decision: "allow" | "deny") {
+    setActionError(null);
+    try {
+      const result = await api?.answerPermission({
+        conversationId: approval.conversationId,
+        requestId: approval.requestId,
+        decision,
+        fingerprint: approval.fingerprint,
+      });
+      if (result && !result.ok) setActionError(result.error ?? "DeskPet could not answer that request. Nothing was run.");
+    } catch {
+      setActionError("DeskPet could not answer that request. Nothing was run.");
+    }
   }
 
   /** "New reply below": scroll to it; seeing it is what reads it. */
@@ -611,6 +654,18 @@ function Panel() {
             {notice && !shown.readOnly && (
               <ConnectionNotice notice={notice} checking={checking} onCheck={() => void onCheck()} onInstallGuide={() => void onInstallGuide()} />
             )}
+            {/* Issue #19: a saved conversation is on screen while the current one waits for an answer. */}
+            <div className="needs-you-live" role="status">
+              {shown.readOnly && (snapshot.needsYou?.count ?? 0) > 0 && (
+                <div className="unread-strip needs-you-strip">
+                  <Icon name="terminal" />
+                  <span className="unread-strip-text"><strong>Needs you</strong> · Cursor is waiting for an answer in your current chat</span>
+                  <span className="unread-strip-actions">
+                    <button type="button" className="small" onClick={() => void onShow(null)}>Review</button>
+                  </span>
+                </div>
+              )}
+            </div>
             {/* Always mounted, so a new unread reply elsewhere is announced politely. */}
             <div className="unread-live" role="status">
               {elsewhere && (
@@ -641,14 +696,25 @@ function Panel() {
               )}
               {showWelcome && <Welcome onDismiss={() => void onDismissWelcome()} />}
               {shown.messages.map((message: ChatMessage) => (
-                <RichMessage
-                  key={message.id}
-                  message={message}
-                  copied={copiedId === message.id}
-                  onCopy={(item) => void onCopy(item)}
-                  onRemoveQueued={(id) => void onRemoveQueued(id)}
-                  removingQueued={removingQueuedId === message.id}
-                />
+                <Fragment key={message.id}>
+                  <RichMessage
+                    message={message}
+                    copied={copiedId === message.id}
+                    onCopy={(item) => void onCopy(item)}
+                    onRemoveQueued={(id) => void onRemoveQueued(id)}
+                    removingQueued={removingQueuedId === message.id}
+                    waiting={!shown.readOnly && approvalsForMessage(snapshot.approvals, message.id, shownIds).length > 0}
+                  />
+                  {/* Issue #19: a command waiting for an answer sits under the reply that asked. */}
+                  {!shown.readOnly && approvalsForMessage(snapshot.approvals, message.id, shownIds).map((approval: PendingApproval) => (
+                    <PermissionCard key={approval.requestId} approval={approval} where={headerContext}
+                      folder={approvalFolder(snapshot)} onAnswer={onAnswerPermission} />
+                  ))}
+                </Fragment>
+              ))}
+              {!shown.readOnly && approvalsForMessage(snapshot.approvals, null, shownIds).map((approval: PendingApproval) => (
+                <PermissionCard key={approval.requestId} approval={approval} where={headerContext}
+                  folder={approvalFolder(snapshot)} onAnswer={onAnswerPermission} />
               ))}
             </div>
             {newBelow && (

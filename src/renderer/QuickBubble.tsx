@@ -4,6 +4,7 @@ import { FRAME_HEIGHT } from "../pet/catalog.mjs";
 import { restoreDraft, shouldSendOnKey } from "./composer.mjs";
 import { sendOutcome } from "./connection.mjs";
 import { messageNote } from "./history.mjs";
+import { shortCommand } from "./approval-view.mjs";
 import { Icon } from "./icons";
 import { bubbleAlerts, bubbleReadableReplies, bubbleText, cancelOutcome, quickBubbleModel } from "./quick-bubble.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadElsewhere } from "./read-tracking.mjs";
@@ -129,6 +130,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
     return () => window.removeEventListener("focus", onFocus);
   }, []);
   const elsewhere = unreadElsewhere(snapshot.unread, snapshot.conversation.id);
+  const needs = snapshot.approvals?.[0] ?? null;
 
   async function onSend() {
     const outgoing = draft;
@@ -190,6 +192,18 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
       aria-label="Quick chat with Dinosaurio"
       onPointerDown={(event) => event.stopPropagation()}
     >
+      {/* Issue #19 (approved Q1): a command waiting for an answer. The bubble only points to it;
+          the answer is given on the panel's card, so no approval control lives in this window. */}
+      {needs && (
+        <div className="qb-unread qb-needs" role="status">
+          <Icon name="terminal" />
+          <span className="qb-unread-text" title={needs.command}>
+            <strong>Needs you</strong> · Run <code>{shortCommand(needs.command, 32)}</code>?
+            {snapshot.approvals.length > 1 ? ` (+${snapshot.approvals.length - 1} more)` : ""}
+          </span>
+          <button type="button" className="qb-link" onClick={() => void bridge.reviewRequest()}>Review</button>
+        </div>
+      )}
       {/* Issue #26: a reply waiting in another conversation, first, as a banner (approved design B). */}
       {elsewhere && (
         <div className="qb-unread" role="status">

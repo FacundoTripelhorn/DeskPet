@@ -65,6 +65,10 @@ export function createFakeAgent() {
     notify(method, params) {
       active.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
     },
+    /** A request from the agent to DeskPet, such as `session/request_permission`. */
+    request(id, method, params) {
+      active.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+    },
     exit(code = 1, signal = null) {
       finishChild(active, code, signal);
     },

@@ -100,7 +100,7 @@ To diagnose always-on-top on Windows, start with `$env:DESKPET_DEBUG_ZORDER="1"`
 - Check Cursor can see an external `agent login` only while no Cursor session is open. A second `authenticate` on the same `agent acp` process was not verified, so DeskPet does not stop a running turn to re-read login. Before a session exists, Check Cursor or a retried first message starts a new handshake in the conversation's folder.
 - `session/set_mode` (for example an ask-only mode for General chat) is not used; it was not tested.
 - A Cursor turn is not cut off after 3 minutes while session events are still arriving. Cancel is how you stop it. If nothing new arrives, the panel says the turn stalled and the session stays open.
-- Shell commands, writes, and other tool permissions are rejected. Interactive approval is not implemented. `allow-always` is never selected.
+- When Cursor asks to run a command it described exactly, the panel shows it in full with **Allow once** and **Deny** (Issue #19, D-021). Nothing is approved automatically, an unanswered request is denied after 10 minutes, and `allow-always` is never selected. File changes and every other permission are still rejected automatically. Reads and searches, and anything Cursor's own settings allow, can run without asking.
 - The selected folder, or the general-chat folder, is the session working directory. It is not a confinement boundary.
 - Codex, Claude, and Grok are not connected. There is no database, cloud service, or auto-update.
 - The Linux/macOS `agent` launch path from the spike was not re-tested here.

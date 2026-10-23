@@ -15,7 +15,7 @@ const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const STATUSES = new Set(["active", "ended", "interrupted"]);
 const USER_STATUSES = new Set(["pending", "queued", "complete", "unsent"]);
 const ASSISTANT_STATUSES = new Set(["streaming", "complete", "cancelled", "error", "interrupted"]);
-const STEP_STATUSES = new Set(["in_progress", "completed", "denied", "error", "updated", "cancelled"]);
+const STEP_STATUSES = new Set(["in_progress", "completed", "denied", "error", "updated", "cancelled", "allowed", "expired"]);
 const MAX_STEPS = 40;
 /** Unread replies kept per conversation (Issue #26). The newest are kept if there are more. */
 export const MAX_UNREAD = 100;

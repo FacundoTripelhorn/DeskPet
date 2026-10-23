@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP } from "../desktop/geometry.mjs";
 import { badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
+import { needsYouDescription, shortCommand } from "./approval-view.mjs";
 import { Dinosaurio, type BadgeAnchor } from "./Dinosaurio";
 import { QuickBubble } from "./QuickBubble";
 import { catClickAction, createBlurGuard, shouldDismissOnKey, shouldDismissOnPointer, shouldPassThrough } from "./quick-bubble.mjs";
@@ -261,8 +262,13 @@ function PetWindow() {
   // steps aside while the Quick Bubble is open: the bubble sits where it would be and already
   // shows the waiting reply.
   const unreadTotal = snapshot?.unread?.total ?? 0;
-  const badge = badgeLabel(unreadTotal);
-  const description = badgeDescription(unreadTotal);
+  // Issue #19 (approved D2): while a command waits, the same badge reads "!" in the state colour.
+  const needsCount = snapshot?.needsYou?.count ?? 0;
+  const badge = needsCount > 0 ? "!" : badgeLabel(unreadTotal);
+  const description = [needsYouDescription(needsCount), badgeDescription(unreadTotal)].filter(Boolean).join(" ") || null;
+  // Issue #19 (approved D1): with the panel and the Quick Bubble closed, a "Needs you" bubble.
+  // It opens the panel on the request; it cannot answer it.
+  const needsBubble = snapshot?.needsYou?.desktop === true && !quickOpen ? (snapshot.approvals[0]?.command ?? "") : null;
   const quick = quickOpen ? layout.quick : null;
   // The window never resizes for a bubble (Issue #42): it is centered on the cat and keeps his
   // frame PET_CAT_TOP from its top. So he is pinned with constants, correct from the first frame
@@ -282,7 +288,23 @@ function PetWindow() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
-      {preview && (
+      {needsBubble !== null ? (
+        <button
+          type="button"
+          className="speech-bubble speech-needs"
+          style={bubbleStyle}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            void api.reviewRequest();
+          }}
+        >
+          <span className="speech-bubble-text">
+            <strong>Needs you</strong> · Run <code>{shortCommand(needsBubble, 40)}</code>?
+          </span>
+          <span className="speech-needs-open">Open to answer ›</span>
+        </button>
+      ) : preview && (
         <button
           type="button"
           className="speech-bubble"
@@ -317,7 +339,7 @@ function PetWindow() {
         />
         {/* Decoration only (the count is in his accessible name): never clickable, so drags and
             click-through work as before. */}
-        {badge && !quickOpen && <span ref={setBadge} className="pet-badge" aria-hidden="true">{badge}</span>}
+        {badge && !quickOpen && <span ref={setBadge} className={needsCount > 0 ? "pet-badge pet-badge-needs" : "pet-badge"} aria-hidden="true">{badge}</span>}
       </div>
     </div>
   );

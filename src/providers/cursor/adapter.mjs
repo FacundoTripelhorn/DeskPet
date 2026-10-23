@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import { PERMISSION_TIMEOUT_MS, answerableRequest, requestFingerprint } from "./approvals.mjs";
 import { AcpConnection } from "./connection.mjs";
 import { capabilitiesFromAgent, mapSessionUpdate } from "./events.mjs";
 import { decidePermission, rememberToolCall } from "./permissions.mjs";
@@ -41,6 +43,15 @@ export class CursorAdapter {
     this.bufferStart = 0;
     this.eventWaiters = [];
     this.observedTools = new Map();
+    /**
+     * Issue #19: requests a person may answer, by DeskPet's own request id. Off unless the caller
+     * asks for it; without it every permission takes the automatic rejection path, as before.
+     */
+    this.interactivePermissions = options.interactivePermissions === true;
+    this.permissionTimeoutMs = Number.isFinite(options.permissionTimeoutMs) ? options.permissionTimeoutMs : PERMISSION_TIMEOUT_MS;
+    this.setTimer = options.setTimer ?? setTimeout;
+    this.clearTimer = options.clearTimer ?? clearTimeout;
+    this.pendingPermissions = new Map();
     this.disposed = false;
     this.events = {
       [Symbol.asyncIterator]: () => this.iterateEvents(),
@@ -199,8 +210,11 @@ export class CursorAdapter {
       }, this.timeoutMs, {
         idle: true,
         onIdle: () => {
-          if (this.generation !== generation || !this.busy) return;
+          if (this.generation !== generation || !this.busy) return true;
+          // Cursor is waiting for a person to answer, not stalled.
+          if (this.pendingPermissions.size > 0) return false;
           this.emit({ type: "run_stalled", sessionId, message: PROMPT_STALL_MESSAGE });
+          return true;
         },
       });
       this.assertGeneration(generation, "prompt");
@@ -218,6 +232,8 @@ export class CursorAdapter {
       error.reported = true;
       throw error;
     } finally {
+      // A request still waiting when its turn is over can no longer be answered usefully.
+      this.settleAllPermissions("ended");
       if (this.generation === generation) {
         this.busy = false;
         this.phase = "idle";
@@ -234,11 +250,15 @@ export class CursorAdapter {
     if (this.disconnected || this.connection.dead) throw new Error("Cursor ACP process is not running");
     if (sessionId !== this.sessionId) throw new Error("cancel sessionId does not match the open Cursor session");
     this.cancelRequested = true;
+    // ACP: the client MUST answer every pending permission request with "cancelled".
+    this.settleAllPermissions("stopped");
     this.connection.notify("session/cancel", { sessionId });
   }
 
   async dispose() {
     if (this.disposed) return;
+    // Answer waiting requests while this process can still receive the answer.
+    this.settleAllPermissions("closed");
     this.disposed = true;
     this.generation += 1;
     this.ready = null;
@@ -367,6 +387,8 @@ export class CursorAdapter {
     this.disconnected = true;
     this.sessionId = "";
     this.observedTools.clear();
+    // The process is gone, so its requests can neither be answered nor carried out.
+    this.settleAllPermissions("disconnected");
     this.emit({
       type: "provider_disconnected",
       sessionId,
@@ -415,7 +437,19 @@ export class CursorAdapter {
     const params = message.params ?? {};
     const toolCallId = params.toolCall?.toolCallId;
     const observed = typeof toolCallId === "string" ? this.observedTools.get(toolCallId) : undefined;
-    void observed;
+    let reason = "";
+    if (this.interactivePermissions && !this.cancelRequested && !this.disposed) {
+      const request = answerableRequest(params, observed, {
+        session: this.sessionId,
+        busy: this.busy,
+        pending: this.pendingPermissions.size,
+      });
+      if (request.ok) {
+        this.holdPermission(message.id, request, params.toolCall?.title);
+        return;
+      }
+      reason = request.reason;
+    }
     const decision = decidePermission(params, {
       cancelRequested: this.cancelRequested,
     });
@@ -432,11 +466,14 @@ export class CursorAdapter {
       decision: decision.decision,
       title: params.toolCall?.title ?? "",
       kind: params.toolCall?.kind ?? "",
+      ...(reason ? { reason } : {}),
     });
     this.emit({
       type: "permission_decided",
       sessionId,
       decision: decision.decision,
+      ...(reason ? { reason } : {}),
+      pending: this.pendingPermissions.size,
     });
     if (decision.alsoCancel && this.sessionId) {
       try {
@@ -445,6 +482,112 @@ export class CursorAdapter {
         // The permission was already cancelled. A dead process cannot be cancelled again.
       }
     }
+  }
+
+  /**
+   * Keep a request open for a person (Issue #19). Nothing is answered here: the request waits
+   * for `answerPermission`, its expiry, Stop, the end of the turn, a disconnect, or `dispose`,
+   * and whichever comes first answers it, once.
+   */
+  holdPermission(rpcId, request, title) {
+    const requestId = randomUUID();
+    const sessionId = this.sessionId;
+    const entry = {
+      requestId,
+      rpcId,
+      generation: this.generation,
+      sessionId,
+      toolCallId: request.toolCallId,
+      command: request.command,
+      details: request.details,
+      serialized: request.serialized,
+      allowOptionId: request.allowOptionId,
+      rejectOptionId: request.rejectOptionId,
+      fingerprint: requestFingerprint({ requestId, sessionId, toolCallId: request.toolCallId, serialized: request.serialized }),
+      timer: null,
+    };
+    entry.timer = this.setTimer(() => this.settlePermission(requestId, "expired"), this.permissionTimeoutMs);
+    entry.timer?.unref?.();
+    this.pendingPermissions.set(requestId, entry);
+    this.emit({
+      type: "permission_requested",
+      sessionId,
+      interactive: true,
+      requestId,
+      kind: "execute",
+      title: typeof title === "string" ? title : "",
+      command: entry.command,
+      details: entry.details.map(([name, text]) => [name, text]),
+      fingerprint: entry.fingerprint,
+      timeoutMs: this.permissionTimeoutMs,
+      pending: this.pendingPermissions.size,
+    });
+  }
+
+  /**
+   * A person's answer to one held request. Allow once is sent only when the request is still
+   * waiting, belongs to this process and session, the fingerprint is the one that was shown, and
+   * the tool call still has exactly the structured input that was shown. Anything else answers
+   * nothing, or denies. Each request is answered at most once.
+   */
+  answerPermission({ requestId, decision, fingerprint } = {}) {
+    if (this.disposed) return { ok: false, reason: "closed" };
+    const entry = typeof requestId === "string" ? this.pendingPermissions.get(requestId) : undefined;
+    if (!entry) return { ok: false, reason: "unknown" };
+    if (entry.generation !== this.generation || entry.sessionId !== this.sessionId || this.disconnected || this.connection.dead) {
+      return this.settlePermission(requestId, "disconnected");
+    }
+    if (decision !== "allow") return this.settlePermission(requestId, "denied");
+    if (fingerprint !== entry.fingerprint) return this.settlePermission(requestId, "changed");
+    const observed = this.observedTools.get(entry.toolCallId);
+    if (!observed || observed.conflict || observed.kind !== "execute" || observed.serialized !== entry.serialized) {
+      return this.settlePermission(requestId, "changed");
+    }
+    return this.settlePermission(requestId, "allowed");
+  }
+
+  /** Answer every request that is waiting, for one reason (Stop, end of turn, put away, quit). */
+  settleAllPermissions(reason) {
+    for (const requestId of [...this.pendingPermissions.keys()]) this.settlePermission(requestId, reason);
+  }
+
+  /**
+   * Answer one held request and forget it. The entry is removed before anything is written, so
+   * no second answer can follow. Stop and closing answer "cancelled" (ACP's rule for a cancelled
+   * turn); a lost process answers nothing; everything else that is not "allowed" selects
+   * reject-once.
+   */
+  settlePermission(requestId, reason) {
+    const entry = this.pendingPermissions.get(requestId);
+    if (!entry) return { ok: false, reason: "unknown" };
+    this.pendingPermissions.delete(requestId);
+    this.clearTimer(entry.timer);
+    const allow = reason === "allowed";
+    let outcome = null;
+    if (reason === "stopped" || reason === "closed" || reason === "ended") outcome = { outcome: "cancelled" };
+    else if (reason !== "disconnected") outcome = { outcome: "selected", optionId: allow ? entry.allowOptionId : entry.rejectOptionId };
+    let delivered = false;
+    if (outcome && entry.generation === this.generation) {
+      try {
+        this.connection.respond(entry.rpcId, { outcome });
+        delivered = true;
+      } catch {
+        // The process is gone; it cannot run what was never approved.
+      }
+    }
+    const decision = allow && delivered ? "allow-once" : outcome?.outcome === "cancelled" ? "cancelled" : "reject";
+    const finalReason = allow && !delivered ? "disconnected" : reason;
+    this.emit({
+      type: "permission_decided",
+      sessionId: entry.sessionId,
+      interactive: true,
+      requestId,
+      decision,
+      reason: finalReason,
+      command: entry.command,
+      pending: this.pendingPermissions.size,
+    });
+    return { ok: allow ? delivered : true, decision, reason: finalReason };
   }
 
   wakeIterators() {

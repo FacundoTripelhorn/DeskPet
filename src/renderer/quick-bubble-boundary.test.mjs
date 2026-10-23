@@ -36,6 +36,8 @@ test("the pet preload exposes exactly the old calls plus the narrow Quick Bubble
     "deskpet:quick-cancel",
     "deskpet:quick-mark-seen",
     "deskpet:quick-send",
+    // Issue #19: open the panel on a waiting command request (no input). It cannot answer one.
+    "deskpet:review-request",
     "deskpet:set-passthrough",
     "deskpet:set-quick-bubble",
     "deskpet:snapshot",
@@ -83,7 +85,8 @@ test("the main process takes focus only when the bubble opens and never auto-app
   assert.match(main, /after: \(snapshot\) => syncPetFocus\(snapshot\.quickBubbleOpen === true\)/);
   const focus = main.slice(main.indexOf("function syncPetFocus"), main.indexOf("function wireContents"));
   assert.match(focus, /if \(open\) petWindow\.focus\(\)/);
-  assert.match(main, /presence\?\.setBubbles\(\{\s+preview: Boolean\(snapshot\.speechPreview\?\.text\),\s+quick: snapshot\.quickBubbleOpen === true/);
+  // Issue #19: the desktop "Needs you" bubble takes the reply preview's room.
+  assert.match(main, /presence\?\.setBubbles\(\{[\s\S]*?preview: Boolean\(snapshot\.speechPreview\?\.text\) \|\| snapshot\.needsYou\?\.desktop === true,\s+quick: snapshot\.quickBubbleOpen === true/);
   assert.doesNotMatch(main + bubble + petMain, /allow_once|allow_always|autoApprove|approvePermission/i);
 });
 
@@ -239,7 +242,9 @@ test("layout constants agree between the main process, the renderer and the CSS"
 });
 
 test("the bubble honors forced colors and reduced motion", () => {
-  const forced = css.slice(css.lastIndexOf("@media (forced-colors: active)"));
+  // The Quick Bubble section's own forced-colors block (Issue #19's section follows it).
+  const section = css.slice(css.indexOf("/* Quick Bubble (Issue #17"), css.indexOf("/* Interactive approval (Issue #19"));
+  const forced = section.slice(section.lastIndexOf("@media (forced-colors: active)"));
   assert.match(forced, /\.quick-bubble/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s+\.qb-ring \{\s+animation: none;/);
   assert.match(css, /--qb-pointer-x/);

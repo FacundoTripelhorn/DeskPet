@@ -62,6 +62,14 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     conversationId: payload?.conversationId,
     messageIds: payload?.messageIds,
   }),
+  // Issue #19: the answer to one waiting command request. Ids, the choice and the card's
+  // fingerprint only; whether the panel is focused, and for how long, is main's own check.
+  answerPermission: (payload: { conversationId?: unknown; requestId?: unknown; decision?: unknown; fingerprint?: unknown }) => ipcRenderer.invoke("deskpet:answer-permission", {
+    conversationId: payload?.conversationId,
+    requestId: payload?.requestId,
+    decision: payload?.decision,
+    fingerprint: payload?.fingerprint,
+  }),
   markConversationRead: (id: unknown) => ipcRenderer.invoke("deskpet:mark-read", { id }),
   markAllRead: () => ipcRenderer.invoke("deskpet:mark-all-read"),
   dismissFirstRunHelp: () => ipcRenderer.invoke("deskpet:dismiss-first-run-help"),
