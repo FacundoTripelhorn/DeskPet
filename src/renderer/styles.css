@@ -2058,6 +2058,9 @@ button.context-option:focus-visible {
 
 .permission-detail dt {
   display: inline;
+  /* Field names are Cursor's too: shown exactly, like the values. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .permission-detail dd {

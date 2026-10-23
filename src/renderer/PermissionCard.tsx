@@ -101,7 +101,7 @@ export function PermissionCard({ approval, where, folder, onAnswer }: {
           <dl>
             {approval.details.map(([name, text]) => (
               <div key={name} className="permission-detail">
-                <dt>{name}</dt>
+                <dt><ExactText text={name} /></dt>
                 {/* Shown as exactly as the command: two values that differ never look alike (Codex on #46). */}
                 <dd><ExactText text={text} /></dd>
               </div>

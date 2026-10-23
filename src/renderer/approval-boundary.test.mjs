@@ -90,7 +90,9 @@ test("the status line says Needs you while a command waits; the explanation neve
 test("the card: exact command, two explicit buttons, nothing focused or answered by itself", () => {
   assert.match(card, /<pre className="permission-command" aria-label="Command"><ExactText text=\{approval\.command\} \/><\/pre>/);
   // Every other field is shown the same exact way: whitespace kept, hidden characters marked.
+  assert.match(card, /<dt><ExactText text=\{name\} \/><\/dt>/);
   assert.match(card, /<dd><ExactText text=\{text\} \/><\/dd>/);
+  assert.match(css, /\.permission-detail dt \{[^}]*white-space: pre-wrap;[^}]*\}/s);
   assert.match(card, /function ExactText[\s\S]*commandSegments\(text\)[\s\S]*className="permission-hidden"/);
   assert.match(css, /\.permission-detail dd \{[^}]*white-space: pre-wrap;[^}]*\}/s);
   assert.match(card, />Run a command\?<\/h3>/);

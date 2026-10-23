@@ -564,13 +564,16 @@ test("while a request waits, Cursor's silence is not reported as a stall", async
     describeTool(agent, "call-s", { command: "npm test" });
     agent.request(9, "session/request_permission", { sessionId: "sess-1", toolCall: { toolCallId: "call-s", kind: "execute" }, options: OPTIONS });
     await waitFor(() => events.some((e) => e.type === "permission_requested"));
-    // Many idle periods pass while the person decides.
+    // Many idle periods pass while the person decides. (A stall before the request arrived, on a
+    // slow machine, is not what this checks: only the time the request waits counts.)
+    const asked = events.findIndex((e) => e.type === "permission_requested");
     await new Promise((resolveWait) => setTimeout(resolveWait, 120));
-    assert.equal(events.some((e) => e.type === "run_stalled"), false);
+    assert.equal(events.slice(asked).some((e) => e.type === "run_stalled"), false);
     const held = events.find((e) => e.type === "permission_requested");
     assert.equal(adapter.answerPermission({ requestId: held.requestId, decision: "deny" }).decision, "reject");
     // Once nothing waits, silence is a stall again.
-    await waitFor(() => events.some((e) => e.type === "run_stalled"), "stall after the answer");
+    const answered = events.length;
+    await waitFor(() => events.slice(answered).some((e) => e.type === "run_stalled"), "stall after the answer");
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
     await turn;
   } finally {
