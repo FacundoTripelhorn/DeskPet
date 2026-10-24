@@ -26,6 +26,13 @@ const ICONS = {
       <path d="M8 11.6v.1" />
     </>
   ),
+  terminal: (
+    <>
+      <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" />
+      <path d="M4.5 6l2 2-2 2" />
+      <path d="M8.5 10.5h3" />
+    </>
+  ),
   folder: <path d="M1.8 4.2a1 1 0 0 1 1-1h3.4l1.5 1.6h5.5a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z" />,
   send: <path d="m2.5 8 11-5-4.5 10.5-2-4.5z" />,
   stop: <rect x="4" y="4" width="8" height="8" rx="1.5" />,

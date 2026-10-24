@@ -15,6 +15,8 @@ export interface TrayActions {
   openUnread(): void;
   /** The explicit "Mark all as read" fallback (Issue #26). */
   markAllRead(): void;
+  /** Open the panel on a command request that waits for an answer (Issue #19). Answers nothing. */
+  reviewRequest(): void;
   resetPosition(): void;
   quit(): void;
 }
@@ -24,6 +26,8 @@ export interface DeskPetTray {
   setHidden(hidden: boolean): void;
   /** Whether any reply is unread. The tray is the route to it while Dinosaurio is hidden. */
   setUnread(unread: boolean): void;
+  /** Whether a command request waits for the person (Issue #19). */
+  setNeedsYou(needsYou: boolean): void;
   destroy(): void;
 }
 
@@ -66,12 +70,14 @@ export function createDeskPetTray(
   const quickHint = hintFor(shortcuts.quickBubble);
   let hidden: boolean | null = null;
   let unread: boolean | null = null;
+  let needsYou: boolean | null = null;
 
-  const render = (nextHidden: boolean, nextUnread: boolean): void => {
-    if (tray.isDestroyed() || (nextHidden === hidden && nextUnread === unread)) return;
+  const render = (nextHidden: boolean, nextUnread: boolean, nextNeedsYou: boolean): void => {
+    if (tray.isDestroyed() || (nextHidden === hidden && nextUnread === unread && nextNeedsYou === needsYou)) return;
     hidden = nextHidden;
     unread = nextUnread;
-    tray.setToolTip(trayTooltip(shortcuts, { unread: nextUnread }));
+    needsYou = nextNeedsYou;
+    tray.setToolTip(trayTooltip(shortcuts, { unread: nextUnread, needsYou: nextNeedsYou }));
     const visibility: MenuItemConstructorOptions = nextHidden
       ? { label: "Show Dinosaurio", ...hint, click: () => actions.summon() }
       : { label: "Hide Dinosaurio", ...hint, click: () => actions.hide() };
@@ -83,7 +89,12 @@ export function createDeskPetTray(
         { type: "separator" },
       ]
       : [];
+    // The tray only opens the panel; the answer itself is given on the card there.
+    const requestItems: MenuItemConstructorOptions[] = nextNeedsYou
+      ? [{ label: "Review Request", click: () => actions.reviewRequest() }, { type: "separator" }]
+      : [];
     tray.setContextMenu(Menu.buildFromTemplate([
+      ...requestItems,
       ...unreadItems,
       { label: "Bring Dinosaurio to Front", click: () => actions.summon() },
       visibility,
@@ -95,12 +106,13 @@ export function createDeskPetTray(
     ]));
   };
 
-  render(initiallyHidden, false);
+  render(initiallyHidden, false, false);
   tray.on("click", () => actions.summon());
   return {
     tray,
-    setHidden: (next: boolean) => render(next, unread ?? false),
-    setUnread: (next: boolean) => render(hidden ?? false, next),
+    setHidden: (next: boolean) => render(next, unread ?? false, needsYou ?? false),
+    setUnread: (next: boolean) => render(hidden ?? false, next, needsYou ?? false),
+    setNeedsYou: (next: boolean) => render(hidden ?? false, unread ?? false, next),
     destroy: () => {
       if (!tray.isDestroyed()) tray.destroy();
     },

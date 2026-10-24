@@ -44,10 +44,11 @@ function permissionOption(options, kind) {
 
 /**
  * Conservative decision for a real `session/request_permission`.
- * Never selects allow-always. Command text, titles, and paths are not trust.
- * Interactive manual approval is not implemented. `CursorAdapter` does not set
- * `manualAllowOnce`, and that key is not a user-facing approval flow.
- * A missing reject option cancels the turn.
+ * Never selects allow-always or reject-always. Command text, titles, and paths are not trust.
+ * This is the automatic path. A person's Allow once goes through `answerPermission` in the
+ * adapter (Issue #19, `approvals.mjs`), never through this function. `CursorAdapter` does not
+ * set `manualAllowOnce`; that key exists for the spike client only.
+ * A missing reject_once option cancels the request and the turn; reject_always is never chosen.
  */
 export function decidePermission(params, policy = {}) {
   if (policy.cancelRequested === true) {
@@ -56,7 +57,9 @@ export function decidePermission(params, policy = {}) {
 
   const options = Array.isArray(params?.options) ? params.options : [];
   const allowOption = permissionOption(options, "allow_once");
-  const rejectOption = permissionOption(options, "reject_once") ?? permissionOption(options, "reject_always");
+  // Only one-time options are ever selected (D-021): reject_always would change Cursor's own
+  // policy for later requests. Without reject_once the request is cancelled instead.
+  const rejectOption = permissionOption(options, "reject_once");
 
   if (policy.manualAllowOnce === true && allowOption) {
     return { outcome: { outcome: "selected", optionId: allowOption.optionId }, decision: "allow-once" };

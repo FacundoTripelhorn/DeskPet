@@ -1,5 +1,6 @@
 import {
   assertEmpty,
+  validateAnswer,
   validateConversationRef,
   validateMove,
   validateOpen,
@@ -38,6 +39,11 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * conversation that surface shows. Without that dependency they fail closed. `mark-conversation-read`
  * and `mark-all-read` are the explicit fallbacks. `open-unread` takes no input and opens the
  * panel on the newest unread conversation the bubble does not show; it marks nothing read.
+ * Approval (Issue #19): `answer-permission` is the panel's only way to answer a waiting command
+ * request, with ids, "allow" or "deny" and the fingerprint the card showed. The pet window has no
+ * such action. Allow once also needs `deps.isFocused()` and `deps.focusedSince()` from the main
+ * process; without them it fails closed. The controller checks the rest. `review-request` (pet
+ * window, no input) only opens the panel on the conversation whose request waits.
  */
 const ACTIONS = new Set([
   "get-snapshot",
@@ -68,6 +74,8 @@ const ACTIONS = new Set([
   "open-install-guide",
   "move-pet",
   "quit",
+  "answer-permission",
+  "review-request",
 ]);
 
 export function knownIpcActions() {
@@ -169,11 +177,21 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       if (typeof deps.isFocused !== "function" || deps.isFocused() !== true) return controller.snapshot();
       return controller.acknowledgeSeen(action === "mark-seen" ? "panel" : "quick", conversationId, messageIds);
     }
+    case "answer-permission": {
+      const answer = validateAnswer(payload);
+      const focused = typeof deps.isFocused === "function" && deps.isFocused() === true;
+      const since = typeof deps.focusedSince === "function" ? Number(deps.focusedSince()) : Number.NaN;
+      return controller.answerPermission(answer, { focused, focusedSince: since });
+    }
     case "mark-conversation-read":
       return controller.markConversationRead(validateConversationRef(payload));
     case "mark-all-read":
       assertEmpty(payload);
       return controller.markAllRead();
+    case "review-request":
+      assertEmpty(payload);
+      // Opens the panel on the active conversation; it cannot answer anything.
+      return controller.reviewApprovals();
     case "open-unread":
       assertEmpty(payload);
       // Only the Quick Bubble asks for this, and it already shows the active conversation.

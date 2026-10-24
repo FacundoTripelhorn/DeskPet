@@ -16,6 +16,14 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     ipcRenderer.on("deskpet:keep-panel-draft", listener);
     return () => ipcRenderer.removeListener("deskpet:keep-panel-draft", listener);
   },
+  // Issue #19: "Review" (tray, Quick Bubble, desktop) asks the panel to show the waiting card,
+  // closing Settings or History on top of it. No data comes with it; it answers nothing.
+  onShowRequest: (callback: () => void) => {
+    if (typeof callback !== "function") return () => undefined;
+    const listener = () => callback();
+    ipcRenderer.on("deskpet:show-request", listener);
+    return () => ipcRenderer.removeListener("deskpet:show-request", listener);
+  },
   // Only whether unsent text exists, never the text, so main does not hide the panel over it.
   setDraftPresent: (present: boolean) => {
     ipcRenderer.send("deskpet:panel-draft", present === true);
@@ -61,6 +69,14 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
   markSeen: (payload: { conversationId?: unknown; messageIds?: unknown }) => ipcRenderer.invoke("deskpet:mark-seen", {
     conversationId: payload?.conversationId,
     messageIds: payload?.messageIds,
+  }),
+  // Issue #19: the answer to one waiting command request. Ids, the choice and the card's
+  // fingerprint only; whether the panel is focused, and for how long, is main's own check.
+  answerPermission: (payload: { conversationId?: unknown; requestId?: unknown; decision?: unknown; fingerprint?: unknown }) => ipcRenderer.invoke("deskpet:answer-permission", {
+    conversationId: payload?.conversationId,
+    requestId: payload?.requestId,
+    decision: payload?.decision,
+    fingerprint: payload?.fingerprint,
   }),
   markConversationRead: (id: unknown) => ipcRenderer.invoke("deskpet:mark-read", { id }),
   markAllRead: () => ipcRenderer.invoke("deskpet:mark-all-read"),

@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld("deskpetPet", {
     messageIds: payload?.messageIds,
   }),
   openUnread: () => ipcRenderer.invoke("deskpet:open-unread"),
+  // Issue #19: opens the panel on a waiting command request. The pet window cannot answer one.
+  reviewRequest: () => ipcRenderer.invoke("deskpet:review-request"),
   setPassthrough: (passthrough: boolean) => {
     ipcRenderer.send("deskpet:set-passthrough", passthrough === true);
   },

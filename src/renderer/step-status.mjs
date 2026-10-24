@@ -4,6 +4,8 @@ export function stepLabel(status) {
     case "in_progress": return "Running";
     case "completed": return "Done";
     case "denied": return "Denied";
+    case "allowed": return "You allowed it";
+    case "expired": return "Expired";
     case "error": return "Error";
     case "cancelled": return "Cancelled";
     default: return "Updated";
@@ -11,7 +13,7 @@ export function stepLabel(status) {
 }
 
 export function stepSymbol(status) {
-  if (status === "completed") return "✓";
-  if (status === "denied" || status === "error" || status === "cancelled") return "×";
+  if (status === "completed" || status === "allowed") return "✓";
+  if (status === "denied" || status === "error" || status === "cancelled" || status === "expired") return "×";
   return "·";
 }

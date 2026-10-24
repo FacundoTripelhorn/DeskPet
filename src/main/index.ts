@@ -171,11 +171,13 @@ function publicError(error: unknown): string {
 function broadcast(snapshot: Snapshot): void {
   // Resizing for either bubble keeps the cat in place, so petPosition does not change.
   presence?.setBubbles({
-    preview: Boolean(snapshot.speechPreview?.text),
+    // Issue #19: the "Needs you" bubble uses the same room as a reply preview.
+    preview: Boolean(snapshot.speechPreview?.text) || snapshot.needsYou?.desktop === true,
     quick: snapshot.quickBubbleOpen === true,
   });
   // The tray is the route to an unread reply even while Dinosaurio is hidden (Issue #26).
   tray?.setUnread((snapshot.unread?.total ?? 0) > 0);
+  tray?.setNeedsYou((snapshot.approvals?.length ?? 0) > 0);
   for (const win of [petWindow, panelWindow]) {
     if (!win || win.isDestroyed()) continue;
     try {
@@ -249,6 +251,13 @@ function syncPetFocus(open: boolean): void {
  * arrives, never taken from the renderer. A window open in the background, behind another app,
  * hidden or minimized fails this, so its reports change nothing.
  */
+/**
+ * When the panel last became visible and focused (Issue #19), or NaN while it is not. Allow once
+ * counts only after this has held for APPROVAL_ARM_MS, so a click or key meant for whatever had
+ * the focus before cannot approve a request the moment the panel comes forward.
+ */
+let panelFocusedAt = Number.NaN;
+
 function windowShowing(win: BrowserWindow | null): boolean {
   if (!win || win.isDestroyed()) return false;
   try {
@@ -410,6 +419,14 @@ function createPanelWindow(): BrowserWindow {
     win.hide();
     controller.setPanelOpen(false);
   });
+  win.on("focus", () => {
+    panelFocusedAt = Date.now();
+  });
+  for (const lost of ["blur", "hide", "minimize"] as const) {
+    win.on(lost as "blur", () => {
+      panelFocusedAt = Number.NaN;
+    });
+  }
   panelTopmost?.dispose();
   panelTopmost = watchTopmost(win, { name: "Panel window", level: TOPMOST_LEVEL, log: presenceLog, debug: DEBUG_ZORDER });
   return win;
@@ -553,6 +570,16 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, "mark-seen", payload, { isFocused: () => windowShowing(panelWindow) }),
     },
     {
+      // Issue #19: only the panel can answer a waiting command request. Allow once also needs the
+      // panel visible and focused now, and focused for long enough, as main sees it.
+      channel: "deskpet:answer-permission",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "answer-permission", payload, {
+        isFocused: () => windowShowing(panelWindow),
+        focusedSince: () => (windowShowing(panelWindow) ? panelFocusedAt : Number.NaN),
+      }),
+    },
+    {
       channel: "deskpet:mark-read",
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, "mark-conversation-read", payload),
@@ -622,6 +649,17 @@ function installHandlers(): void {
       windows: () => [petWindow],
       run: (payload) => dispatchIpc(controller, "open-unread", payload),
       after: () => showPanel(),
+    },
+    {
+      // Issue #19: the bubble's and the pet's "Review" for a waiting command request. No input;
+      // it only opens the panel on the active conversation. Answering happens on the panel's card.
+      channel: "deskpet:review-request",
+      windows: () => [petWindow],
+      run: (payload) => dispatchIpc(controller, "review-request", payload),
+      after: () => {
+        notifyShowRequest();
+        showPanel();
+      },
     },
     {
       channel: "deskpet:move-pet",
@@ -716,6 +754,25 @@ async function openUnread(source: string): Promise<void> {
     return;
   }
   showPanel();
+}
+
+/** Tray "Review Request" (Issue #19): the panel on the active conversation. It answers nothing. */
+async function reviewRequest(source: string): Promise<void> {
+  await summonPet(source, false);
+  if (quitting) return;
+  controller.reviewApprovals();
+  notifyShowRequest();
+  showPanel();
+}
+
+/** Issue #19: close Settings or History in the panel so the waiting card is what shows. */
+function notifyShowRequest(): void {
+  if (!panelWindow || panelWindow.isDestroyed()) return;
+  try {
+    panelWindow.webContents.send("deskpet:show-request");
+  } catch {
+    // A panel that is still loading shows the conversation, and so the card, by default.
+  }
 }
 
 async function openConversation(source: string): Promise<void> {
@@ -830,6 +887,7 @@ function installTray(): void {
       openQuickBubble: () => void quickBubbleShortcut.press({ mode: "open" }),
       openConversation: () => void openConversation("tray"),
       openUnread: () => void openUnread("tray-unread"),
+      reviewRequest: () => void reviewRequest("tray-request"),
       markAllRead: () => {
         void controller.markAllRead().catch((error: unknown) => presenceLog(`Mark all as read failed: ${publicError(error)}`));
       },
@@ -841,6 +899,7 @@ function installTray(): void {
     }, presence?.isHidden() ?? false);
     // History may have loaded before the tray existed; later snapshots keep it current.
     tray.setUnread((controller.snapshot().unread?.total ?? 0) > 0);
+    tray.setNeedsYou((controller.snapshot().approvals?.length ?? 0) > 0);
   } catch (error) {
     tray = null;
     presenceLog(`Tray icon could not be created: ${publicError(error)}`);

@@ -12,16 +12,17 @@ export function welcomeVisible(snapshot, { readOnly = false, noticeVisible = fal
 }
 
 /**
- * What Dinosaurio can do today, and what it cannot yet. Permission requests are
- * declined automatically; an approval screen is a later milestone, so nothing here
- * says it will ask first.
+ * What Dinosaurio can do today, and what it cannot yet. A command Cursor asks about waits for
+ * Allow once or Deny (Issue #19); everything else Cursor asks about is declined. Nothing here
+ * promises that Cursor always asks: reads, and anything Cursor's own settings allow, can run
+ * without a request.
  */
 export const WELCOME = {
   title: "Welcome",
   lines: [
     "I'm Dinosaurio, a desk companion for Cursor. Type below to start: there is nothing to set up first.",
     "Pick a project folder with the chip under the box so I can look around it.",
-    "Cursor can read files without asking. Requests to run commands or change files are declined for now, because approvals aren't built yet.",
+    "Cursor can read files without asking. When it asks to run a command, you can allow it once or deny it in the panel. Requests to change files are declined.",
   ],
   dismiss: "Got it",
 };

@@ -58,7 +58,7 @@ export function applyEvent(state, event) {
     case "permission_requested":
       return "waiting_for_permission";
     case "permission_decided":
-      return "working";
+      return event.pending > 0 ? "waiting_for_permission" : "working";
     case "run_completed":
       return "done";
     case "run_cancelled":

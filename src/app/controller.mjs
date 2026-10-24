@@ -5,6 +5,7 @@ import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { TurnQueue } from "../session/turn-queue.mjs";
 import { CONVERSATION_VERSION, DEFAULT_TITLE, MAX_UNREAD, isReadableReply, titleFromText } from "./conversation-record.mjs";
 import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
+import { visibleCharacters } from "./hidden-characters.mjs";
 import { activityLabel, speechPreviewText } from "./messages.mjs";
 import { panelPhaseForEvent, petAnimationForEvent } from "./pet-state.mjs";
 import { redactTranscript, sanitizeUserText, streamingAssistantText, userInstructionText } from "./text.mjs";
@@ -15,16 +16,64 @@ const MAX_MESSAGE = 100_000;
 const MAX_MESSAGES = 80;
 const MAX_TOOLS = 40;
 const MAX_PERMISSIONS = 8;
+/**
+ * Allow once counts only after the card has existed, and the panel has been focused, this long
+ * (Issue #19), so a click or key meant for something else cannot approve a card that just
+ * appeared or a panel that was just brought forward. Deny is never delayed.
+ */
+export const APPROVAL_ARM_MS = 1_000;
+/** A command longer than this is shortened in step titles and desktop hints, never on the card. */
+const MAX_STEP_COMMAND = 160;
+
+/**
+ * Step and permission titles come from Cursor. Hidden characters (a bidi override, a zero-width
+ * space) are written as visible ⟨U+XXXX⟩ markers first, so a title cannot read differently from
+ * what it names (Issue #19), then the usual redaction and single-line clean-up apply.
+ */
+function stepText(value) {
+  return sanitizeUserText(visibleCharacters(value));
+}
+
+/** What a decision step says after the command, by the adapter's reason (Issue #19). */
+const APPROVAL_OUTCOME = Object.freeze({
+  denied: "you said no",
+  stopped: "stopped",
+  expired: "no answer in 10 min",
+  disconnected: "Cursor disconnected",
+  hidden: "Dinosaurio was put away",
+  changed: "the request changed after it was shown",
+  ended: "the reply ended first",
+  closed: "DeskPet closed",
+});
+
+/** Why a permission was rejected without asking (the automatic path), by reason. */
+const AUTOMATIC_OUTCOME = Object.freeze({
+  "not-command": "DeskPet only asks about commands",
+  unverified: "DeskPet couldn't see exactly what it was",
+  "too-long": "too long to show in full",
+  "too-many": "too many requests at once",
+  "no-options": "Cursor offered no one-time choice",
+  "other-session": "it wasn't for this conversation",
+});
 
 export const PERMISSION_REJECTION_EXPLANATION =
-  "DeskPet rejected this permission. Shell commands, writes, and other tool requests are not approved automatically, and allow-always is never selected. Interactive approval is not in this version. Some agent reads and searches still run without asking, so the selected folder is not a confinement boundary.";
+  "DeskPet rejected this permission. Shell commands, writes, and other tool requests are not approved automatically, and allow-always is never selected. Only a command Cursor describes exactly waits for Allow once or Deny. Some agent reads and searches still run without asking, so the selected folder is not a confinement boundary.";
 
-export function permissionExplanation(decision) {
+export function permissionExplanation(decision, reason = "") {
+  if (decision === "allow-once") {
+    return "You allowed this command once. DeskPet sent Cursor's one-time option; a new request asks again. The selected folder is not a confinement boundary.";
+  }
+  if (reason && Object.hasOwn(APPROVAL_OUTCOME, reason)) {
+    return `DeskPet did not allow this command (${APPROVAL_OUTCOME[reason]}). Nothing is approved automatically, and allow-always is never selected.`;
+  }
+  if (reason && Object.hasOwn(AUTOMATIC_OUTCOME, reason)) {
+    return `DeskPet rejected this without asking: ${AUTOMATIC_OUTCOME[reason]}. Only commands Cursor describes exactly can be allowed once. Some agent reads and searches still run without asking, so the selected folder is not a confinement boundary.`;
+  }
   if (decision === "reject") return PERMISSION_REJECTION_EXPLANATION;
   if (decision === "cancelled" || decision === "cancelled-no-reject-option") {
-    return "DeskPet cancelled this permission request instead of approving it. Interactive approval is not available. Some agent reads and searches can still run without asking, so the selected folder is not a confinement boundary.";
+    return "DeskPet cancelled this permission request instead of approving it. Some agent reads and searches can still run without asking, so the selected folder is not a confinement boundary.";
   }
-  return "DeskPet did not grant this permission. Interactive approval is not available, and the selected folder is not a confinement boundary.";
+  return "DeskPet did not grant this permission. Nothing is approved automatically, and the selected folder is not a confinement boundary.";
 }
 
 /**
@@ -177,6 +226,15 @@ export class DeskPetController {
     this.tools = [];
     this.permissions = [];
     this.pendingPermission = null;
+    /**
+     * Requests waiting for the person (Issue #19), oldest first. Each keeps the conversation,
+     * the adapter that raised it and the reply it belongs to; only `answerPermission` and the
+     * adapter's own settling remove one.
+     */
+    this.approvals = [];
+    this.now = typeof options.now === "function" ? options.now : Date.now;
+    this.permissionTimeoutMs = options.permissionTimeoutMs;
+    this.permissionTimers = options.permissionTimers ?? null;
     this.queued = 0;
     this.queueNote = null;
     this.error = null;
@@ -229,6 +287,8 @@ export class DeskPetController {
       firstRun: { helpDismissed: this.helpDismissed },
       tools: this.tools.map((tool) => ({ ...tool })),
       permissions: this.permissions.map((item) => ({ ...item })),
+      approvals: this.approvalsSnapshot(),
+      needsYou: this.needsYouSnapshot(),
       queued: this.queued,
       queueNote: this.queueNote,
       error: this.error,
@@ -415,6 +475,8 @@ export class DeskPetController {
     if (next) {
       this.quickBubbleOpen = false;
       this.clearSpeechPreview();
+      // Nothing on screen can show a waiting request any more, so it is denied (Issue #19).
+      this.denyApprovals("hidden");
     }
     this.publish();
     return this.snapshot();
@@ -951,6 +1013,162 @@ export class DeskPetController {
     while (this.unread.size > MAX_UNREAD) this.unread.delete(this.unread.values().next().value);
   }
 
+  /** Waiting requests of the active conversation, as the panel shows them (Issue #19). */
+  approvalsSnapshot() {
+    return this.approvals
+      .filter((approval) => approval.conversationId === this.conversation.id)
+      .map((approval) => ({
+        requestId: approval.requestId,
+        conversationId: approval.conversationId,
+        messageId: approval.messageId,
+        command: approval.command,
+        details: approval.details.map(([name, text]) => [name, text]),
+        fingerprint: approval.fingerprint,
+        createdAt: approval.createdAt,
+        expiresAt: approval.expiresAt,
+      }));
+  }
+
+  /**
+   * Desktop attention for waiting requests (Issue #19, approved D1 + D2). `count` drives the "!"
+   * badge; `desktop` the "Needs you" bubble, which shows only while neither the panel nor the
+   * Quick Bubble is open (each shows the request itself) and desktop previews are on. Neither can
+   * answer anything: both open the panel.
+   */
+  needsYouSnapshot() {
+    const count = this.approvals.filter((approval) => approval.conversationId === this.conversation.id).length;
+    return {
+      count,
+      desktop: count > 0 && !this.panelOpen && !this.quickBubbleOpen && !this.petHidden && this.desktopPreviews === true,
+    };
+  }
+
+  /**
+   * The adapter holds a request for the person. It belongs to the active conversation and to the
+   * adapter that raised it, and to the reply being written. If nothing can show it (Dinosaurio
+   * put away, DeskPet quitting) it is denied at once.
+   */
+  holdApproval(event, source) {
+    const requestId = typeof event.requestId === "string" ? event.requestId : "";
+    if (!requestId || !source || this.approvals.some((approval) => approval.requestId === requestId)) return;
+    const details = Array.isArray(event.details)
+      ? event.details.filter((entry) => Array.isArray(entry) && entry.length === 2).map(([name, text]) => [String(name), String(text)])
+      : [];
+    const createdAt = this.now();
+    const approval = {
+      requestId,
+      conversationId: this.conversation.id,
+      messageId: this.beginAssistant().id,
+      adapter: source,
+      command: String(event.command ?? ""),
+      details,
+      fingerprint: String(event.fingerprint ?? ""),
+      createdAt,
+      expiresAt: createdAt + (Number.isFinite(event.timeoutMs) ? event.timeoutMs : 0),
+    };
+    this.approvals.push(approval);
+    if (this.petHidden || this.closed) queueMicrotask(() => this.denyApprovals("hidden"));
+  }
+
+  /** The adapter answered a held request: drop it and record what happened on its reply. */
+  recordApproval(event) {
+    const at = this.approvals.findIndex((approval) => approval.requestId === event.requestId);
+    const approval = at >= 0 ? this.approvals.splice(at, 1)[0] : null;
+    const allowed = event.decision === "allow-once";
+    const reason = typeof event.reason === "string" ? event.reason : "";
+    const raw = stepText(approval?.command ?? event.command ?? "") || "a command";
+    const command = raw.length > MAX_STEP_COMMAND ? `${raw.slice(0, MAX_STEP_COMMAND - 1)}…` : raw;
+    const outcome = APPROVAL_OUTCOME[reason] ?? "not allowed";
+    this.permissions.push({
+      title: command,
+      kind: "execute",
+      decision: String(event.decision || ""),
+      explanation: permissionExplanation(event.decision, reason),
+    });
+    if (this.permissions.length > MAX_PERMISSIONS) this.permissions.shift();
+    const reply = (approval && this.messages.find((message) => message.id === approval.messageId)) ?? this.streamingAssistant();
+    if (reply) {
+      reply.steps ??= [];
+      reply.steps.push({
+        id: `permission-${event.requestId}`,
+        title: allowed ? `Allowed once · ${command}` : `Didn't run ${command} · ${outcome}`,
+        kind: "execute",
+        status: allowed ? "allowed" : reason === "expired" ? "expired" : "denied",
+      });
+      if (reply.steps.length > MAX_TOOLS) reply.steps.shift();
+      this.touch();
+      this.persist(true);
+    }
+    this.activity = this.approvals.length ? "Waiting for permission" : this.activityFromTools();
+  }
+
+  /**
+   * Show the panel on the conversation whose request waits (tray, Quick Bubble and desktop
+   * "Review"). It leaves a saved conversation being viewed, and answers nothing.
+   */
+  reviewApprovals() {
+    if (this.closed) return this.snapshot();
+    if (this.approvals.some((approval) => approval.conversationId === this.conversation.id) && this.viewing) {
+      this.viewToken += 1;
+      this.closeViewing();
+    }
+    return this.setPanelOpen(true);
+  }
+
+  /** Deny every waiting request for one reason. */
+  denyApprovals(reason) {
+    for (const adapter of new Set(this.approvals.map((approval) => approval.adapter))) {
+      if (adapter && !adapter.disposed) adapter.settleAllPermissions(reason);
+    }
+    // A request whose adapter is already gone cannot be answered any more; forget it.
+    this.approvals = this.approvals.filter((approval) => approval.adapter && !approval.adapter.disposed);
+  }
+
+  /**
+   * The person answered a card in the panel (Issue #19). The main process has already checked
+   * that the panel sent it; `focused` says whether the panel is visible and focused right now and
+   * `focusedSince` when it last became so. A request is answered only when it is still waiting,
+   * belongs to the conversation the panel shows (never a saved one being viewed), and, for Allow
+   * once, the panel is focused, the card and the focus have both existed for `APPROVAL_ARM_MS`,
+   * and the fingerprint matches. Repeating an answer, or answering one that expired, changes
+   * nothing. Returns `{ ok, snapshot, error? }`.
+   */
+  answerPermission({ conversationId, requestId, decision, fingerprint }, { focused = false, focusedSince = Number.NaN } = {}) {
+    const refuse = (error) => ({ ok: false, error, snapshot: this.snapshot() });
+    if (this.closed) return refuse("DeskPet is shutting down.");
+    const approval = this.approvals.find((entry) => entry.requestId === requestId);
+    if (!approval) return refuse("This request is no longer waiting.");
+    if (approval.conversationId !== conversationId || approval.conversationId !== this.conversation.id
+      || this.shownConversation("panel") !== conversationId) {
+      return refuse("This request belongs to another conversation.");
+    }
+    if (decision === "allow") {
+      const now = this.now();
+      if (focused !== true) return refuse("Bring the panel forward to allow this.");
+      if (!(now - approval.createdAt >= APPROVAL_ARM_MS) || !(now - focusedSince >= APPROVAL_ARM_MS)) {
+        return refuse("Allow once isn't ready yet. Try again in a moment.");
+      }
+    }
+    const adapter = approval.adapter;
+    const result = adapter && !adapter.disposed
+      ? adapter.answerPermission({ requestId, decision, fingerprint })
+      : { ok: false, reason: "closed" };
+    if (result.reason === "unknown" || result.reason === "closed") {
+      // The adapter no longer has it: it was answered elsewhere, or its process is gone.
+      this.approvals = this.approvals.filter((entry) => entry.requestId !== requestId);
+      this.publish();
+      return refuse("This request is no longer waiting.");
+    }
+    this.publish();
+    const allowed = decision === "allow" && result.decision === "allow-once";
+    if (decision === "allow" && !allowed) {
+      return refuse(result.reason === "changed"
+        ? "The request changed after it was shown, so DeskPet denied it."
+        : "This request could not be allowed. Nothing was run.");
+    }
+    return { ok: true, snapshot: this.snapshot() };
+  }
+
   /**
    * The conversation a surface is really showing, or null when it shows none. The panel shows
    * the saved conversation it is viewing, else the active one, and only while it is open. The
@@ -1335,6 +1553,8 @@ export class DeskPetController {
     // writes below): one that lands is saved read, one that fails stays unread. Writing the last
     // copy first would let it overwrite a read that succeeded a moment later (Codex review on #45).
     await this.settleReads(this.shutdownWaitMs);
+    // A request still waiting is answered before the last copy is written, so it records why.
+    this.denyApprovals("closed");
     // Anything still unconfirmed after that is not promised: it is saved as unread.
     this.saveActive(true, { settledOnly: true });
     const adapter = this.adapter;
@@ -1383,10 +1603,14 @@ export class DeskPetController {
       cwd: next,
       spawnImpl: this.spawnImpl,
       timeoutMs: this.timeoutMs,
+      // Issue #19: commands Cursor describes exactly wait for Allow once or Deny.
+      interactivePermissions: true,
+      ...(Number.isFinite(this.permissionTimeoutMs) ? { permissionTimeoutMs: this.permissionTimeoutMs } : {}),
+      ...(this.permissionTimers ? { setTimer: this.permissionTimers.setTimer, clearTimer: this.permissionTimers.clearTimer } : {}),
     });
     this.adapter = adapter;
     this.queue = new TurnQueue(adapter);
-    this.unsubscribeAdapter = adapter.subscribe((event) => this.onEvent(event));
+    this.unsubscribeAdapter = adapter.subscribe((event) => this.onEvent(event, adapter));
     return adapter;
   }
 
@@ -1405,7 +1629,7 @@ export class DeskPetController {
     }
   }
 
-  onEvent(event) {
+  onEvent(event, source = this.adapter) {
     if (this.ignoreDisconnect && event?.type === "provider_disconnected") return;
     // Before a conversation has a session there is nothing to disconnect from. Whatever was
     // waiting on Cursor (the first message or a status check) reports its own failure, and
@@ -1430,29 +1654,39 @@ export class DeskPetController {
         break;
       case "permission_requested":
         this.activity = activityLabel(event);
+        if (event.interactive === true) {
+          this.holdApproval(event, source);
+          break;
+        }
         this.pendingPermission = {
-          title: sanitizeUserText(event.title || "Tool"),
+          title: stepText(event.title || "Tool"),
           kind: sanitizeUserText(event.kind || ""),
           decision: String(event.decision || ""),
         };
         break;
       case "permission_decided": {
+        if (event.interactive === true) {
+          this.recordApproval(event);
+          break;
+        }
         const pending = this.pendingPermission;
         this.pendingPermission = null;
+        const reason = typeof event.reason === "string" ? event.reason : "";
         this.permissions.push({
           title: pending?.title || "Tool",
           kind: pending?.kind || "",
           decision: String(event.decision || pending?.decision || ""),
-          explanation: permissionExplanation(event.decision || pending?.decision),
+          explanation: permissionExplanation(event.decision || pending?.decision, reason),
         });
         if (this.permissions.length > MAX_PERMISSIONS) this.permissions.shift();
         // Persist only the actual denied decision, not the request payload.
         const reply = this.streamingAssistant();
         if (reply) {
+          const title = stepText(pending?.title || "Tool") || "Tool";
           reply.steps ??= [];
           reply.steps.push({
             id: `permission-${reply.steps.length}`,
-            title: sanitizeUserText(pending?.title || "Tool") || "Tool",
+            title: Object.hasOwn(AUTOMATIC_OUTCOME, reason) ? `Didn't run ${title} · ${AUTOMATIC_OUTCOME[reason]}` : title,
             kind: sanitizeUserText(pending?.kind || ""),
             status: "denied",
           });
@@ -1684,7 +1918,7 @@ export class DeskPetController {
 
     // ACP tool_call_update commonly provides only id + status. Do not erase
     // the earlier call title/kind with placeholder values during that update.
-    const incomingTitle = sanitizeUserText(event.title || "");
+    const incomingTitle = stepText(event.title || "");
     const incomingKind = sanitizeUserText(event.kind || "");
     const incomingStatus = sanitizeUserText(event.status || "");
     const merged = {

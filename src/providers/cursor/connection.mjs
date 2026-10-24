@@ -272,12 +272,16 @@ export class AcpConnection {
           if (settled || !this.pending.has(id)) return;
           if (idle) {
             if (idleNotified) return;
-            idleNotified = true;
+            let reported = true;
             try {
-              options.onIdle?.();
+              // `false` means the silence is expected (the agent waits on a person), so keep
+              // watching instead of reporting a stall.
+              reported = options.onIdle?.() !== false;
             } catch {
               // A stall notice must not reject the turn or kill the agent.
             }
+            if (reported) idleNotified = true;
+            else arm();
             return;
           }
           this.pending.delete(id);
