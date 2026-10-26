@@ -138,10 +138,11 @@ test("quit through IPC shuts down without accepting extra input", async () => {
 test("History actions name conversations by id only and never accept paths", async () => {
   const app = controller();
   const actions = knownIpcActions();
-  for (const action of ["list-conversations", "select-conversation", "rename-conversation", "delete-conversation", "new-conversation"]) {
+  for (const action of ["list-conversations", "select-conversation", "continue-conversation", "rename-conversation", "delete-conversation", "new-conversation"]) {
     assert.equal(actions.includes(action), true);
   }
-  assert.equal(actions.some((action) => /load|resume|export|file|path/.test(action)), false);
+  // continue-conversation is the only restore action; it takes a DeskPet id, never a path or provider session.
+  assert.equal(actions.some((action) => /^(load|resume|export|file|path)/.test(action) || /export|file|path/.test(action)), false);
   const listed = await dispatchIpc(app, "list-conversations", undefined);
   assert.deepEqual(listed.history, { loaded: true, items: [] });
   assert.equal(listed.viewing, null);

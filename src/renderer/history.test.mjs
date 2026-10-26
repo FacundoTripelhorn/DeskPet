@@ -107,7 +107,7 @@ test("interrupted and unsent messages are labelled and kept visible", () => {
 });
 
 test("the read-only view cannot send and always offers a way to a new chat", () => {
-  const viewingOnly = snapshot({ viewing: saved });
+  const viewingOnly = snapshot({ viewing: { ...saved, resume: { available: true, state: "idle", reason: null, note: saved.note } } });
   const state = composerState(viewingOnly, "Continue please");
   assert.equal(state.viewing, true);
   assert.equal(state.canSend, false);

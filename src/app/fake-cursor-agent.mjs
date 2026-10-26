@@ -103,9 +103,10 @@ export function waitFor(predicate, label = "controller fixture") {
   });
 }
 
-export async function handshakeNumber(agent, count) {
+/** Answer initialize + authenticate. Optional `initResult` overrides advertised capabilities. */
+export async function handshakeNumber(agent, count, initResult = INIT_RESULT) {
   await waitFor(() => countMethod(agent, "initialize") >= count, "initialize");
-  agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+  agent.reply(lastMessage(agent, "initialize").id, initResult);
   await waitFor(() => countMethod(agent, "authenticate") >= count, "authenticate");
   agent.reply(lastMessage(agent, "authenticate").id, {});
 }
@@ -115,4 +116,33 @@ export function chunk(agent, sessionId, text) {
     sessionId,
     update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
   });
+}
+
+/** Replay a user message chunk during `session/load` (Issue #7 phase 3). */
+export function userChunk(agent, sessionId, text) {
+  agent.notify("session/update", {
+    sessionId,
+    update: { sessionUpdate: "user_message_chunk", content: { type: "text", text } },
+  });
+}
+
+/**
+ * Answer initialize + authenticate, then accept `session/load` for the given id.
+ * Optionally emit history replay chunks before the load result.
+ */
+export async function acceptLoad(agent, {
+  sessionId,
+  handshakes = 1,
+  initResult = INIT_RESULT,
+  replay = [],
+  beforeLoad = 0,
+} = {}) {
+  await handshakeNumber(agent, handshakes, initResult);
+  await waitFor(() => countMethod(agent, "session/load") > beforeLoad, "session/load");
+  const load = lastMessage(agent, "session/load");
+  for (const entry of replay) {
+    if (entry.role === "user") userChunk(agent, sessionId, entry.text);
+    else chunk(agent, sessionId, entry.text);
+  }
+  agent.reply(load.id, {});
 }

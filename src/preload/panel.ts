@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
   newConversation: () => ipcRenderer.invoke("deskpet:new-conversation"),
   listConversations: () => ipcRenderer.invoke("deskpet:list-conversations"),
   selectConversation: (id: unknown) => ipcRenderer.invoke("deskpet:select-conversation", { id }),
+  continueConversation: (id: unknown) => ipcRenderer.invoke("deskpet:continue-conversation", { id }),
   renameConversation: (id: unknown, title: unknown) => ipcRenderer.invoke("deskpet:rename-conversation", { id, title }),
   deleteConversation: (id: unknown) => ipcRenderer.invoke("deskpet:delete-conversation", { id }),
   sendPrompt: (payload: { text?: unknown }) => ipcRenderer.invoke("deskpet:send-prompt", { text: payload?.text }),

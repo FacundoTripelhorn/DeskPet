@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
@@ -121,11 +122,59 @@ function mapAuth(auth) {
 export const CONVERSATION_ENDED =
   "This conversation's Cursor session has ended. Start a new conversation to keep talking.";
 
+/** Local History is shown; Continue in Cursor may restore the provider session (Issue #7 phase 3). */
 export const SAVED_READ_ONLY =
-  "This conversation is saved locally. Reconnecting to its Cursor session isn't available yet.";
+  "This conversation is saved locally. Continue in Cursor restores its original Cursor session when available.";
+
+export const SAVED_NO_SESSION =
+  "This conversation is saved locally. DeskPet has no Cursor session id for it, so Continue in Cursor is unavailable.";
+
+export const RESUME_UNSUPPORTED =
+  "Cursor CLI on this machine does not advertise session restore (loadSession). Local history stays available; DeskPet did not start a different session.";
+
+export const RESUME_MISSING_FOLDER =
+  "The original project folder is missing or inaccessible. Local history is intact; Continue cannot restore that Cursor session.";
+
+export const RESUME_FAILED =
+  "Could not restore the original Cursor session. Local history is intact; DeskPet did not start a different session.";
+
+export const RESUME_BUSY =
+  "Wait for the current reply to finish, or cancel it, before continuing another conversation in Cursor.";
+
+export const RESUME_IN_PROGRESS =
+  "DeskPet is still restoring a Cursor session. Try again in a moment.";
 
 export const SAVE_FAILED =
   "DeskPet couldn't save conversation history to disk. This conversation stays open here.";
+
+/** Whether a saved conversation can attempt a real `session/load` (not just show local bubbles). */
+export function resumeAvailability(record) {
+  if (!record || record.provider !== "cursor") {
+    return { available: false, state: "unavailable", reason: SAVED_NO_SESSION };
+  }
+  if (typeof record.providerSessionId !== "string" || !record.providerSessionId.trim()) {
+    return { available: false, state: "unavailable", reason: SAVED_NO_SESSION };
+  }
+  const cwd = typeof record.context?.cwd === "string" ? record.context.cwd.trim() : "";
+  if (!cwd) {
+    return { available: false, state: "unavailable", reason: SAVED_NO_SESSION };
+  }
+  if (record.context?.kind === "project" && !directoryUsable(cwd)) {
+    return { available: false, state: "unavailable", reason: RESUME_MISSING_FOLDER };
+  }
+  return { available: true, state: "idle", reason: null };
+}
+
+function directoryUsable(directory) {
+  try {
+    const path = resolve(directory);
+    if (!existsSync(path) || !statSync(path).isDirectory()) return false;
+    accessSync(path, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const HISTORY_SKIPPED = "Some saved conversations could not be read and were left out of History.";
 const HISTORY_UNREADABLE = "DeskPet could not read its saved conversations.";
@@ -249,6 +298,13 @@ export class DeskPetController {
     this.conversation = draftConversation();
     this.viewing = null;
     this.viewToken = 0;
+    /**
+     * Issue #7 phase 3: in-flight or failed Continue in Cursor for a saved conversation.
+     * `token` invalidates abandoned resumes when History selection changes.
+     */
+    this.resume = null;
+    this.resumeToken = 0;
+    this.resumeInit = null;
     this.store = options.conversationStore ?? null;
     this.historyLoaded = !this.store;
     this.historyLoading = null;
@@ -370,6 +426,7 @@ export class DeskPetController {
   viewingSnapshot() {
     const record = this.viewing;
     if (!record) return null;
+    const resume = this.resumeSnapshotFor(record);
     return {
       id: record.id,
       title: record.title,
@@ -378,9 +435,49 @@ export class DeskPetController {
       updatedAt: record.updatedAt,
       status: record.status,
       readOnly: true,
-      note: SAVED_READ_ONLY,
+      note: resume.note,
+      resume,
       messages: record.messages.map((message) => ({ ...message })),
       unreadMessageIds: [...(record.unreadMessageIds ?? [])],
+    };
+  }
+
+  /**
+   * UI-facing Continue state for a saved conversation. Local History stays browsable without
+   * Cursor; `available` means a real `session/load` can be attempted for this record.
+   */
+  resumeSnapshotFor(record) {
+    const progress = this.resume?.conversationId === record.id ? this.resume : null;
+    if (progress?.state === "resuming") {
+      return {
+        available: true,
+        state: "resuming",
+        reason: null,
+        note: "Restoring the original Cursor session…",
+      };
+    }
+    if (progress?.state === "failed" || progress?.state === "unavailable") {
+      return {
+        available: false,
+        state: progress.state,
+        reason: progress.reason,
+        note: progress.reason || RESUME_FAILED,
+      };
+    }
+    const base = resumeAvailability(record);
+    if (!base.available) {
+      return { available: false, state: "unavailable", reason: base.reason, note: base.reason };
+    }
+    const busy = this.conversationStarted() && this.conversation.id !== record.id
+      && (Boolean(this.sessionInit) || this.turnInFlight() || Boolean(this.adapter?.busy) || (this.queue?.pending.length ?? 0) > 0);
+    if (busy) {
+      return { available: false, state: "unavailable", reason: RESUME_BUSY, note: RESUME_BUSY };
+    }
+    return {
+      available: true,
+      state: "idle",
+      reason: null,
+      note: SAVED_READ_ONLY,
     };
   }
 
@@ -874,6 +971,7 @@ export class DeskPetController {
     this.assertConversationIdle();
     await this.withAdapterLock(async () => {
       this.assertConversationIdle();
+      this.abandonResume("new conversation");
       this.endConversation();
       const reuseDraft = this.messages.length === 0 && this.sessions.length === 0 && !this.store?.has(this.conversation.id);
       this.clearConversation();
@@ -944,17 +1042,20 @@ export class DeskPetController {
    * Show a saved conversation, or `null` for the active one. This never
    * touches the Cursor session: a running turn keeps running and streaming
    * into the active conversation while another one is on screen.
+   * Selecting away from a pending Continue abandons that restore attempt.
    */
   async selectConversation(id) {
     if (this.closed) throw new Error("DeskPet is shutting down.");
     if (id === null || id === this.conversation.id) {
       this.viewToken += 1;
+      this.abandonResume("selection changed");
       this.closeViewing();
       this.publish();
       return this.snapshot();
     }
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
     const token = ++this.viewToken;
+    if (this.resume && this.resume.conversationId !== id) this.abandonResume("selection changed");
     const record = await this.store.read(id);
     if (token !== this.viewToken || this.closed) return this.snapshot();
     if (!record) {
@@ -970,6 +1071,254 @@ export class DeskPetController {
   closeViewing() {
     this.viewing = null;
     this.store?.setSelected(this.selectedConversationId());
+  }
+
+  /** Drop a pending Continue so a later selection or New conversation cannot adopt its adapter. */
+  abandonResume(_reason = "") {
+    if (!this.resume && !this.resumeInit) return;
+    this.resumeToken += 1;
+    const adapter = this.adapter;
+    if (adapter && !adapter.disposed && adapter.sessionReservation && !adapter.sessionId) {
+      try {
+        adapter.cancel("");
+      } catch {
+        // Reservation cancel is best-effort; dispose below still isolates the process.
+      }
+    }
+    this.resume = null;
+    this.resumeInit = null;
+  }
+
+  /**
+   * Continue a saved DeskPet conversation by calling Cursor `session/load` with its original
+   * provider session id and cwd. Local History alone never implies provider continuity.
+   * Never falls back to `session/new`.
+   */
+  continueConversation(id) {
+    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.resumeInit && this.resume?.conversationId === id) return this.resumeInit;
+    if (this.resumeInit) throw new Error(RESUME_IN_PROGRESS);
+    // Refuse while another turn or setup is busy; History browsing itself stays allowed.
+    this.assertConversationIdle({ allowOwnResume: true });
+    const pending = this.runContinue(id).finally(() => {
+      if (this.resumeInit === pending) this.resumeInit = null;
+    });
+    this.resumeInit = pending;
+    return pending;
+  }
+
+  async runContinue(id) {
+    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
+    if (id === this.conversation.id && this.sessions.some((session) => session.active)) {
+      this.closeViewing();
+      this.resume = null;
+      this.publish();
+      return this.snapshot();
+    }
+    this.assertConversationIdle({ allowOwnResume: true });
+    const token = ++this.resumeToken;
+    const viewToken = this.viewToken;
+    let record = this.viewing?.id === id ? this.viewing : null;
+    if (!record) {
+      record = await this.store.read(id);
+      if (token !== this.resumeToken || this.closed) return this.snapshot();
+      if (!record) throw new Error("DeskPet could not read that saved conversation.");
+      this.viewing = record;
+      this.store.setSelected(id);
+    }
+
+    const eligibility = resumeAvailability(record);
+    if (!eligibility.available) {
+      this.resume = { conversationId: id, state: "unavailable", reason: eligibility.reason };
+      this.publish();
+      throw new Error(eligibility.reason);
+    }
+
+    const cwd = resolve(record.context.cwd);
+    const providerSessionId = record.providerSessionId;
+    if (record.context.kind === "project" && !directoryUsable(cwd)) {
+      this.resume = { conversationId: id, state: "unavailable", reason: RESUME_MISSING_FOLDER };
+      this.publish();
+      throw new Error(RESUME_MISSING_FOLDER);
+    }
+    if (record.context.kind === "general") {
+      try {
+        ensureGeneralChatDirectory(cwd);
+      } catch {
+        this.resume = { conversationId: id, state: "unavailable", reason: RESUME_MISSING_FOLDER };
+        this.publish();
+        throw new Error(RESUME_MISSING_FOLDER);
+      }
+    }
+
+    this.resume = { conversationId: id, state: "resuming", reason: null };
+    this.setup = "connecting";
+    this.publish();
+
+    try {
+      await this.withAdapterLock(async () => {
+        this.assertConversationIdle({ allowOwnResume: true });
+        if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
+        if (this.viewToken !== viewToken && this.viewing?.id !== id) {
+          throw new Error("Cursor session resume was cancelled.");
+        }
+
+        // End any other idle conversation before binding the restored provider session.
+        if (this.conversation.id !== id && this.conversationStarted()) {
+          this.endConversation();
+          this.clearConversation();
+          this.conversation = draftConversation();
+        }
+        if (this.adapter && !this.adapter.disposed) {
+          const sameCwd = resolve(this.adapter.cwd) === cwd;
+          const sameSession = this.adapter.sessionId === providerSessionId;
+          if (this.adapter.sessionId && !sameSession) {
+            await this.replaceAdapter();
+          } else if (!sameCwd && (this.adapter.sessionId || this.adapter.sessionReservation)) {
+            throw new Error("The open Cursor session is bound to a different folder.");
+          } else if (!sameCwd) {
+            await this.replaceAdapter();
+          }
+        }
+
+        this.cli = this.readCli();
+        if (!this.cli.available) {
+          this.auth = {
+            checked: true,
+            authenticated: false,
+            method: null,
+            reasonCode: "cli-missing",
+            reason: this.cli.detail,
+          };
+          const failure = new Error(this.cli.detail);
+          failure.statusError = true;
+          throw failure;
+        }
+
+        const adapter = await this.openAdapter(cwd);
+        if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
+        const recheck = this.auth.checked && !this.auth.authenticated;
+        let status;
+        try {
+          status = recheck ? await adapter.recheckAuth() : await adapter.getAuthStatus();
+        } catch (error) {
+          throw this.connectionFailure(error);
+        }
+        this.auth = mapAuth(status);
+        if (!this.auth.authenticated) {
+          const failure = new Error(this.auth.reason || DIAGNOSTIC.notLoggedIn);
+          failure.statusError = true;
+          throw failure;
+        }
+        if (adapter.capabilities.resume !== true) {
+          this.resume = { conversationId: id, state: "unavailable", reason: RESUME_UNSUPPORTED };
+          throw new Error(RESUME_UNSUPPORTED);
+        }
+
+        this.setup = "starting";
+        this.publish();
+        try {
+          await adapter.resumeSession({ cwd, sessionId: providerSessionId });
+        } catch (error) {
+          if (error?.transportError === true && !this.closed) throw this.connectionFailure(error);
+          throw error;
+        }
+        if (token !== this.resumeToken || this.closed || this.adapter !== adapter) {
+          throw new Error("Cursor session resume was cancelled.");
+        }
+        if (adapter.sessionId !== providerSessionId) {
+          throw new Error(RESUME_FAILED);
+        }
+
+        // Only after a successful load: promote the saved conversation to the writable active one.
+        const fresh = await this.store.read(id);
+        const source = fresh ?? record;
+        if (this.conversation.id !== id) {
+          this.endConversation();
+          this.clearConversation();
+        }
+        this.projectDirectory = source.context.kind === "project" ? resolve(source.context.cwd) : null;
+        this.conversation = {
+          id: source.id,
+          title: source.title,
+          titleSource: source.titleSource,
+          createdAt: source.createdAt,
+          updatedAt: source.updatedAt,
+          status: "active",
+          providerSessionId,
+          context: {
+            kind: source.context.kind,
+            cwd: resolve(source.context.cwd),
+            label: source.context.label,
+          },
+        };
+        this.messages = source.messages.map((message) => ({
+          ...message,
+          ...(message.steps ? { steps: message.steps.map((step) => ({ ...step })) } : {}),
+        }));
+        this.trimMessages();
+        this.unread = new Set(source.unreadMessageIds ?? []);
+        this.readPending.clear();
+        this.removedMessageIds.clear();
+        this.assistantRaw = "";
+        this.activity = null;
+        this.clearSpeechPreview();
+        this.tools = [];
+        this.permissions = [];
+        this.pendingPermission = null;
+        this.queued = 0;
+        this.queueNote = null;
+        this.error = null;
+        this.statusError = false;
+        this.phase = "idle";
+        this.pet = "idle";
+        this.sessions = [{
+          deskpetSessionId: randomUUID(),
+          providerSessionId,
+          cwd: resolve(source.context.cwd),
+          active: true,
+        }];
+        this.viewing = null;
+        this.resume = null;
+        this.store.setSelected(id);
+        this.setup = null;
+        void this.markHelpSeen();
+        this.persist(true);
+        this.publish();
+      });
+      return this.snapshot();
+    } catch (error) {
+      this.setup = null;
+      if (token !== this.resumeToken) return this.snapshot();
+      const cancelled = /cancelled|shutting down/i.test(String(error?.message ?? ""));
+      if (cancelled) {
+        if (this.resume?.conversationId === id) this.resume = null;
+        this.publish();
+        throw error;
+      }
+      const status = error?.statusError === true;
+      const message = status
+        ? error.message
+        : (error?.message === RESUME_UNSUPPORTED || error?.message === RESUME_MISSING_FOLDER || error?.message === RESUME_BUSY)
+          ? error.message
+          : (fromProvider(error) || error?.transportError === true)
+            ? RESUME_FAILED
+            : (sanitizeUserText(error?.message) || RESUME_FAILED);
+      if (status) this.noteStatusError(message);
+      else if (fromProvider(error) || error?.transportError === true) this.noteFailure("session resume", error);
+      this.resume = {
+        conversationId: id,
+        state: message === RESUME_UNSUPPORTED || message === RESUME_MISSING_FOLDER ? "unavailable" : "failed",
+        reason: message,
+      };
+      // Keep viewing the local transcript; never invent a different provider session.
+      if (this.viewing?.id !== id && this.store?.has(id)) {
+        const kept = await this.store.read(id).catch(() => null);
+        if (kept && token === this.resumeToken) this.viewing = kept;
+      }
+      this.publish();
+      throw new Error(message);
+    }
   }
 
   async renameConversation(id, title) {
@@ -1494,8 +1843,11 @@ export class DeskPetController {
     this.publish();
   }
 
-  assertConversationIdle() {
-    if (this.sessionInit || this.adapter?.sessionReservation) {
+  assertConversationIdle({ allowOwnResume = false } = {}) {
+    if (!allowOwnResume && (this.resumeInit || this.resume?.state === "resuming")) {
+      throw new Error(RESUME_IN_PROGRESS);
+    }
+    if (this.sessionInit || (!allowOwnResume && this.adapter?.sessionReservation)) {
       throw new Error("Cursor is still starting this conversation. Try again in a moment.");
     }
     if (this.adapter?.busy || this.queue?.locked || (this.queue?.pending.length ?? 0) > 0) {
@@ -1541,6 +1893,7 @@ export class DeskPetController {
   async shutdown() {
     if (this.closed) return this.snapshot();
     this.closed = true;
+    this.abandonResume("shutdown");
     this.quickBubbleOpen = false;
     this.clearSpeechPreview();
     if (this.conversation.status === "active") {
@@ -1630,11 +1983,21 @@ export class DeskPetController {
   }
 
   onEvent(event, source = this.adapter) {
+    // Stale callbacks from a disposed or replaced adapter must not mutate the active conversation.
+    if (source && this.adapter && source !== this.adapter) return;
     if (this.ignoreDisconnect && event?.type === "provider_disconnected") return;
     // Before a conversation has a session there is nothing to disconnect from. Whatever was
     // waiting on Cursor (the first message or a status check) reports its own failure, and
     // the next attempt starts a fresh handshake.
     if (event?.type === "provider_disconnected" && this.sessions.length === 0) return;
+    // Provider replay during session/load must not append bubbles, mark unread, or look like a turn.
+    if (event?.type === "history_replay") {
+      this.publish();
+      return;
+    }
+    if (this.resume?.state === "resuming" && (event?.type === "assistant_delta" || event?.type === "run_started" || event?.type === "run_completed")) {
+      return;
+    }
     const wasInFlight = this.turnInFlight();
     this.pet = petAnimationForEvent(this.pet, event);
     this.phase = panelPhaseForEvent(this.phase, event);

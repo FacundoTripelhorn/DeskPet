@@ -26,6 +26,8 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * Directory selection comes from the main-process folder dialog (`chooseDirectory`).
  * The Cursor session starts with the first `send-prompt`; there is no separate create action.
  * Saved conversations are named by their DeskPet id only; the files stay in the main process.
+ * `continue-conversation` restores a saved conversation's original Cursor session via `session/load`
+ * (Issue #7 phase 3). The renderer names only the DeskPet conversation id, never a provider session.
  * `placePet` lets the main process clamp a drag target before it is stored.
  * `dismiss-first-run-help` and `open-install-guide` take no input. The first can only hide the
  * optional welcome; the second asks the main process to open `CURSOR_INSTALL_GUIDE_URL`.
@@ -55,6 +57,7 @@ const ACTIONS = new Set([
   "new-conversation",
   "list-conversations",
   "select-conversation",
+  "continue-conversation",
   "rename-conversation",
   "delete-conversation",
   "send-prompt",
@@ -126,6 +129,8 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       return controller.loadHistory();
     case "select-conversation":
       return controller.selectConversation(validateConversationRef(payload, { allowNull: true }));
+    case "continue-conversation":
+      return controller.continueConversation(validateConversationRef(payload));
     case "rename-conversation": {
       const { id, title } = validateRename(payload);
       return controller.renameConversation(id, title);

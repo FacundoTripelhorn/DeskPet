@@ -1,0 +1,458 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+  DeskPetController,
+  RESUME_FAILED,
+  RESUME_MISSING_FOLDER,
+  RESUME_UNSUPPORTED,
+  SAVED_NO_SESSION,
+  SAVED_READ_ONLY,
+} from "./controller.mjs";
+import { ConversationStore } from "./conversation-store.mjs";
+import {
+  INIT_RESULT,
+  acceptLoad,
+  chunk,
+  countMethod,
+  createFakeAgent,
+  handshakeNumber,
+  lastMessage,
+  prompts,
+  waitFor,
+} from "./fake-cursor-agent.mjs";
+import { dispatchIpc } from "./ipc.mjs";
+
+function userData() {
+  return mkdtempSync(join(tmpdir(), "deskpet-resume-userdata-"));
+}
+
+function setup(root, { agent = createFakeAgent(), ...overrides } = {}) {
+  const store = new ConversationStore({ directory: join(root, "conversations"), delayMs: 20 });
+  const controller = new DeskPetController({
+    timeoutMs: 1500,
+    resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
+    spawnImpl: () => agent.spawn(),
+    generalChatDirectory: join(root, "general-chat"),
+    conversationStore: store,
+    ...overrides,
+  });
+  return { agent, store, controller };
+}
+
+async function firstMessage(controller, agent, text, sessionId, handshakes) {
+  const running = controller.sendPrompt(text);
+  await handshakeNumber(agent, handshakes);
+  await waitFor(() => countMethod(agent, "session/new") >= handshakes, "session/new");
+  agent.reply(lastMessage(agent, "session/new").id, { sessionId });
+  await waitFor(() => prompts(agent).at(-1) === text, "prompt");
+  return { running };
+}
+
+async function finishTurn(agent, sessionId, text) {
+  if (text) chunk(agent, sessionId, text);
+  agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+}
+
+function texts(messages) {
+  return messages.map((message) => `${message.role}:${message.content}:${message.status}`);
+}
+
+async function savedConversation(root, { text = "Remember the marker DINOSAURIO-GOLD", reply = "OK", sessionId = "sess-resume-1" } = {}) {
+  const first = setup(root);
+  await first.controller.loadHistory();
+  const { running } = await firstMessage(first.controller, first.agent, text, sessionId, 1);
+  await finishTurn(first.agent, sessionId, reply);
+  await running;
+  const id = first.controller.snapshot().conversation.id;
+  const cwd = first.controller.snapshot().sessions[0].cwd;
+  await first.controller.shutdown();
+  return { id, sessionId, cwd, text, reply };
+}
+
+test("Continue in Cursor loads the original provider session and keeps DeskPet identity", async () => {
+  const root = userData();
+  const saved = await savedConversation(root);
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    assert.equal(controller.snapshot().viewing.id, saved.id);
+    assert.equal(controller.snapshot().viewing.resume.available, true);
+    assert.equal(controller.snapshot().viewing.note, SAVED_READ_ONLY);
+    assert.deepEqual(texts(controller.snapshot().viewing.messages), [
+      `user:${saved.text}:complete`,
+      `assistant:${saved.reply}:complete`,
+    ]);
+
+    const continuing = controller.continueConversation(saved.id);
+    await acceptLoad(agent, {
+      sessionId: saved.sessionId,
+      replay: [
+        { role: "user", text: saved.text },
+        { role: "assistant", text: saved.reply },
+      ],
+    });
+    const after = await continuing;
+
+    assert.equal(countMethod(agent, "session/load"), 1);
+    assert.equal(countMethod(agent, "session/new"), 0);
+    const load = lastMessage(agent, "session/load");
+    assert.equal(load.params.sessionId, saved.sessionId);
+    assert.equal(load.params.cwd, saved.cwd);
+    assert.deepEqual(load.params.mcpServers, []);
+
+    assert.equal(after.viewing, null);
+    assert.equal(after.conversation.id, saved.id);
+    assert.equal(after.conversation.live, true);
+    assert.equal(after.sessions.length, 1);
+    assert.equal(after.sessions[0].providerSessionId, saved.sessionId);
+    assert.equal(after.sessions[0].cwd, saved.cwd);
+    assert.equal(after.sessions[0].active, true);
+    assert.deepEqual(texts(after.messages), [
+      `user:${saved.text}:complete`,
+      `assistant:${saved.reply}:complete`,
+    ]);
+    assert.equal(after.conversation.unreadMessageIds.length, 0, "replay must not mark unread");
+    assert.equal(after.unread.total, 0);
+
+    const follow = controller.sendPrompt("What marker did I ask you to remember?");
+    await waitFor(() => prompts(agent).at(-1) === "What marker did I ask you to remember?", "follow-up");
+    assert.equal(lastMessage(agent, "session/prompt").params.sessionId, saved.sessionId);
+    await finishTurn(agent, saved.sessionId, "DINOSAURIO-GOLD");
+    const done = await follow;
+    assert.equal(done.sessions[0].providerSessionId, saved.sessionId);
+    assert.equal(countMethod(agent, "session/new"), 0, "follow-up stays on the loaded session");
+    assert.deepEqual(texts(done.messages).slice(-2), [
+      "user:What marker did I ask you to remember?:complete",
+      "assistant:DINOSAURIO-GOLD:complete",
+    ]);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("unsupported loadSession leaves local history and never calls session/new", async () => {
+  const root = userData();
+  const saved = await savedConversation(root);
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1, {
+      ...INIT_RESULT,
+      agentCapabilities: { loadSession: false, sessionCapabilities: { list: {} } },
+    });
+    await assert.rejects(continuing, (error) => error.message === RESUME_UNSUPPORTED);
+    assert.equal(countMethod(agent, "session/load"), 0);
+    assert.equal(countMethod(agent, "session/new"), 0);
+    const snap = controller.snapshot();
+    assert.equal(snap.viewing.id, saved.id);
+    assert.equal(snap.viewing.resume.state, "unavailable");
+    assert.equal(snap.sessions.length, 0);
+    assert.deepEqual(texts(snap.viewing.messages), [
+      `user:${saved.text}:complete`,
+      `assistant:${saved.reply}:complete`,
+    ]);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("failed provider session keeps local history and does not open a new session", async () => {
+  const root = userData();
+  const saved = await savedConversation(root);
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    agent.child.stdout.write(`${JSON.stringify({
+      jsonrpc: "2.0",
+      id: lastMessage(agent, "session/load").id,
+      error: { code: -32000, message: "Session not found" },
+    })}\n`);
+    await assert.rejects(continuing, (error) => error.message === RESUME_FAILED || /Session not found|restore/i.test(error.message));
+    assert.equal(countMethod(agent, "session/new"), 0);
+    const snap = controller.snapshot();
+    assert.equal(snap.viewing.id, saved.id);
+    assert.equal(snap.viewing.resume.state, "failed");
+    assert.equal(snap.sessions.length, 0);
+    assert.deepEqual(texts(snap.viewing.messages), [
+      `user:${saved.text}:complete`,
+      `assistant:${saved.reply}:complete`,
+    ]);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("missing project folder refuses Continue without session/load", async () => {
+  const root = userData();
+  const project = mkdtempSync(join(tmpdir(), "deskpet-resume-project-"));
+  const first = setup(root);
+  try {
+    await first.controller.loadHistory();
+    await first.controller.setProjectDirectory(project);
+    const { running } = await firstMessage(first.controller, first.agent, "In the project", "sess-proj", 1);
+    await finishTurn(first.agent, "sess-proj", "Noted.");
+    await running;
+    const id = first.controller.snapshot().conversation.id;
+    await first.controller.shutdown();
+    rmSync(project, { recursive: true, force: true });
+
+    const agent = createFakeAgent();
+    const second = setup(root, { agent });
+    await second.controller.loadHistory();
+    await second.controller.selectConversation(id);
+    assert.equal(second.controller.snapshot().viewing.resume.available, false);
+    assert.equal(second.controller.snapshot().viewing.resume.reason, RESUME_MISSING_FOLDER);
+    await assert.rejects(second.controller.continueConversation(id), (error) => error.message === RESUME_MISSING_FOLDER);
+    assert.equal(agent.spawnCount, 0);
+    assert.equal(countMethod(agent, "session/load"), 0);
+    await second.controller.shutdown();
+  } finally {
+    try { await first.controller.shutdown(); } catch { /* already shut down */ }
+  }
+});
+
+test("duplicate Continue shares one session/load", async () => {
+  const root = userData();
+  const saved = await savedConversation(root);
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    const first = controller.continueConversation(saved.id);
+    const second = controller.continueConversation(saved.id);
+    assert.equal(first, second);
+    await acceptLoad(agent, { sessionId: saved.sessionId });
+    await Promise.all([first, second]);
+    assert.equal(countMethod(agent, "session/load"), 1);
+    assert.equal(controller.snapshot().sessions[0].providerSessionId, saved.sessionId);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("switching conversations during resume abandons the restore", async () => {
+  const root = userData();
+  const firstSaved = await savedConversation(root, { text: "First thread", reply: "One", sessionId: "sess-a" });
+  const secondRoot = setup(root);
+  await secondRoot.controller.loadHistory();
+  const { running } = await firstMessage(secondRoot.controller, secondRoot.agent, "Second thread", "sess-b", 1);
+  await finishTurn(secondRoot.agent, "sess-b", "Two");
+  await running;
+  const secondId = secondRoot.controller.snapshot().conversation.id;
+  await secondRoot.controller.shutdown();
+
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(firstSaved.id);
+    const continuing = controller.continueConversation(firstSaved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load started");
+    await controller.selectConversation(secondId);
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await assert.rejects(continuing, /cancelled|shutting down/i);
+    const snap = controller.snapshot();
+    assert.equal(snap.viewing.id, secondId);
+    assert.equal(snap.sessions.length, 0, "abandoned resume must not promote a session");
+    assert.equal(countMethod(agent, "session/new"), 0);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("stale events from a previous adapter do not mutate the resumed conversation", async () => {
+  const root = userData();
+  const saved = await savedConversation(root);
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    const continuing = controller.continueConversation(saved.id);
+    await acceptLoad(agent, { sessionId: saved.sessionId });
+    await continuing;
+    const live = controller.adapter;
+    const stale = {
+      disposed: true,
+      sessionId: "sess-stale",
+    };
+    const before = texts(controller.snapshot().messages);
+    controller.onEvent({ type: "assistant_delta", text: "stale ghost" }, stale);
+    controller.onEvent({ type: "run_completed", sessionId: "sess-stale" }, stale);
+    assert.deepEqual(texts(controller.snapshot().messages), before);
+    assert.equal(controller.adapter, live);
+    assert.equal(controller.snapshot().unread.total, 0);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("history replay does not duplicate local messages or create unread", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, {
+    text: "Local already has this",
+    reply: "And this reply",
+    sessionId: "sess-dedupe",
+  });
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    const continuing = controller.continueConversation(saved.id);
+    await acceptLoad(agent, {
+      sessionId: saved.sessionId,
+      replay: [
+        { role: "user", text: "Local already has this" },
+        { role: "assistant", text: "And this reply" },
+        { role: "assistant", text: "extra replay fragment" },
+      ],
+    });
+    const after = await continuing;
+    assert.deepEqual(texts(after.messages), [
+      "user:Local already has this:complete",
+      "assistant:And this reply:complete",
+    ]);
+    assert.equal(after.unread.total, 0);
+    assert.equal(after.messages.some((message) => message.content.includes("extra replay")), false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("conversation without providerSessionId cannot Continue", async () => {
+  const root = userData();
+  const { controller, store } = setup(root);
+  try {
+    await controller.loadHistory();
+    const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const cwd = realpathSync(join(root, "general-chat"));
+    await store.save({
+      version: 1,
+      id,
+      title: "Never connected",
+      titleSource: "user",
+      provider: "cursor",
+      providerSessionId: null,
+      context: { kind: "general", cwd, label: "General chat" },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      status: "ended",
+      messages: [{ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", role: "user", createdAt: Date.now(), content: "draft only", status: "unsent" }],
+      unreadMessageIds: [],
+    }, { immediate: true });
+    await store.flush();
+    await controller.selectConversation(id);
+    assert.equal(controller.snapshot().viewing.resume.available, false);
+    assert.equal(controller.snapshot().viewing.resume.reason, SAVED_NO_SESSION);
+    await assert.rejects(controller.continueConversation(id), (error) => error.message === SAVED_NO_SESSION);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("IPC continue-conversation names only a DeskPet id", async () => {
+  const root = userData();
+  const saved = await savedConversation(root);
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await assert.rejects(() => dispatchIpc(controller, "continue-conversation", { id: saved.id, sessionId: "x" }), /only accepts id/);
+    await assert.rejects(() => dispatchIpc(controller, "continue-conversation", { id: "C:\\secret" }), /id is invalid/);
+    const pending = dispatchIpc(controller, "continue-conversation", { id: saved.id });
+    await acceptLoad(agent, { sessionId: saved.sessionId });
+    const snap = await pending;
+    assert.equal(snap.conversation.id, saved.id);
+    assert.equal(snap.sessions[0].providerSessionId, saved.sessionId);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("disconnect during session/load leaves local history intact", async () => {
+  const root = userData();
+  const saved = await savedConversation(root);
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    agent.exit(1);
+    await assert.rejects(continuing, (error) => /restore|disconnect|reach|Cursor/i.test(error.message));
+    assert.equal(countMethod(agent, "session/new"), 0);
+    const snap = controller.snapshot();
+    assert.equal(snap.viewing.id, saved.id);
+    assert.deepEqual(texts(snap.viewing.messages), [
+      `user:${saved.text}:complete`,
+      `assistant:${saved.reply}:complete`,
+    ]);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("New conversation during resume is refused", async () => {
+  const root = userData();
+  const saved = await savedConversation(root);
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    await assert.rejects(controller.newConversation(), /restoring|Try again/i);
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await continuing;
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("permission requests during load are not held for interactive approval", async () => {
+  const root = userData();
+  const saved = await savedConversation(root);
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    const continuing = controller.continueConversation(saved.id);
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    agent.request(99, "session/request_permission", {
+      sessionId: saved.sessionId,
+      options: [
+        { optionId: "allow-once", kind: "allow_once" },
+        { optionId: "reject-once", kind: "reject_once" },
+      ],
+      toolCall: { toolCallId: "call-1", title: "`git status`", kind: "execute", rawInput: { command: "git status" } },
+    });
+    await waitFor(() => agent.messages.some((message) => message.id === 99), "permission answered");
+    const answer = agent.messages.find((message) => message.id === 99);
+    assert.ok(answer.result?.outcome);
+    assert.notEqual(answer.result.outcome.optionId, "allow-once");
+    assert.equal(controller.snapshot().approvals.length, 0);
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await continuing;
+    assert.equal(controller.snapshot().approvals.length, 0);
+  } finally {
+    await controller.shutdown();
+  }
+});

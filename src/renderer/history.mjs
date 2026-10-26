@@ -67,6 +67,7 @@ export function displayed(snapshot) {
       status: viewing.status,
       updatedAt: viewing.updatedAt,
       note: viewing.note,
+      resume: viewing.resume ?? null,
       messages: visibleMessages(viewing.messages),
     };
   }
@@ -78,8 +79,20 @@ export function displayed(snapshot) {
     status: snapshot.conversation.status,
     updatedAt: null,
     note: null,
+    resume: null,
     messages: visibleMessages(snapshot.messages),
   };
+}
+
+/** Label for the Continue strip while a saved conversation is on screen. */
+export function resumeStatusText(resume) {
+  if (!resume) return null;
+  if (resume.state === "resuming") return "Resuming";
+  if (resume.state === "failed") return "Failed";
+  if (resume.state === "unavailable") return "Unavailable";
+  if (resume.state === "ready") return "Ready";
+  if (resume.available) return null;
+  return "Unavailable";
 }
 
 /**
