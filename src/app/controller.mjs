@@ -1145,26 +1145,32 @@ export class DeskPetController {
    * adapter for a new conversation (that path retires orphans in `openAdapter`).
    */
   async disposeUnpromotedResumeAdapter(ownAttempt = null) {
-    await this.withAdapterLock(async () => {
-      if (this.resumeInit && this.resumeInit !== ownAttempt) return;
-      if (this.resume?.state === "resuming" && this.resumeInit !== ownAttempt) return;
-      // A first message after abandon may already be starting; do not kill its adapter.
-      if (this.sessionInit) return;
-      const adapter = this.adapter;
-      if (!adapter || adapter.disposed) {
-        this.clearResumeOwner(adapter);
-        return;
-      }
-      const promoted = this.sessions.some((session) => (
-        session.active && adapter.sessionId && session.providerSessionId === adapter.sessionId
-      ));
-      if (promoted) {
-        this.clearResumeOwner(adapter);
-        return;
-      }
+    await this.withAdapterLock(() => this.disposeUnpromotedResumeAdapterLocked(ownAttempt));
+  }
+
+  /**
+   * Caller must hold `withAdapterLock`. Used from Continue's catch (already locked) so we
+   * never nest the adapter lock when cleaning up an abandoned restore.
+   */
+  async disposeUnpromotedResumeAdapterLocked(ownAttempt = null) {
+    if (this.resumeInit && this.resumeInit !== ownAttempt) return;
+    if (this.resume?.state === "resuming" && this.resumeInit !== ownAttempt) return;
+    // A first message after abandon may already be starting; do not kill its adapter.
+    if (this.sessionInit) return;
+    const adapter = this.adapter;
+    if (!adapter || adapter.disposed) {
       this.clearResumeOwner(adapter);
-      await this.replaceAdapter();
-    });
+      return;
+    }
+    const promoted = this.sessions.some((session) => (
+      session.active && adapter.sessionId && session.providerSessionId === adapter.sessionId
+    ));
+    if (promoted) {
+      this.clearResumeOwner(adapter);
+      return;
+    }
+    this.clearResumeOwner(adapter);
+    await this.replaceAdapter();
   }
 
   /**
@@ -1178,14 +1184,17 @@ export class DeskPetController {
     if (this.resumeInit) throw new Error(RESUME_IN_PROGRESS);
     // Refuse while another turn or setup is busy; History browsing itself stays allowed.
     this.assertConversationIdle({ allowOwnResume: true });
-    const pending = this.runContinue(id).finally(() => {
+    // Box so runContinue can recognize *this* attempt after abandon+retry replaces resumeInit.
+    const attempt = { promise: null };
+    const pending = this.runContinue(id, attempt).finally(() => {
       if (this.resumeInit === pending) this.resumeInit = null;
     });
+    attempt.promise = pending;
     this.resumeInit = pending;
     return pending;
   }
 
-  async runContinue(id) {
+  async runContinue(id, attempt = null) {
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
     if (id === this.conversation.id && this.sessions.some((session) => session.active)) {
       this.closeViewing();
@@ -1394,22 +1403,32 @@ export class DeskPetController {
       return this.snapshot();
     } catch (error) {
       this.setup = null;
-      const ownAttempt = this.resumeInit;
+      const ownAttempt = attempt?.promise ?? null;
+      const stillMine = Boolean(ownAttempt) && this.resumeInit === ownAttempt;
       // Load-time permission noise must not leave the panel stuck on a fake working turn.
-      this.phase = "idle";
-      this.pet = "idle";
-      this.activity = null;
-      this.pendingPermission = null;
+      // Only reset phase when this attempt still owns the restore — a newer A→B→A retry must keep running.
+      if (stillMine || token === this.resumeToken) {
+        this.phase = "idle";
+        this.pet = "idle";
+        this.activity = null;
+        this.pendingPermission = null;
+      }
       // Selection abandoned this attempt: never promote, and drop any orphan ACP process.
+      // Do not clear a newer retry's resume UI. If a newer Continue owns resumeInit, skip dispose
+      // here — contending for the adapter lock would race that retry; openAdapter retires the
+      // stale resumeOwner when the retry enters.
       if (token !== this.resumeToken) {
-        if (this.resume?.conversationId === id) this.resume = null;
-        await this.disposeUnpromotedResumeAdapter(ownAttempt);
+        if (stillMine && this.resume?.conversationId === id) this.resume = null;
+        else if (!this.resumeInit && this.resume?.conversationId === id) this.resume = null;
+        if (stillMine || !this.resumeInit) {
+          await this.disposeUnpromotedResumeAdapter(ownAttempt);
+        }
         this.publish();
         return this.snapshot();
       }
       const cancelled = /cancelled|shutting down/i.test(String(error?.message ?? ""));
       if (cancelled) {
-        if (this.resume?.conversationId === id) this.resume = null;
+        if (stillMine && this.resume?.conversationId === id) this.resume = null;
         await this.disposeUnpromotedResumeAdapter(ownAttempt);
         this.publish();
         throw error;
@@ -1422,6 +1441,11 @@ export class DeskPetController {
           : (fromProvider(error) || error?.transportError === true)
             ? RESUME_FAILED
             : (sanitizeUserText(error?.message) || RESUME_FAILED);
+      if (!stillMine) {
+        await this.disposeUnpromotedResumeAdapter(ownAttempt);
+        this.publish();
+        throw new Error(message);
+      }
       if (status) this.noteStatusError(message);
       else if (fromProvider(error) || error?.transportError === true) this.noteFailure("session resume", error);
       this.resume = {
@@ -2119,6 +2143,17 @@ export class DeskPetController {
 
   async openAdapter(cwd) {
     const next = resolve(cwd);
+    if (this.adapter && !this.adapter.disposed) {
+      // A→B→A Continue retry: an abandoned restore may still own this process (cancel mid-load).
+      // Only force-retire while a newer Continue is in flight — not for an ordinary session/new.
+      if (
+        this.resume?.state === "resuming"
+        && this.resumeOwner?.adapter === this.adapter
+        && this.resumeOwner.token !== this.resumeToken
+      ) {
+        await this.replaceAdapter();
+      }
+    }
     if (this.adapter && !this.adapter.disposed) {
       const hasBoundSlot = Boolean(this.adapter.sessionId || this.adapter.sessionReservation);
       const promoted = this.sessions.some((session) => (

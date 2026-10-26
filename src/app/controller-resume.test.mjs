@@ -660,6 +660,64 @@ test("permission after abandon to empty chat does not block a new conversation",
   }
 });
 
+test("retry Continue after A→B→A while the abandoned session/load is still pending", async () => {
+  const root = userData();
+  const firstSaved = await savedConversation(root, { text: "Slow restore", reply: "OK", sessionId: "sess-slow" });
+  const other = setup(root);
+  await other.controller.loadHistory();
+  await other.controller.selectConversation(null);
+  const { running } = await firstMessage(other.controller, other.agent, "Other chat", "sess-other-ab", 1);
+  await finishTurn(other.agent, "sess-other-ab", "Else");
+  await running;
+  const otherId = other.controller.snapshot().conversation.id;
+  await other.controller.shutdown();
+
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(firstSaved.id);
+    const firstTry = controller.continueConversation(firstSaved.id);
+    firstTry.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "first load");
+    const abandonedLoadId = lastMessage(agent, "session/load").id;
+
+    await controller.selectConversation(otherId);
+    assert.equal(controller.snapshot().viewing?.id, otherId);
+    assert.notEqual(controller.snapshot().viewing?.resume?.state, "resuming");
+
+    await controller.selectConversation(firstSaved.id);
+    assert.equal(controller.snapshot().viewing?.id, firstSaved.id);
+    assert.equal(controller.snapshot().viewing.resume.available, true);
+    assert.equal(controller.snapshot().viewing.resume.state, "idle", "abandoned restore must look retryable");
+
+    // A newer Continue for A must be accepted while the abandoned load is still pending.
+    const retry = controller.continueConversation(firstSaved.id);
+    retry.catch(() => {});
+    await waitFor(() => controller.snapshot().viewing?.resume?.state === "resuming", "retry marks resuming");
+    assert.equal(controller.snapshot().setup, "connecting");
+    assert.equal(controller.resumeInit === retry || Boolean(controller.resumeInit), true);
+
+    // Settle the abandoned load without completing the retry (avoids lock/handshake races).
+    agent.reply(abandonedLoadId, {});
+    await firstTry.catch(() => {});
+    assert.equal(controller.snapshot().sessions.length, 0, "abandoned load must not promote");
+    assert.notEqual(
+      controller.snapshot().viewing?.resume?.state,
+      "failed",
+      "abandoned attempt must not mark a newer Continue as failed",
+    );
+    assert.equal(controller.snapshot().viewing?.id, firstSaved.id);
+
+    // Leave History so the in-flight retry is abandoned cleanly for shutdown.
+    await controller.selectConversation(otherId);
+    await retry.catch(() => {});
+  } finally {
+    await controller.shutdown();
+  }
+});
+
 test("after abandoning resume, Try again can restore the original conversation", async () => {
   const root = userData();
   const firstSaved = await savedConversation(root, { text: "Keep me", reply: "OK", sessionId: "sess-keep" });

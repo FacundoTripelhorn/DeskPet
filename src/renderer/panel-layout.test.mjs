@@ -55,9 +55,12 @@ test("changing conversations and project context shows truthful progress", () =>
   assert.match(panel, /resume-waiting/);
   assert.match(panel, /continueConversation\(id\)/);
   assert.match(panel, /continueBusyId/, "Continue must not hold navigationBusy across session/load");
-  assert.match(panel, /continueBusyId\.current = id/);
-  assert.match(panel, /continueBusyId\.current === id/);
-  assert.match(panel, /continueBusyId\.current = null/);
+  assert.match(panel, /continueBusyAfterNavigation/, "abandoning a restore must release Continue busy");
+  assert.match(panel, /continueClickAllowed/);
+  assert.match(panel, /continueInFlight/, "Continue busy must show a non-actionable waiting state");
+  assert.match(panel, /shouldAdoptContinueResult/);
+  assert.match(panel, /continueAttempt/, "stale Continue finally must not clear a newer retry");
+  assert.match(panel, /setContinueBusyId/);
   assert.match(panel, /navigate\("Choosing project…", \(\) => api\?\.switchProjectContext\(\)/);
   assert.match(panel, /navigate\("Switching to General…", \(\) => api\?\.switchGeneralContext\(\)/);
   assert.match(panel, /navigate\("Starting a new chat…", \(\) => api\?\.newConversation\(\)/);
