@@ -437,6 +437,68 @@ test("Rename during Continue keeps the new title after promote", async () => {
   }
 });
 
+test("selecting the restoring conversation during Continue does not leave a read-only view after promote", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Select during Continue", reply: "Live now", sessionId: "sess-select" });
+  const agent = createFakeAgent();
+  const { controller, store } = setup(root, { agent });
+  const originalRead = store.read.bind(store);
+  let delayedReads = 0;
+  let releaseSelect = () => {};
+  let signalSelect = () => {};
+  const gate = new Promise((resolveGate) => {
+    releaseSelect = resolveGate;
+  });
+  const selectReached = new Promise((resolveSelect) => {
+    signalSelect = resolveSelect;
+  });
+  store.read = async (id) => {
+    if (id === saved.id && delayedReads > 0) {
+      delayedReads -= 1;
+      signalSelect();
+      await gate;
+    }
+    return originalRead(id);
+  };
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+
+    delayedReads = 1;
+    const selecting = controller.selectConversation(saved.id);
+    selecting.catch(() => {});
+    await selectReached;
+
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    const afterContinue = await continuing;
+    assert.equal(afterContinue.conversation.id, saved.id);
+    assert.equal(afterContinue.conversation.live, true);
+    assert.equal(afterContinue.viewing, null);
+
+    releaseSelect();
+    const afterSelect = await selecting;
+    assert.equal(afterSelect.viewing, null);
+    assert.equal(afterSelect.conversation.live, true);
+
+    const sending = controller.sendPrompt("Still live");
+    sending.catch(() => {});
+    await waitFor(() => countMethod(agent, "session/prompt") >= 1, "session/prompt");
+    await finishTurn(agent, saved.sessionId, "ok");
+    const sent = await sending;
+    assert.ok(sent.messages.some((message) => message.content === "Still live"));
+    assert.equal(sent.viewing, null);
+  } finally {
+    store.read = originalRead;
+    releaseSelect();
+    await controller.shutdown();
+  }
+});
+
 test("a stalled History mark-read cannot stop DeskPet from quitting", async () => {
   const root = userData();
   const saved = await savedConversation(root, { text: "Quit race", reply: "Bye", sessionId: "sess-quit" });

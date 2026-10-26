@@ -1073,6 +1073,12 @@ export class DeskPetController {
     if (this.resume && this.resume.conversationId !== id) this.abandonResume("selection changed");
     const record = await this.store.read(id);
     if (token !== this.viewToken || this.closed) return this.snapshot();
+    // Continue may have promoted this id while the History read was still pending.
+    if (id === this.conversation.id) {
+      this.closeViewing();
+      this.publish();
+      return this.snapshot();
+    }
     if (!record) {
       this.publish();
       throw new Error("DeskPet could not read that saved conversation.");
@@ -1373,6 +1379,9 @@ export class DeskPetController {
           cwd: resolve(source.context.cwd),
           active: true,
         }];
+        // Invalidate in-flight History selections so a late store.read cannot reinstall a
+        // read-only view of the conversation that just became the live active one.
+        this.viewToken += 1;
         this.viewing = null;
         this.resume = null;
         this.clearResumeOwner(adapter);
