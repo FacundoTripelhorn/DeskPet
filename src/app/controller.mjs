@@ -258,8 +258,8 @@ export class DeskPetController {
      * (and the marker) only once the store confirms the file has the read state.
      */
     this.readPending = new Map();
-    /** In-flight `store.markRead` for saved History rows (Issue #7 promote must wait). */
-    this.historyReadPending = new Map();
+    /** In-flight History writes (mark-read / rename) that Continue must wait on before promote. */
+    this.historyWritePending = new Map();
     this.assistantRaw = "";
     this.activity = null;
     this.speechPreview = null;
@@ -1309,8 +1309,8 @@ export class DeskPetController {
         }
 
         // Only after a successful load: promote the saved conversation to the writable active one.
-        // A Mark as read still writing must finish first, or we would re-persist stale unread.
-        await this.awaitHistoryReadPending(id);
+        // Mark-as-read / rename still writing must finish first, or we would re-persist stale fields.
+        await this.awaitHistoryWrites(id);
         const fresh = await this.store.read(id);
         // History may have navigated away, shut down, or removed this conversation during the read.
         if (token !== this.resumeToken || this.closed || this.adapter !== adapter) {
@@ -1439,7 +1439,13 @@ export class DeskPetController {
       this.conversation.titleSource = "user";
       this.saveActive(true);
     } else {
-      await this.store.rename(id, title);
+      await this.trackHistoryWrite(id, this.store.rename(id, title));
+      // Continue may have promoted this row while the rename was still writing.
+      if (this.conversation.id === id) {
+        this.conversation.title = title;
+        this.conversation.titleSource = "user";
+        this.saveActive(true);
+      }
     }
     if (this.viewing?.id === id) this.viewing = { ...this.viewing, title, titleSource: "user" };
     this.publish();
@@ -1669,7 +1675,7 @@ export class DeskPetController {
     const seen = messageIds.filter((id) => unread.has(id));
     if (seen.length === 0) return this.snapshot();
     try {
-      await this.trackHistoryRead(conversationId, this.store.markRead(conversationId, seen));
+      await this.trackHistoryWrite(conversationId, this.store.markRead(conversationId, seen));
       this.applyStoredRead(conversationId, seen);
     } catch {
       // Still unread on disk, so it stays unread here. The store raised the save notice. Nothing
@@ -1688,7 +1694,7 @@ export class DeskPetController {
       return this.snapshot();
     }
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
-    await this.trackHistoryRead(id, this.store.markRead(id, null));
+    await this.trackHistoryWrite(id, this.store.markRead(id, null));
     this.applyStoredRead(id, null);
     this.publish();
     return this.snapshot();
@@ -1706,7 +1712,7 @@ export class DeskPetController {
     for (const row of this.unreadSummary().conversations) {
       if (row.current) continue;
       try {
-        await this.trackHistoryRead(row.id, this.store.markRead(row.id, null));
+        await this.trackHistoryWrite(row.id, this.store.markRead(row.id, null));
         this.applyStoredRead(row.id, null);
       } catch {
         failed = true;
@@ -1718,20 +1724,23 @@ export class DeskPetController {
   }
 
   /**
-   * Remember an in-flight History mark-read so Continue can wait before promoting.
-   * The tracked promise never rejects (callers still see the real outcome via `await run`).
+   * Remember an in-flight History write (mark-read / rename) so Continue can wait before promoting.
+   * Chains with any prior pending write for the same id. Callers still see the real outcome via `await run`.
    */
-  trackHistoryRead(id, run) {
-    const settled = Promise.resolve(run).then(() => undefined, () => undefined);
-    this.historyReadPending.set(id, settled);
+  trackHistoryWrite(id, run) {
+    const previous = this.historyWritePending.get(id) ?? Promise.resolve();
+    const settled = previous
+      .catch(() => undefined)
+      .then(() => Promise.resolve(run).then(() => undefined, () => undefined));
+    this.historyWritePending.set(id, settled);
     settled.finally(() => {
-      if (this.historyReadPending.get(id) === settled) this.historyReadPending.delete(id);
+      if (this.historyWritePending.get(id) === settled) this.historyWritePending.delete(id);
     });
     return run;
   }
 
-  async awaitHistoryReadPending(id) {
-    const pending = this.historyReadPending.get(id);
+  async awaitHistoryWrites(id) {
+    const pending = this.historyWritePending.get(id);
     if (pending) await pending;
   }
 
@@ -2047,7 +2056,7 @@ export class DeskPetController {
     // writes below): one that lands is saved read, one that fails stays unread. Writing the last
     // copy first would let it overwrite a read that succeeded a moment later (Codex review on #45).
     await this.settleReads(this.shutdownWaitMs);
-    await Promise.all([...this.historyReadPending.values()]);
+    await Promise.all([...this.historyWritePending.values()]);
     // A request still waiting is answered before the last copy is written, so it records why.
     this.denyApprovals("closed");
     // Anything still unconfirmed after that is not promised: it is saved as unread.

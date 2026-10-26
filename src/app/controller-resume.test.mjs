@@ -383,6 +383,60 @@ test("Mark as read during Continue keeps the reply read after promote", async ()
   }
 });
 
+test("Rename during Continue keeps the new title after promote", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Rename then Continue", reply: "Renamed later", sessionId: "sess-rename" });
+  const agent = createFakeAgent();
+  const { controller, store } = setup(root, { agent });
+  const originalRename = store.rename.bind(store);
+  let releaseRename = () => {};
+  let signalRename = () => {};
+  const gate = new Promise((resolveGate) => {
+    releaseRename = resolveGate;
+  });
+  const renameReached = new Promise((resolveRename) => {
+    signalRename = resolveRename;
+  });
+  store.rename = async (id, title) => {
+    if (id === saved.id) {
+      signalRename();
+      await gate;
+    }
+    return originalRename(id, title);
+  };
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    const beforeTitle = controller.snapshot().viewing?.title;
+    assert.ok(beforeTitle, "fixture must have a title");
+    assert.notEqual(beforeTitle, "DeskPet rename race");
+
+    const renaming = controller.renameConversation(saved.id, "DeskPet rename race");
+    renaming.catch(() => {});
+    await renameReached;
+
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    // Promote waits for rename; release after load so both race at the gate.
+    releaseRename();
+    await renaming;
+    const after = await continuing;
+    assert.equal(after.conversation.id, saved.id);
+    assert.equal(after.conversation.title, "DeskPet rename race");
+    await store.flush();
+    const onDisk = await store.read(saved.id);
+    assert.equal(onDisk.title, "DeskPet rename race");
+    assert.equal(onDisk.titleSource, "user");
+  } finally {
+    store.rename = originalRename;
+    releaseRename();
+    await controller.shutdown();
+  }
+});
+
 test("abandon during authenticate does not start session/load", async () => {
   const root = userData();
   const saved = await savedConversation(root, { text: "Auth race", reply: "OK", sessionId: "sess-auth" });
