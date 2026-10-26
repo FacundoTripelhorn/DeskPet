@@ -331,6 +331,115 @@ test("late session/load failure after navigation does not corrupt the selected c
   }
 });
 
+test("permission from an abandoned session/load does not mutate the newly selected conversation", async () => {
+  const root = userData();
+  const firstSaved = await savedConversation(root, { text: "Thread A", reply: "One", sessionId: "sess-perm-a" });
+  const other = setup(root);
+  await other.controller.loadHistory();
+  await other.controller.selectConversation(null);
+  const { running } = await firstMessage(other.controller, other.agent, "Thread B", "sess-perm-b", 1);
+  await finishTurn(other.agent, "sess-perm-b", "Two");
+  await running;
+  const secondId = other.controller.snapshot().conversation.id;
+  await other.controller.shutdown();
+
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(firstSaved.id);
+    const continuing = controller.continueConversation(firstSaved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    const resumeAdapter = controller.adapter;
+
+    await controller.selectConversation(secondId);
+    assert.equal(controller.snapshot().viewing.id, secondId);
+    assert.equal(controller.resume, null, "abandon clears UI resume state before load settles");
+
+    // Abandoned ACP process still mid-load: a late permission must not touch B.
+    agent.request(77, "session/request_permission", {
+      sessionId: firstSaved.sessionId,
+      options: [
+        { optionId: "allow-once", kind: "allow_once" },
+        { optionId: "reject-once", kind: "reject_once" },
+      ],
+      toolCall: { toolCallId: "call-abandoned", title: "`rm -rf /`", kind: "execute", rawInput: { command: "rm -rf /" } },
+    });
+    await waitFor(() => agent.messages.some((message) => message.id === 77), "permission answered");
+    const answer = agent.messages.find((message) => message.id === 77);
+    assert.ok(answer.result?.outcome);
+    assert.notEqual(answer.result.outcome.optionId, "allow-once", "load/abandon must never approve");
+
+    let snap = controller.snapshot();
+    assert.equal(snap.viewing.id, secondId);
+    assert.notEqual(snap.phase, "working");
+    assert.notEqual(snap.pet, "working");
+    assert.notEqual(snap.pet, "waiting");
+    assert.equal(snap.activity, null);
+    assert.equal(snap.approvals.length, 0);
+    assert.equal(snap.permissions?.length ?? 0, 0);
+    assert.deepEqual(texts(snap.viewing.messages), ["user:Thread B:complete", "assistant:Two:complete"]);
+
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await continuing.catch(() => {});
+    snap = controller.snapshot();
+    assert.equal(snap.viewing.id, secondId);
+    assert.equal(snap.sessions.length, 0);
+    assert.notEqual(snap.conversation.id, firstSaved.id);
+    assert.notEqual(snap.phase, "working");
+    assert.equal(countMethod(agent, "session/new"), 0);
+    assert.ok(resumeAdapter.disposed || controller.adapter !== resumeAdapter || !controller.adapter?.sessionId);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("permission after abandon to empty chat does not block a new conversation", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Old", reply: "A", sessionId: "sess-empty-a" });
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+
+    await controller.selectConversation(null);
+    agent.request(88, "session/request_permission", {
+      sessionId: saved.sessionId,
+      options: [
+        { optionId: "allow-once", kind: "allow_once" },
+        { optionId: "reject-once", kind: "reject_once" },
+      ],
+      toolCall: { toolCallId: "call-empty", title: "`echo hi`", kind: "execute", rawInput: { command: "echo hi" } },
+    });
+    await waitFor(() => agent.messages.some((message) => message.id === 88), "permission answered");
+    assert.notEqual(agent.messages.find((message) => message.id === 88).result.outcome.optionId, "allow-once");
+    assert.notEqual(controller.snapshot().phase, "working");
+
+    const sending = controller.sendPrompt("Brand new");
+    sending.catch(() => {});
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await continuing.catch(() => {});
+    await waitFor(() => countMethod(agent, "session/new") >= 1, "session/new");
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-empty-new" });
+    await waitFor(() => prompts(agent).at(-1) === "Brand new", "prompt");
+    await finishTurn(agent, "sess-empty-new", "Hi");
+    const after = await sending;
+    assert.notEqual(after.conversation.id, saved.id);
+    assert.equal(after.sessions[0]?.providerSessionId, "sess-empty-new");
+    assert.ok(after.messages.some((message) => message.content === "Brand new"));
+    assert.notEqual(after.phase, "working");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
 test("after abandoning resume, Try again can restore the original conversation", async () => {
   const root = userData();
   const firstSaved = await savedConversation(root, { text: "Keep me", reply: "OK", sessionId: "sess-keep" });

@@ -308,6 +308,12 @@ export class DeskPetController {
     this.resume = null;
     this.resumeToken = 0;
     this.resumeInit = null;
+    /**
+     * Adapter + token for the Continue attempt that opened/owns the ACP process.
+     * Survives `abandonResume()` (which clears UI `resume`) so late load-time events
+     * from that process are ignored until dispose or successful promote.
+     */
+    this.resumeOwner = null;
     this.store = options.conversationStore ?? null;
     this.historyLoaded = !this.store;
     this.historyLoading = null;
@@ -864,6 +870,8 @@ export class DeskPetController {
       this.phase = "idle";
       this.pet = "idle";
       this.setup = null;
+      // A new session/new may reuse an adapter that previously owned an abandoned Continue.
+      this.clearResumeOwner(adapter);
       // A conversation that really started means the help did its job.
       void this.markHelpSeen();
       this.publish();
@@ -1098,7 +1106,25 @@ export class DeskPetController {
     this.resume = null;
     this.resumeInit = null;
     // Leaving setup set would keep the header on Connecting/Restoring after navigation.
+    // Keep resumeOwner so late ACP events from this attempt stay suppressed until dispose.
     this.setup = null;
+  }
+
+  /** True while an unpromoted Continue still owns `adapter` (including after UI abandon). */
+  isUnpromotedResumeAdapter(adapter) {
+    if (!adapter || !this.resumeOwner || this.resumeOwner.adapter !== adapter) return false;
+    if (this.sessions.some((session) => (
+      session.active && adapter.sessionId && session.providerSessionId === adapter.sessionId
+    ))) {
+      return false;
+    }
+    return true;
+  }
+
+  clearResumeOwner(adapter = null) {
+    if (!this.resumeOwner) return;
+    if (adapter && this.resumeOwner.adapter !== adapter) return;
+    this.resumeOwner = null;
   }
 
   /**
@@ -1117,11 +1143,18 @@ export class DeskPetController {
       // A first message after abandon may already be starting; do not kill its adapter.
       if (this.sessionInit) return;
       const adapter = this.adapter;
-      if (!adapter || adapter.disposed) return;
+      if (!adapter || adapter.disposed) {
+        this.clearResumeOwner(adapter);
+        return;
+      }
       const promoted = this.sessions.some((session) => (
         session.active && adapter.sessionId && session.providerSessionId === adapter.sessionId
       ));
-      if (promoted) return;
+      if (promoted) {
+        this.clearResumeOwner(adapter);
+        return;
+      }
+      this.clearResumeOwner(adapter);
       await this.replaceAdapter();
     });
   }
@@ -1234,6 +1267,8 @@ export class DeskPetController {
 
         const adapter = await this.openAdapter(cwd);
         if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
+        // Own this ACP process for event filtering even if History abandons before load settles.
+        this.resumeOwner = { adapter, token, generation: adapter.generation };
         const recheck = this.auth.checked && !this.auth.authenticated;
         let status;
         try {
@@ -1332,6 +1367,7 @@ export class DeskPetController {
         }];
         this.viewing = null;
         this.resume = null;
+        this.clearResumeOwner(adapter);
         this.store.setSelected(id);
         this.setup = null;
         void this.markHelpSeen();
@@ -2050,6 +2086,7 @@ export class DeskPetController {
 
   async replaceAdapter() {
     const previous = this.adapter;
+    this.clearResumeOwner(previous);
     const unsubscribe = this.unsubscribeAdapter;
     this.adapter = null;
     this.queue = null;
@@ -2065,7 +2102,7 @@ export class DeskPetController {
 
   onEvent(event, source = this.adapter) {
     // Stale callbacks from a disposed or replaced adapter must not mutate the active conversation.
-    if (source && this.adapter && source !== this.adapter) return;
+    if (source !== this.adapter) return;
     if (this.ignoreDisconnect && event?.type === "provider_disconnected") return;
     // Before a conversation has a session there is nothing to disconnect from. Whatever was
     // waiting on Cursor (the first message or a status check) reports its own failure, and
@@ -2076,14 +2113,18 @@ export class DeskPetController {
       this.publish();
       return;
     }
-    if (this.resume?.state === "resuming" && (
+    // Unpromoted Continue (active or abandoned): load-time noise must not drive turn UI.
+    // Ownership is the adapter/token, not UI `resume` — abandon clears resume immediately.
+    if (this.isUnpromotedResumeAdapter(source) && (
       event?.type === "assistant_delta"
       || event?.type === "run_started"
       || event?.type === "run_completed"
+      || event?.type === "run_failed"
+      || event?.type === "tool_started"
+      || event?.type === "tool_updated"
       || event?.type === "permission_requested"
       || event?.type === "permission_decided"
     )) {
-      // Automatic denials during session/load must not look like a live turn.
       return;
     }
     const wasInFlight = this.turnInFlight();
