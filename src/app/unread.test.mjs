@@ -309,7 +309,7 @@ test("a reply that finishes after it was read stays read; only the new one is un
 
 test("a report for another conversation, or after switching, changes nothing", async () => {
   const root = userData();
-  const { agent, controller, id: firstId, replyId: firstReply } = await withUnreadReply(root);
+  const { agent, controller, store, id: firstId, replyId: firstReply } = await withUnreadReply(root);
   try {
     // A second conversation with its own unread reply.
     await controller.newConversation();
@@ -317,6 +317,8 @@ test("a report for another conversation, or after switching, changes nothing", a
     chunk(agent, "sess-2", "Second answer.");
     endTurn(agent);
     await running;
+    // Ended-conversation writes are batched; flush so History select reads the unread copy (Windows CI).
+    await store.flush();
     const secondId = controller.snapshot().conversation.id;
     const secondReply = lastReply(controller).id;
     const both = controller.snapshot().unread;

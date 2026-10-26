@@ -51,3 +51,13 @@ export function shouldAdoptContinueResult(requestId, snapshot) {
   if (!requestId || !snapshot) return false;
   return snapshot.viewing?.id === requestId || snapshot.conversation?.id === requestId;
 }
+
+/**
+ * Apply success/error UI (close History, set actionError) only for the click that is still
+ * current. An abandoned A→B→A IPC can resolve `ok` when `runContinue` returns on token mismatch;
+ * without this check it would close History while a newer Continue is still pending.
+ */
+export function shouldApplyContinueOutcome({ requestId, snapshot, attempt, currentAttempt }) {
+  if (attempt !== currentAttempt) return false;
+  return shouldAdoptContinueResult(requestId, snapshot);
+}

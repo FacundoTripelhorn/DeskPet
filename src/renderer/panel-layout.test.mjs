@@ -58,7 +58,7 @@ test("changing conversations and project context shows truthful progress", () =>
   assert.match(panel, /continueBusyAfterNavigation/, "abandoning a restore must release Continue busy");
   assert.match(panel, /continueClickAllowed/);
   assert.match(panel, /continueInFlight/, "Continue busy must show a non-actionable waiting state");
-  assert.match(panel, /shouldAdoptContinueResult/);
+  assert.match(panel, /shouldApplyContinueOutcome/, "stale Continue success must not close History");
   assert.match(panel, /continueAttempt/, "stale Continue finally must not clear a newer retry");
   assert.match(panel, /setContinueBusyId/);
   assert.match(panel, /navigate\("Choosing project…", \(\) => api\?\.switchProjectContext\(\)/);

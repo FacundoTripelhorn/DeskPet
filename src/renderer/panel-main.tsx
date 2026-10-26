@@ -17,7 +17,7 @@ import {
   continueBusyAfterNavigation,
   continueClickAllowed,
   continueInFlight,
-  shouldAdoptContinueResult,
+  shouldApplyContinueOutcome,
 } from "./continue-action.mjs";
 import { contextText, displayed, leaveOptions, relativeTime, viewingHeaderStatus } from "./history.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow, unreadElsewhere } from "./read-tracking.mjs";
@@ -538,18 +538,28 @@ function Panel() {
     setActionError(null);
     try {
       const result = await api?.continueConversation(id);
-      // User may have navigated away; only adopt success when this conversation is still on screen.
-      const stillThis = shouldAdoptContinueResult(id, snapshotRef.current);
+      // Drop abandoned IPC outcomes even when A is on screen again (A→B→A retry in flight).
+      const apply = shouldApplyContinueOutcome({
+        requestId: id,
+        snapshot: snapshotRef.current,
+        attempt,
+        currentAttempt: continueAttempt.current,
+      });
       if (!result?.ok) {
-        if (stillThis) setActionError(result?.error ?? "Could not continue that conversation in Cursor.");
+        if (apply) setActionError(result?.error ?? "Could not continue that conversation in Cursor.");
         return;
       }
-      if (!stillThis) return;
+      if (!apply) return;
       stickToBottom.current = true;
       setHistoryOpen(false);
       setSettingsOpen(false);
     } catch {
-      if (shouldAdoptContinueResult(id, snapshotRef.current)) {
+      if (shouldApplyContinueOutcome({
+        requestId: id,
+        snapshot: snapshotRef.current,
+        attempt,
+        currentAttempt: continueAttempt.current,
+      })) {
         setActionError("Could not continue that conversation in Cursor.");
       }
     } finally {

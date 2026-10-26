@@ -5,6 +5,7 @@ import {
   continueClickAllowed,
   continueInFlight,
   shouldAdoptContinueResult,
+  shouldApplyContinueOutcome,
 } from "./continue-action.mjs";
 
 test("Continue is in flight while the snapshot says resuming or local busy matches", () => {
@@ -64,4 +65,27 @@ test("stale Continue results apply only to the conversation still on screen", ()
   assert.equal(shouldAdoptContinueResult("a", { viewing: null, conversation: { id: "a" } }), true);
   assert.equal(shouldAdoptContinueResult("a", { viewing: { id: "b" }, conversation: { id: "draft" } }), false);
   assert.equal(shouldAdoptContinueResult("a", { viewing: null, conversation: { id: "b" } }), false);
+});
+
+test("an abandoned Continue IPC must not apply UI when a newer attempt owns the click", () => {
+  const onScreen = { viewing: { id: "a" }, conversation: { id: "draft" } };
+  // A→B→A: first request settles ok while retry (attempt 2) is current; A is visible again.
+  assert.equal(shouldApplyContinueOutcome({
+    requestId: "a",
+    snapshot: onScreen,
+    attempt: 1,
+    currentAttempt: 2,
+  }), false, "must not close History or clear errors for an abandoned restore");
+  assert.equal(shouldApplyContinueOutcome({
+    requestId: "a",
+    snapshot: onScreen,
+    attempt: 2,
+    currentAttempt: 2,
+  }), true);
+  assert.equal(shouldApplyContinueOutcome({
+    requestId: "a",
+    snapshot: { viewing: { id: "b" }, conversation: { id: "draft" } },
+    attempt: 2,
+    currentAttempt: 2,
+  }), false);
 });
