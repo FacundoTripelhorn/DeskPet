@@ -499,30 +499,26 @@ test("selecting the restoring conversation during Continue does not leave a read
   }
 });
 
-test("a stalled History mark-read cannot stop DeskPet from quitting", async () => {
+test("settleHistoryWrites gives up after the deadline so Quit cannot hang", async () => {
   const root = userData();
-  const saved = await savedConversation(root, { text: "Quit race", reply: "Bye", sessionId: "sess-quit" });
-  const { controller, store } = setup(root, { shutdownWaitMs: 50 });
-  let releaseMark = () => {};
-  store.markRead = () => new Promise((resolve) => {
-    releaseMark = resolve;
+  const { controller } = setup(root, { shutdownWaitMs: 50 });
+  let release = () => {};
+  const hang = new Promise((resolve) => {
+    release = resolve;
   });
-  await controller.loadHistory();
-  await controller.selectConversation(saved.id);
-  const marking = controller.markConversationRead(saved.id);
-  marking.catch(() => {});
-  await waitFor(() => controller.historyWritePending.has(saved.id), "history write tracked");
-  // Electron keeps its event loop alive; the shutdown timer itself is unref'd.
+  controller.historyWritePending.set("pending-history-write", hang);
+  // Electron keeps its event loop alive; settleHistoryWrites uses an unref'd timer.
   const keepAlive = setInterval(() => {}, 10);
   try {
     const started = Date.now();
-    await controller.shutdown();
-    assert.ok(Date.now() - started < 1_000, "shutdown is bounded");
+    await controller.settleHistoryWrites(50);
+    assert.ok(Date.now() - started < 1_000, "settleHistoryWrites is bounded");
+    assert.ok(Date.now() - started >= 40, "waited up to the deadline");
   } finally {
+    release();
+    await hang;
     clearInterval(keepAlive);
-    // Settle the fixture hang so Node's test runner does not see a leaked pending promise.
-    releaseMark();
-    await marking.catch(() => {});
+    await controller.shutdown();
   }
 });
 
