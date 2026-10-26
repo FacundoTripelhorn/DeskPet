@@ -503,7 +503,10 @@ test("a stalled History mark-read cannot stop DeskPet from quitting", async () =
   const root = userData();
   const saved = await savedConversation(root, { text: "Quit race", reply: "Bye", sessionId: "sess-quit" });
   const { controller, store } = setup(root, { shutdownWaitMs: 50 });
-  store.markRead = () => new Promise(() => {});
+  let releaseMark = () => {};
+  store.markRead = () => new Promise((resolve) => {
+    releaseMark = resolve;
+  });
   await controller.loadHistory();
   await controller.selectConversation(saved.id);
   const marking = controller.markConversationRead(saved.id);
@@ -517,6 +520,9 @@ test("a stalled History mark-read cannot stop DeskPet from quitting", async () =
     assert.ok(Date.now() - started < 1_000, "shutdown is bounded");
   } finally {
     clearInterval(keepAlive);
+    // Settle the fixture hang so Node's test runner does not see a leaked pending promise.
+    releaseMark();
+    await marking.catch(() => {});
   }
 });
 
