@@ -331,6 +331,35 @@ test("late session/load failure after navigation does not corrupt the selected c
   }
 });
 
+test("abandon during authenticate does not start session/load", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Auth race", reply: "OK", sessionId: "sess-auth" });
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await waitFor(() => countMethod(agent, "initialize") >= 1, "initialize");
+    agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+    await waitFor(() => countMethod(agent, "authenticate") >= 1, "authenticate");
+    await controller.selectConversation(null);
+    assert.equal(controller.snapshot().setup, null);
+    agent.reply(lastMessage(agent, "authenticate").id, {});
+    await continuing.catch(() => {});
+    assert.equal(countMethod(agent, "session/load"), 0, "abandoned restore must not call session/load");
+    assert.equal(countMethod(agent, "session/new"), 0);
+    const snap = controller.snapshot();
+    assert.equal(snap.setup, null);
+    assert.equal(snap.viewing, null);
+    assert.equal(snap.sessions.length, 0);
+    assert.notEqual(snap.conversation.id, saved.id);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
 test("permission from an abandoned session/load does not mutate the newly selected conversation", async () => {
   const root = userData();
   const firstSaved = await savedConversation(root, { text: "Thread A", reply: "One", sessionId: "sess-perm-a" });

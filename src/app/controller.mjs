@@ -1282,6 +1282,10 @@ export class DeskPetController {
           failure.statusError = true;
           throw failure;
         }
+        // Abandon during authenticate cannot cancel a reservation yet — recheck before load.
+        if (token !== this.resumeToken || this.closed || this.adapter !== adapter) {
+          throw new Error("Cursor session resume was cancelled.");
+        }
         if (adapter.capabilities.resume !== true) {
           this.resume = { conversationId: id, state: "unavailable", reason: RESUME_UNSUPPORTED };
           throw new Error(RESUME_UNSUPPORTED);
