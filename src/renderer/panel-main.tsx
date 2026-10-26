@@ -13,7 +13,7 @@ import { Welcome } from "./Welcome";
 import { welcomeVisible } from "./first-run-help.mjs";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
-import { contextText, displayed, leaveOptions, relativeTime, resumeStatusText } from "./history.mjs";
+import { contextText, displayed, leaveOptions, relativeTime, viewingHeaderStatus } from "./history.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow, unreadElsewhere } from "./read-tracking.mjs";
 import type { ChatMessage, PanelTailLayout, PendingApproval } from "./types";
 import { useSnapshot } from "./use-snapshot";
@@ -284,8 +284,10 @@ function Panel() {
   const leave = leaveOptions(snapshot);
   const notice = connectionNotice(snapshot) as ConnectionNoticeData | null;
   const status = panelStatus(snapshot, { checking });
-  const statusLabel = navigationLabel ?? (shown.readOnly ? "Saved conversation" : status.text);
-  const statusTone = navigationLabel ? "setup" : shown.readOnly ? "saved" : status.tone;
+  const viewingStatus = shown.readOnly ? viewingHeaderStatus(snapshot, snapshot.viewing) : null;
+  const statusLabel = navigationLabel ?? (viewingStatus?.text ?? status.text);
+  const statusTone = navigationLabel ? "setup" : (viewingStatus?.tone ?? status.tone);
+  const resuming = shown.readOnly && shown.resume?.state === "resuming";
   const contextLabel = shown.readOnly ? shown.context.label : snapshot.context.label;
   const headerContext = contextLabel === "General chat" ? "General" : contextLabel;
   const shownError = visibleError(snapshot, actionError, notice);
@@ -483,15 +485,31 @@ function Panel() {
     }
   }
 
-  /** Restore the original Cursor session for the saved conversation on screen (Issue #7 phase 3). */
+  /**
+   * Restore the original Cursor session (Issue #7 phase 3).
+   * Progress comes from the snapshot header / waiting strip — no stacked
+   * "Continuing in Cursor…" navigation label on top of Restoring.
+   */
   async function onContinue() {
     const id = shown.readOnly ? shown.id : null;
     if (!id || !shown.resume?.available || shown.resume.state === "resuming") return;
+    if (navigationBusy.current) return;
     setConfirmNew(false);
-    if (await navigate("Continuing in Cursor…", () => api?.continueConversation(id), "Could not continue that conversation in Cursor.")) {
+    navigationBusy.current = true;
+    setActionError(null);
+    try {
+      const result = await api?.continueConversation(id);
+      if (!result?.ok) {
+        setActionError(result?.error ?? "Could not continue that conversation in Cursor.");
+        return;
+      }
       stickToBottom.current = true;
       setHistoryOpen(false);
       setSettingsOpen(false);
+    } catch {
+      setActionError("Could not continue that conversation in Cursor.");
+    } finally {
+      navigationBusy.current = false;
     }
   }
 
@@ -762,46 +780,43 @@ function Panel() {
         {snapshot.storageNotice && <p className="note storage-note" role="status">{snapshot.storageNotice}</p>}
 
         {historyOpen || settingsOpen ? null : shown.readOnly ? (
-          <section className="composer readonly-bar" aria-label="Saved conversation">
-            <p className="note readonly-note">{shown.note}</p>
-            {resumeStatusText(shown.resume) && (
-              <p className={`note resume-status resume-${shown.resume?.state ?? "unavailable"}`} role="status">
-                {resumeStatusText(shown.resume)}
-              </p>
+          <section className={`composer readonly-bar${resuming ? " resume-waiting" : ""}`} aria-label={resuming ? "Restoring conversation" : "Saved conversation"}>
+            {resuming ? (
+              <p className="note readonly-note resume-waiting-note" role="status">{shown.note}</p>
+            ) : (
+              <>
+                <p className="note readonly-note">{shown.note}</p>
+                {(running || settingUp) && <p className="note">Your current conversation is still running. Viewing History does not interrupt it.</p>}
+                {confirmRow}
+                <div className="row">
+                  {shown.resume?.available ? (
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => void onContinue()}
+                      disabled={Boolean(navigationLabel) || running || settingUp}
+                      title={running || settingUp ? "Wait for the current reply to finish before continuing in Cursor." : undefined}
+                    >
+                      {shown.resume.state === "failed" ? "Try again" : "Continue in Cursor"}
+                    </button>
+                  ) : null}
+                  {leave.back ? (
+                    <>
+                      <button type="button" className={shown.resume?.available ? undefined : "primary"} onClick={() => void onShow(null)}>
+                        Back to current chat
+                      </button>
+                      <button type="button" onClick={onRequestNew} disabled={!leave.canStartNew} title={leave.busyReason ?? undefined}>
+                        New conversation
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className={shown.resume?.available ? undefined : "primary"} onClick={() => void onShow(null)}>
+                      New chat
+                    </button>
+                  )}
+                </div>
+              </>
             )}
-            {(running || settingUp) && <p className="note">Your current conversation is still running. Viewing History does not interrupt it.</p>}
-            {confirmRow}
-            <div className="row">
-              {shown.resume?.available && shown.resume.state !== "resuming" ? (
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => void onContinue()}
-                  disabled={Boolean(navigationLabel) || running || settingUp}
-                  title={running || settingUp ? "Wait for the current reply to finish before continuing in Cursor." : undefined}
-                >
-                  Continue in Cursor
-                </button>
-              ) : null}
-              {shown.resume?.state === "resuming" ? (
-                <button type="button" className="primary" disabled>Continuing…</button>
-              ) : null}
-              {leave.back ? (
-                <>
-                  <button type="button" className={shown.resume?.available ? undefined : "primary"} onClick={() => void onShow(null)} disabled={shown.resume?.state === "resuming"}>
-                    Back to current chat
-                  </button>
-                  <button type="button" onClick={onRequestNew} disabled={!leave.canStartNew || shown.resume?.state === "resuming"} title={leave.busyReason ?? undefined}>
-                    New conversation
-                  </button>
-                </>
-              ) : (
-                <button type="button" className={shown.resume?.available ? undefined : "primary"} onClick={() => void onShow(null)} disabled={shown.resume?.state === "resuming"}>
-                  New chat
-                </button>
-              )}
-            </div>
-
           </section>
         ) : (
           <form

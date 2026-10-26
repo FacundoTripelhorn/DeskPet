@@ -124,7 +124,10 @@ export const CONVERSATION_ENDED =
 
 /** Local History is shown; Continue in Cursor may restore the provider session (Issue #7 phase 3). */
 export const SAVED_READ_ONLY =
-  "This conversation is saved locally. Continue in Cursor restores its original Cursor session when available.";
+  "Saved on this computer. Continue in Cursor reconnects the same Cursor session.";
+
+export const RESUME_WAITING =
+  "Restoring the original Cursor session. Your messages stay as they are.";
 
 export const SAVED_NO_SESSION =
   "This conversation is saved locally. DeskPet has no Cursor session id for it, so Continue in Cursor is unavailable.";
@@ -453,20 +456,22 @@ export class DeskPetController {
         available: true,
         state: "resuming",
         reason: null,
-        note: "Restoring the original Cursor session…",
+        note: RESUME_WAITING,
       };
     }
-    if (progress?.state === "failed" || progress?.state === "unavailable") {
+    const base = resumeAvailability(record);
+    if (progress?.state === "failed") {
+      // Keep Continue when the record is still eligible so the person can retry.
       return {
-        available: false,
-        state: progress.state,
+        available: base.available,
+        state: "failed",
         reason: progress.reason,
         note: progress.reason || RESUME_FAILED,
       };
     }
-    const base = resumeAvailability(record);
-    if (!base.available) {
-      return { available: false, state: "unavailable", reason: base.reason, note: base.reason };
+    if (progress?.state === "unavailable" || !base.available) {
+      const reason = progress?.reason || base.reason;
+      return { available: false, state: "unavailable", reason, note: reason };
     }
     const busy = this.conversationStarted() && this.conversation.id !== record.id
       && (Boolean(this.sessionInit) || this.turnInFlight() || Boolean(this.adapter?.busy) || (this.queue?.pending.length ?? 0) > 0);

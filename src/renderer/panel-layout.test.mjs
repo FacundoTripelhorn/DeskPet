@@ -50,7 +50,10 @@ test("settings diagnostics distinguish missing CLI and authentication without gu
 });
 
 test("changing conversations and project context shows truthful progress", () => {
-  assert.match(panel, /navigationLabel \?\? \(shown\.readOnly/);
+  assert.match(panel, /navigationLabel \?\? \(viewingStatus\?\.text \?\? status\.text\)/);
+  assert.match(panel, /viewingHeaderStatus\(snapshot/);
+  assert.match(panel, /resume-waiting/);
+  assert.match(panel, /continueConversation\(id\)/);
   assert.match(panel, /navigate\("Choosing project…", \(\) => api\?\.switchProjectContext\(\)/);
   assert.match(panel, /navigate\("Switching to General…", \(\) => api\?\.switchGeneralContext\(\)/);
   assert.match(panel, /navigate\("Starting a new chat…", \(\) => api\?\.newConversation\(\)/);

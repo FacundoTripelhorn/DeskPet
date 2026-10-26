@@ -84,15 +84,20 @@ export function displayed(snapshot) {
   };
 }
 
-/** Label for the Continue strip while a saved conversation is on screen. */
-export function resumeStatusText(resume) {
-  if (!resume) return null;
-  if (resume.state === "resuming") return "Resuming";
-  if (resume.state === "failed") return "Failed";
-  if (resume.state === "unavailable") return "Unavailable";
-  if (resume.state === "ready") return "Ready";
-  if (resume.available) return null;
-  return "Unavailable";
+/**
+ * Header status while a saved conversation is on screen. Resume waiting reuses the same
+ * Connecting / Restoring language as a first message, not a separate "Saved" + "Resuming" stack.
+ */
+export function viewingHeaderStatus(snapshot, viewing = snapshot?.viewing) {
+  if (!viewing) return null;
+  const resume = viewing.resume;
+  if (resume?.state === "resuming" || snapshot?.setup) {
+    if (snapshot?.setup === "connecting") return { text: "Connecting to Cursor…", tone: "setup" };
+    if (snapshot?.setup === "starting") return { text: "Restoring session…", tone: "setup" };
+    return { text: "Restoring session…", tone: "setup" };
+  }
+  if (resume?.state === "failed") return { text: "Couldn't restore", tone: "attention" };
+  return { text: "Saved conversation", tone: "saved" };
 }
 
 /**

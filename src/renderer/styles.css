@@ -733,6 +733,16 @@ button.history-open:hover:not(:disabled) {
   margin-top: 0;
 }
 
+/* Continue in Cursor: one calm waiting strip — no stacked Resuming / Continuing buttons. */
+.readonly-bar.resume-waiting {
+  align-items: stretch;
+}
+
+.resume-waiting-note {
+  margin: 0;
+  color: var(--dp-text-subtle);
+}
+
 .storage-note {
   flex-shrink: 0;
   margin: 0 var(--dp-pad-panel) calc(var(--dp-space) + 2px);

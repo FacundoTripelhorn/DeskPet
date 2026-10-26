@@ -10,6 +10,7 @@ import {
   leaveOptions,
   messageNote,
   relativeTime,
+  viewingHeaderStatus,
   visibleMessages,
 } from "./history.mjs";
 
@@ -81,11 +82,36 @@ test("a saved conversation is displayed read-only with its own messages and cont
   assert.equal(view.readOnly, true);
   assert.equal(view.title, "Plan the week");
   assert.deepEqual(view.context, { kind: "project", label: "site" });
-  assert.match(view.note, /isn't available yet/);
+  assert.match(view.note, /saved locally|isn't available|Saved on this computer/i);
   assert.deepEqual(view.messages.map((message) => message.id), ["u1", "a1", "u2"]);
   const back = displayed(snapshot({ messages: active }));
   assert.equal(back.readOnly, false);
   assert.deepEqual(back.messages.map((message) => message.content), ["Active message"]);
+});
+
+test("resume waiting uses Connecting / Restoring in the header, not Saved + Resuming", () => {
+  const viewing = {
+    id: "saved-id",
+    title: "Plan",
+    context: { kind: "general", label: "General chat" },
+    resume: { available: true, state: "resuming", reason: null, note: "Restoring…" },
+  };
+  assert.deepEqual(viewingHeaderStatus(snapshot({ viewing, setup: "connecting" }), viewing), {
+    text: "Connecting to Cursor…",
+    tone: "setup",
+  });
+  assert.deepEqual(viewingHeaderStatus(snapshot({ viewing, setup: "starting" }), viewing), {
+    text: "Restoring session…",
+    tone: "setup",
+  });
+  assert.deepEqual(viewingHeaderStatus(snapshot({ viewing: { ...viewing, resume: { ...viewing.resume, state: "failed" } } })), {
+    text: "Couldn't restore",
+    tone: "attention",
+  });
+  assert.deepEqual(viewingHeaderStatus(snapshot({ viewing: { ...viewing, resume: { available: true, state: "idle", reason: null, note: "" } } })), {
+    text: "Saved conversation",
+    tone: "saved",
+  });
 });
 
 test("interrupted and unsent messages are labelled and kept visible", () => {
