@@ -268,14 +268,105 @@ test("switching conversations during resume abandons the restore", async () => {
     continuing.catch(() => {});
     await handshakeNumber(agent, 1);
     await waitFor(() => countMethod(agent, "session/load") === 1, "session/load started");
+    assert.ok(["connecting", "starting"].includes(controller.snapshot().setup), "resume shows setup progress");
+    assert.equal(controller.snapshot().viewing.resume.state, "resuming");
+
+    // History navigation must work while session/load is still pending.
     await controller.selectConversation(secondId);
+    assert.equal(controller.snapshot().viewing.id, secondId);
+    assert.equal(controller.snapshot().setup, null, "abandon clears Connecting/Restoring");
+    assert.equal(controller.snapshot().viewing.resume?.state === "resuming", false);
+
     agent.reply(lastMessage(agent, "session/load").id, {});
     await continuing.catch(() => {});
     const snap = controller.snapshot();
     assert.equal(snap.viewing.id, secondId);
     assert.equal(snap.sessions.length, 0, "abandoned resume must not promote a session");
     assert.notEqual(snap.conversation.id, firstSaved.id, "abandoned resume must not steal the active conversation");
+    assert.deepEqual(texts(snap.viewing.messages), ["user:Second thread:complete", "assistant:Two:complete"]);
     assert.equal(countMethod(agent, "session/new"), 0);
+    assert.equal(countMethod(agent, "session/load"), 1);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("late session/load failure after navigation does not corrupt the selected conversation", async () => {
+  const root = userData();
+  const firstSaved = await savedConversation(root, { text: "Alpha", reply: "A", sessionId: "sess-alpha" });
+  const again = setup(root);
+  await again.controller.loadHistory();
+  await again.controller.selectConversation(null);
+  const { running } = await firstMessage(again.controller, again.agent, "Beta", "sess-beta", 1);
+  await finishTurn(again.agent, "sess-beta", "B");
+  await running;
+  const secondId = again.controller.snapshot().conversation.id;
+  await again.controller.shutdown();
+
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(firstSaved.id);
+    const continuing = controller.continueConversation(firstSaved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    await controller.selectConversation(secondId);
+    agent.child.stdout.write(`${JSON.stringify({
+      jsonrpc: "2.0",
+      id: lastMessage(agent, "session/load").id,
+      error: { code: -32000, message: "Session not found" },
+    })}\n`);
+    await continuing.catch(() => {});
+    const snap = controller.snapshot();
+    assert.equal(snap.viewing.id, secondId);
+    assert.deepEqual(texts(snap.viewing.messages), ["user:Beta:complete", "assistant:B:complete"]);
+    assert.equal(snap.sessions.length, 0);
+    assert.equal(snap.setup, null);
+    assert.notEqual(snap.viewing.resume?.state, "failed", "failure belongs to the abandoned attempt, not the new view");
+    assert.equal(countMethod(agent, "session/new"), 0);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("after abandoning resume, Try again can restore the original conversation", async () => {
+  const root = userData();
+  const firstSaved = await savedConversation(root, { text: "Keep me", reply: "OK", sessionId: "sess-keep" });
+  const other = setup(root);
+  await other.controller.loadHistory();
+  await other.controller.selectConversation(null);
+  const { running } = await firstMessage(other.controller, other.agent, "Other", "sess-other", 1);
+  await finishTurn(other.agent, "sess-other", "Else");
+  await running;
+  const otherId = other.controller.snapshot().conversation.id;
+  await other.controller.shutdown();
+
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(firstSaved.id);
+    const firstTry = controller.continueConversation(firstSaved.id);
+    firstTry.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "first load");
+    await controller.selectConversation(otherId);
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await firstTry.catch(() => {});
+
+    await controller.selectConversation(firstSaved.id);
+    assert.equal(controller.snapshot().viewing.resume.available, true);
+    assert.equal(controller.snapshot().viewing.resume.state, "idle");
+    const retry = controller.continueConversation(firstSaved.id);
+    await acceptLoad(agent, { sessionId: firstSaved.sessionId, handshakes: 2, beforeLoad: 1 });
+    const after = await retry;
+    assert.equal(after.conversation.id, firstSaved.id);
+    assert.equal(after.sessions[0].providerSessionId, firstSaved.sessionId);
+    assert.equal(after.viewing, null);
+    assert.equal(countMethod(agent, "session/new"), 0);
+    assert.equal(countMethod(agent, "session/load"), 2);
   } finally {
     await controller.shutdown();
   }

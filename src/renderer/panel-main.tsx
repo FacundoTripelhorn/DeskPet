@@ -48,6 +48,8 @@ function Panel() {
   const removingQueued = useRef(new Set<string>());
   const stickToBottom = useRef(true);
   const navigationBusy = useRef(false);
+  /** Separate from navigationBusy so History selection can abandon a long session/load. */
+  const continueBusy = useRef(false);
   const historyOpenRef = useRef(false);
   historyOpenRef.current = historyOpen;
   const settingsOpenRef = useRef(false);
@@ -487,29 +489,36 @@ function Panel() {
 
   /**
    * Restore the original Cursor session (Issue #7 phase 3).
-   * Progress comes from the snapshot header / waiting strip — no stacked
-   * "Continuing in Cursor…" navigation label on top of Restoring.
+   * Progress comes from the snapshot header / waiting strip. Do not hold
+   * `navigationBusy` for the whole `session/load` — History must stay able to
+   * select another conversation and abandon the restore (can take tens of seconds).
    */
   async function onContinue() {
     const id = shown.readOnly ? shown.id : null;
     if (!id || !shown.resume?.available || shown.resume.state === "resuming") return;
-    if (navigationBusy.current) return;
+    if (continueBusy.current || navigationBusy.current) return;
     setConfirmNew(false);
-    navigationBusy.current = true;
+    continueBusy.current = true;
     setActionError(null);
     try {
       const result = await api?.continueConversation(id);
+      // User may have navigated away; only adopt success when this conversation is still on screen.
+      const stillThis = snapshotRef.current?.viewing?.id === id
+        || snapshotRef.current?.conversation?.id === id;
       if (!result?.ok) {
-        setActionError(result?.error ?? "Could not continue that conversation in Cursor.");
+        if (stillThis) setActionError(result?.error ?? "Could not continue that conversation in Cursor.");
         return;
       }
+      if (!stillThis) return;
       stickToBottom.current = true;
       setHistoryOpen(false);
       setSettingsOpen(false);
     } catch {
-      setActionError("Could not continue that conversation in Cursor.");
+      const stillThis = snapshotRef.current?.viewing?.id === id
+        || snapshotRef.current?.conversation?.id === id;
+      if (stillThis) setActionError("Could not continue that conversation in Cursor.");
     } finally {
-      navigationBusy.current = false;
+      continueBusy.current = false;
     }
   }
 

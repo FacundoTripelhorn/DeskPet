@@ -108,8 +108,14 @@ test("a conversation survives a restart and is shown as saved, not connected", a
   assert.equal(loaded.selectedConversationId, id);
   assert.equal(JSON.stringify(loaded.history).includes(root), false, "History items carry no paths");
 
-  await assert.rejects(second.controller.sendPrompt("Continue please"), (error) => error.unsent === true && /read-only|saved locally/.test(error.message));
-  assert.equal(agent.spawnCount, 0, "an old conversation cannot send through a new session");
+  await assert.rejects(second.controller.sendPrompt("Continue please"), (error) => {
+    // Saved History stays read-only until Continue restores the provider session.
+    return error.unsent === true
+      && /saved on this computer|saved locally|read-only|reconnects the same Cursor session/i.test(error.message);
+  });
+  assert.equal(agent.spawnCount, 0, "browsing History never silently creates or restores a Cursor session");
+  assert.equal(countMethod(agent, "session/load"), 0);
+  assert.equal(countMethod(agent, "session/new"), 0);
   const fresh = await second.controller.selectConversation(null);
   assert.equal(fresh.viewing, null);
   assert.equal(fresh.messages.length, 0);

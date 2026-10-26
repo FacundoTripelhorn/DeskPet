@@ -1078,7 +1078,12 @@ export class DeskPetController {
     this.store?.setSelected(this.selectedConversationId());
   }
 
-  /** Drop a pending Continue so a later selection or New conversation cannot adopt its adapter. */
+  /**
+   * Drop a pending Continue so History selection can move on. Invalidates the resume token,
+   * clears Connecting/Restoring UI state, and cancels an in-flight `session/load` reservation.
+   * The continue promise disposes any unpromoted adapter once it settles (see
+   * `disposeUnpromotedResumeAdapter`). Never promotes the abandoned provider session.
+   */
   abandonResume(_reason = "") {
     if (!this.resume && !this.resumeInit) return;
     this.resumeToken += 1;
@@ -1087,11 +1092,30 @@ export class DeskPetController {
       try {
         adapter.cancel("");
       } catch {
-        // Reservation cancel is best-effort; dispose below still isolates the process.
+        // Reservation cancel is best-effort; dispose runs when the continue promise settles.
       }
     }
     this.resume = null;
     this.resumeInit = null;
+    // Leaving setup set would keep the header on Connecting/Restoring after navigation.
+    this.setup = null;
+  }
+
+  /**
+   * After an abandoned or failed Continue, drop a Cursor process that never became the
+   * active DeskPet session. Does not touch an already-promoted write-capable session.
+   */
+  async disposeUnpromotedResumeAdapter() {
+    await this.withAdapterLock(async () => {
+      if (this.resumeInit || this.resume?.state === "resuming") return;
+      const adapter = this.adapter;
+      if (!adapter || adapter.disposed) return;
+      const promoted = this.sessions.some((session) => (
+        session.active && adapter.sessionId && session.providerSessionId === adapter.sessionId
+      ));
+      if (promoted) return;
+      await this.replaceAdapter();
+    });
   }
 
   /**
@@ -1294,10 +1318,17 @@ export class DeskPetController {
       return this.snapshot();
     } catch (error) {
       this.setup = null;
-      if (token !== this.resumeToken) return this.snapshot();
+      // Selection abandoned this attempt: never promote, and drop any orphan ACP process.
+      if (token !== this.resumeToken) {
+        if (this.resume?.conversationId === id) this.resume = null;
+        await this.disposeUnpromotedResumeAdapter();
+        this.publish();
+        return this.snapshot();
+      }
       const cancelled = /cancelled|shutting down/i.test(String(error?.message ?? ""));
       if (cancelled) {
         if (this.resume?.conversationId === id) this.resume = null;
+        await this.disposeUnpromotedResumeAdapter();
         this.publish();
         throw error;
       }
@@ -1321,6 +1352,7 @@ export class DeskPetController {
         const kept = await this.store.read(id).catch(() => null);
         if (kept && token === this.resumeToken) this.viewing = kept;
       }
+      await this.disposeUnpromotedResumeAdapter();
       this.publish();
       throw new Error(message);
     }
