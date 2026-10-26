@@ -1107,12 +1107,15 @@ export class DeskPetController {
    *
    * `ownAttempt` is the continue promise being cleaned up. While that attempt is still
    * settling, `resumeInit` still points at it — that must not block dispose. Skip only
-   * when a *newer* restore has already started.
+   * when a *newer* restore has already started, or when `sessionInit` has claimed the
+   * adapter for a new conversation (that path retires orphans in `openAdapter`).
    */
   async disposeUnpromotedResumeAdapter(ownAttempt = null) {
     await this.withAdapterLock(async () => {
       if (this.resumeInit && this.resumeInit !== ownAttempt) return;
       if (this.resume?.state === "resuming" && this.resumeInit !== ownAttempt) return;
+      // A first message after abandon may already be starting; do not kill its adapter.
+      if (this.sessionInit) return;
       const adapter = this.adapter;
       if (!adapter || adapter.disposed) return;
       const promoted = this.sessions.some((session) => (
@@ -2002,11 +2005,21 @@ export class DeskPetController {
   async openAdapter(cwd) {
     const next = resolve(cwd);
     if (this.adapter && !this.adapter.disposed) {
-      if (resolve(this.adapter.cwd) === next) return this.adapter;
-      if (this.adapter.sessionId || this.adapter.sessionReservation) {
+      const hasBoundSlot = Boolean(this.adapter.sessionId || this.adapter.sessionReservation);
+      const promoted = this.sessions.some((session) => (
+        session.active && this.adapter.sessionId && session.providerSessionId === this.adapter.sessionId
+      ));
+      // Abandoned Continue can leave a loaded/reserved adapter with no DeskPet session.
+      // Never reuse that slot for session/new — retire it first.
+      if (hasBoundSlot && !promoted) {
+        await this.replaceAdapter();
+      } else if (resolve(this.adapter.cwd) === next) {
+        return this.adapter;
+      } else if (hasBoundSlot) {
         throw new Error("The open Cursor session is bound to a different folder.");
+      } else {
+        await this.replaceAdapter();
       }
-      await this.replaceAdapter();
     }
     const adapter = new CursorAdapter({
       cwd: next,

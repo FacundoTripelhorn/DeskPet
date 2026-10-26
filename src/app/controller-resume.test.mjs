@@ -397,6 +397,40 @@ test("removing a conversation during session/load does not recreate it", async (
   }
 });
 
+test("abandoning restore then sending a new message survives late session/load cleanup", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Old chat", reply: "A", sessionId: "sess-old" });
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    await controller.selectConversation(null);
+    const sending = controller.sendPrompt("Fresh start");
+    sending.catch(() => {});
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await continuing.catch(() => {});
+    // Abandoned mid-load cancels before binding sessionId, so session/new reuses the same process.
+    await waitFor(() => countMethod(agent, "session/new") >= 1, "session/new");
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-fresh" });
+    await waitFor(() => prompts(agent).at(-1) === "Fresh start", "prompt");
+    await finishTurn(agent, "sess-fresh", "Hello");
+    const after = await sending;
+    assert.equal(after.conversation.id === saved.id, false);
+    assert.equal(after.sessions[0]?.providerSessionId, "sess-fresh");
+    assert.equal(after.sessions[0]?.active, true);
+    assert.ok(after.messages.some((message) => message.content === "Fresh start"));
+    assert.equal(countMethod(agent, "session/load"), 1);
+    assert.equal(countMethod(agent, "initialize"), 1, "late cleanup must not kill the reused adapter");
+  } finally {
+    await controller.shutdown();
+  }
+});
+
 test("failed post-load transcript read disposes the orphan adapter so Try again works", async () => {
   const root = userData();
   const saved = await savedConversation(root, { text: "Unreadable once", reply: "OK", sessionId: "sess-orphan" });
