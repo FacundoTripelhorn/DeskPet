@@ -1261,7 +1261,15 @@ export class DeskPetController {
 
         // Only after a successful load: promote the saved conversation to the writable active one.
         const fresh = await this.store.read(id);
-        const source = fresh ?? record;
+        // History may have navigated away, shut down, or removed this conversation during the read.
+        if (token !== this.resumeToken || this.closed || this.adapter !== adapter) {
+          throw new Error("Cursor session resume was cancelled.");
+        }
+        if (!fresh) {
+          // The local copy was removed while session/load ran — never revive it from memory.
+          throw new Error("Cursor session resume was cancelled.");
+        }
+        const source = fresh;
         if (this.conversation.id !== id) {
           this.endConversation();
           this.clearConversation();
@@ -1384,6 +1392,11 @@ export class DeskPetController {
       throw new Error("This is the current conversation. Start a new conversation first, then remove this one.");
     }
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
+    // Removing the conversation being restored must cancel promotion; otherwise a late
+    // session/load would recreate the deleted History entry from the in-memory record.
+    if (this.resume?.conversationId === id) {
+      this.abandonResume("conversation removed");
+    }
     await this.store.remove(id);
     if (this.viewing?.id === id) {
       this.viewToken += 1;

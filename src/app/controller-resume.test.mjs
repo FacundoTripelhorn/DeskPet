@@ -372,6 +372,88 @@ test("after abandoning resume, Try again can restore the original conversation",
   }
 });
 
+test("removing a conversation during session/load does not recreate it", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Delete me", reply: "Gone", sessionId: "sess-del" });
+  const agent = createFakeAgent();
+  const { controller, store } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    assert.notEqual(controller.snapshot().conversation.id, saved.id);
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    await controller.deleteConversation(saved.id);
+    assert.equal(store.has(saved.id), false);
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await continuing.catch(() => {});
+    assert.equal(store.has(saved.id), false, "late load must not revive a removed conversation");
+    assert.equal(controller.snapshot().sessions.length, 0);
+    assert.notEqual(controller.snapshot().conversation.id, saved.id);
+    assert.equal(countMethod(agent, "session/new"), 0);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("selectConversation during the post-load transcript read does not promote", async () => {
+  const root = userData();
+  const firstSaved = await savedConversation(root, { text: "Slow read", reply: "One", sessionId: "sess-slow" });
+  const other = setup(root);
+  await other.controller.loadHistory();
+  await other.controller.selectConversation(null);
+  const { running } = await firstMessage(other.controller, other.agent, "Elsewhere", "sess-else", 1);
+  await finishTurn(other.agent, "sess-else", "Two");
+  await running;
+  const otherId = other.controller.snapshot().conversation.id;
+  await other.controller.shutdown();
+
+  const agent = createFakeAgent();
+  const { controller, store } = setup(root, { agent });
+  const originalRead = store.read.bind(store);
+  let releaseRead = () => {};
+  let signalRead = () => {};
+  const gate = new Promise((resolveGate) => {
+    releaseRead = resolveGate;
+  });
+  const readReached = new Promise((resolveRead) => {
+    signalRead = resolveRead;
+  });
+  let blockPromote = false;
+  store.read = async (id) => {
+    const record = await originalRead(id);
+    if (blockPromote && id === firstSaved.id) {
+      signalRead();
+      await gate;
+    }
+    return record;
+  };
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(firstSaved.id);
+    const continuing = controller.continueConversation(firstSaved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    blockPromote = true;
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await readReached;
+    await controller.selectConversation(otherId);
+    releaseRead();
+    await continuing.catch(() => {});
+    const snap = controller.snapshot();
+    assert.equal(snap.viewing.id, otherId);
+    assert.equal(snap.sessions.length, 0, "promotion after abandon must not stick");
+    assert.notEqual(snap.conversation.id, firstSaved.id);
+    assert.equal(countMethod(agent, "session/new"), 0);
+  } finally {
+    store.read = originalRead;
+    releaseRead();
+    await controller.shutdown();
+  }
+});
+
 test("stale events from a previous adapter do not mutate the resumed conversation", async () => {
   const root = userData();
   const saved = await savedConversation(root);
