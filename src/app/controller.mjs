@@ -1812,6 +1812,19 @@ export class DeskPetController {
     clearTimeout(timer);
   }
 
+  /** Wait, at most `ms`, for History mark-read / rename writes. Never rejects; Quit must not hang. */
+  async settleHistoryWrites(ms) {
+    const inFlight = [...this.historyWritePending.values()];
+    if (inFlight.length === 0) return;
+    let timer = null;
+    const late = new Promise((resolveLate) => {
+      timer = setTimeout(resolveLate, ms);
+      timer.unref?.();
+    });
+    await Promise.race([Promise.all(inFlight), late]);
+    clearTimeout(timer);
+  }
+
   /** Save `record` (with `ids` read) and apply the outcome. Rejects when the save failed. */
   async confirmActiveRead(record, ids) {
     const conversationId = record.id;
@@ -2055,8 +2068,9 @@ export class DeskPetController {
     // A read still being confirmed decides the last copy, so wait for it (bounded, like the
     // writes below): one that lands is saved read, one that fails stays unread. Writing the last
     // copy first would let it overwrite a read that succeeded a moment later (Codex review on #45).
+    // History mark-read / rename are bounded the same way so a stalled disk write cannot hang Quit.
     await this.settleReads(this.shutdownWaitMs);
-    await Promise.all([...this.historyWritePending.values()]);
+    await this.settleHistoryWrites(this.shutdownWaitMs);
     // A request still waiting is answered before the last copy is written, so it records why.
     this.denyApprovals("closed");
     // Anything still unconfirmed after that is not promised: it is saved as unread.

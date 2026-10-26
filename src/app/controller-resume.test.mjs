@@ -437,6 +437,27 @@ test("Rename during Continue keeps the new title after promote", async () => {
   }
 });
 
+test("a stalled History mark-read cannot stop DeskPet from quitting", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Quit race", reply: "Bye", sessionId: "sess-quit" });
+  const { controller, store } = setup(root, { shutdownWaitMs: 50 });
+  store.markRead = () => new Promise(() => {});
+  await controller.loadHistory();
+  await controller.selectConversation(saved.id);
+  const marking = controller.markConversationRead(saved.id);
+  marking.catch(() => {});
+  await waitFor(() => controller.historyWritePending.has(saved.id), "history write tracked");
+  // Electron keeps its event loop alive; the shutdown timer itself is unref'd.
+  const keepAlive = setInterval(() => {}, 10);
+  try {
+    const started = Date.now();
+    await controller.shutdown();
+    assert.ok(Date.now() - started < 1_000, "shutdown is bounded");
+  } finally {
+    clearInterval(keepAlive);
+  }
+});
+
 test("abandon during authenticate does not start session/load", async () => {
   const root = userData();
   const saved = await savedConversation(root, { text: "Auth race", reply: "OK", sessionId: "sess-auth" });
