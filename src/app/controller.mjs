@@ -1273,6 +1273,13 @@ export class DeskPetController {
         if (token !== this.resumeToken || this.closed || this.adapter !== adapter) {
           throw new Error("Cursor session resume was cancelled.");
         }
+        // Cursor may have exited while the transcript read was pending — do not promote a dead session.
+        if (adapter.disconnected || adapter.disposed || adapter.connection?.dead) {
+          throw this.connectionFailure(new Error("agent acp exited"));
+        }
+        if (adapter.sessionId !== providerSessionId) {
+          throw new Error(RESUME_FAILED);
+        }
         if (!fresh) {
           // The local copy was removed while session/load ran — never revive it from memory.
           throw new Error("Cursor session resume was cancelled.");
@@ -1335,6 +1342,11 @@ export class DeskPetController {
     } catch (error) {
       this.setup = null;
       const ownAttempt = this.resumeInit;
+      // Load-time permission noise must not leave the panel stuck on a fake working turn.
+      this.phase = "idle";
+      this.pet = "idle";
+      this.activity = null;
+      this.pendingPermission = null;
       // Selection abandoned this attempt: never promote, and drop any orphan ACP process.
       if (token !== this.resumeToken) {
         if (this.resume?.conversationId === id) this.resume = null;
@@ -2064,7 +2076,14 @@ export class DeskPetController {
       this.publish();
       return;
     }
-    if (this.resume?.state === "resuming" && (event?.type === "assistant_delta" || event?.type === "run_started" || event?.type === "run_completed")) {
+    if (this.resume?.state === "resuming" && (
+      event?.type === "assistant_delta"
+      || event?.type === "run_started"
+      || event?.type === "run_completed"
+      || event?.type === "permission_requested"
+      || event?.type === "permission_decided"
+    )) {
+      // Automatic denials during session/load must not look like a live turn.
       return;
     }
     const wasInFlight = this.turnInFlight();

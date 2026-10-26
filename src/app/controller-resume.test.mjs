@@ -663,6 +663,56 @@ test("disconnect during session/load leaves local history intact", async () => {
   }
 });
 
+test("disconnect during the post-load transcript read does not promote a dead session", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Live check", reply: "OK", sessionId: "sess-dead" });
+  const agent = createFakeAgent();
+  const { controller, store } = setup(root, { agent });
+  const originalRead = store.read.bind(store);
+  let releaseRead = () => {};
+  let signalRead = () => {};
+  const gate = new Promise((resolveGate) => {
+    releaseRead = resolveGate;
+  });
+  const readReached = new Promise((resolveRead) => {
+    signalRead = resolveRead;
+  });
+  let blockPromote = false;
+  store.read = async (id) => {
+    const record = await originalRead(id);
+    if (blockPromote && id === saved.id) {
+      signalRead();
+      await gate;
+    }
+    return record;
+  };
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    blockPromote = true;
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await readReached;
+    agent.exit(1);
+    releaseRead();
+    await assert.rejects(continuing, (error) => /restore|disconnect|reach|Cursor/i.test(error.message));
+    const snap = controller.snapshot();
+    assert.equal(snap.sessions.length, 0, "dead provider session must not be marked active");
+    assert.notEqual(snap.conversation.id, saved.id);
+    assert.equal(snap.viewing?.id, saved.id);
+    assert.equal(countMethod(agent, "session/new"), 0);
+    // Continue must be attempted again — not short-circuited as already live.
+    assert.equal(snap.viewing?.resume?.available, true);
+  } finally {
+    store.read = originalRead;
+    releaseRead();
+    await controller.shutdown();
+  }
+});
+
 test("New conversation during resume is refused", async () => {
   const root = userData();
   const saved = await savedConversation(root);
@@ -705,9 +755,48 @@ test("permission requests during load are not held for interactive approval", as
     assert.ok(answer.result?.outcome);
     assert.notEqual(answer.result.outcome.optionId, "allow-once");
     assert.equal(controller.snapshot().approvals.length, 0);
+    assert.notEqual(controller.snapshot().phase, "working", "load denials must not look like a turn");
     agent.reply(lastMessage(agent, "session/load").id, {});
     await continuing;
     assert.equal(controller.snapshot().approvals.length, 0);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("failed restore after a load-time permission leaves phase idle so Try again works", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Perm fail", reply: "X", sessionId: "sess-perm" });
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent });
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    agent.request(42, "session/request_permission", {
+      sessionId: saved.sessionId,
+      options: [
+        { optionId: "allow-once", kind: "allow_once" },
+        { optionId: "reject-once", kind: "reject_once" },
+      ],
+      toolCall: { toolCallId: "call-load", title: "`ls`", kind: "execute", rawInput: { command: "ls" } },
+    });
+    await waitFor(() => agent.messages.some((message) => message.id === 42), "permission answered");
+    agent.child.stdout.write(`${JSON.stringify({
+      jsonrpc: "2.0",
+      id: lastMessage(agent, "session/load").id,
+      error: { code: -32000, message: "Session not found" },
+    })}\n`);
+    await assert.rejects(continuing, /restore|Cursor/i);
+    const snap = controller.snapshot();
+    assert.equal(snap.phase, "idle");
+    assert.equal(snap.pet, "idle");
+    assert.equal(snap.viewing?.resume?.state, "failed");
+    assert.equal(snap.sessions.length, 0);
+    assert.equal(snap.approvals.length, 0);
   } finally {
     await controller.shutdown();
   }
