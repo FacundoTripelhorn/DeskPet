@@ -331,6 +331,58 @@ test("late session/load failure after navigation does not corrupt the selected c
   }
 });
 
+test("Mark as read during Continue keeps the reply read after promote", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Unread then Continue", reply: "Seen later", sessionId: "sess-unread" });
+  const agent = createFakeAgent();
+  const { controller, store } = setup(root, { agent });
+  const originalMarkRead = store.markRead.bind(store);
+  let releaseMark = () => {};
+  let signalMark = () => {};
+  const gate = new Promise((resolveGate) => {
+    releaseMark = resolveGate;
+  });
+  const markReached = new Promise((resolveMark) => {
+    signalMark = resolveMark;
+  });
+  store.markRead = async (id, messageIds) => {
+    if (id === saved.id) {
+      signalMark();
+      await gate;
+    }
+    return originalMarkRead(id, messageIds);
+  };
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    const unreadIds = controller.snapshot().viewing?.unreadMessageIds ?? [];
+    assert.ok(unreadIds.length > 0, "fixture must leave an unread reply");
+
+    const marking = controller.markConversationRead(saved.id);
+    marking.catch(() => {});
+    await markReached;
+
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    // Promote waits for mark-read; release after load so both race at the gate.
+    releaseMark();
+    await marking;
+    const after = await continuing;
+    assert.equal(after.conversation.id, saved.id);
+    assert.deepEqual(after.conversation.unreadMessageIds, []);
+    assert.equal(after.unread.total, 0);
+    const onDisk = await store.read(saved.id);
+    assert.equal((onDisk.unreadMessageIds ?? []).length, 0);
+  } finally {
+    store.markRead = originalMarkRead;
+    releaseMark();
+    await controller.shutdown();
+  }
+});
+
 test("abandon during authenticate does not start session/load", async () => {
   const root = userData();
   const saved = await savedConversation(root, { text: "Auth race", reply: "OK", sessionId: "sess-auth" });

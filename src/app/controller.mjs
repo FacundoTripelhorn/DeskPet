@@ -258,6 +258,8 @@ export class DeskPetController {
      * (and the marker) only once the store confirms the file has the read state.
      */
     this.readPending = new Map();
+    /** In-flight `store.markRead` for saved History rows (Issue #7 promote must wait). */
+    this.historyReadPending = new Map();
     this.assistantRaw = "";
     this.activity = null;
     this.speechPreview = null;
@@ -1307,6 +1309,8 @@ export class DeskPetController {
         }
 
         // Only after a successful load: promote the saved conversation to the writable active one.
+        // A Mark as read still writing must finish first, or we would re-persist stale unread.
+        await this.awaitHistoryReadPending(id);
         const fresh = await this.store.read(id);
         // History may have navigated away, shut down, or removed this conversation during the read.
         if (token !== this.resumeToken || this.closed || this.adapter !== adapter) {
@@ -1665,7 +1669,7 @@ export class DeskPetController {
     const seen = messageIds.filter((id) => unread.has(id));
     if (seen.length === 0) return this.snapshot();
     try {
-      await this.store.markRead(conversationId, seen);
+      await this.trackHistoryRead(conversationId, this.store.markRead(conversationId, seen));
       this.applyStoredRead(conversationId, seen);
     } catch {
       // Still unread on disk, so it stays unread here. The store raised the save notice. Nothing
@@ -1684,7 +1688,7 @@ export class DeskPetController {
       return this.snapshot();
     }
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
-    await this.store.markRead(id, null);
+    await this.trackHistoryRead(id, this.store.markRead(id, null));
     this.applyStoredRead(id, null);
     this.publish();
     return this.snapshot();
@@ -1702,7 +1706,7 @@ export class DeskPetController {
     for (const row of this.unreadSummary().conversations) {
       if (row.current) continue;
       try {
-        await this.store.markRead(row.id, null);
+        await this.trackHistoryRead(row.id, this.store.markRead(row.id, null));
         this.applyStoredRead(row.id, null);
       } catch {
         failed = true;
@@ -1711,6 +1715,24 @@ export class DeskPetController {
     this.publish();
     if (failed) throw new Error("DeskPet could not mark every reply as read.");
     return this.snapshot();
+  }
+
+  /**
+   * Remember an in-flight History mark-read so Continue can wait before promoting.
+   * The tracked promise never rejects (callers still see the real outcome via `await run`).
+   */
+  trackHistoryRead(id, run) {
+    const settled = Promise.resolve(run).then(() => undefined, () => undefined);
+    this.historyReadPending.set(id, settled);
+    settled.finally(() => {
+      if (this.historyReadPending.get(id) === settled) this.historyReadPending.delete(id);
+    });
+    return run;
+  }
+
+  async awaitHistoryReadPending(id) {
+    const pending = this.historyReadPending.get(id);
+    if (pending) await pending;
   }
 
   /**
@@ -1811,6 +1833,14 @@ export class DeskPetController {
   }
 
   applyStoredRead(id, messageIds) {
+    // Continue may have promoted this row while mark-read was still settling.
+    if (this.conversation.id === id) {
+      if (messageIds) {
+        for (const messageId of messageIds) this.unread.delete(messageId);
+      } else {
+        this.unread.clear();
+      }
+    }
     if (this.viewing?.id !== id) return;
     const drop = messageIds ? new Set(messageIds) : null;
     const remaining = drop ? (this.viewing.unreadMessageIds ?? []).filter((messageId) => !drop.has(messageId)) : [];
@@ -2017,6 +2047,7 @@ export class DeskPetController {
     // writes below): one that lands is saved read, one that fails stays unread. Writing the last
     // copy first would let it overwrite a read that succeeded a moment later (Codex review on #45).
     await this.settleReads(this.shutdownWaitMs);
+    await Promise.all([...this.historyReadPending.values()]);
     // A request still waiting is answered before the last copy is written, so it records why.
     this.denyApprovals("closed");
     // Anything still unconfirmed after that is not promised: it is saved as unread.
