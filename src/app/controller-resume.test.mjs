@@ -397,6 +397,47 @@ test("removing a conversation during session/load does not recreate it", async (
   }
 });
 
+test("failed post-load transcript read disposes the orphan adapter so Try again works", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Unreadable once", reply: "OK", sessionId: "sess-orphan" });
+  const agent = createFakeAgent();
+  const { controller, store } = setup(root, { agent });
+  const originalRead = store.read.bind(store);
+  let failPromoteRead = false;
+  store.read = async (id) => {
+    const record = await originalRead(id);
+    if (failPromoteRead && id === saved.id) return null;
+    return record;
+  };
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    failPromoteRead = true;
+    const first = controller.continueConversation(saved.id);
+    first.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await assert.rejects(first, /cancelled/i);
+    failPromoteRead = false;
+    assert.equal(controller.snapshot().sessions.length, 0);
+    assert.ok(!controller.adapter?.sessionId, "failed restore must not leave a bound provider session");
+
+    await controller.selectConversation(saved.id);
+    const retry = controller.continueConversation(saved.id);
+    await acceptLoad(agent, { sessionId: saved.sessionId, handshakes: 2, beforeLoad: 1 });
+    const after = await retry;
+    assert.equal(countMethod(agent, "session/load"), 2);
+    assert.equal(countMethod(agent, "session/new"), 0);
+    assert.equal(after.conversation.id, saved.id);
+    assert.equal(after.sessions[0]?.providerSessionId, saved.sessionId);
+    assert.equal(after.sessions[0]?.active, true);
+  } finally {
+    store.read = originalRead;
+    await controller.shutdown();
+  }
+});
+
 test("selectConversation during the post-load transcript read does not promote", async () => {
   const root = userData();
   const firstSaved = await savedConversation(root, { text: "Slow read", reply: "One", sessionId: "sess-slow" });

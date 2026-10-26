@@ -1104,10 +1104,15 @@ export class DeskPetController {
   /**
    * After an abandoned or failed Continue, drop a Cursor process that never became the
    * active DeskPet session. Does not touch an already-promoted write-capable session.
+   *
+   * `ownAttempt` is the continue promise being cleaned up. While that attempt is still
+   * settling, `resumeInit` still points at it — that must not block dispose. Skip only
+   * when a *newer* restore has already started.
    */
-  async disposeUnpromotedResumeAdapter() {
+  async disposeUnpromotedResumeAdapter(ownAttempt = null) {
     await this.withAdapterLock(async () => {
-      if (this.resumeInit || this.resume?.state === "resuming") return;
+      if (this.resumeInit && this.resumeInit !== ownAttempt) return;
+      if (this.resume?.state === "resuming" && this.resumeInit !== ownAttempt) return;
       const adapter = this.adapter;
       if (!adapter || adapter.disposed) return;
       const promoted = this.sessions.some((session) => (
@@ -1326,17 +1331,18 @@ export class DeskPetController {
       return this.snapshot();
     } catch (error) {
       this.setup = null;
+      const ownAttempt = this.resumeInit;
       // Selection abandoned this attempt: never promote, and drop any orphan ACP process.
       if (token !== this.resumeToken) {
         if (this.resume?.conversationId === id) this.resume = null;
-        await this.disposeUnpromotedResumeAdapter();
+        await this.disposeUnpromotedResumeAdapter(ownAttempt);
         this.publish();
         return this.snapshot();
       }
       const cancelled = /cancelled|shutting down/i.test(String(error?.message ?? ""));
       if (cancelled) {
         if (this.resume?.conversationId === id) this.resume = null;
-        await this.disposeUnpromotedResumeAdapter();
+        await this.disposeUnpromotedResumeAdapter(ownAttempt);
         this.publish();
         throw error;
       }
@@ -1360,7 +1366,7 @@ export class DeskPetController {
         const kept = await this.store.read(id).catch(() => null);
         if (kept && token === this.resumeToken) this.viewing = kept;
       }
-      await this.disposeUnpromotedResumeAdapter();
+      await this.disposeUnpromotedResumeAdapter(ownAttempt);
       this.publish();
       throw new Error(message);
     }
