@@ -54,9 +54,10 @@ test("changing conversations and project context shows truthful progress", () =>
   assert.match(panel, /viewingHeaderStatus\(snapshot/);
   assert.match(panel, /resume-waiting/);
   assert.match(panel, /continueConversation\(id\)/);
-  assert.match(panel, /continueBusy/, "Continue must not hold navigationBusy across session/load");
-  assert.match(panel, /continueBusy\.current = true/);
-  assert.match(panel, /continueBusy\.current = false/);
+  assert.match(panel, /continueBusyId/, "Continue must not hold navigationBusy across session/load");
+  assert.match(panel, /continueBusyId\.current = id/);
+  assert.match(panel, /continueBusyId\.current === id/);
+  assert.match(panel, /continueBusyId\.current = null/);
   assert.match(panel, /navigate\("Choosing project…", \(\) => api\?\.switchProjectContext\(\)/);
   assert.match(panel, /navigate\("Switching to General…", \(\) => api\?\.switchGeneralContext\(\)/);
   assert.match(panel, /navigate\("Starting a new chat…", \(\) => api\?\.newConversation\(\)/);

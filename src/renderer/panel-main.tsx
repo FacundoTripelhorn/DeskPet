@@ -49,7 +49,8 @@ function Panel() {
   const stickToBottom = useRef(true);
   const navigationBusy = useRef(false);
   /** Separate from navigationBusy so History selection can abandon a long session/load. */
-  const continueBusy = useRef(false);
+  /** Conversation id whose Continue IPC is in flight; scoped so abandoning A does not block B. */
+  const continueBusyId = useRef<string | null>(null);
   const historyOpenRef = useRef(false);
   historyOpenRef.current = historyOpen;
   const settingsOpenRef = useRef(false);
@@ -496,9 +497,12 @@ function Panel() {
   async function onContinue() {
     const id = shown.readOnly ? shown.id : null;
     if (!id || !shown.resume?.available || shown.resume.state === "resuming") return;
-    if (continueBusy.current || navigationBusy.current) return;
+    if (navigationBusy.current) return;
+    // Only suppress duplicate clicks for this conversation. An abandoned restore of A must
+    // not leave Continue on B (or Try again on A after abandon) silently dead.
+    if (continueBusyId.current === id) return;
     setConfirmNew(false);
-    continueBusy.current = true;
+    continueBusyId.current = id;
     setActionError(null);
     try {
       const result = await api?.continueConversation(id);
@@ -518,7 +522,7 @@ function Panel() {
         || snapshotRef.current?.conversation?.id === id;
       if (stillThis) setActionError("Could not continue that conversation in Cursor.");
     } finally {
-      continueBusy.current = false;
+      if (continueBusyId.current === id) continueBusyId.current = null;
     }
   }
 
