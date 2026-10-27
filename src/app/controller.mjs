@@ -260,6 +260,8 @@ export class DeskPetController {
     this.readPending = new Map();
     /** In-flight History writes (mark-read / rename) that Continue must wait on before promote. */
     this.historyWritePending = new Map();
+    /** Wake callbacks for Continue waits that must unblock when `abandonResume` runs. */
+    this.resumeWaiters = new Set();
     this.assistantRaw = "";
     this.activity = null;
     this.speechPreview = null;
@@ -1116,6 +1118,30 @@ export class DeskPetController {
     // Leaving setup set would keep the header on Connecting/Restoring after navigation.
     // Keep resumeOwner so late ACP events from this attempt stay suppressed until dispose.
     this.setup = null;
+    // Unblock Continue waits (e.g. stalled History writes) so withAdapterLock is released.
+    this.wakeResumeWaiters();
+  }
+
+  wakeResumeWaiters() {
+    if (this.resumeWaiters.size === 0) return;
+    const waiters = [...this.resumeWaiters];
+    this.resumeWaiters.clear();
+    for (const wake of waiters) wake();
+  }
+
+  /** Resolves when `resumeToken` no longer matches `token`, or DeskPet is closed. */
+  whenResumeAbandoned(token) {
+    return new Promise((resolve) => {
+      if (token !== this.resumeToken || this.closed) {
+        resolve();
+        return;
+      }
+      const wake = () => {
+        this.resumeWaiters.delete(wake);
+        resolve();
+      };
+      this.resumeWaiters.add(wake);
+    });
   }
 
   /** True while an unpromoted Continue still owns `adapter` (including after UI abandon). */
@@ -1325,7 +1351,8 @@ export class DeskPetController {
 
         // Only after a successful load: promote the saved conversation to the writable active one.
         // Mark-as-read / rename still writing must finish first, or we would re-persist stale fields.
-        await this.awaitHistoryWrites(id);
+        // Interruptible: abandon must not leave withAdapterLock stuck on a stalled History write.
+        await this.awaitHistoryWrites(id, { token });
         const fresh = await this.store.read(id);
         // History may have navigated away, shut down, or removed this conversation during the read.
         if (token !== this.resumeToken || this.closed || this.adapter !== adapter) {
@@ -1772,9 +1799,31 @@ export class DeskPetController {
     return run;
   }
 
-  async awaitHistoryWrites(id) {
+  /**
+   * Wait for in-flight History writes for `id` before Continue promotes.
+   * When `token` is set, abandon (or a bound deadline) interrupts the wait so the adapter lock
+   * cannot be held indefinitely after the user navigates away from a stalled mark-read/rename.
+   */
+  async awaitHistoryWrites(id, { token = null, ms = this.shutdownWaitMs } = {}) {
     const pending = this.historyWritePending.get(id);
-    if (pending) await pending;
+    if (!pending) return;
+    if (token == null) {
+      await pending;
+      return;
+    }
+    let timer = null;
+    const deadline = new Promise((resolveLate) => {
+      timer = setTimeout(resolveLate, ms);
+      timer.unref?.();
+    });
+    const outcome = await Promise.race([
+      pending.then(() => "done"),
+      this.whenResumeAbandoned(token).then(() => "abandoned"),
+      deadline.then(() => "timeout"),
+    ]);
+    clearTimeout(timer);
+    if (outcome === "done" && token === this.resumeToken && !this.closed) return;
+    throw new Error("Cursor session resume was cancelled.");
   }
 
   /**
