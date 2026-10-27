@@ -24,6 +24,22 @@ export function numericRpcCode(value) {
   return null;
 }
 
+/**
+ * Wrap spawn / pipe / launch failures so formatFatal never depends on Node's path-rich
+ * Error inspection (error.path, error.spawnargs, etc.).
+ */
+export function transportFailure(error) {
+  const code = typeof error?.code === "string" ? error.code : null;
+  const kind = code === "ENOENT" ? "missing"
+    : code === "EACCES" || code === "EPERM" ? "denied"
+      : code === "EPIPE" ? "pipe"
+        : "failed";
+  const failure = new Error(`Cursor ACP launch ${kind}`);
+  failure.transportError = true;
+  if (code) failure.code = code;
+  return failure;
+}
+
 /** Strip absolute paths and credential-shaped fragments from diagnostic text. */
 export function scrubText(value) {
   const text = typeof value === "string" ? value : value == null ? "" : String(value);

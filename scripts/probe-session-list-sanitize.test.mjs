@@ -14,6 +14,7 @@ import {
   numericRpcCode,
   sanitizeSessionSample,
   scrubText,
+  transportFailure,
 } from "./probe-session-list-sanitize.mjs";
 
 const FORBIDDEN = [
@@ -128,6 +129,23 @@ test("formatNotify uses a strict allowlist and never echoes provider-controlled 
   assert.equal(formatStderrActivity(0), null);
   assert.equal(formatStderrActivity(12), "stderr=bytes:12");
   assert.equal(formatStderrActivity(900), "stderr=bytes:400+");
+});
+
+test("transportFailure and formatFatal never echo spawn paths or argv", () => {
+  const raw = Object.assign(new Error("spawn C:\\Users\\Facundo\\AppData\\Local\\cursor-agent\\node.exe ENOENT"), {
+    code: "ENOENT",
+    path: "C:\\Users\\Facundo\\AppData\\Local\\cursor-agent\\node.exe",
+    spawnargs: ["C:\\Users\\Facundo\\secret\\index.js", "acp"],
+    syscall: "spawn",
+  });
+  const safe = transportFailure(raw);
+  assert.equal(safe.transportError, true);
+  assert.equal(safe.message, "Cursor ACP launch missing");
+  assert.doesNotMatch(safe.message, /Facundo|cursor-agent|index\.js|secret/);
+  const line = formatFatal(safe);
+  assert.equal(line, "FATAL kind=transport code=none");
+  assert.doesNotMatch(line, /Facundo|AppData|cursor-agent|ENOENT|spawnargs/);
+  assert.equal(formatFatal(transportFailure(Object.assign(new Error("EACCES"), { code: "EACCES" }))), "FATAL kind=transport code=none");
 });
 
 test("assembleShareableProbeLines never contains sensitive provider-controlled strings", () => {

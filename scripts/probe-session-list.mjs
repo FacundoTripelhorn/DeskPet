@@ -3,6 +3,7 @@
  * Does not store credentials. Prints redacted, shareable diagnostics to stdout.
  */
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { resolveAgentLaunch } from "../src/providers/cursor/launch.mjs";
@@ -15,71 +16,113 @@ import {
   formatListSummary,
   formatNotify,
   formatStderrActivity,
+  transportFailure,
 } from "./probe-session-list-sanitize.mjs";
 
 const cwdProvided = Boolean(process.argv[2]);
 const cwd = resolve(process.argv[2] || process.cwd());
-const launch = resolveAgentLaunch();
-const child = spawn(launch.command, launch.args, {
-  cwd,
-  env: { ...process.env, CURSOR_INVOKED_AS: process.env.CURSOR_INVOKED_AS || "agent" },
-  shell: false,
-  windowsHide: true,
-  stdio: ["pipe", "pipe", "pipe"],
-});
 
+let child = null;
 let nextId = 1;
 const pending = new Map();
-const lines = createInterface({ input: child.stdout });
 let stderrBytes = 0;
+let stopped = false;
 
-function send(method, params = {}) {
-  const id = nextId++;
-  const message = { jsonrpc: "2.0", id, method, params };
-  child.stdin.write(`${JSON.stringify(message)}\n`);
-  return new Promise((resolvePromise, reject) => {
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`timeout waiting for ${method}`));
-    }, 60_000);
-    pending.set(id, {
-      resolve: (value) => { clearTimeout(timer); resolvePromise(value); },
-      reject: (error) => { clearTimeout(timer); reject(error); },
-    });
-  });
+function rejectPending(error) {
+  const failure = transportFailure(error);
+  for (const waiter of pending.values()) {
+    try { waiter.reject(failure); } catch { /* ignore */ }
+  }
+  pending.clear();
 }
 
-lines.on("line", (line) => {
-  let message;
-  try {
-    message = JSON.parse(line);
-  } catch {
-    // Unrecognized stdout is not acceptance evidence — do not echo it.
-    return;
-  }
-  if (message.id != null && pending.has(message.id)) {
-    const waiter = pending.get(message.id);
-    pending.delete(message.id);
-    if (message.error) waiter.reject(Object.assign(new Error(message.error.message || "rpc error"), { rpc: message.error }));
-    else waiter.resolve(message.result);
-    return;
-  }
-  if (message.method) {
-    const note = formatNotify(message.method);
-    if (note) process.stdout.write(`${note}\n`);
-  }
-});
-
-child.stderr.on("data", (chunk) => {
-  stderrBytes += Buffer.byteLength(chunk);
-});
-
 function stop() {
-  try { child.stdin.end(); } catch { /* ignore */ }
+  if (stopped) return;
+  stopped = true;
+  if (!child) return;
+  try { child.stdin?.end(); } catch { /* ignore */ }
   try { child.kill(); } catch { /* ignore */ }
 }
 
-try {
+async function run() {
+  if (!existsSync(cwd)) {
+    throw transportFailure(new Error("probe cwd is missing or not a directory"));
+  }
+
+  let launch;
+  try {
+    launch = resolveAgentLaunch();
+  } catch (error) {
+    throw transportFailure(error);
+  }
+
+  child = spawn(launch.command, launch.args, {
+    cwd,
+    env: { ...process.env, CURSOR_INVOKED_AS: process.env.CURSOR_INVOKED_AS || "agent" },
+    shell: false,
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+
+  // Prevent Node from dumping executable paths on unhandled spawn failures.
+  child.on("error", (error) => {
+    rejectPending(error);
+  });
+  child.on("exit", () => {
+    if (pending.size > 0) rejectPending(new Error("Cursor ACP process exited"));
+  });
+
+  const lines = createInterface({ input: child.stdout });
+  lines.on("line", (line) => {
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      // Unrecognized stdout is not acceptance evidence — do not echo it.
+      return;
+    }
+    if (message.id != null && pending.has(message.id)) {
+      const waiter = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) waiter.reject(Object.assign(new Error(message.error.message || "rpc error"), { rpc: message.error }));
+      else waiter.resolve(message.result);
+      return;
+    }
+    if (message.method) {
+      const note = formatNotify(message.method);
+      if (note) process.stdout.write(`${note}\n`);
+    }
+  });
+
+  child.stderr.on("data", (chunk) => {
+    stderrBytes += Buffer.byteLength(chunk);
+  });
+
+  function send(method, params = {}) {
+    if (!child || child.killed || stopped) {
+      return Promise.reject(transportFailure(new Error("Cursor ACP process is not running")));
+    }
+    const id = nextId++;
+    const message = { jsonrpc: "2.0", id, method, params };
+    return new Promise((resolvePromise, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`timeout waiting for ${method}`));
+      }, 60_000);
+      pending.set(id, {
+        resolve: (value) => { clearTimeout(timer); resolvePromise(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); },
+      });
+      try {
+        child.stdin.write(`${JSON.stringify(message)}\n`);
+      } catch (error) {
+        pending.delete(id);
+        clearTimeout(timer);
+        reject(transportFailure(error));
+      }
+    });
+  }
+
   process.stdout.write(`${formatLaunchLine({ note: launch.note, cwdProvided })}\n`);
   const init = await send("initialize", {
     protocolVersion: 1,
@@ -123,6 +166,10 @@ try {
   process.stdout.write(`authenticated=${authenticated}\n`);
   const stderrNote = formatStderrActivity(stderrBytes);
   if (stderrNote) process.stdout.write(`${stderrNote}\n`);
+}
+
+try {
+  await run();
 } catch (error) {
   process.stdout.write(`${formatFatal(error)}\n`);
   process.exitCode = 1;
