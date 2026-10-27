@@ -192,6 +192,7 @@ Probe script: `scripts/probe-session-list.mjs` against installed CLI `2026.09.15
 - Unauthenticated `session/list` returned JSON-RPC `-32000 Authentication required`. The method exists and is auth-gated. **CONFIRMED BY EXECUTION.**
 - This probe environment reported `agent status` → **Not logged in**, so a populated `sessions` array, `cwd` filtering with real rows, pagination (`nextCursor`), DeskPet-created discoverability, and Cursor IDE session discoverability were **NOT VERIFIED** live.
 - DeskPet therefore exposes capability-gated `CursorAdapter.listSessions` for honest discovery; it does **not** merge provider rows into History or claim IDE sessions appear. Local History + `session/load` Continuity remain the verified conversation path.
+- Listing uses a soft request timeout (`terminateOnTimeout: false`): a stalled `session/list` rejects without killing the shared ACP child, so a later `send`/`resumeSession` on that process is not aborted by discovery.
 - `session/close`: capacidad ausente. **NOT SUPPORTED** como método anunciado. No se llamó.
 
 ### Cancelación — CONFIRMED BY EXECUTION

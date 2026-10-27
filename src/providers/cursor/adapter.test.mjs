@@ -327,6 +327,31 @@ test("listSessions rechecks idle state after ensureReady so a raced send wins", 
   await adapter.dispose();
 });
 
+test("stalled listSessions timeout does not kill the ACP process during a later send", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({
+    cwd: process.cwd(),
+    timeoutMs: 80,
+    spawnImpl: () => agent.spawn(),
+  });
+  await openSession(adapter, agent, "sess-list-timeout");
+  // Dispatch while idle; leave the listing unanswered so it will soft-timeout.
+  const listing = adapter.listSessions();
+  await waitFor(() => countMethod(agent, "session/list") === 1);
+  const sent = adapter.send({ sessionId: "sess-list-timeout", text: "after list" });
+  await waitFor(() => countMethod(agent, "session/prompt") === 1);
+  assert.equal(adapter.busy, true);
+  await assert.rejects(listing, /Timeout waiting for session\/list/);
+  assert.equal(agent.child.exited, false, "list timeout must not kill the shared child");
+  assert.equal(agent.child.killed, false);
+  assert.deepEqual(agent.child.kills, []);
+  assert.equal(adapter.disconnected, false);
+  assert.equal(adapter.busy, true, "active prompt must survive the stalled listing");
+  agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+  assert.deepEqual(await sent, { stopReason: "end_turn" });
+  await adapter.dispose();
+});
+
 test("listSessions refuses when authenticate did not succeed", async () => {
   const agent = createFakeAgent();
   const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });

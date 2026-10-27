@@ -254,6 +254,9 @@ export class AcpConnection {
     const id = this.nextId++;
     const message = { jsonrpc: "2.0", id, method, params };
     const idle = options.idle === true;
+    // Read-only discovery (session/list) must reject on stall without killing the shared child —
+    // a later send/resume may already be using that process (Issue #7).
+    const terminateOnTimeout = options.terminateOnTimeout !== false;
     return new Promise((resolveResult, rejectResult) => {
       let settled = false;
       let timer = null;
@@ -286,7 +289,7 @@ export class AcpConnection {
           }
           this.pending.delete(id);
           finish(rejectResult, transportFailure(new Error(`Timeout waiting for ${method} after ${timeoutMs}ms`)));
-          if (!this.dead && !this.closed) {
+          if (terminateOnTimeout && !this.dead && !this.closed) {
             try {
               child.kill();
             } catch {

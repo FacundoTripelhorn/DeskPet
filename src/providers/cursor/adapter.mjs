@@ -119,6 +119,7 @@ export class CursorAdapter {
    * ACP `session/list` — capability-gated discovery only (Issue #7).
    * Never calls `session/new` or `session/load`, never reserves the write-capable slot, and
    * refuses while a turn or restore is in flight so listing cannot steal the ACP connection.
+   * A stalled list soft-times out without killing the shared ACP child (a later send may own it).
    * A listed row is not a DeskPet History entry; local History remains the conversation library.
    */
   async listSessions({ cwd = null, cursor = null } = {}) {
@@ -135,7 +136,11 @@ export class CursorAdapter {
     }
     const params = sessionListParams({ cwd, cursor });
     const generation = this.generation;
-    const result = await this.connection.request("session/list", params);
+    // Soft timeout: reject a stalled list without killing the shared ACP child. A send/resume
+    // may start after list was dispatched while idle; hard-killing would abort that turn.
+    const result = await this.connection.request("session/list", params, this.timeoutMs, {
+      terminateOnTimeout: false,
+    });
     this.assertGeneration(generation, "session list");
     return normalizeSessionListResult(result);
   }
