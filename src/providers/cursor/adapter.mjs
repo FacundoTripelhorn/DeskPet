@@ -4,6 +4,7 @@ import { PERMISSION_TIMEOUT_MS, answerableRequest, requestFingerprint } from "./
 import { AcpConnection } from "./connection.mjs";
 import { capabilitiesFromAgent, mapSessionUpdate } from "./events.mjs";
 import { decidePermission, rememberToolCall } from "./permissions.mjs";
+import { normalizeSessionListResult, sessionListParams } from "./session-list.mjs";
 
 const MAX_BUFFERED_EVENTS = 200;
 
@@ -106,6 +107,31 @@ export class CursorAdapter {
   async getAuthStatus() {
     await this.ensureReady();
     return this.auth;
+  }
+
+  /**
+   * ACP `session/list` — capability-gated discovery only (Issue #7).
+   * Never calls `session/new` or `session/load`, never reserves the write-capable slot, and
+   * refuses while a turn or restore is in flight so listing cannot steal the ACP connection.
+   * A listed row is not a DeskPet History entry; local History remains the conversation library.
+   */
+  async listSessions({ cwd = null, cursor = null } = {}) {
+    this.assertUsable();
+    if (this.busy || this.phase === "load" || this.phase === "prompt" || this.sessionReservation) {
+      throw new Error("Wait for the current Cursor turn or restore to finish before listing sessions.");
+    }
+    await this.ensureReady();
+    if (this.capabilities.list !== true) {
+      throw new Error("session/list is not advertised. Refusing to invent provider history.");
+    }
+    if (this.auth.authenticated !== true) {
+      throw new Error(this.auth.reason || "Cursor login is required before listing provider sessions.");
+    }
+    const params = sessionListParams({ cwd, cursor });
+    const generation = this.generation;
+    const result = await this.connection.request("session/list", params);
+    this.assertGeneration(generation, "session list");
+    return normalizeSessionListResult(result);
   }
 
   /**

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { CursorAdapter } from "./adapter.mjs";
@@ -183,6 +184,7 @@ test("adapter streams text, reports tools without permission, and rejects git st
   const discovery = await discovered;
   assert.equal(discovery.auth.authenticated, true);
   assert.equal(discovery.capabilities.resume, true);
+  assert.equal(discovery.capabilities.list, true);
   assert.equal(discovery.capabilities.steering, false);
   assert.equal(discovery.capabilities.cancellation, true);
 
@@ -239,6 +241,86 @@ test("resume is refused when loadSession is not advertised", async () => {
   assert.equal(agent.messages.some((message) => message.method === "session/load"), false);
   assert.equal(adapter.sessionReservation, 0);
   assert.equal(adapter.sessionId, "");
+  await adapter.dispose();
+});
+
+test("listSessions is refused when sessionCapabilities.list is absent", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  const pending = adapter.listSessions();
+  await waitFor(() => countMethod(agent, "initialize") === 1);
+  agent.reply(lastMessage(agent, "initialize").id, {
+    protocolVersion: 1,
+    agentCapabilities: { loadSession: true },
+    authMethods: [{ id: "cursor_login", name: "Cursor Login" }],
+  });
+  await waitFor(() => countMethod(agent, "authenticate") === 1);
+  agent.reply(lastMessage(agent, "authenticate").id, {});
+  await assert.rejects(pending, /not advertised/);
+  assert.equal(countMethod(agent, "session/list"), 0);
+  assert.equal(countMethod(agent, "session/new"), 0);
+  await adapter.dispose();
+});
+
+test("listSessions calls session/list with filters, never session/new, and validates rows", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  const cwd = resolve(process.cwd());
+  const pending = adapter.listSessions({ cwd, cursor: "page-1" });
+  await waitFor(() => countMethod(agent, "initialize") === 1);
+  agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+  await waitFor(() => countMethod(agent, "authenticate") === 1);
+  agent.reply(lastMessage(agent, "authenticate").id, {});
+  await waitFor(() => countMethod(agent, "session/list") === 1);
+  const request = lastMessage(agent, "session/list");
+  assert.deepEqual(request.params, { cwd, cursor: "page-1" });
+  agent.reply(request.id, {
+    sessions: [
+      { sessionId: "sess-a", cwd, title: "Alpha" },
+      { sessionId: "bad-row" },
+      { sessionId: "sess-b", cwd },
+    ],
+    nextCursor: "page-2",
+  });
+  const listed = await pending;
+  assert.deepEqual(listed, {
+    sessions: [
+      { sessionId: "sess-a", cwd, title: "Alpha" },
+      { sessionId: "sess-b", cwd },
+    ],
+    nextCursor: "page-2",
+  });
+  assert.equal(countMethod(agent, "session/new"), 0);
+  assert.equal(countMethod(agent, "session/load"), 0);
+  assert.equal(adapter.sessionId, "");
+  assert.equal(adapter.sessionReservation, 0);
+  await adapter.dispose();
+});
+
+test("listSessions refuses while a turn is in flight and does not call session/list", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  await openSession(adapter, agent, "sess-busy");
+  const sent = adapter.send({ sessionId: "sess-busy", text: "working" });
+  await waitFor(() => countMethod(agent, "session/prompt") === 1);
+  const before = countMethod(agent, "session/list");
+  await assert.rejects(() => adapter.listSessions(), /turn or restore/);
+  assert.equal(countMethod(agent, "session/list"), before);
+  agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+  await sent;
+  await adapter.dispose();
+});
+
+test("listSessions refuses when authenticate did not succeed", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  const pending = adapter.listSessions();
+  await waitFor(() => countMethod(agent, "initialize") === 1);
+  agent.reply(lastMessage(agent, "initialize").id, INIT_RESULT);
+  await waitFor(() => countMethod(agent, "authenticate") === 1);
+  agent.fail(lastMessage(agent, "authenticate").id, { code: -32000, message: "Authentication required" });
+  await assert.rejects(pending, /login is required|Authentication required|not signed/i);
+  assert.equal(countMethod(agent, "session/list"), 0);
   await adapter.dispose();
 });
 

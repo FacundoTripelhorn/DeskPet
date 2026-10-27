@@ -3,10 +3,14 @@
  * Raw ACP messages stay inside the Cursor adapter.
  */
 
+import { sessionListAdvertised } from "./session-list.mjs";
+
 export function capabilitiesFromAgent(agentCapabilities) {
   return {
     streaming: true,
     resume: agentCapabilities?.loadSession === true,
+    /** ACP `sessionCapabilities.list` — discovery only; not Continuity and not History. */
+    list: sessionListAdvertised(agentCapabilities),
     cancellation: true,
     steering: false,
     permissions: true,

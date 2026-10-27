@@ -231,11 +231,11 @@ Choosing a different context:
 
 A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open. With several agents, history also lists every conversation's agent and an **Active now** group (13.4).
 
-Local DeskPet history is persisted (D-015). Opening an old conversation shows those locally stored messages. That is not provider session restoration: continuing uses `session/load` only where the agent advertises it, and the UI does not call it yet (Issue #7 phase 3), so an old conversation is read-only with a note: "This conversation can't continue. Start a new one to keep going." Never say a conversation is saved or resumable in Cursor unless that capability exists.
+Local DeskPet history is persisted (D-015). Opening an old conversation shows those locally stored messages. That is not by itself provider session restoration: **Continue in Cursor** calls `session/load` only when the agent advertises `loadSession` and the saved conversation has a provider session id and usable folder (Issue #7 phase 3). Otherwise the conversation stays read-only with a clear note. Never say a conversation is saved or resumable in Cursor unless that capability exists. Provider `session/list` is not a second History.
 
 ### 6.8 Disconnected banner
 
-A full-width strip under the header: plug icon, "Cursor stopped unexpectedly. DeskPet kept this conversation locally. Reconnect starts a new Cursor session.", and a **Reconnect** button. Day: `--dp-warn-text` background with `--dp-bg` text. Night: `--dp-warn-bg` background, `--dp-warn-text` text, `--dp-warn-line` bottom border. Name the layer that actually exists: the conversation stays readable in memory, DeskPet keeps a local transcript (D-015), and Cursor does not restore the previous ACP session (`session/load` from the UI is still phase 3). Never say the conversation is saved or resumable in a way that implies Cursor will continue it.
+A full-width strip under the header: plug icon, "Cursor stopped unexpectedly. DeskPet kept this conversation locally. Reconnect starts a new Cursor session.", and a **Reconnect** button. Day: `--dp-warn-text` background with `--dp-bg` text. Night: `--dp-warn-bg` background, `--dp-warn-text` text, `--dp-warn-line` bottom border. Name the layer that actually exists: the conversation stays readable in memory, DeskPet keeps a local transcript (D-015), and a dead ACP process is not Continuity — **Continue in Cursor** / reconnect starts a new provider session rather than pretending the old one is still live. Never say the conversation is saved or resumable in a way that implies Cursor will continue it without a successful `session/load`.
 
 ### 6.9 First run
 
@@ -472,7 +472,7 @@ Each stage ships on its own and keeps the app working.
 | 5 | Optional first-run help and connection diagnostics (Issue #16): contextual CLI/auth notes, hello bubble, composer always usable | Renderer; external link via the main process | 2 |
 | 6 | Quick Bubble and desktop bubbles in the pet window | New interaction logic; geometry constants; pet preload bridge calls; focus and passthrough handling | 3, 4 |
 | 7 | Permission card, needs-you states, tray face | Provider and architecture: interactive approval in `CursorAdapter`, request ids, IPC answer, `awaiting_approval` phase | 3, 6 |
-| 8 | History palette | Local history exists (D-015). `session/load` from the UI remains Issue #7 phase 3 | 4 |
+| 8 | History palette | Local history exists (D-015). Continue in Cursor (`session/load`) is Issue #7 phase 3 | 4 |
 | 9 | Docked panel | Main window bounds and geometry | 2 |
 | 10 | Production Dinosaurio art (Issue #22): frames, portraits, tray icon, clip changes | Assets and the sprite script; identity locked as in 7.1; cuts and smoothing are not pre-approved here | — |
 | 11 | Several agents: agent chip and menu, marks, history by agent and Active now, attention strip, per-agent setup, folder rule | Provider and architecture: a second adapter, several sessions in main, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter (D-007) |
@@ -553,7 +553,7 @@ Sending in a project folder where another conversation is already working or wai
 - Main process: several sessions at once, one adapter instance each, and the per-folder writer slot checked across all of them (D-009, D-011 reservations).
 - Snapshot: `agents` (id, name, mark letters, set up or not, capabilities) and `conversations` (id, agent id, context, title, state). The active conversation's full snapshot stays as it is.
 - IPC: switch the active conversation, start a conversation with a given agent and context, and answer a permission by conversation id. Same validation rules as today's calls (D-012).
-- Local history already exists (D-015). `session/load` from the UI (Issue #7 phase 3) is still required before an old conversation can continue with the provider.
+- Local history already exists (D-015). Continue in Cursor (`session/load`, Issue #7 phase 3) is how an old conversation regains provider context when advertised.
 
 In the prototype, Codex and Claude Code are only example names and their capabilities are illustrative. It also runs one reply at a time; the app runs each session on its own.
 

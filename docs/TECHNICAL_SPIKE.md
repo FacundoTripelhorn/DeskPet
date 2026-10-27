@@ -184,9 +184,14 @@ Respuesta, en deltas y luego completa: `DINOSAURIO-IS-ALL-BLOND`. `stopReason=en
 
 `agentCapabilities.sessionCapabilities` solo anunció `list`. La especificación prohíbe llamar `session/resume` si `sessionCapabilities.resume` no está. No se llamó y no se simuló.
 
-### `session/list` y `session/close` — list anunciado y no probado; close no anunciado
+### `session/list` y `session/close` — list anunciado; list parcialmente verificado (2026-10-27)
 
-- `session/list`: capacidad presente. **NOT VERIFIED** (no se llamó).
+Probe script: `scripts/probe-session-list.mjs` against installed CLI `2026.09.15-d2fe57e` (`%LOCALAPPDATA%\cursor-agent`).
+
+- `initialize` advertised `sessionCapabilities.list: {}` and `loadSession: true`. **CONFIRMED BY EXECUTION.**
+- Unauthenticated `session/list` returned JSON-RPC `-32000 Authentication required`. The method exists and is auth-gated. **CONFIRMED BY EXECUTION.**
+- This probe environment reported `agent status` → **Not logged in**, so a populated `sessions` array, `cwd` filtering with real rows, pagination (`nextCursor`), DeskPet-created discoverability, and Cursor IDE session discoverability were **NOT VERIFIED** live.
+- DeskPet therefore exposes capability-gated `CursorAdapter.listSessions` for honest discovery; it does **not** merge provider rows into History or claim IDE sessions appear. Local History + `session/load` Continuity remain the verified conversation path.
 - `session/close`: capacidad ausente. **NOT SUPPORTED** como método anunciado. No se llamó.
 
 ### Cancelación — CONFIRMED BY EXECUTION
