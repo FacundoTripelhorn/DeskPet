@@ -13,7 +13,13 @@ import { Welcome } from "./Welcome";
 import { welcomeVisible } from "./first-run-help.mjs";
 import { History } from "./HistoryPanel";
 import { Icon } from "./icons";
-import { contextText, displayed, leaveOptions, relativeTime } from "./history.mjs";
+import {
+  continueBusyAfterNavigation,
+  continueClickAllowed,
+  continueInFlight,
+  shouldApplyContinueOutcome,
+} from "./continue-action.mjs";
+import { contextText, displayed, leaveOptions, relativeTime, viewingHeaderStatus } from "./history.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow, unreadElsewhere } from "./read-tracking.mjs";
 import type { ChatMessage, PanelTailLayout, PendingApproval } from "./types";
 import { useSnapshot } from "./use-snapshot";
@@ -48,6 +54,14 @@ function Panel() {
   const removingQueued = useRef(new Set<string>());
   const stickToBottom = useRef(true);
   const navigationBusy = useRef(false);
+  /**
+   * Conversation id whose Continue IPC is in flight. Kept in state so the button can
+   * disable truthfully. Cleared on navigation away (abandon) so returning can retry;
+   * must not use navigationBusy — History has to stay able to leave a long session/load.
+   * `continueAttempt` ignores finally from an abandoned request after a newer click.
+   */
+  const [continueBusyId, setContinueBusyId] = useState<string | null>(null);
+  const continueAttempt = useRef(0);
   const historyOpenRef = useRef(false);
   historyOpenRef.current = historyOpen;
   const settingsOpenRef = useRef(false);
@@ -94,6 +108,17 @@ function Panel() {
 
   // Release the synchronous double-send guard after React commits new draft.
   useEffect(() => { sendLock.current = false; }, [text]);
+
+  // Abandoning a restore (History selection) must release Continue busy and retire the
+  // attempt so a late IPC cannot close History after return without a new Continue click.
+  const shownConversationId = snapshot ? displayed(snapshot).id : null;
+  useEffect(() => {
+    setContinueBusyId((current) => {
+      const { continueBusyId: next, abandoned } = continueBusyAfterNavigation(current, shownConversationId);
+      if (abandoned) continueAttempt.current += 1;
+      return next;
+    });
+  }, [shownConversationId]);
 
   // Tell main only whether unsent text is here, so the Quick Bubble shortcut never hides the
   // panel over it. While a saved conversation is shown the composer is replaced and the text
@@ -284,8 +309,19 @@ function Panel() {
   const leave = leaveOptions(snapshot);
   const notice = connectionNotice(snapshot) as ConnectionNoticeData | null;
   const status = panelStatus(snapshot, { checking });
-  const statusLabel = navigationLabel ?? (shown.readOnly ? "Saved conversation" : status.text);
-  const statusTone = navigationLabel ? "setup" : shown.readOnly ? "saved" : status.tone;
+  const resumeWaiting = continueInFlight({
+    conversationId: shown.readOnly ? shown.id : null,
+    resumeState: shown.resume?.state ?? null,
+    continueBusyId,
+  });
+  const resuming = shown.readOnly && resumeWaiting;
+  const viewingStatus = shown.readOnly
+    ? (resuming && shown.resume?.state !== "resuming" && !snapshot.setup
+      ? { text: "Restoring session…", tone: "setup" as const }
+      : viewingHeaderStatus(snapshot, snapshot.viewing))
+    : null;
+  const statusLabel = navigationLabel ?? (viewingStatus?.text ?? status.text);
+  const statusTone = navigationLabel ? "setup" : (viewingStatus?.tone ?? status.tone);
   const contextLabel = shown.readOnly ? shown.context.label : snapshot.context.label;
   const headerContext = contextLabel === "General chat" ? "General" : contextLabel;
   const shownError = visibleError(snapshot, actionError, notice);
@@ -480,6 +516,62 @@ function Panel() {
       stickToBottom.current = true;
       setHistoryOpen(false);
       setSettingsOpen(false);
+    }
+  }
+
+  /**
+   * Restore the original Cursor session (Issue #7 phase 3).
+   * Progress comes from the snapshot header / waiting strip. Do not hold
+   * `navigationBusy` for the whole `session/load` — History must stay able to
+   * select another conversation and abandon the restore (can take tens of seconds).
+   * Local busy is state (not a silent ref) and clears when selection leaves this id.
+   */
+  async function onContinue() {
+    const id = shown.readOnly ? shown.id : null;
+    if (!continueClickAllowed({
+      available: Boolean(shown.resume?.available),
+      resumeState: shown.resume?.state ?? null,
+      continueBusyId,
+      conversationId: id,
+      navigationBusy: navigationBusy.current,
+      running,
+      settingUp,
+    })) return;
+    setConfirmNew(false);
+    const attempt = ++continueAttempt.current;
+    setContinueBusyId(id);
+    setActionError(null);
+    try {
+      const result = await api?.continueConversation(id);
+      // Drop abandoned IPC outcomes even when A is on screen again (A→B→A retry in flight).
+      const apply = shouldApplyContinueOutcome({
+        requestId: id,
+        snapshot: snapshotRef.current,
+        attempt,
+        currentAttempt: continueAttempt.current,
+      });
+      if (!result?.ok) {
+        if (apply) setActionError(result?.error ?? "Could not continue that conversation in Cursor.");
+        return;
+      }
+      if (!apply) return;
+      stickToBottom.current = true;
+      setHistoryOpen(false);
+      setSettingsOpen(false);
+    } catch {
+      if (shouldApplyContinueOutcome({
+        requestId: id,
+        snapshot: snapshotRef.current,
+        attempt,
+        currentAttempt: continueAttempt.current,
+      })) {
+        setActionError("Could not continue that conversation in Cursor.");
+      }
+    } finally {
+      // Do not clear a newer Continue click (retry after A→B→A) when this request settles.
+      if (continueAttempt.current === attempt) {
+        setContinueBusyId((current) => (current === id ? null : current));
+      }
     }
   }
 
@@ -750,23 +842,55 @@ function Panel() {
         {snapshot.storageNotice && <p className="note storage-note" role="status">{snapshot.storageNotice}</p>}
 
         {historyOpen || settingsOpen ? null : shown.readOnly ? (
-          <section className="composer readonly-bar" aria-label="Saved conversation">
-            <p className="note readonly-note">{shown.note}</p>
-            {(running || settingUp) && <p className="note">Your current conversation is still running. Viewing History does not interrupt it.</p>}
-            {confirmRow}
-            <div className="row">
-              {leave.back ? (
-                <>
-                  <button type="button" className="primary" onClick={() => void onShow(null)}>Back to current chat</button>
-                  <button type="button" onClick={onRequestNew} disabled={!leave.canStartNew} title={leave.busyReason ?? undefined}>
-                    New conversation
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="primary" onClick={() => void onShow(null)}>New chat</button>
-              )}
-            </div>
-
+          <section className={`composer readonly-bar${resuming ? " resume-waiting" : ""}`} aria-label={resuming ? "Restoring conversation" : "Saved conversation"}>
+            {resuming ? (
+              <p className="note readonly-note resume-waiting-note" role="status">
+                {shown.resume?.state === "resuming"
+                  ? shown.note
+                  : "Restoring the original Cursor session. Your messages stay as they are."}
+              </p>
+            ) : (
+              <>
+                <p className="note readonly-note">{shown.note}</p>
+                {(running || settingUp) && <p className="note">Your current conversation is still running. Viewing History does not interrupt it.</p>}
+                {confirmRow}
+                <div className="row">
+                  {shown.resume?.available ? (
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => void onContinue()}
+                      disabled={!continueClickAllowed({
+                        available: true,
+                        resumeState: shown.resume.state,
+                        continueBusyId,
+                        conversationId: shown.id,
+                        navigationBusy: Boolean(navigationLabel),
+                        running,
+                        settingUp,
+                      })}
+                      title={running || settingUp ? "Wait for the current reply to finish before continuing in Cursor." : undefined}
+                    >
+                      {shown.resume.state === "failed" ? "Try again" : "Continue in Cursor"}
+                    </button>
+                  ) : null}
+                  {leave.back ? (
+                    <>
+                      <button type="button" className={shown.resume?.available ? undefined : "primary"} onClick={() => void onShow(null)}>
+                        Back to current chat
+                      </button>
+                      <button type="button" onClick={onRequestNew} disabled={!leave.canStartNew} title={leave.busyReason ?? undefined}>
+                        New conversation
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className={shown.resume?.available ? undefined : "primary"} onClick={() => void onShow(null)}>
+                      New chat
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
           </section>
         ) : (
           <form

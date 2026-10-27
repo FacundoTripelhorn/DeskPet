@@ -448,7 +448,9 @@ export class CursorAdapter {
     const toolCallId = params.toolCall?.toolCallId;
     const observed = typeof toolCallId === "string" ? this.observedTools.get(toolCallId) : undefined;
     let reason = "";
-    if (this.interactivePermissions && !this.cancelRequested && !this.disposed) {
+    // Never authorize a tool while session/load is replaying history (Issue #7 phase 3).
+    const restoring = this.phase === "load";
+    if (this.interactivePermissions && !this.cancelRequested && !this.disposed && !restoring) {
       const request = answerableRequest(params, observed, {
         session: this.sessionId,
         busy: this.busy,
@@ -461,7 +463,7 @@ export class CursorAdapter {
       reason = request.reason;
     }
     const decision = decidePermission(params, {
-      cancelRequested: this.cancelRequested,
+      cancelRequested: this.cancelRequested || restoring,
     });
     const sessionId = params.sessionId ?? this.sessionId;
     try {

@@ -18,15 +18,27 @@ export function mapSessionUpdate(params, phase) {
   const update = params?.update ?? {};
   const sessionId = params?.sessionId;
   const kind = update.sessionUpdate ?? "unknown";
+  const loading = phase === "load";
 
   if (kind === "agent_message_chunk" && update.content?.type === "text" && typeof update.content.text === "string") {
-    if (phase === "load") {
-      return { type: "history_replay", sessionId, text: update.content.text };
+    if (loading) {
+      // Replay during session/load is history, not a new turn or unread reply.
+      return { type: "history_replay", sessionId, role: "assistant", text: update.content.text };
     }
     return { type: "assistant_delta", sessionId, text: update.content.text };
   }
 
+  if (kind === "user_message_chunk" && update.content?.type === "text" && typeof update.content.text === "string") {
+    if (loading) {
+      return { type: "history_replay", sessionId, role: "user", text: update.content.text };
+    }
+    return { type: "session_update", sessionId, kind };
+  }
+
   if (kind === "tool_call") {
+    if (loading) {
+      return { type: "history_replay", sessionId, role: "tool", text: "" };
+    }
     return {
       type: "tool_started",
       sessionId,
@@ -39,6 +51,9 @@ export function mapSessionUpdate(params, phase) {
   }
 
   if (kind === "tool_call_update") {
+    if (loading) {
+      return { type: "history_replay", sessionId, role: "tool", text: "" };
+    }
     return {
       type: "tool_updated",
       sessionId,

@@ -63,7 +63,18 @@ export interface HistoryItem {
   unread: number;
 }
 
-/** A saved conversation shown read-only. It has no Cursor session. */
+/** Continue-in-Cursor eligibility for a saved conversation (Issue #7 phase 3). */
+export type ResumeState = "idle" | "resuming" | "ready" | "unavailable" | "failed";
+
+export interface ConversationResume {
+  /** True when DeskPet can attempt a real `session/load` for this conversation. */
+  available: boolean;
+  state: ResumeState;
+  reason: string | null;
+  note: string;
+}
+
+/** A saved conversation shown read-only until Continue restores its Cursor session. */
 export interface ViewedConversation {
   id: string;
   title: string;
@@ -73,6 +84,8 @@ export interface ViewedConversation {
   status: ConversationStatus;
   readOnly: true;
   note: string;
+  /** Real provider resume, distinct from browsing local History. */
+  resume?: ConversationResume;
   messages: ChatMessage[];
   /** Replies in this saved conversation not seen yet (Issue #26). */
   unreadMessageIds: string[];
@@ -242,6 +255,8 @@ export interface PanelBridge {
   newConversation(): Promise<IpcResult>;
   listConversations(): Promise<IpcResult>;
   selectConversation(id: string | null): Promise<IpcResult>;
+  /** Restore the original Cursor session for a saved conversation (`session/load`). */
+  continueConversation(id: string): Promise<IpcResult>;
   renameConversation(id: string, title: string): Promise<IpcResult>;
   deleteConversation(id: string): Promise<IpcResult>;
   sendPrompt(payload: { text: string }): Promise<IpcResult>;

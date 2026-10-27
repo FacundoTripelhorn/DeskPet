@@ -67,6 +67,7 @@ export function displayed(snapshot) {
       status: viewing.status,
       updatedAt: viewing.updatedAt,
       note: viewing.note,
+      resume: viewing.resume ?? null,
       messages: visibleMessages(viewing.messages),
     };
   }
@@ -78,8 +79,25 @@ export function displayed(snapshot) {
     status: snapshot.conversation.status,
     updatedAt: null,
     note: null,
+    resume: null,
     messages: visibleMessages(snapshot.messages),
   };
+}
+
+/**
+ * Header status while a saved conversation is on screen. Resume waiting reuses the same
+ * Connecting / Restoring language as a first message, not a separate "Saved" + "Resuming" stack.
+ */
+export function viewingHeaderStatus(snapshot, viewing = snapshot?.viewing) {
+  if (!viewing) return null;
+  const resume = viewing.resume;
+  if (resume?.state === "resuming" || snapshot?.setup) {
+    if (snapshot?.setup === "connecting") return { text: "Connecting to Cursor…", tone: "setup" };
+    if (snapshot?.setup === "starting") return { text: "Restoring session…", tone: "setup" };
+    return { text: "Restoring session…", tone: "setup" };
+  }
+  if (resume?.state === "failed") return { text: "Couldn't restore", tone: "attention" };
+  return { text: "Saved conversation", tone: "saved" };
 }
 
 /**

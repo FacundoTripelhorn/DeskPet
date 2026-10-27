@@ -525,6 +525,11 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, "select-conversation", payload),
     },
     {
+      channel: "deskpet:continue-conversation",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "continue-conversation", payload),
+    },
+    {
       channel: "deskpet:rename-conversation",
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, "rename-conversation", payload),
