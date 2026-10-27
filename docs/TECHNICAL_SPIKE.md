@@ -186,7 +186,7 @@ Respuesta, en deltas y luego completa: `DINOSAURIO-IS-ALL-BLOND`. `stopReason=en
 
 ### `session/list` y `session/close` — list anunciado; list parcialmente verificado (2026-10-27)
 
-Probe script: `scripts/probe-session-list.mjs` against installed CLI `2026.09.15-d2fe57e` (`%LOCALAPPDATA%\cursor-agent`).
+Probe script: `scripts/probe-session-list.mjs` against installed CLI `2026.09.15-d2fe57e` (`%LOCALAPPDATA%\cursor-agent`). Default stdout is redacted (no absolute cwd, session ids, titles, raw stderr, or raw RPC messages); see `scripts/probe-session-list-sanitize.mjs`.
 
 - `initialize` advertised `sessionCapabilities.list: {}` and `loadSession: true`. **CONFIRMED BY EXECUTION.**
 - Unauthenticated `session/list` returned JSON-RPC `-32000 Authentication required`. The method exists and is auth-gated. **CONFIRMED BY EXECUTION.**
