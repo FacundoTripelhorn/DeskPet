@@ -86,14 +86,24 @@ try {
     process.stdout.write(`authenticate=failed message=${error.message}\n`);
   }
 
+  function sanitizeSample(sessions) {
+    return (Array.isArray(sessions) ? sessions : []).slice(0, 3).map((row) => ({
+      sessionId: typeof row?.sessionId === "string" ? `${row.sessionId.slice(0, 8)}…` : typeof row?.sessionId,
+      cwd: typeof row?.cwd === "string" ? (row.cwd === cwd ? "(probe-cwd)" : "(other-cwd)") : typeof row?.cwd,
+      title: typeof row?.title === "string" ? `[${row.title.length} chars]` : typeof row?.title,
+      updatedAt: typeof row?.updatedAt === "string" ? "present" : typeof row?.updatedAt,
+    }));
+  }
+
   if (listCap === undefined) {
     process.stdout.write("VERDICT=session/list NOT ADVERTISED — must not call\n");
   } else {
     try {
       const listed = await send("session/list", {});
-      process.stdout.write(`session/list.emptyParams=${JSON.stringify(listed)}\n`);
-      process.stdout.write(`sessions.count=${Array.isArray(listed?.sessions) ? listed.sessions.length : "MISSING"}\n`);
-      if (listed?.nextCursor) process.stdout.write(`nextCursor=present\n`);
+      // Never dump raw rows (session ids, titles, paths) — acceptance evidence must stay shareable.
+      process.stdout.write(`session/list.emptyParams.count=${Array.isArray(listed?.sessions) ? listed.sessions.length : "MISSING"}\n`);
+      process.stdout.write(`session/list.emptyParams.nextCursor=${typeof listed?.nextCursor === "string" && listed.nextCursor ? "present" : "absent"}\n`);
+      process.stdout.write(`session/list.emptyParams.sample=${JSON.stringify(sanitizeSample(listed?.sessions))}\n`);
     } catch (error) {
       process.stdout.write(`session/list.emptyParams=ERROR code=${error.rpc?.code} message=${error.message}\n`);
     }
@@ -101,13 +111,8 @@ try {
     try {
       const filtered = await send("session/list", { cwd });
       process.stdout.write(`session/list.cwdFilter.count=${Array.isArray(filtered?.sessions) ? filtered.sessions.length : "MISSING"}\n`);
-      const sample = (filtered?.sessions ?? []).slice(0, 3).map((row) => ({
-        sessionId: typeof row?.sessionId === "string" ? `${row.sessionId.slice(0, 8)}…` : row?.sessionId,
-        cwd: row?.cwd,
-        title: typeof row?.title === "string" ? row.title.slice(0, 40) : row?.title,
-        updatedAt: row?.updatedAt,
-      }));
-      process.stdout.write(`session/list.cwdFilter.sample=${JSON.stringify(sample)}\n`);
+      process.stdout.write(`session/list.cwdFilter.nextCursor=${typeof filtered?.nextCursor === "string" && filtered.nextCursor ? "present" : "absent"}\n`);
+      process.stdout.write(`session/list.cwdFilter.sample=${JSON.stringify(sanitizeSample(filtered?.sessions))}\n`);
     } catch (error) {
       process.stdout.write(`session/list.cwdFilter=ERROR code=${error.rpc?.code} message=${error.message}\n`);
     }

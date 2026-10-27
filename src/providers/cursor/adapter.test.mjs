@@ -311,6 +311,22 @@ test("listSessions refuses while a turn is in flight and does not call session/l
   await adapter.dispose();
 });
 
+test("listSessions rechecks idle state after ensureReady so a raced send wins", async () => {
+  const agent = createFakeAgent();
+  const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });
+  await openSession(adapter, agent, "sess-race");
+  const before = countMethod(agent, "session/list");
+  // listSessions passes the sync idle check, then awaits already-resolved readiness (one microtask).
+  const listing = adapter.listSessions();
+  const sent = adapter.send({ sessionId: "sess-race", text: "raced" });
+  await assert.rejects(listing, /turn or restore/);
+  assert.equal(countMethod(agent, "session/list"), before, "must not dispatch session/list after send started");
+  await waitFor(() => countMethod(agent, "session/prompt") === 1);
+  agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+  await sent;
+  await adapter.dispose();
+});
+
 test("listSessions refuses when authenticate did not succeed", async () => {
   const agent = createFakeAgent();
   const adapter = new CursorAdapter({ cwd: process.cwd(), spawnImpl: () => agent.spawn() });

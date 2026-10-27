@@ -109,6 +109,12 @@ export class CursorAdapter {
     return this.auth;
   }
 
+  assertIdleForSessionList() {
+    if (this.busy || this.phase === "load" || this.phase === "prompt" || this.sessionReservation) {
+      throw new Error("Wait for the current Cursor turn or restore to finish before listing sessions.");
+    }
+  }
+
   /**
    * ACP `session/list` — capability-gated discovery only (Issue #7).
    * Never calls `session/new` or `session/load`, never reserves the write-capable slot, and
@@ -117,10 +123,10 @@ export class CursorAdapter {
    */
   async listSessions({ cwd = null, cursor = null } = {}) {
     this.assertUsable();
-    if (this.busy || this.phase === "load" || this.phase === "prompt" || this.sessionReservation) {
-      throw new Error("Wait for the current Cursor turn or restore to finish before listing sessions.");
-    }
+    this.assertIdleForSessionList();
     await this.ensureReady();
+    // ensureReady yields even when already resolved; a send/resume may have started meanwhile.
+    this.assertIdleForSessionList();
     if (this.capabilities.list !== true) {
       throw new Error("session/list is not advertised. Refusing to invent provider history.");
     }
