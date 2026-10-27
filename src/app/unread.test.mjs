@@ -753,13 +753,14 @@ test("a reply still unread after a failed save is retried by later checks, bound
 
 test("a report that went stale after a switch does not block reading that reply later", async () => {
   const root = userData();
-  const { agent, controller, id: firstId, replyId: firstReply } = await withUnreadReply(root);
+  const { agent, controller, store, id: firstId, replyId: firstReply } = await withUnreadReply(root);
   try {
     await controller.newConversation();
     const { running } = await firstMessage(controller, agent, "Second", "sess-2", 2);
     chunk(agent, "sess-2", "Second answer.");
     endTurn(agent);
     await running;
+    await store.flush();
     const page = fakePage(controller);
     controller.setPanelOpen(true);
     await controller.selectConversation(firstId);
