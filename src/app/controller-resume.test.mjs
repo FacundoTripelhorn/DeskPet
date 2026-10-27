@@ -427,6 +427,7 @@ test("abandon during a stalled History write releases the adapter lock for a new
     await controller.selectConversation(null);
     assert.equal(controller.resume, null, "abandon clears resume UI");
     await continuing.catch(() => {});
+    assert.equal(controller.resumeWaiters.size, 0, "abandon must remove the History-write waiter");
 
     // A new chat must reach ACP — not hang forever behind the stalled History write.
     const sending = controller.sendPrompt("After abandon");
@@ -442,6 +443,101 @@ test("abandon during a stalled History write releases the adapter lock for a new
     store.markRead = originalMarkRead;
     releaseMark();
     await marking.catch(() => {});
+    await controller.shutdown();
+  }
+});
+
+test("successful History-write wait leaves no resume waiters", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Clean waiters", reply: "Done", sessionId: "sess-clean-wait" });
+  const agent = createFakeAgent();
+  const { controller, store } = setup(root, { agent });
+  const originalMarkRead = store.markRead.bind(store);
+  let releaseMark = () => {};
+  let signalMark = () => {};
+  const gate = new Promise((resolveGate) => {
+    releaseMark = resolveGate;
+  });
+  const markReached = new Promise((resolveMark) => {
+    signalMark = resolveMark;
+  });
+  store.markRead = async (id, messageIds) => {
+    if (id === saved.id) {
+      signalMark();
+      await gate;
+    }
+    return originalMarkRead(id, messageIds);
+  };
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    const unreadIds = controller.snapshot().viewing?.unreadMessageIds ?? [];
+    assert.ok(unreadIds.length > 0, "fixture must leave an unread reply");
+
+    const marking = controller.markConversationRead(saved.id);
+    marking.catch(() => {});
+    await markReached;
+
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    await waitFor(() => controller.resumeWaiters.size > 0, "Continue waiting on History write");
+
+    releaseMark();
+    await marking;
+    await continuing;
+    assert.equal(controller.resumeWaiters.size, 0, "successful wait must dispose the abandon waiter");
+    assert.equal(controller.snapshot().conversation.live, true);
+  } finally {
+    store.markRead = originalMarkRead;
+    releaseMark();
+    await controller.shutdown();
+  }
+});
+
+test("History-write wait timeout removes its resume waiter", async () => {
+  const root = userData();
+  const agent = createFakeAgent();
+  const { controller } = setup(root, { agent, shutdownWaitMs: 40 });
+  let releaseHang = () => {};
+  const hang = new Promise((resolve) => {
+    releaseHang = resolve;
+  });
+  // awaitHistoryWrites uses an unref'd deadline; keep the event loop alive like settleHistoryWrites.
+  const keepAlive = setInterval(() => {}, 10);
+  try {
+    // Isolate the wait/timeout path: a hanging History write must not leave a registered waiter.
+    controller.historyWritePending.set("hist-timeout", hang);
+    const token = ++controller.resumeToken;
+    controller.resume = { conversationId: "hist-timeout", state: "resuming", reason: null };
+    controller.resumeInit = Promise.resolve();
+
+    const waiting = controller.awaitHistoryWrites("hist-timeout", { token, ms: 40 });
+    await waitFor(() => controller.resumeWaiters.size > 0, "waiter registered");
+    await assert.rejects(() => waiting, /cancelled/);
+    assert.equal(controller.resumeWaiters.size, 0, "timeout must dispose the abandon waiter");
+
+    controller.resume = null;
+    controller.resumeInit = null;
+    releaseHang();
+    await hang;
+    controller.historyWritePending.delete("hist-timeout");
+    await controller.selectConversation(null);
+
+    const sending = controller.sendPrompt("After timeout wait");
+    sending.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/new") >= 1, "session/new after timeout");
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-after-timeout" });
+    await waitFor(() => prompts(agent).at(-1) === "After timeout wait", "prompt after timeout");
+    await finishTurn(agent, "sess-after-timeout", "Live after timeout");
+    await sending;
+    assert.equal(controller.snapshot().sessions.some((session) => session.active), true);
+  } finally {
+    releaseHang();
+    clearInterval(keepAlive);
     await controller.shutdown();
   }
 });

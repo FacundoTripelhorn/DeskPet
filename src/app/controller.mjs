@@ -1129,19 +1129,33 @@ export class DeskPetController {
     for (const wake of waiters) wake();
   }
 
-  /** Resolves when `resumeToken` no longer matches `token`, or DeskPet is closed. */
+  /**
+   * Resolves when `resumeToken` no longer matches `token`, or DeskPet is closed.
+   * Call `dispose()` once the wait settles for any reason so the callback cannot linger
+   * after a successful History write or a timeout (abandon already removes via wake).
+   */
   whenResumeAbandoned(token) {
-    return new Promise((resolve) => {
+    let wake = null;
+    const promise = new Promise((resolve) => {
       if (token !== this.resumeToken || this.closed) {
         resolve();
         return;
       }
-      const wake = () => {
+      wake = () => {
         this.resumeWaiters.delete(wake);
+        wake = null;
         resolve();
       };
       this.resumeWaiters.add(wake);
     });
+    return {
+      promise,
+      dispose: () => {
+        if (!wake) return;
+        this.resumeWaiters.delete(wake);
+        wake = null;
+      },
+    };
   }
 
   /** True while an unpromoted Continue still owns `adapter` (including after UI abandon). */
@@ -1812,18 +1826,23 @@ export class DeskPetController {
       return;
     }
     let timer = null;
-    const deadline = new Promise((resolveLate) => {
-      timer = setTimeout(resolveLate, ms);
-      timer.unref?.();
-    });
-    const outcome = await Promise.race([
-      pending.then(() => "done"),
-      this.whenResumeAbandoned(token).then(() => "abandoned"),
-      deadline.then(() => "timeout"),
-    ]);
-    clearTimeout(timer);
-    if (outcome === "done" && token === this.resumeToken && !this.closed) return;
-    throw new Error("Cursor session resume was cancelled.");
+    const abandon = this.whenResumeAbandoned(token);
+    try {
+      const deadline = new Promise((resolveLate) => {
+        timer = setTimeout(resolveLate, ms);
+        timer.unref?.();
+      });
+      const outcome = await Promise.race([
+        pending.then(() => "done"),
+        abandon.promise.then(() => "abandoned"),
+        deadline.then(() => "timeout"),
+      ]);
+      if (outcome === "done" && token === this.resumeToken && !this.closed) return;
+      throw new Error("Cursor session resume was cancelled.");
+    } finally {
+      clearTimeout(timer);
+      abandon.dispose();
+    }
   }
 
   /**
