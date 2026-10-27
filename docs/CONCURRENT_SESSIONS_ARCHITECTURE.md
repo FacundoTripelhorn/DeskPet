@@ -1,10 +1,19 @@
 # Concurrent Cursor sessions — architecture proposal
 
-Issue: [#30](https://github.com/FacundoTripelhorn/DeskPet/issues/30) · Status: **proposed, not implemented** · Base: `main` at `5e4dd0e` (after Issue #7)
+Issue: [#30](https://github.com/FacundoTripelhorn/DeskPet/issues/30) · Status: **proposed, not implemented** · Base: `main` at `5e4dd0e` (after Issue #7) · Revision 2
 
 This document is the first, design-only step of Issue #30. It changes no runtime behavior. Everything in it is a proposal for review; nothing here is a verified fact about Cursor unless it says so. Decision references (D-0xx) are in [DECISIONS.md](DECISIONS.md).
 
 Scope: several concurrent sessions of **one provider (Cursor)**. Multi-provider support (#23) is out of scope, and so are unrelated Hearth UI changes.
+
+**Revision 2** resolves the first architecture review of PR #50:
+
+| Finding | Resolution | Section |
+|---|---|---|
+| P1 — Allow-once arming must follow real card visibility | Main-owned presentation epochs per approval; the renderer reports only which cards it shows, never a time; Deny is never delayed | 10.3 |
+| P1 — Background End session contradicted the ownership rule | Focus-first: End session acts only on the shown conversation, bound to its runtime instance; History's "End session…" focuses the row first | 5.5, 12 |
+| P2 — Status probe contradicted single-owner adapters | Transient manager-owned probe, disposed after the handshake, never handed to a runtime | 6.3 |
+| P2 — `taskkill /IM electron.exe` could kill unrelated apps | PID- and parent-based identification, single-PID termination, explicit guarantees | 18.4, Q6 |
 
 ---
 
@@ -12,10 +21,10 @@ Scope: several concurrent sessions of **one provider (Cursor)**. Multi-provider 
 
 DeskPet today has one write-capable Cursor session, owned directly by `DeskPetController`. Dozens of controller fields assume that the active conversation, the adapter, the queue, the approvals and the streaming reply are all "the one". This proposal:
 
-1. Moves everything that belongs to one live conversation into a **`ConversationRuntime`** object: its adapter (and therefore its `agent acp` process), `TurnQueue`, messages window, streaming buffer, tools, approvals, unread set, errors and lifecycle state. An adapter belongs to exactly one runtime for its whole life.
+1. Moves everything that belongs to one live conversation into a **`ConversationRuntime`** object: its adapter (and therefore its `agent acp` process), `TurnQueue`, messages window, streaming buffer, tools, approvals, unread set, errors and lifecycle state. An adapter belongs to exactly one runtime for its whole life; the only other owner an adapter can have is the manager's transient status probe, and ownership never moves between them.
 2. Adds a main-process **`SessionManager`** that creates runtimes lazily, enforces a **capacity of 2** (configurable later), holds **workspace writer locks** keyed by canonical folder identity, owns every child process it ever starts, and disposes them all at shutdown.
 3. Keeps `DeskPetController` as the façade the IPC layer talks to. It owns presentation only: which conversation is **focused**, what saved conversation is being **viewed**, panel and bubble state, and the snapshot projection.
-4. Makes every session-targeted IPC action name its **DeskPet conversation id**, and accepts it only when it is the conversation the sending surface is showing right now.
+4. Makes every session-targeted IPC action name its **DeskPet conversation id**, and accepts it only when it is the conversation the sending surface is showing right now. There is no exception for background conversations (5.5).
 5. Changes **no storage format**, no permission policy and no ACP usage. One `agent acp` process per session, as today.
 
 The work is split into five PRs (section 19). The backend lands behind the existing limit of 1, so the shipped product never has a background session the UI cannot reach; the UI PR raises the limit to 2.
@@ -25,15 +34,17 @@ The work is split into five PRs (section 19). The backend lands behind the exist
 | # | Decision | Section |
 |---|---|---|
 | K1 | One `agent acp` process per live conversation; never two sessions in one process | 3, 17 |
-| K2 | Capacity counts live slots (setup, restoring, ready, working, ending), not turns. Idle sessions count. Limit 2, plus at most one short-lived non-session process | 6 |
+| K2 | Capacity counts live slots (setup, restoring, ready, working, ending), not turns. Idle sessions count. Limit 2. A status check may add one transient probe process that never becomes a session | 6 |
 | K3 | At the limit, a new session is refused before anything starts; nothing is ever evicted or cancelled implicitly | 6 |
 | K4 | Writer lock scope = nearest Git work-tree root, else the folder; overlapping scopes (same, ancestor, descendant) conflict; identity by `realpath.native` (case-folded on Windows) **and** volume/file id | 7 |
 | K5 | The ACP `cwd` stays exactly the path recorded today; canonicalization is only for the lock, so `session/load` of saved conversations keeps working | 7.4 |
 | K6 | General chat keeps today's single folder and is one lock like any other: one live General session at a time | 7.5 |
 | K7 | "New conversation" and context switches only move focus to a draft; ending a session is a separate, explicit **End session** | 5.4 |
+| K7a | End session targets only the conversation the panel shows, and the exact runtime instance its confirmation named (focus-first) | 5.5 |
 | K8 | Background events publish only when something a page renders changes; the focused conversation keeps today's snapshot shape | 14 |
-| K9 | A permission card's arming delay counts from when the card became visible on screen, not from when it was raised | 10.3 |
+| K9 | Allow once arms 1 s after the **latest** event that made that specific card actionable (request raised, conversation shown, panel focused, card presented). Main owns every timestamp; the renderer only reports which cards it presents; Deny never waits | 10.3 |
 | K10 | After restart nothing is live; liveness comes only from a runtime in this process, never from stored status | 11 |
+| K11 | Status-check adapters are transient probes owned by the manager and disposed after the handshake; an adapter is never transferred between owners | 6.3 |
 
 ---
 
@@ -70,6 +81,7 @@ Every item below breaks, or becomes ambiguous, with two live sessions. "Owner af
 | Disconnect | `provider_disconnected` marks **all** `this.sessions` inactive | One process loss ends the conversation | Runtime only |
 | Approvals | `controller.approvals`, `holdApproval` binds `this.conversation.id` | A request belongs to the active conversation | Runtime; controller looks up by conversation |
 | Answering | `answerPermission` checks `approval.conversationId === this.conversation.id` | Only the active conversation can have a card | Runtime-scoped lookup plus "shown conversation" check |
+| Allow-once arming | Main: `approval.createdAt` and `panelFocusedAt` (`src/main/index.ts`, reset on blur/hide/minimize). Renderer: `PermissionCard` re-arms when it mounts | Main cannot tell when History, Settings or a conversation switch hid a card; only the renderer re-arms after one. With one session that was a renderer-only safeguard; with background requests it is a real gap | Main-owned presentation epochs per approval (10.3) |
 | Needs-you | `needsYouSnapshot`, tray `setNeedsYou(approvals.length)` | Count of the active conversation | Aggregate across runtimes |
 | Cancel | `cancel()` takes no target; uses `sessions.find(active)` | Stop targets "the" session | Explicit conversation id |
 | Queued removal | `removeQueuedMessage(id)` uses `this.queue` | One queue | Runtime-scoped |
@@ -78,7 +90,7 @@ Every item below breaks, or becomes ambiguous, with two live sessions. "Owner af
 | Restoration | `continueConversation`/`runContinue`, `resume`, `resumeInit`, `resumeToken`, `resumeOwner`, `isUnpromotedResumeAdapter` | Continue **ends the active conversation and replaces its adapter** (`runContinue`: `endConversation()` + `replaceAdapter()`), refuses while another turn is busy (`RESUME_BUSY`) | A restore builds its own runtime; never touches another (section 11) |
 | Context | `projectDirectory`, `setProjectDirectory` (replaces adapter on cwd change), `switchContext` (refuses while busy, calls `newConversation`) | One context; switching ends the session | Draft context; live runtimes keep theirs |
 | New conversation | `newConversation()` refuses while busy, ends and disposes the idle session | Starting a new chat ends the old session | Moves focus to a draft; ending is explicit |
-| Status check | `refreshStatus()` opens an adapter in the current context, reused for the first message | The probe process becomes the session process | Bounded probe (6.3) |
+| Status check | `refreshStatus()` opens an adapter in the current context, reused for the first message | The probe process becomes the session process | Transient manager-owned probe, disposed after the handshake, never reused (6.3) |
 | Snapshot | `snapshot()` top-level fields describe the active conversation; `historyItems(live)` marks `current && live` | One live row | Focused conversation keeps the same fields; `live[]` and `capacity` added |
 | Preview | `speechPreview` from `run_completed` | Belongs to the active conversation | Carries its conversation id |
 | Shutdown | `shutdown()` disposes `this.adapter` only | One process to stop | Manager disposes its whole registry |
@@ -143,11 +155,10 @@ Owns:
 - `state` (section 5), `phase`, `pet`, `activity`, `tools`, `permissions`, `pendingPermission`, `queued`, `queueNote`, `runError`.
 - `approvals` (`Map<requestId, approval>`), `unread`, `readPending`.
 - `lock` (per-runtime async lock replacing the global `adapterLock` for this runtime's adapter work).
-- `focusedAt` (when it last became visible on a surface; used by K9).
 
 Methods moved from the controller (names kept): `onEvent`, `appendAssistantDelta`, `beginAssistant`, `finishAssistant`, `upsertTool`, `holdApproval`, `recordApproval`, `markInterrupted`, `markWaitingUnsent`, `activeRecord`, `saveActive`/`persist`, `commitActiveRead`/`confirmActiveRead`, `removeQueuedMessage`, `submitPrompt`, `cancel`, `turnInFlight`.
 
-A runtime never reads or writes another runtime, the focus, or any window state. It reports changes through one callback: `onChange(runtime, { visible })`, where `visible` says whether something a page renders changed (section 14).
+A runtime never reads or writes another runtime, the focus, or any window state. In particular it holds no presentation timestamps: when a card became visible is the controller's business (10.3). It reports changes through one callback: `onChange(runtime, { visible })`, where `visible` says whether something a page renders changed (section 14).
 
 ### 3.3 `SessionManager` (new, `src/app/session-manager.mjs`)
 
@@ -155,11 +166,12 @@ The only code that creates or disposes `CursorAdapter` instances.
 
 Responsibilities:
 
-- **Registry.** `runtimes: Map<conversationId, ConversationRuntime>` and `processes: Set<CursorAdapter>` — every adapter ever constructed and not yet confirmed disposed, including setup that failed halfway and abandoned restores. Shutdown iterates `processes`, not `runtimes`, so nothing can be orphaned by a bookkeeping gap.
+- **Registry.** `runtimes: Map<conversationId, ConversationRuntime>` and `processes: Set<CursorAdapter>` — every adapter ever constructed and not yet confirmed disposed, including setup that failed halfway, abandoned restores and the status probe. Shutdown iterates `processes`, not `runtimes`, so nothing can be orphaned by a bookkeeping gap.
+- **Owners.** Every adapter has exactly one owner for its whole life: one runtime, or the manager's `probe` field. Ownership is fixed at construction and never transferred (I1).
 - **Capacity.** `reserve({ conversationId, workspace, providerSessionId })` is **synchronous**: it checks capacity, the writer lock and provider-session uniqueness, and records the slot before any `await`. This mirrors `CursorAdapter.reserveSessionSlot` (D-011) one level up.
 - **Locks.** Delegates to `WorkspaceLocks` (section 7).
-- **Lifecycle.** `start(draft)`, `restore(record)`, `end(conversationId, { stopRunning })`, `onRuntimeTerminal(runtime)`, `disposeAll()`.
-- **Probe process.** At most one non-session adapter for status checks (section 6.3).
+- **Lifecycle.** `start(draft)`, `restore(record)`, `end({ conversationId, sessionId, stopRunning })` (5.5), `onRuntimeTerminal(runtime)`, `disposeAll()`.
+- **Status probe.** `checkStatus(cwd)` owns at most one transient adapter that only handshakes and is always disposed afterwards (6.3). It is not a runtime, holds no capacity slot and no lock, and is never handed to a runtime.
 - **No presentation.** It does not know about the panel, focus, previews or the tray.
 
 ### 3.4 `WorkspaceLocks` (new, `src/app/workspace-locks.mjs`)
@@ -175,6 +187,8 @@ New fields:
 - `draft: { id, context }` — the not-yet-started conversation the composer targets when nothing live is focused. No process.
 - `focusedId` — a runtime's conversation id or `draft.id`. Exactly one at a time.
 - `viewing` — unchanged: a saved conversation shown read-only in the panel.
+- `presentation` — main-clock epochs for approval arming: `panelShownAt` (when the panel began showing the current focused conversation) and `presentedAt: Map<requestId, time>` (when main received the panel's report that a card is on screen). Section 10.3.
+- `authSeq` — a counter stamped on each handshake when it starts; a result is applied only if it is newer than the last applied one (6.3).
 
 ### 3.6 Adapter and connection
 
@@ -187,13 +201,14 @@ New fields:
 | Id | Created by | Scope | Crosses IPC? | Used for |
 |---|---|---|---|---|
 | `conversationId` | DeskPet (`randomUUID`) at draft creation | Forever (file name in `conversations/`) | **Yes**, the only session handle the renderer has | Every session-targeted action, History, unread |
+| `deskpetSessionId` (runtime instance) | DeskPet (`randomUUID`) when a runtime is created | One runtime, from reservation to disposal; a later Continue of the same conversation gets a new one | Only as an echo: main puts the focused runtime's value in the snapshot and `end-session` must return it unchanged (5.5) | Binding End session to the exact runtime the confirmation described |
 | `providerSessionId` | Cursor (`session/new`) | That Cursor session | **No** | `session/prompt`, `session/cancel`, `session/load`; uniqueness check across runtimes |
 | `adapter.generation` | Adapter, bumped on exit/dispose | One adapter | No | Drops late events and answers after a process ended |
 | `requestId` (approval) | Adapter (`randomUUID`) | One held permission request | Yes (already, D-021) | Answering; looked up **inside the owning runtime** |
 | `messageId` | DeskPet | One conversation | Yes (already) | Queued removal, unread, rich rendering |
 | Workspace identity | `WorkspaceLocks` | One live runtime | No | Writer lock |
 
-The snapshot's `sessions` array keeps its shape and now describes only the **focused** conversation's session (empty for a draft). The renderer reads `sessions.length` and `sessions[].active` (`composer.mjs`, `connection.mjs`, `history.mjs`, `first-run-help.mjs`, `PanelSettings.tsx`) to know whether the shown conversation has started, so keeping it avoids renderer churn in PR 4. `deskpetSessionId` stays in that row as a per-runtime id; the renderer does not read it.
+The snapshot's `sessions` array keeps its shape and now describes only the **focused** conversation's session (empty for a draft). The renderer reads `sessions.length` and `sessions[].active` (`composer.mjs`, `connection.mjs`, `history.mjs`, `first-run-help.mjs`, `PanelSettings.tsx`) to know whether the shown conversation has started, so keeping it avoids renderer churn in PR 4. `deskpetSessionId` stays in that row as the runtime instance id; the renderer does not read it today, and PR 5 uses it only to echo it back in `end-session`. It is not a provider id and grants nothing by itself: main still requires that the conversation is the one shown (12.1).
 
 A conversation id maps to **at most one** runtime. A provider session id maps to at most one runtime (Continue on a conversation that is already live just focuses it).
 
@@ -238,11 +253,11 @@ stateDiagram-v2
 | `ending` | yes | yes | exiting | Ending |
 | `ended` | no | no | gone | (leaves Active now) |
 | `released` | no | no | gone | (never shown as live) |
-| `disconnected` | no | no | gone | Disconnected, until dismissed |
+| `disconnected` | no | no | gone | Disconnected, until opened |
 
 The slot and the lock are released **only after** `adapter.dispose()` resolves (exit observed, or the existing 5 s + 3 s kill path finished). Releasing earlier would let a new writer start in a folder while the old process may still be running a command.
 
-`disconnected` frees the slot at once: `onUnexpectedExit` already means the process exited. The row stays in **Active now** so the person sees what happened; selecting it or dismissing it removes the row. It never counts toward capacity.
+`disconnected` frees the slot at once: `onUnexpectedExit` already means the process exited. The row stays in **Active now** so the person sees what happened; opening it (a presentation action) shows the saved, read-only conversation and removes the row. It never counts toward capacity. No separate Dismiss action exists, so no session-mutating IPC ever targets a background row.
 
 ### 5.2 Transition owners
 
@@ -251,7 +266,8 @@ The slot and the lock are released **only after** `adapter.dispose()` resolves (
 | draft → reserved | First message in a draft (`sendPrompt`), or `createSession` | `controller.sendPrompt` → `manager.start` |
 | saved → reserved | **Continue in Cursor** | `controller.continueConversation` → `manager.restore` |
 | connecting/starting/restoring → released | Failure, cancel, abandon, shutdown | Runtime reports; manager disposes and releases |
-| ready/working → ending | **End session** (explicit) or shutdown | `manager.end` |
+| ready/working → ending | **End session** on the shown conversation (5.5) or shutdown | `controller.endSession` → `manager.end` |
+| reserved/connecting/starting/restoring → released | **End session** during setup (with `stopRunning: true`) acts as the existing setup cancel | `controller.endSession` → reservation cancel, then dispose |
 | ready/working → disconnected | Process exit | Adapter `provider_disconnected` → runtime → manager releases |
 
 ### 5.3 What the user-facing states mean
@@ -273,10 +289,36 @@ These are derived, not stored: `runtimeStatus(runtime)` in the runtime, so the p
 - **Focus** is presentation. Changing it never calls an adapter method, never cancels, never touches a queue (invariant I11). The panel and the Quick Bubble show the focused conversation; the panel may overlay a saved one (`viewing`), exactly as today.
 - **New conversation** focuses a fresh (or the reused empty) draft in the current context. It no longer ends the previously focused session. Today's refusal while busy disappears because nothing is interrupted.
 - **Switch context** (project picker, General) changes the draft's context and focuses it. A live runtime's context never changes (D-014).
-- **End session** is new and explicit, per conversation. On a `ready` runtime it ends at once. On a `working` runtime the panel first asks "Stop the reply and end this session?"; the IPC call must then carry `stopRunning: true`. The manager cancels the turn (which answers waiting approvals `cancelled`, per D-021), waits a bounded time for the turn to settle, then disposes. The record is saved `ended` (or `interrupted` if the turn did not settle).
+- **End session** is new and explicit, and it only ever acts on the conversation the panel shows (5.5). On a `ready` runtime it ends after one confirmation. On a `working` (or starting/restoring) runtime the confirmation says the reply will be stopped, and the IPC call must carry `stopRunning: true`. The manager cancels the turn (which answers waiting approvals `cancelled`, per D-021), waits up to 5 s for the turn to settle, then disposes. The record is saved `ended` (or `interrupted` if the turn did not settle).
 - **Hide panel**, **switch conversation**, **Stop** (current turn only) and **End session** are four different actions, each with its own control (issue #30 UX scope).
 
 **Compatibility while the limit is 1 (PRs 3–4).** With `maxLiveSessions === 1`, `newConversation` and `switchContext` keep today's behavior (refuse while busy; end the idle session), so the shipped product does not change before the UI exists. The branch is deleted in PR 5 when the default becomes 2. Tests run both limits.
+
+### 5.5 Ending a session that is not on screen (review finding 2)
+
+The ownership rule (I7) says a mutation is accepted only for the conversation the sending surface shows. Revision 1 also offered **End session** on a background History row, which that rule would refuse. Two coherent options were evaluated:
+
+| | Option A — focus-first | Option B — narrowly authorized background end |
+|---|---|---|
+| Flow | History row → **End session…** focuses that conversation, then its confirmation opens over it; confirm ends the shown conversation | History row → main issues a single-use confirmation token for that row; confirm sends the token; main ends the bound runtime without it being shown |
+| Authorization | The existing rule (I7), unchanged | A second authorization class ("acting on a conversation not on screen") with its own token store, expiry and replay rules |
+| Stale UI | Confirmation names `conversationId` + `deskpetSessionId`; both must still match the shown conversation and its current runtime | Token binds the runtime; still needs expiry, single use, and refusal when the row changed |
+| What the person sees | The conversation being ended, its last reply and its status, behind the dialog | Only the row's title and status |
+| Clicks | Row menu → End session… → Confirm (3) | Row menu → End session… → Confirm (3) |
+| Side effects | Focus moves to the conversation (a presentation change only, I11); its draft and the previous draft are kept | None on focus |
+| New code | One IPC action | One IPC action plus a token mechanism and its tests |
+
+**Decision: Option A.** It costs no extra clicks, adds no new authorization class, and the person sees exactly what will end. Option B's only advantage, not moving focus, does not outweigh a second permission path that must be kept correct forever.
+
+**Contract.**
+
+1. **History row menu → "End session…"** calls `select-conversation { id }` (presentation only) and closes History, so the panel shows that conversation. When the next snapshot shows that conversation focused, the panel opens the End session confirmation **for that snapshot's** `focusedConversationId` and the focused runtime's `sessions[0].deskpetSessionId`. Choosing **End session…** in the panel header's overflow opens the same confirmation directly.
+2. The confirmation text comes only from main's snapshot of the focused conversation: title, context label and status ("**Refactor tests** · deskpet · Working. Stop the reply and end this Cursor session?" or "… · Ready. End this Cursor session?"). Local History is kept either way, and the dialog says so.
+3. The dialog keeps the `conversationId` and `deskpetSessionId` it was opened for. It closes itself, without sending anything, when a snapshot shows a different focused conversation, a different `deskpetSessionId`, or a status change between idle and running (it reopens only on a new user action).
+4. **Confirm** sends `end-session { conversationId, sessionId, stopRunning }`. Main accepts it only when (12.1): it came from the panel window; the panel is open and shows that conversation as focused (not a saved view); a live runtime exists for it **and** its `deskpetSessionId === sessionId`; and, if the runtime is starting, restoring or working at the moment main processes the call, `stopRunning === true`. A confirmation made while the session was idle therefore cannot stop a turn that started afterwards: it is refused and the panel asks again.
+5. Everything else is refused with one generic message. Nothing is retried or redirected to another conversation.
+6. **Stop** (composer, current turn only) and **End session** (header overflow and History menu, never next to Stop) stay separate controls and separate IPC actions. End session never cancels or ends any other runtime.
+7. After ending, focus stays on that conversation, now ended and read-only like any saved one. **New conversation** returns to the draft, whose text the renderer kept (15.3).
 
 ---
 
@@ -294,20 +336,39 @@ These are derived, not stored: `runtimeStatus(runtime)` in the runtime, so the p
 
 Unchanged from D-014: opening the panel, the bubble, History, focusing or browsing never starts a process. Only the first message of a draft, `createSession`, or Continue does.
 
-### 6.3 Non-session processes (status check)
+### 6.3 Status probe (review finding 3)
 
-`refreshStatus` ("Check again") needs an `agent acp` handshake. Rules:
+`refreshStatus` ("Check again") needs an `agent acp` handshake when nothing is live. Revision 1 let that probe process become the next session's process, which contradicted single ownership (I1). Two policies were weighed:
 
-- If any runtime is live, report the cached auth of a live adapter (today's "busy" branch) and spawn nothing.
-- Otherwise use one **probe** adapter bound to the draft's context. At most one probe exists. It is the first process the draft's next session uses (today's reuse), and it is disposed when the draft changes context, when a start is refused for capacity, or after it has been idle for 60 s.
-- Ceiling: `agent acp` processes ≤ `maxLiveSessions + 1` at any instant. A test asserts it under racing starts, checks and Continue.
+1. **Transient probe**, owned by the manager, disposed as soon as the handshake answers, never transferred.
+2. **Transfer**: an atomic handover of the probe into a runtime, re-validating cwd, generation, auth freshness and capacity at the moment of transfer.
+
+**Decision: transient probe.** Reuse saves one process start on the first message after an explicit Check again, which is rare. A handover protocol would add a second way for an adapter to enter a runtime, with its own races (probe exits mid-transfer, context changed, capacity filled), for no demonstrated need. Today's reuse goes away; that is the only behavior change.
+
+**Contract (`SessionManager.checkStatus(cwd)`):**
+
+| Question | Answer |
+|---|---|
+| Who owns it before, during and after authentication | The manager's single `probe` field (`{ adapter, promise, seq }`) and the `processes` registry, from construction until `dispose()` resolves. Never a runtime, never in `runtimes`. Nothing subscribes to its events except the manager, which ignores them (its exit is not anyone's disconnect) |
+| What it may do | `initialize` and `authenticate` only (`getAuthStatus`/`recheckAuth`). Never `session/new`, `session/load` or `session/list`, so it can never run a tool; it is not a writer and takes **no workspace lock** |
+| Which cwd | The draft's context folder, as today. Harmless because it never opens a session |
+| When it ends | In the `finally` of `checkStatus`, success or failure: the result is mapped, then `dispose()` runs; the field clears and the adapter leaves `processes` when `dispose()` resolves |
+| Live sessions exist | No probe: the cached auth of a live adapter is reported (today's busy branch). A runtime still in setup reads login itself, so the check returns without spawning (today's `sessionInit` branch) |
+| Concurrent checks | Deduplicated: a check while `probe` exists returns the same promise. At most one probe exists |
+| Capacity | A probe holds **no** session slot and never blocks a start. Process ceiling: `agent acp` processes ≤ `maxLiveSessions + 1`, where the +1 is only ever the probe |
+| A message is sent during a check | The start reserves its slot synchronously and spawns **its own** adapter, which runs its own handshake (D-014 already re-reads login on a retry). It never waits for, reads from or adopts the probe. The probe finishes and is disposed independently |
+| Two results racing | Each handshake (probe or session) takes `authSeq` when it starts; the controller applies a result only if its seq is greater than the last applied one. A slow probe cannot overwrite the login state a newer session handshake reported |
+| Probe failure | Only the status line changes, through the existing fixed messages (`connection-failed`, CLI missing, not logged in). No runtime, queue or record is touched; the next check starts a fresh probe |
+| Shutdown | `closed` is set first, so no new probe starts; `disposeAll()` iterates `processes`, which includes a probe in flight; the pending check resolves with a shutdown error |
 
 ### 6.4 Cleanup ownership
 
-- Every adapter is constructed by the manager and added to `processes` before its first `await`. It leaves the set only after `dispose()` resolves.
+- Every adapter (runtime or probe) is constructed by the manager and added to `processes` before its first `await`. It leaves the set only after `dispose()` resolves.
 - A runtime that fails setup is disposed by the manager in the same `finally` that releases its slot.
-- `disposeAll()` (quit) disposes everything in `processes` in parallel with `Promise.allSettled`, each bounded by `AcpConnection.dispose`'s existing 5 s graceful + 3 s forced timers. Quit therefore waits at most ~8 s for processes plus the existing 3 s store bound, as today (the waits overlap; they are not multiplied by the session count).
-- **Grandchildren.** `child.kill()` on Windows terminates `node.exe` only. Shell commands the agent started may survive a forced kill. This is an existing risk that doubles with two sessions; section 20 (Q6) proposes how to verify it and the fallback.
+- `disposeAll()` (quit) disposes everything in `processes` in parallel with `Promise.allSettled`, each bounded by `AcpConnection.dispose`'s existing 5 s graceful + 3 s forced timers. Quit keeps today's sequence and bounds (settle reads and History writes, answer approvals, write records, dispose processes, wait for the store); because disposal runs in parallel, two sessions do not double the wait.
+- **What DeskPet owns.** Only processes it spawned (the `agent acp` children in `processes`) and, if Q6 shows they survive, their descendants **positively identified** by parent PID and creation time (18.4). DeskPet never terminates anything by image name (`electron.exe`, `node.exe`) or by `taskkill /T`.
+- **Grandchildren.** `child.kill()` on Windows terminates that `node.exe` only. Shell commands the agent started may survive a forced kill. This is an existing risk that doubles with two sessions; Q6 says how to verify it, and 18.4 the only cleanup that would be acceptable. No cleanup is implemented by this proposal.
+- **What a forced kill of DeskPet itself cannot guarantee.** If DeskPet's main process is killed, none of this code runs. Then only two things hold: the agent processes lose their stdin and may exit by themselves (Q5, unverified), and on next launch the store revives the conversations as `interrupted` and nothing is shown live (I12). 18.4 states how S10 checks this without touching other applications.
 
 ---
 
@@ -383,13 +444,13 @@ These are what the PR 4 tests assert. Each names its enforcement point.
 
 | # | Invariant | Enforced by |
 |---|---|---|
-| I1 | An adapter belongs to exactly one runtime for its whole life and is never reassigned or reused by another conversation | Manager constructs it inside `start`/`restore`; runtime holds it `readonly` |
+| I1 | Every adapter has exactly one owner for its whole life — one runtime, or the manager's status probe — and is never transferred, reassigned or reused | Manager constructs runtime adapters only inside `start`/`restore` and probe adapters only inside `checkStatus`; no code path moves an adapter between them; runtime holds it `readonly` |
 | I2 | An adapter event mutates only the runtime it was subscribed for | Subscription closure binds the runtime; runtime drops events when `source !== this.adapter` or `event.sessionId` (when present and the runtime has one) differs from its `providerSessionId` |
-| I3 | Live slots ≤ `maxLiveSessions`; `agent acp` processes ≤ `maxLiveSessions + 1` | Synchronous `reserve`; probe rule 6.3 |
+| I3 | Live slots ≤ `maxLiveSessions`; `agent acp` processes ≤ `maxLiveSessions + 1`, and the extra one can only be the status probe | Synchronous `reserve`; single deduplicated `probe` field (6.3) |
 | I4 | No two live runtimes have conflicting workspace scopes | `WorkspaceLocks.acquire` inside `reserve`; release after dispose |
 | I5 | A provider session id is live in at most one runtime | `reserve` checks it; Continue on a live id focuses instead |
 | I6 | Every session-targeted IPC names a conversation id; main resolves the target only from that id | `ipc.mjs` validators; controller has no "current session" fallback for these actions |
-| I7 | A mutating action is accepted only for the conversation the sending surface shows right now | `controller.shownConversation(surface) === conversationId` |
+| I7 | A mutating action is accepted only for the conversation the sending surface shows right now. There are no exceptions: End session on a background conversation focuses it first (5.5) | `controller.shownConversation(surface) === conversationId` |
 | I8 | Approvals and queued messages are found only inside their own runtime | `runtime.approvals.get(requestId)`; `runtime.queue.removePending(messageId)` |
 | I9 | Work on one runtime never waits on another runtime's lock | Per-runtime locks; manager bookkeeping is synchronous |
 | I10 | Every adapter ever created is disposed by quit | `processes` registry |
@@ -397,6 +458,9 @@ These are what the PR 4 tests assert. Each names its enforcement point.
 | I12 | Nothing is shown live unless a runtime in this process is in a live state | Snapshot `live[]` built only from the manager; stored `status: active` is revived as before |
 | I13 | A queued prompt is sent only by the queue it was submitted to, to that queue's session | `TurnQueue` is per runtime; entries keep `sessionId` (already) |
 | I14 | Failure in runtime A changes no state of runtime B | All failure handling is runtime-local; tests compare B's projection before and after |
+| I15 | End session acts only on the runtime instance its confirmation named, and never stops a turn the confirmation did not mention | `end-session` must match the shown conversation **and** its `deskpetSessionId`; `stopRunning` required if a turn or setup is running when main processes it (5.5) |
+| I16 | Allow once is accepted only when the card has been actionable for `APPROVAL_ARM_MS` since the latest event that made it actionable; every timestamp is taken by main; Deny is never delayed | Controller presentation epochs + main focus epoch (10.3) |
+| I17 | A status probe never opens a session, holds no slot and no lock, and its result never overwrites a newer handshake result | `checkStatus` contract and `authSeq` (6.3) |
 
 ---
 
@@ -432,12 +496,53 @@ One `TurnQueue` per runtime, unchanged code. Queued messages stay in their runti
 ### 10.3 Permissions (Issue #19 rules, per runtime)
 
 - `holdApproval` binds the approval to its runtime and conversation. The adapter's `answerableRequest` limits (open session, running turn, at most 4 waiting) are per adapter, i.e. per runtime.
-- `answer-permission { conversationId, requestId, decision, fingerprint }` is accepted only when the panel is open and showing that conversation (not a saved view), the request is in **that runtime's** map, and — for Allow once — the panel is focused and both the card and the focus are at least `APPROVAL_ARM_MS` old.
-- **K9.** "The card is at least 1 s old" counts from `max(approval.createdAt, runtime.focusedAt)`: a request raised in a background conversation becomes visible only when the person switches to it, and a click aimed at the switch target (for example **Open** on the attention strip) must not land on Allow once.
+- `answer-permission { conversationId, requestId, decision, fingerprint }` is looked up **only in that runtime's** approvals, and is accepted only when the panel is open and shows that conversation as focused (not a saved view). Allow once additionally needs the arming rule below; Deny does not.
 - Expiry stays 10 minutes per request. A background request that nobody looks at is denied on expiry exactly like today.
 - Putting Dinosaurio away denies every waiting request **in every runtime** (nothing on screen can show any of them), consistent with D-021.
 - Quit answers every runtime's requests `cancelled` before disposing, as today for one.
 - The tray's "Needs you" and the pet's attention summarize across runtimes. The pet window still cannot answer anything.
+
+#### 10.3.1 Approval visibility and arming (K9, review finding 1)
+
+Revision 1 armed Allow once from `max(approval.createdAt, runtime.focusedAt)`. That misses every way a card can disappear and come back **without** the focused conversation changing: History or Settings covering it, the panel hidden and reopened, the panel losing focus. Today main checks only `createdAt` and panel focus, and relies on the renderer's own re-arming when a card remounts; with requests waiting in background conversations that renderer-only safeguard is not enough.
+
+**Rule.** For one specific request *r* in runtime *R*, Allow once is accepted only when all four conditions hold **now** and the latest of their start times is at least `APPROVAL_ARM_MS` (1 s) ago:
+
+| # | Condition (all must hold now) | Start time (epoch) | Owner | Becomes true | Becomes false (epoch cleared) |
+|---|---|---|---|---|---|
+| C1 | *r* is waiting in *R* | `approval.createdAt` | Controller, main clock (`now()`) | `holdApproval` | Answered, expired, denied, process lost |
+| C2 | The panel is open and shows *R*'s conversation as focused, not a saved view | `panelShownAt` | Controller, main clock | Panel opens on it; focus moves to it; a saved view over it closes | Panel closed or hidden; focus moves away; a saved view opens over it |
+| C3 | The panel window is visible, not minimized and focused | `panelFocusedAt` | `src/main/index.ts`, main clock (exists today) | Window `focus` | `blur`, `hide`, `minimize` (exists today) |
+| C4 | The panel's latest **presentation report** for this conversation lists *r* | `presentedAt[r]` | Controller, main clock, stamped **on receipt** | First report listing *r* after a report (or a C2 reset) that did not | A report omitting *r*; any C2 change clears every `presentedAt` |
+
+`armedAt(r) = max(approval.createdAt, panelShownAt, panelFocusedAt, presentedAt[r])`; Allow once is accepted iff C1–C4 hold and `now() − armedAt(r) ≥ APPROVAL_ARM_MS`. Otherwise it is refused with the existing "Allow once isn't ready yet. Try again in a moment." and nothing is answered. The fingerprint and "input unchanged" checks of D-021 still follow.
+
+**Presentation report.** A new one-way message from the panel window, `deskpet:approval-presented` with `{ conversationId, requestIds }`: the ids of the cards that are rendered in the message list **and** intersect its visible area (an `IntersectionObserver` on each card) **and** are not covered by History, Settings, a saved view or any other overlay. The renderer sends the full set whenever it changes, including the empty set when an overlay opens, and once after each snapshot that changes the focused conversation or its approvals. It never sends a time.
+
+Main accepts a report only from the trusted panel window (D-020 sender check), only when `conversationId === shownConversation("panel")`, and keeps only ids that are waiting in that runtime; anything else is ignored. Reports and IPC replies from one window arrive in send order, so a report produced before a switch cannot be applied after it: it names the old conversation and is dropped.
+
+**Why the renderer is involved at all, and why it cannot weaken the rule.** Main cannot see overlays or scrolling; only the panel can. So the report is an input, but only as an **additional** condition and an **additional** max term: it can make Allow once later or impossible, never earlier. Every time is main's own clock, so a renderer cannot back-date anything. A compromised panel renderer could falsely report a card as shown, but it could already click Allow once after a second today; the delay protects a person from an accidental click, and the fingerprint, single-use and sender checks protect against the rest. Without any report, Allow once is refused (fail closed).
+
+**Deny is never delayed.** Deny needs only C1 and C2 (the request is waiting and the panel shows its conversation), exactly as today. It ignores C3, C4 and the arming time. A Deny from a stale card whose conversation is no longer shown is refused; the request keeps waiting and is still denied by expiry, hiding or Stop.
+
+**Transitions** (each is an acceptance scenario in T14):
+
+| # | What happens | Effect on *r* |
+|---|---|---|
+| A1 | *r* arrives while its conversation is in the background | C1 true; C2 false. Only "Needs you" (attention strip, tray, pet). Allow once refused |
+| A2 | The person switches to that conversation (attention strip **Open**, History) | `panelShownAt = now`, every `presentedAt` cleared; the panel renders and reports *r* → `presentedAt[r] = receipt`. Allow once from 1 s after the later of the two. A click that lands where **Open** was is refused |
+| A3 | History or Settings opens over the conversation | Report without *r* → `presentedAt[r]` cleared → refused |
+| A4 | History or Settings closes | Report with *r* → `presentedAt[r] = now` → armed 1 s later, even though focus and the focused conversation never changed |
+| A5 | The panel is hidden (Esc, close button, tray) and reopened | Hide clears C2 and C3; reopen sets `panelShownAt` and, on window focus, `panelFocusedAt`; a fresh report sets `presentedAt[r]`; armed 1 s after the latest |
+| A6 | The panel loses focus and regains it | `panelFocusedAt` cleared, then reset on focus; `presentedAt[r]` is kept (the card stayed on screen) but `max` makes the 1 s restart from the refocus |
+| A7 | *r* appears while the panel is already focused on its conversation | `createdAt` and then `presentedAt[r]` are the latest; armed 1 s after the report |
+| A8 | Rapid navigation A → B → A within a second | Each switch resets `panelShownAt` and clears `presentedAt`; B-reports are ignored for A's cards; Allow once only 1 s after the last switch **and** a report made after it |
+| A9 | Requests waiting in A and in B | Each has its own `createdAt` and `presentedAt`; only the shown conversation's cards can be presented; answering one changes no other request's epochs |
+| A10 | The card is scrolled out of the visible list (a long reply pushed it up) | Report without *r* → refused until it is scrolled back and reported again |
+| A11 | A saved conversation is opened over the focused one (History browse) | C2 false (`shownConversation("panel")` is the saved id) → refused; closing the view counts as A2 |
+| A12 | Deny in any of A2–A10 while C1 and C2 hold | Accepted at once |
+
+Main keeps passing `isFocused` and `focusedSince` to `dispatchIpc` as today; the controller adds `panelShownAt` and `presentedAt`. The renderer's own visual arming in `PermissionCard` stays as presentation only.
 
 ---
 
@@ -481,9 +586,10 @@ All payloads stay exact objects checked by `exactObject` in `validate.mjs`. Ids 
 | `cancel` | panel | `{ **conversationId** }` | Shown conversation; that runtime |
 | `quick-cancel` | pet | `{ **conversationId** }` | Bubble open and showing that id |
 | `remove-queued` | panel | `{ **conversationId**, id }` | Shown conversation; that runtime's queue |
-| `answer-permission` | panel | `{ conversationId, requestId, decision, fingerprint }` (unchanged) | Shown conversation; that runtime's approvals; K9 |
-| **`end-session`** | panel | `{ conversationId, stopRunning: boolean }` | Live runtime with that id; `stopRunning` must be `true` if a turn or setup is running |
-| `select-conversation` | panel | `{ id \| null }` (unchanged shape) | Live id → focus runtime; saved id → read-only `viewing`; `null` → focused |
+| `answer-permission` | panel | `{ conversationId, requestId, decision, fingerprint }` (unchanged) | Shown conversation; that runtime's approvals; Allow once needs the arming rule (10.3.1), Deny does not |
+| **`approval-presented`** | panel (one-way `send`, like `deskpet:panel-draft`) | `{ conversationId, requestIds: uuid[] }` (at most 8) | Ignored unless the conversation is the panel's shown one; only ids waiting in that runtime are kept; main stamps the receipt time (10.3.1). Returns nothing |
+| **`end-session`** | panel | `{ conversationId, sessionId, stopRunning: boolean }` | The panel's shown, focused conversation; its live runtime's `deskpetSessionId` must equal `sessionId`; `stopRunning` must be `true` if that runtime is starting, restoring or working when main processes the call (5.5). There is no background variant |
+| `select-conversation` | panel | `{ id \| null }` (unchanged shape) | Live id → focus runtime; saved id → read-only `viewing`; `null` → focused. Presentation only (I11); it is also the first step of History's "End session…" (5.5) |
 | `continue-conversation` | panel | `{ id }` (unchanged) | 11.3 |
 | `new-conversation` | panel | `{}` (unchanged) | Focus a draft (5.4) |
 | `switch-project-context` / `switch-general-context` / `pick-directory` / `use-general-chat` | panel | unchanged | Draft context only |
@@ -492,7 +598,7 @@ All payloads stay exact objects checked by `exactObject` in `validate.mjs`. Ids 
 | `mark-seen` / `quick-mark-seen` | panel / pet | unchanged | Shown conversation only (already) |
 | others | — | unchanged | — |
 
-Preload changes are mechanical: `sendPrompt({ conversationId, text })`, `cancel({ conversationId })`, `removeQueued({ conversationId, id })`, `endSession({ conversationId, stopRunning })`. The renderer takes `conversationId` from the snapshot it rendered.
+Preload changes are mechanical: `sendPrompt({ conversationId, text })`, `cancel({ conversationId })`, `removeQueued({ conversationId, id })`, `endSession({ conversationId, sessionId, stopRunning })`, `reportApprovalsPresented({ conversationId, requestIds })`. The renderer takes `conversationId` and `sessionId` from the snapshot it rendered, never from user input.
 
 ### 12.1 Ownership validation, step by step
 
@@ -502,10 +608,11 @@ For every session-targeted action:
 2. **Shape.** `validate.mjs` exact-object check; ids are UUIDs; `text` passes `validatePrompt`.
 3. **Surface shows it.** `controller.shownConversation(surface) === conversationId`. The panel must be open (and for send/cancel/remove/answer, not on a saved `viewing`); the Quick Bubble must be open and not hidden. A late call after the person switched conversations is refused (send: `unsent`, so the draft returns to that conversation's composer).
 4. **Exists.** The id is the draft or a live runtime (`manager.get(id)`). Unknown ids are refused with the same generic message as a mismatch, so the renderer cannot probe which ids are live.
-5. **Sub-object belongs to it.** `requestId` in `runtime.approvals`; queued `id` in `runtime.queue.pending`. Never a global search.
-6. **Act** on that runtime only.
+5. **Sub-object belongs to it.** `requestId` in `runtime.approvals`; queued `id` in `runtime.queue.pending`; for `end-session`, `sessionId === runtime.deskpetSessionId`. Never a global search.
+6. **State still matches what was confirmed.** `end-session`: `stopRunning` is required if the runtime is starting, restoring or working now. `answer-permission` with Allow once: the arming rule (10.3.1).
+7. **Act** on that runtime only.
 
-A compromised renderer can therefore only act on the one conversation it is already showing, through the same narrow actions it has today.
+A compromised renderer can therefore only act on the one conversation it is already showing, through the same narrow actions it has today plus End session on that same conversation. Session ids are resolved only from main's own maps; a provider session id is never accepted from a renderer.
 
 ---
 
@@ -516,10 +623,11 @@ A compromised renderer can therefore only act on the one conversation it is alre
 | Cursor ACP stays in Electron main | Manager, runtimes and adapters live in main; renderers get snapshots only |
 | Narrow, validated IPC | Section 12; only ids, text, booleans |
 | Renderer cannot target unauthorized session ids | Provider ids never leave main; conversation ids are accepted only when shown (12.1 step 3) |
-| One conversation cannot approve or cancel another's operations | Runtime-scoped lookup + shown-conversation check; K9 arming |
+| One conversation cannot approve, cancel or end another's operations | Runtime-scoped lookup + shown-conversation check (I7, no background exception); End session bound to the runtime instance (I15); Allow-once arming from main-owned epochs (I16) |
 | Deny-by-default unchanged | No change to `decidePermission`, `answerableRequest`, timeouts, or `allow-always` handling |
 | No automatic approval | Unchanged; locks add refusals only |
-| No new process/file/command access for renderers | No new capabilities in preloads; `end-session` takes an id and a boolean |
+| No new process/file/command access for renderers | No new capabilities in preloads; `end-session` takes two ids and a boolean; `approval-presented` takes ids only and can only delay Allow once |
+| Timestamps used for authorization | Taken only by main (`now()` in the controller, window events in `index.ts`); renderers never send a time |
 | No cross-project leakage | Each runtime's messages, steps and approvals live in that runtime; the snapshot carries full content only for the focused conversation and **summaries** (title, context label, status, counts) for others |
 | Logs | Failure kinds and system codes only (D-016 amendment); runtime logs add the conversation's position (`session 1/2`) at most, never ids or paths |
 
@@ -534,14 +642,14 @@ The focused conversation keeps **exactly** today's top-level fields (`messages`,
 ```js
 focusedConversationId: "uuid",
 capacity: { used: 1, limit: 2 },
-live: [{                       // one row per runtime that is live or disconnected-undismissed
+live: [{                       // one row per live runtime, plus disconnected ones not yet opened
   conversationId, title, context: { kind, label },
   status: "starting" | "restoring" | "working" | "needs-you" | "ready" | "completed" | "failed" | "disconnected" | "ending",
   focused: boolean, unread: number, queued: number, since: number,
 }],
 ```
 
-`history.items[].live` becomes true for every live conversation (not only the current one). `approvals` keeps listing only the focused conversation's cards; `needsYou.count` and the tray summarize all runtimes.
+`history.items[].live` becomes true for every live conversation (not only the current one). `approvals` keeps listing only the focused conversation's cards; `needsYou.count` and the tray summarize all runtimes. The runtime instance id appears only as the focused conversation's `sessions[0].deskpetSessionId`; `live[]` rows carry none, because End session only ever targets the focused conversation (5.5). Arming epochs are not in the snapshot; the panel learns readiness only by its own presentation and the answer's result.
 
 ### 14.2 Publish rule
 
@@ -578,8 +686,8 @@ Uses existing Hearth Balloon components and tokens only (`--dp-state`, `--dp-ok`
 └────────────────────────────────────────────────────┘
 ```
 
-- **Active now** sits above Today and lists every live runtime and any undismissed Disconnected one. The dot and word come from 5.3: Working (`--dp-fur` with halo), Needs you (`--dp-state` with halo), Completed (`--dp-ok` + "New reply"), Ready (`--dp-ok`), Failed / Disconnected (`--dp-danger`), Starting/Restoring (`--dp-state`).
-- The row menu (⋯) has **Open**, **Stop reply** (only while working), **End session**, and for Disconnected, **Dismiss**.
+- **Active now** sits above Today and lists every live runtime and any Disconnected one not yet opened. The dot and word come from 5.3: Working (`--dp-fur` with halo), Needs you (`--dp-state` with halo), Completed (`--dp-ok` + "New reply"), Ready (`--dp-ok`), Failed / Disconnected (`--dp-danger`), Starting/Restoring (`--dp-state`).
+- The row menu (⋯) has only **Open** and, for a live row, **End session…**. **End session…** is focus-first (5.5): it opens the conversation and then its confirmation, so the person always sees what will end. There is no Stop in History: stopping a reply happens in that conversation's composer, after opening it, so no row action mutates a background session (I7).
 - `2/2 running` is a chip on the History header, `aria-label="2 of 2 Cursor sessions running"`. Hidden while no session is live.
 - History rows of saved conversations stay as today (#20 owns search, filters and grouping; this only adds the group).
 
@@ -588,12 +696,12 @@ Uses existing Hearth Balloon components and tokens only (`--dp-state`, `--dp-ok`
 - Header status line keeps describing the focused conversation (6.1). Its context label is always visible, so the selected project is clear.
 - When another live conversation needs you, completed, failed or disconnected: the existing "New reply in …" line (6.14) is reused and extended into DESIGN.md 13.5's one-line **attention strip**: "**api-service** needs you · **Open**", `aria-live="polite"`. Opening switches focus; it answers nothing.
 - **Stop** stays in the composer and stops only the focused conversation's turn.
-- **End session** lives in the header's overflow and in the History row menu, never next to Stop.
-- At capacity, sending in a draft keeps the text and shows under the header: "2 of 2 Cursor sessions are running. End one in History to start this conversation." with **Show** (opens History on Active now). No button ends anything from this note.
+- **End session…** lives in the header's overflow (and, focus-first, in the History row menu), never next to Stop. Its confirmation follows 5.5: it names the conversation, its folder and whether a reply will be stopped, and it closes itself if the focused conversation or its runtime changes underneath it.
+- At capacity, sending in a draft keeps the text and shows under the header: "2 of 2 Cursor sessions are running. End one in History to start this conversation." with **Show** (opens History on Active now). No button ends anything from this note. After ending one, **New conversation** returns to the same draft with its text (15.3).
 
 ### 15.3 Drafts
 
-Each conversation id gets its own composer text in the panel renderer's memory (a `Map<conversationId, string>`), restored on switch. Drafts are never sent to main, never persisted (unchanged privacy posture), and the existing `deskpet:panel-draft` boolean reports whether the **shown** conversation's draft has text (D-018 unchanged). The Quick Bubble keeps its own draft (D-018).
+Each conversation id gets its own composer text in the panel renderer's memory (a `Map<conversationId, string>`), restored on switch. The draft conversation keeps its DeskPet id while it is empty in main's view (D-014's empty-draft reuse), so returning to it with **New conversation** restores its text. Drafts are never sent to main, never persisted (unchanged privacy posture), and the existing `deskpet:panel-draft` boolean reports whether the **shown** conversation's draft has text (D-018 unchanged). The Quick Bubble keeps its own draft (D-018).
 
 ### 15.4 Pet, tray and notifications
 
@@ -618,9 +726,17 @@ Each conversation id gets its own composer text in the panel renderer's memory (
 | Background request expires | Denied `expired` after 10 min, recorded on that conversation's reply |
 | Pet put away with requests in two conversations | All denied `hidden` |
 | End session while working without `stopRunning` | Refused; UI asks for confirmation first |
+| End session confirmed while idle, but a turn started before main processed it | Refused (`stopRunning` now required); nothing stopped; the panel asks again (I15) |
 | End session while working with `stopRunning` | Cancel (approvals `cancelled`), bounded wait, dispose, record `ended`/`interrupted`, slot freed after exit |
+| End session for a conversation that is not shown (stale dialog, crafted call) | Refused; no runtime touched (I7) |
+| End session with an old `sessionId` (A was ended and Continue restarted it while a dialog stayed open) | Refused; the new runtime keeps running (I15) |
+| Allow once right after a switch, an overlay closing, or refocus | Refused "isn't ready yet"; accepted once the card has been actionable for 1 s (10.3.1) |
+| Presentation report for a conversation no longer shown | Ignored; it cannot arm anything |
+| Check again while a message is starting a session | The start spawns its own process; the probe is disposed on its own; the older result never overwrites the newer (I17) |
+| Status probe crashes or times out | Status line shows the fixed connection message; no runtime affected; next check starts a new probe |
 | Quit with two working sessions | Both records saved `interrupted`, approvals cancelled, both processes disposed in parallel, bounded waits |
-| Main process crashes | Children see stdin EOF and should exit (Q5); records revived `interrupted` on next start; nothing shown live |
+| Quit during a status check | Probe disposed with the rest; the check resolves with the shutdown error |
+| Main process killed (crash, End Task) | No DeskPet cleanup runs. Agents may exit on stdin EOF (Q5, unverified); their grandchildren may survive (Q6). On next start records are revived `interrupted` and nothing is shown live. Verified by S10 without touching other applications (18.4) |
 | Store write fails for A | A's in-memory transcript kept; global save notice (unchanged); B writes continue |
 | A turn stalls (no events for 180 s) | A shows "No reply for a while"; B unaffected (idle timer is per connection) |
 | A's approval answered from a stale card after A disconnected | Request no longer in A's map (or generation changed) → "no longer waiting" |
@@ -643,6 +759,15 @@ Each conversation id gets its own composer text in the panel renderer's memory (
 | **Per-conversation General folders now** | Folder sprawl, unclear cleanup, unverified Cursor behavior for new cwds (7.5, Q9) |
 | **Keep "New conversation" ending the idle session in multi mode** | Makes a navigation action destructive; mixes "switch" and "end", which the issue asks to keep apart |
 | **Let the Quick Bubble pick any live conversation** | More IPC surface for little gain; it shows the focused one |
+| **Background End session from History with a confirmation token** (finding 2, option B) | A second authorization class with token expiry and replay rules, for the same click count as focus-first; the person would end a session without seeing it (5.5) |
+| **Stop a background reply from its History row** | Same exception to I7 for little gain; opening the conversation first costs one click and shows what is being stopped |
+| **Arm Allow once from `max(createdAt, focusedAt)`** (revision 1) | Misses overlays, hide/reopen and refocus on the same conversation (10.3.1) |
+| **Renderer-supplied arming timestamps** | A renderer could back-date them; main must own every time used for authorization |
+| **Arm from main-observable events only** | Main cannot see History, Settings or scrolling covering a card; without the presentation report those transitions would not re-arm |
+| **Transfer the status probe into the next session** (finding 3, option 2) | Needs an atomic handover protocol and its races for one saved process start after a rare action (6.3) |
+| **Terminate by image name** (`taskkill /IM electron.exe`, `/IM node.exe`) | Kills unrelated Electron apps, Cursor IDE/CLI processes and user workloads (18.4) |
+| **`taskkill /T` for agent descendants** | Follows parent PIDs without checking creation time, so a reused PID can pull in an unrelated process (Q6) |
+| **Windows Job Object (kill-on-close) for agents** | The cleanest guarantee, but needs native code or a new dependency (D-008: few dependencies). Revisit only if Q6 shows real orphans and the PID-based fallback is not enough |
 
 ---
 
@@ -652,7 +777,7 @@ Each conversation id gets its own composer text in the panel renderer's memory (
 
 `src/app/fake-cursor-agent.mjs` gains: one record per spawned child (`spawns[i]` with its `cwd`, its own message log, its own `respond`/`notify`/`exit` helpers), deferred `session/prompt` results so a turn stays open while another child streams, and `exitChild(i, code)`. Existing tests keep using the single-child helpers, which point at the latest child.
 
-### 18.2 Deterministic acceptance tests (PR 4)
+### 18.2 Deterministic acceptance tests (T15 in PR 3, the rest in PR 4)
 
 New files: `src/app/session-manager.test.mjs`, `src/app/workspace-locks.test.mjs`, `src/app/controller-concurrent.test.mjs`; additions to `src/app/ipc.test.mjs`. All run with `maxLiveSessions: 2` against the real controller, manager, runtimes, adapters and `TurnQueue`, with only the child process faked.
 
@@ -662,17 +787,20 @@ New files: `src/app/session-manager.test.mjs`, `src/app/workspace-locks.test.mjs
 | T2 | Background streaming isolation | While B is focused, A streams deltas and tool updates: B's projection (messages, phase, activity, tools, error) is deep-equal before/after; A's transcript is complete when focused again; no publish carries A's text while B is focused |
 | T3 | Session-targeted cancel | `cancel { A }` sends `session/cancel` only on child A with A's provider id; B's turn completes normally |
 | T4 | Independent queues | Queue 2 prompts in A and 1 in B; `remove-queued { A, id }` removes only A's; finishing A drains A's queue to child A only; B's order unaffected |
-| T5 | Permission ownership | Request in A while B focused: no card in snapshot `approvals`; `needsYou` counts it; `answer-permission` naming A while B shown is refused; naming A's `requestId` with B's id is refused; after focusing A, Allow once is refused until 1 s after focus (K9), then accepted; B's adapter receives nothing |
+| T5 | Permission ownership | Request in A while B focused: no card in snapshot `approvals`; `needsYou` counts it; `answer-permission` (Allow or Deny) naming A while B shown is refused; naming A's `requestId` with B's id is refused; a presentation report naming A while B is shown is ignored; after focusing A and a report, Allow once follows T14; B's adapter receives nothing |
 | T6 | Failure isolation | Exit child A mid-turn: A `disconnected`, reply `error`, queued `unsent`, record `interrupted`, slot/lock freed; B keeps streaming and completes; no `provider_disconnected` handling touches B |
 | T7 | Writer locks | Refused: same folder; trailing separator; `..` segments; case variant (win32); junction/symlink to it (`symlinkSync(…, "junction")` on Windows CI); ancestor; descendant; sibling inside one Git work tree (temp `.git` dir); parent of a submodule (`.git` file). Allowed: two unrelated temp folders; a separate worktree root (`.git` file). Identity failure refuses. Lock released only after dispose resolves |
-| T8 | Capacity | Third start refused unsent with no spawn; racing two starts for one free slot yields exactly one spawn; Continue at capacity refused; process count never exceeds limit + 1 across interleavings of start, Check again and Continue |
+| T8 | Capacity | Third start refused unsent with no spawn; racing two starts for one free slot yields exactly one spawn; Continue at capacity refused; process count never exceeds limit + 1, and the extra process is always the probe, across interleavings of start, Check again and Continue |
 | T9 | Rapid switching | 50 random focus/select/new-conversation/context switches while A and B stream: no adapter or queue method called by a switch (spy), no cancel, transcripts intact, `focusedConversationId` always one valid id |
 | T10 | Restart and restore | Shutdown with two active → both records `interrupted`; new controller over the same store: `live` empty, no spawn; Continue A → `session/load` with A's recorded cwd and id on a new child; B stays read-only; Continue B too → two live |
 | T11 | Crash and cleanup | Kill one child during setup, during load, during a turn; dispose hanging children (fake that ignores stdin EOF) → forced kill path; after `shutdown()`, every spawned child has exited and `processes` is empty |
-| T12 | IPC validation | Every changed action rejects missing/extra fields, non-UUIDs, unknown ids, ids not shown on that surface, pet-window calls to panel routes, and `end-session` on a working runtime without `stopRunning` |
+| T12 | IPC validation | Every changed action rejects missing/extra fields, non-UUIDs, unknown ids, ids not shown on that surface and pet-window calls to panel routes; `approval-presented` accepts only the panel window, at most 8 UUIDs, and only for the shown conversation; `end-session` follows T16 |
 | T13 | Unread and attention | A completes while B is focused and the panel is focused: A's reply unread (not read by B's focus), counted in `unread.total`, persisted in A's record; focusing A and reporting the reply as seen clears it; same for a completion while all windows are unfocused; nothing lost if A disconnects right after completing |
+| T14 | Approval arming (10.3.1) | With an injected clock and focus deps, one test per transition A1–A12: Allow once refused at 999 ms and accepted at 1,000 ms after the latest of `createdAt`, `panelShownAt`, `panelFocusedAt` and `presentedAt[r]`; refused without any report; refused while any condition is false; a report never moves `armedAt` earlier (a report followed by an older-looking one changes nothing, since main stamps receipt time); Deny accepted at once whenever C1 and C2 hold; two runtimes' requests keep independent epochs |
+| T15 | Status probe (6.3) | Nothing live: Check again spawns one probe that only sends `initialize`/`authenticate`, then is disposed and leaves `processes`; two concurrent checks spawn once; a check while a runtime is live or starting spawns nothing; a send during a check spawns its own child and the probe never receives `session/new`; a probe result that started earlier never overwrites a later session handshake (`authSeq`); a probe crash changes only the status line; shutdown during a check disposes the probe |
+| T16 | End session targeting (5.5) | Ending a background A while B is shown is refused and A is untouched; the History path (select A, then `end-session` for A with A's `sessionId`) ends A only; a stale `sessionId` after A was ended and restored is refused; an idle confirmation is refused if a turn started first; a focus change between dialog and confirm is refused; End session on A never cancels or disposes B; `cancel` leaves the session live and `end-session` is the only way to end it |
 
-Plus: all existing controller tests pass with `maxLiveSessions: 1` and unchanged expectations (the compatibility branch), which is the evidence that PR 3/4 changed no single-session behavior.
+Plus: all existing controller tests pass with `maxLiveSessions: 1` and unchanged expectations (the compatibility branch), which is the evidence that PR 3/4 changed no single-session behavior beyond the two deliberate changes below. Those two exceptions, each called out in its PR: in PR 3 the status-check tests expect the probe to be disposed rather than reused (6.3); in PR 4 `approval.test.mjs`'s Allow-once helpers send a presentation report before answering (the new C4). Every other approval and status assertion stands unchanged.
 
 ### 18.3 Real Windows Electron smoke tests (PR 5, owner-run)
 
@@ -680,18 +808,78 @@ Checklist added to the PR 5 description and recorded like `docs/ISSUE_7_ACCEPTAN
 
 | # | Steps | Pass |
 |---|---|---|
-| S1 | Project A: ask Cursor for a long task (e.g. "list every file and summarize each"). Switch to Project B, send another long task | Both header/Active now rows show Working; Task Manager shows two `node.exe` agent processes with different working directories |
+| S1 | Project A: ask Cursor for a long task (e.g. "list every file and summarize each"). Switch to Project B, send another long task | Both Active now rows show Working; the 18.4 listing shows exactly two DeskPet-owned `agent acp` processes, created in that order |
 | S2 | While both run, watch B; then open A | B's transcript never shows A's text; A shows its full progress |
 | S3 | Stop in A | Only A stops; B finishes |
 | S4 | Queue a message in each; remove A's queued one | Only A's disappears |
-| S5 | Trigger a command request in A while viewing B | Attention strip and tray show Needs you; card appears only after switching to A; Allow once not clickable for 1 s |
-| S6 | End Task the agent process of A in Task Manager | A shows Disconnected; B continues; no leftover process for A |
+| S5 | Trigger a command request in A while viewing B. Switch to A with the attention strip; open and close History; hide and reopen the panel; click another app and come back | Attention strip and tray show Needs you; the card appears only in A; after each step Allow once stays unavailable for 1 s, then works; Deny works at once |
+| S6 | With the 18.4 listing, take the **older** DeskPet-owned agent PID (A's) and run `Stop-Process -Id <that PID> -Force` | A shows Disconnected; B continues; that PID is gone; B's agent PID and creation time are unchanged |
 | S7 | Start a third conversation in another project | Refused with the 2/2 note; text stays; no third process |
 | S8 | Pick Project A again via a junction (`mklink /J`), a lower-case path, and a subfolder | All refused while A is live |
-| S9 | Quit with both working; check Task Manager after 10 s; relaunch | No agent processes left; both conversations in History as interrupted; nothing shows running; Continue A works |
-| S10 | Force-kill DeskPet (`taskkill /F /IM electron.exe` in dev) with both working | Agent processes exit on their own within ~10 s (Q5); relaunch shows both interrupted |
+| S9 | Record the 18.4 listing; quit from the tray with both working; after 10 s re-check every recorded PID (18.4 step 4); relaunch | Both agent PIDs exited (graceful guarantee); descendants recorded as exited or surviving (Q6); both conversations in History as interrupted; nothing shows running; Continue A works |
+| S10 | With both working, follow 18.4 exactly: list DeskPet-owned processes, terminate **only** the DeskPet main PID, re-check after 15 s | Only that PID was terminated; whether each agent PID and descendant exited is recorded as the answer to Q5/Q6 (not guaranteed by DeskPet); relaunch shows both conversations interrupted and nothing running |
 | S11 | Hide Dinosaurio while A waits for approval | Request denied "Dinosaurio was put away" |
 | S12 | Mixed DPI/two monitors: switch conversations with the Quick Bubble open | Bubble shows the focused conversation; no focus stealing |
+| S13 | With A working in the background, choose **End session…** on A's History row; wait in the dialog while B's reply finishes; confirm | The panel shows A behind the dialog naming A, its folder and that its reply will stop; only A ends; B is untouched; **New conversation** brings back the draft text |
+| S14 | Check again with no session live, then send immediately | One extra short-lived agent process appears and exits after the check; the send starts its own process; at most limit + 1 agent processes at any time |
+
+
+### 18.4 Identifying DeskPet-owned processes on Windows (review finding 4)
+
+Manual tests must never terminate processes by image name: `electron.exe` and `node.exe` are also VS Code, Cursor, Slack, Teams, other Electron apps, the Cursor IDE's own agents and the user's own scripts. Identification is by PID, parent PID and creation time, captured **before** anything is terminated (Windows does not re-parent orphans, so after the parent dies its children still point at a PID that may be reused).
+
+Run in PowerShell from the DeskPet checkout while DeskPet is running from it (`npm start`):
+
+```powershell
+# 1. DeskPet's main process: the Electron browser process (no --type= flag) of THIS checkout.
+$electron = (Resolve-Path .\node_modules\electron\dist\electron.exe).Path
+$main = @(Get-CimInstance Win32_Process -Filter "Name = 'electron.exe'" |
+  Where-Object { $_.ExecutablePath -eq $electron -and $_.CommandLine -notmatch '--type=' })
+if ($main.Count -ne 1) { throw "Expected exactly one DeskPet main process, found $($main.Count). Stop here." }
+$main = $main[0]
+
+# 2. Cursor ACP processes DeskPet launched: direct children of that PID, created after it,
+#    running the Cursor CLI's node.exe with "index.js acp". A Cursor IDE or a terminal `agent`
+#    has a different parent, so it never matches.
+$agents = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($main.ProcessId)" |
+  Where-Object { $_.Name -eq 'node.exe' -and $_.CreationDate -ge $main.CreationDate -and
+                 $_.CommandLine -match 'index\.js"?\s+acp\s*$' })
+
+# 3. Their descendants (commands the agent started): parent PID matches AND created after
+#    that parent, so a reused PID cannot pull in an unrelated process.
+$all = @(Get-CimInstance Win32_Process)
+$owned = @($agents); $frontier = @($agents)
+while ($frontier.Count -gt 0) {
+  $next = @(foreach ($parent in $frontier) {
+    $all | Where-Object { $_.ParentProcessId -eq $parent.ProcessId -and $_.CreationDate -ge $parent.CreationDate }
+  })
+  $owned += $next; $frontier = $next
+}
+$owned | Select-Object ProcessId, ParentProcessId, Name, CreationDate | Format-Table   # record this table
+
+# 4. Re-check later: a recorded process is alive only if the same PID still has the same creation time.
+function Show-Owned { foreach ($p in $owned) {
+  $now = Get-CimInstance Win32_Process -Filter "ProcessId = $($p.ProcessId)"
+  $alive = $null -ne $now -and $now.CreationDate -eq $p.CreationDate
+  '{0,7} {1,-12} {2}' -f $p.ProcessId, $p.Name, $(if ($alive) { 'STILL RUNNING' } else { 'exited' }) } }
+```
+
+- **S10 (forced):** after steps 1–3, run `Stop-Process -Id $main.ProcessId -Force` — that single PID, no `/T`, no image names — wait 15 s, then `Show-Owned`. Record the result. Do not terminate survivors as part of the test; if the owner wants them gone afterwards, stop them one at a time with `Stop-Process -Id <recorded PID>` after checking the row, never by name.
+- **S9 (graceful):** record steps 1–3, quit from the tray, wait 10 s, then `Show-Owned`.
+- If step 1 finds zero or several processes (two checkouts running, a packaged and a dev build), stop and disambiguate by creation time; never guess. For a packaged build, step 1 uses its installed executable path instead of this checkout's Electron.
+
+What each path can and cannot guarantee:
+
+| | Graceful quit (S9) | Forced kill of DeskPet's main process (S10) |
+|---|---|---|
+| Conversation records | Written as `interrupted`/`ended` before processes stop | Not written by that run. Revived as `interrupted` on next start (store recovery) |
+| Waiting approvals | Answered `cancelled` | Not answered; the process that held them is gone |
+| `agent acp` processes | stdin closed, killed after 5 s, forced after 3 more: **guaranteed** to have exited | **Not guaranteed.** They exit only if the agent exits on stdin EOF (Q5) |
+| Commands the agent started | Not guaranteed (Q6) | Not guaranteed (Q6) |
+| After relaunch | Nothing shown live | Nothing shown live (I12) |
+| Unrelated processes | Never touched | Never touched |
+
+**Future cleanup, if Q6 shows survivors** (not implemented here): only on the forced path of `AcpConnection.dispose` on `win32`, and only for processes positively identified as DeskPet's. The root is the `ChildProcess` DeskPet spawned, while its handle is still open (libuv keeps the process handle until the exit is reaped, so that PID cannot be reused during `dispose`). Descendants are enumerated immediately before termination with the step-3 rule (parent PID **and** creation time no earlier than the parent's), and each is terminated individually by PID (`taskkill /PID <n> /F`, fixed argv, `shell: false`, no `/T`, no image names). If enumeration fails or any check is inconclusive, nothing beyond the root is terminated. A Job Object would be stronger but needs native code (17).
 
 ---
 
@@ -703,9 +891,9 @@ The issue proposes three PRs. This proposal splits the backend into three smalle
 |---|---|---|---|
 | **1 — Architecture** (this) | This document; D-022 *proposed* in DECISIONS.md | None | Review and approval |
 | **2 — Concurrency probe** | `scripts/probe-concurrent-sessions.mjs` (opt-in, like `probe-session-list.mjs`, sanitized output, no credentials), its sanitizer tests, results recorded in `docs/TECHNICAL_SPIKE.md` | None | Owner runs it on Windows; Q1–Q7 answered. If two processes are not safe, stop and revise this design |
-| **3 — Extract `ConversationRuntime`** | Move per-conversation state and methods out of the controller; introduce `SessionManager` with `maxLiveSessions: 1`; multi-child fake agent | None (existing tests unchanged) | CI green; Codex review |
-| **4 — Multi-session core** | Capacity, `WorkspaceLocks`, provider-id uniqueness, per-runtime locks, restore into its own runtime, session-targeted IPC (+ preload/renderer passing ids), `end-session`, snapshot `live`/`capacity`, publish rule, T1–T13. Default limit stays 1 | Only IPC payload shapes (renderer updated in the same PR) | CI green; Codex review |
-| **5 — UI and Windows** | Active now, capacity chip, attention strip, End session, per-conversation drafts, `maxLiveSessions: 2`, delete the limit-1 compatibility branch, docs (DESIGN.md, CONVERSATION_STORAGE.md one line, D-022 accepted), S1–S12 | Feature on | Design approval first (screen mock), CI, Codex review, owner Windows smoke |
+| **3 — Extract `ConversationRuntime`** | Move per-conversation state and methods out of the controller; introduce `SessionManager` with `maxLiveSessions: 1`, the `processes` registry and the transient status probe (6.3, T15); multi-child fake agent | One, called out: Check again's process is disposed instead of reused by the next message (6.3). Everything else unchanged, existing tests unchanged except the status-reuse expectations | CI green; Codex review |
+| **4 — Multi-session core** | Capacity, `WorkspaceLocks`, provider-id uniqueness, per-runtime locks, restore into its own runtime, session-targeted IPC (+ preload/renderer passing ids), `end-session` bound to the runtime instance (5.5), approval presentation epochs and the panel's `approval-presented` report (10.3.1), snapshot `live`/`capacity`, publish rule, T1–T14 and T16. Default limit stays 1 | IPC payload shapes (renderer updated in the same PR); Allow once also requires the card to be reported on screen, which closes the History/Settings gap for one session too | CI green; Codex review |
+| **5 — UI and Windows** | Active now, capacity chip, attention strip, focus-first End session confirmation, per-conversation drafts, `maxLiveSessions: 2`, delete the limit-1 compatibility branch, docs (DESIGN.md, CONVERSATION_STORAGE.md one line, D-022 accepted), S1–S14 using 18.4 | Feature on | Design approval first (screen mock), CI, Codex review, owner Windows smoke |
 
 #39's measurement can land any time before PR 5; PR 5 should include its numbers for one and two streaming sessions.
 
@@ -721,8 +909,8 @@ Each is answered by PR 2's probe unless noted. "Unverified" until then.
 | Q2 | Do two simultaneous `session/prompt` turns really run in parallel, or does Cursor serialize or reject the second (account-level concurrency limit)? | "Genuinely concurrent", not sequential | Probe sends a slow prompt to each and compares event timestamps; records any error code |
 | Q3 | Does `session/cancel` in one process affect the other? | T3 in real life | Probe cancels one mid-turn |
 | Q4 | Shared on-disk state: does Cursor's local chat store (or token refresh) conflict between processes (lock errors, lost sessions)? | Silent corruption risk | Run Q2 several times; then `session/list` and `session/load` both sessions afterwards |
-| Q5 | On Windows, does `agent acp` exit on stdin EOF within a few seconds, including when DeskPet's main process dies? | Crash cleanup without a PID file | Probe closes stdin and measures exit; S10 for the real crash |
-| Q6 | After a forced kill of `node.exe`, do commands the agent started (allowed once) survive? | Orphans | Manual: allow a long `ping -n 60 127.0.0.1`, force-dispose, check Task Manager. If they survive, proposal: in `AcpConnection.dispose`'s forced path on `win32`, run `taskkill /PID <pid> /T /F` with a fixed argv, `shell: false`, only for the PID DeskPet spawned |
+| Q5 | On Windows, does `agent acp` exit on stdin EOF within a few seconds, including when DeskPet's main process dies? | The only cleanup possible after a forced kill of DeskPet (18.4) | Probe closes stdin and measures exit; S10 (18.4) for the real crash |
+| Q6 | After a forced kill of the agent's `node.exe`, do commands the agent started (allowed once) survive? | Orphans | Manual: allow a long `ping -n 60 127.0.0.1`, record the 18.4 listing, force-dispose (or S10), then `Show-Owned`. If they survive, the only acceptable cleanup is the PID- and creation-time-verified one in 18.4; never `taskkill /T` or image names |
 | Q7 | Memory and CPU per idle and working `agent acp` process | Justifies the limit of 2 | Owner records each process's working set and CPU in Task Manager while idle and while working |
 | Q8 | Do mapped drives / UNC shares report stable `dev`/`ino` through Node on Windows? | Alias detection for network folders (7.3) | Owner check with a mapped drive, if used; otherwise documented as unverified |
 | Q9 | Does `agent acp` behave differently in a never-seen cwd (workspace trust prompt, created state)? | Only for a future per-conversation General folder | Not needed for PR 4 |
