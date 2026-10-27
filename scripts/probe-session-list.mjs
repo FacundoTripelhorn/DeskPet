@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { resolveAgentLaunch } from "../src/providers/cursor/launch.mjs";
 import {
   formatAuthFailure,
+  formatAuthMethods,
   formatFatal,
   formatLaunchLine,
   formatListError,
@@ -88,7 +89,7 @@ try {
   const listCap = init.agentCapabilities?.sessionCapabilities?.list;
   process.stdout.write(`sessionCapabilities.list=${listCap === undefined ? "ABSENT" : "ADVERTISED"}\n`);
   process.stdout.write(`loadSession=${init.agentCapabilities?.loadSession === true}\n`);
-  process.stdout.write(`authMethods=${JSON.stringify((init.authMethods ?? []).map((method) => method.id))}\n`);
+  process.stdout.write(`${formatAuthMethods(init.authMethods)}\n`);
 
   let authenticated = false;
   try {
