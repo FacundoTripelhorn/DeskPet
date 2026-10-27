@@ -383,6 +383,69 @@ test("Mark as read during Continue keeps the reply read after promote", async ()
   }
 });
 
+test("abandon during a stalled History write releases the adapter lock for a new chat", async () => {
+  const root = userData();
+  const saved = await savedConversation(root, { text: "Stalled write", reply: "OK", sessionId: "sess-stall-write" });
+  const agent = createFakeAgent();
+  const { controller, store } = setup(root, { agent, shutdownWaitMs: 5_000 });
+  const originalMarkRead = store.markRead.bind(store);
+  let releaseMark = () => {};
+  let signalMark = () => {};
+  let marking = Promise.resolve();
+  const gate = new Promise((resolveGate) => {
+    releaseMark = resolveGate;
+  });
+  const markReached = new Promise((resolveMark) => {
+    signalMark = resolveMark;
+  });
+  store.markRead = async (id, messageIds) => {
+    if (id === saved.id) {
+      signalMark();
+      await gate;
+    }
+    return originalMarkRead(id, messageIds);
+  };
+  try {
+    await controller.loadHistory();
+    await controller.selectConversation(saved.id);
+    const unreadIds = controller.snapshot().viewing?.unreadMessageIds ?? [];
+    assert.ok(unreadIds.length > 0, "fixture must leave an unread reply");
+
+    marking = controller.markConversationRead(saved.id);
+    marking.catch(() => {});
+    await markReached;
+
+    const continuing = controller.continueConversation(saved.id);
+    continuing.catch(() => {});
+    await handshakeNumber(agent, 1);
+    await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
+    agent.reply(lastMessage(agent, "session/load").id, {});
+    // Load finished; promote waits on the stalled mark-read while holding withAdapterLock.
+    await waitFor(() => controller.adapter?.sessionId === saved.sessionId, "session loaded");
+    await waitFor(() => controller.resumeWaiters.size > 0, "Continue waiting on History write");
+
+    await controller.selectConversation(null);
+    assert.equal(controller.resume, null, "abandon clears resume UI");
+    await continuing.catch(() => {});
+
+    // A new chat must reach ACP — not hang forever behind the stalled History write.
+    const sending = controller.sendPrompt("After abandon");
+    sending.catch(() => {});
+    await handshakeNumber(agent, 2);
+    await waitFor(() => countMethod(agent, "session/new") >= 1, "session/new after abandon");
+    agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-after-abandon" });
+    await waitFor(() => prompts(agent).at(-1) === "After abandon", "prompt after abandon");
+    await finishTurn(agent, "sess-after-abandon", "Live again");
+    await sending;
+    assert.equal(controller.snapshot().sessions.some((session) => session.active), true);
+  } finally {
+    store.markRead = originalMarkRead;
+    releaseMark();
+    await marking.catch(() => {});
+    await controller.shutdown();
+  }
+});
+
 test("Rename during Continue keeps the new title after promote", async () => {
   const root = userData();
   const saved = await savedConversation(root, { text: "Rename then Continue", reply: "Renamed later", sessionId: "sess-rename" });
