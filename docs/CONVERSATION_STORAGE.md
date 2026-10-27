@@ -1,6 +1,6 @@
 # Conversation storage
 
-DeskPet keeps a local copy of each conversation so it survives a restart and can be read again from **History**. This copy belongs to DeskPet. It is not Cursor's session store. Showing a saved conversation does not restore Cursor's context (Issue #7 phase 3).
+DeskPet keeps a local copy of each conversation so it survives a restart and can be read again from **History**. This copy belongs to DeskPet. It is not Cursor's session store. Showing a saved conversation does not by itself restore Cursor's context; **Continue in Cursor** may call `session/load` when the agent advertises it. Provider `session/list` is separate discovery and is not merged into this library.
 
 ## Where
 
