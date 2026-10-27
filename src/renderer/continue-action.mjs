@@ -39,11 +39,13 @@ export function continueClickAllowed({
 /**
  * After History selection changes, drop busy for a conversation that is no longer
  * on screen. An abandoned restore must not leave Continue silently dead on return.
+ * When `abandoned` is true, bump `continueAttempt` so a late IPC cannot close History
+ * after the user returns without clicking Continue again.
  */
 export function continueBusyAfterNavigation(continueBusyId, shownId) {
-  if (!continueBusyId) return null;
-  if (shownId !== continueBusyId) return null;
-  return continueBusyId;
+  if (!continueBusyId) return { continueBusyId: null, abandoned: false };
+  if (shownId !== continueBusyId) return { continueBusyId: null, abandoned: true };
+  return { continueBusyId, abandoned: false };
 }
 
 /** Adopt a Continue IPC outcome only while that conversation is still the one on screen. */

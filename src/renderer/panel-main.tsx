@@ -109,10 +109,15 @@ function Panel() {
   // Release the synchronous double-send guard after React commits new draft.
   useEffect(() => { sendLock.current = false; }, [text]);
 
-  // Abandoning a restore (History selection) must release Continue busy for that id.
+  // Abandoning a restore (History selection) must release Continue busy and retire the
+  // attempt so a late IPC cannot close History after return without a new Continue click.
   const shownConversationId = snapshot ? displayed(snapshot).id : null;
   useEffect(() => {
-    setContinueBusyId((current) => continueBusyAfterNavigation(current, shownConversationId));
+    setContinueBusyId((current) => {
+      const { continueBusyId: next, abandoned } = continueBusyAfterNavigation(current, shownConversationId);
+      if (abandoned) continueAttempt.current += 1;
+      return next;
+    });
   }, [shownConversationId]);
 
   // Tell main only whether unsent text is here, so the Quick Bubble shortcut never hides the

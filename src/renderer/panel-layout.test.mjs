@@ -56,6 +56,7 @@ test("changing conversations and project context shows truthful progress", () =>
   assert.match(panel, /continueConversation\(id\)/);
   assert.match(panel, /continueBusyId/, "Continue must not hold navigationBusy across session/load");
   assert.match(panel, /continueBusyAfterNavigation/, "abandoning a restore must release Continue busy");
+  assert.match(panel, /abandoned\) continueAttempt\.current \+= 1/, "abandon must retire attempt ownership");
   assert.match(panel, /continueClickAllowed/);
   assert.match(panel, /continueInFlight/, "Continue busy must show a non-actionable waiting state");
   assert.match(panel, /shouldApplyContinueOutcome/, "stale Continue success must not close History");
