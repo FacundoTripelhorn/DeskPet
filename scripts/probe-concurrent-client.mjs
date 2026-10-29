@@ -285,18 +285,20 @@ export function createAcpProbeClient(options) {
         if (child.pid == null) exited = true;
         rejectPending(error);
       });
-      // EPIPE and similar arrive asynchronously on the stream, not from write().
-      child.stdin?.on("error", (error) => {
+      // EPIPE / EIO arrive asynchronously on the streams, not from write(). One idempotent
+      // handler for every transport stream: readline re-emits stdout errors on its Interface,
+      // which would be an uncaught exception without a listener, and once the Interface is
+      // closed only the direct stdout listener remains.
+      const breakTransport = (error) => {
         transportBroken = true;
         rejectPending(error);
-      });
-      child.stdout?.on("error", (error) => {
-        transportBroken = true;
-        rejectPending(error);
-      });
+      };
+      child.stdin?.on("error", breakTransport);
+      child.stdout?.on("error", breakTransport);
       child.stderr?.on("error", () => {});
       if (child.stdout) {
         lines = createInterface({ input: child.stdout });
+        lines.on("error", breakTransport);
         lines.on("line", onLine);
       }
       child.stderr?.on("data", (chunk) => {

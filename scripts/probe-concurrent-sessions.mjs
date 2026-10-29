@@ -537,11 +537,18 @@ export async function runConcurrentProbe(options = {}) {
 
     // ---- Q5 (originals): close stdin, measure exit ---------------------------------------------
     const sessionsToRestore = q1Ready ? [["C", "A", clientA.sessionId, cwdA], ["D", "B", clientB.sessionId, cwdB]] : [];
-    await Promise.all([disposeClient(clientA), disposeClient(clientB)]);
+    const originals = await Promise.all([disposeClient(clientA), disposeClient(clientB)]);
+    // dispose() can report exited=false when a child survives stdin EOF, kill() and SIGKILL.
+    const originalsExited = originals.every((life) => life.exited === true)
+      && clientA.exited && clientB.exited;
 
     // ---- Q4b: restore each session in a FRESH process, in its original cwd ---------------------
-    // A and B are disposed first, so a session never has two live owners.
-    if (sessionsToRestore.length === 2) {
+    // Only once A and B have actually exited, so a session never has two live owners. If either
+    // original may still be alive, no restorer is spawned and no session/load is sent.
+    if (sessionsToRestore.length === 2 && !originalsExited) {
+      onLog("restore=skipped reason=original-process-still-alive");
+      results.q[4] = { status: "Inconclusive", note: "restore-skipped-original-process-still-alive" };
+    } else if (sessionsToRestore.length === 2) {
       const restorers = [];
       for (const [label, , , cwd] of sessionsToRestore) {
         const client = makeClient(label, cwd);

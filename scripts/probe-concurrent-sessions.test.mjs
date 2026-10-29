@@ -100,8 +100,11 @@ function createFakeChild(world, label, cwd, behavior, pid) {
     world.events.push(`exit:${label}`);
     setImmediate(() => child.emit("exit", code, signal));
   };
+  child.signals = [];
   child.kill = (signal = "SIGTERM") => {
     child.killed = true;
+    child.signals.push(signal);
+    if (behavior.ignoreAllSignals) return true; // survives even the final forced termination
     if (behavior.ignoreSigterm && signal !== "SIGKILL") return true;
     child.finish(null, signal);
     return true;
@@ -135,6 +138,11 @@ function createFakeChild(world, label, cwd, behavior, pid) {
     }
     if (plan.error) {
       later(1, () => send({ id: message.id, error: plan.error }));
+      return;
+    }
+    if (plan.stdoutError) {
+      // The read side fails asynchronously (EIO) while the request is pending; readline re-emits it.
+      later(plan.stdoutErrorMs ?? 5, () => child.stdout.destroy(Object.assign(new Error("read EIO C:\\Users\\Facundo\\agent sess-A-abcdef00"), { code: "EIO" })));
       return;
     }
     if (plan.stdinError) {
@@ -804,6 +812,157 @@ test("an asynchronous stdin error during a full run is reported, cleaned up and 
   assert.equal(results.q[2].status, "Failed");
   assert.ok(world.children.every((child) => child.exited));
   assertRedacted(logs.transcript());
+});
+
+// ---------------------------------------------------------------------------------------------
+// Final review P2 — readline Interface errors (asynchronous stdout EIO)
+// ---------------------------------------------------------------------------------------------
+
+/** Collect uncaught exceptions for the duration of `fn` instead of crashing the test runner. */
+async function withUncaughtCapture(fn) {
+  const uncaught = [];
+  const capture = (error) => uncaught.push(error);
+  process.on("uncaughtException", capture);
+  try {
+    const value = await fn();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return { value, uncaught };
+  } finally {
+    process.off("uncaughtException", capture);
+  }
+}
+
+test("an asynchronous stdout EIO settles the pending request with a sanitized transport failure, never uncaught", async () => {
+  const unrelated = createFakeWorld().spawn({ cwd: "C:\\elsewhere" });
+  const world = createFakeWorld({ A: { harmless: { stdoutError: true } } });
+  const { value, uncaught } = await withUncaughtCapture(async () => {
+    const client = createAcpProbeClient({ label: "A", cwd: "C:\\tmp\\a", spawnChild: world.spawn, requestTimeoutMs: 2_000 });
+    await client.start();
+    await client.initialize();
+    await client.authenticate();
+    await client.createSession();
+    // The active request is outstanding when the read side fails.
+    const turn = await client.prompt("harmless", { timeoutMs: 2_000 });
+    const after = await client.request("session/list", {}).then(() => null, (error) => error);
+    const life = await client.dispose({ graceMs: 40, forceAfterMs: 20 });
+    return { client, turn, after, life };
+  });
+  assert.deepEqual(uncaught.map((error) => error?.code ?? "unknown"), []);
+  // Settled as a transport failure, not as a timeout.
+  assert.equal(value.turn.errorKind, "transport");
+  assert.equal(value.client.alive, false);
+  assert.equal(categorizeProbeError(value.after).kind, "transport");
+  for (const text of [String(value.after?.message), JSON.stringify(value.turn)]) {
+    assert.doesNotMatch(text, /Facundo|C:\\|sess-A-|EIO C:/);
+  }
+  // Only the probe's own child was disposed, by its handle.
+  assert.equal(value.life.exited, true);
+  assert.equal(world.byLabel("A").exited, true);
+  assert.equal(unrelated.killed, false);
+  assert.equal(unrelated.exited, false);
+  unrelated.finish(0, null);
+});
+
+test("readline errors break the transport once; stdout + Interface handlers do not conflict", async () => {
+  const child = manualChild(81);
+  const { value, uncaught } = await withUncaughtCapture(async () => {
+    const client = createAcpProbeClient({ label: "A", cwd: "C:\\tmp\\eio", spawnChild: () => child, requestTimeoutMs: 1_000 });
+    await client.start();
+    const first = client.request("initialize", {}).then(() => null, (error) => error);
+    const second = client.request("authenticate", {}).then(() => null, (error) => error);
+    await tick();
+    child.stdout.destroy(Object.assign(new Error("read EIO /Users/Facundo/.cursor"), { code: "EIO" }));
+    const errors = await Promise.all([first, second]);
+    const life = await client.dispose({ graceMs: 20, forceAfterMs: 20 });
+    return { client, errors, life };
+  });
+  assert.deepEqual(uncaught.map((error) => error?.code ?? "unknown"), []);
+  assert.equal(value.errors.length, 2);
+  for (const error of value.errors) {
+    assert.equal(categorizeProbeError(error).kind, "transport");
+    assert.doesNotMatch(String(error.message), /Facundo|\/Users\/|EIO \//);
+  }
+  assert.equal(value.client.alive, false);
+  assert.equal(value.life.exited, true);
+});
+
+test("a stdout EIO during a full run is reported, cleaned up, redacted and not GO", async () => {
+  const unrelated = createFakeWorld().spawn({ cwd: "C:\\elsewhere" });
+  const { value, uncaught } = await withUncaughtCapture(() => runProbe({ B: { slow: { stdoutError: true } } }));
+  const { world, logs, results } = value;
+  assert.deepEqual(uncaught.map((error) => error?.code ?? "unknown"), []);
+  assert.equal(results.q[2].status, "Failed");
+  assert.notEqual(results.recommendation, "GO");
+  assert.ok(world.children.every((child) => child.exited));
+  assert.equal(unrelated.killed, false);
+  assertRedacted(logs.transcript());
+  assert.doesNotMatch(logs.transcript(), /EIO/);
+  unrelated.finish(0, null);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Final review P1 — never restore while an original ACP process may still be alive
+// ---------------------------------------------------------------------------------------------
+
+test("an original that survives stdin EOF, kill() and SIGKILL blocks restoration entirely", async () => {
+  const unrelated = createFakeWorld().spawn({ cwd: "C:\\elsewhere" });
+  let world;
+  try {
+    const run = await runProbe({ A: { exitOnStdin: false, ignoreAllSignals: true } });
+    world = run.world;
+    const { logs, results } = run;
+    const a = world.byLabel("A");
+    const b = world.byLabel("B");
+    // A survived every termination attempt, all made on its own handle; B exited normally.
+    assert.equal(a.exited, false);
+    assert.deepEqual(a.signals, ["SIGTERM", "SIGKILL"]);
+    assert.equal(results.lifecycle.A.exited, false);
+    assert.equal(results.lifecycle.A.forced, true);
+    assert.equal(b.exited, true);
+    assert.deepEqual(b.signals, []);
+    assert.equal(results.lifecycle.B.exited, true);
+    // Neither restorer was created and no session/load was ever sent.
+    assert.equal(world.children.length, 2);
+    assert.equal(world.byLabel("C"), undefined);
+    assert.equal(world.byLabel("D"), undefined);
+    assert.ok(world.events.every((event) => !/^spawn:[CD]$/.test(event)));
+    for (const child of world.children) {
+      assert.equal(child.messages.some((m) => m.method === "session/load"), false);
+    }
+    assert.deepEqual(results.restores, {});
+    // Q1–Q3 still ran; Q4 is inconclusive, Q5 failed, and the run is NO-GO.
+    assert.equal(results.q[1].status, "Confirmed");
+    assert.equal(results.q[4].status, "Inconclusive");
+    assert.equal(results.q[4].note, "restore-skipped-original-process-still-alive");
+    assert.equal(results.q[5].status, "Failed");
+    assert.equal(results.recommendation, "NO-GO");
+    assert.ok(results.blocking.includes("Q4") && results.blocking.includes("Q5"));
+    assert.match(logs.transcript(), /restore=skipped reason=original-process-still-alive/);
+    assert.match(logs.transcript(), /lifecycle\.A\.stdin_closed=true graceful_ms=n\/a forced=true exit=alive/);
+    assert.match(logs.transcript(), /recommendation=NO-GO/);
+    assertRedacted(logs.transcript());
+    // Cleanup never reached a process the probe did not spawn.
+    assert.equal(unrelated.killed, false);
+    assert.equal(unrelated.exited, false);
+  } finally {
+    world?.byLabel("A")?.finish(0, null);
+    unrelated.finish(0, null);
+  }
+});
+
+test("restoration still runs in fresh processes when both originals exit", async () => {
+  const { world, results } = await runProbe({ all: { exitOnStdin: false } });
+  // Both originals needed kill() but did exit, so restoration is allowed.
+  assert.equal(results.lifecycle.A.exited, true);
+  assert.equal(results.lifecycle.B.exited, true);
+  assert.equal(world.children.length, 4);
+  assert.ok(world.events.indexOf("exit:A") < world.events.indexOf("spawn:C"));
+  assert.ok(world.events.indexOf("exit:B") < world.events.indexOf("spawn:C"));
+  assert.ok(world.byLabel("C").messages.some((m) => m.method === "session/load"));
+  assert.ok(world.byLabel("D").messages.some((m) => m.method === "session/load"));
+  assert.equal(results.q[4].status, "Confirmed");
+  assert.equal(results.q[5].status, "Inconclusive");
+  assert.equal(results.recommendation, "INCONCLUSIVE");
 });
 
 // ---------------------------------------------------------------------------------------------

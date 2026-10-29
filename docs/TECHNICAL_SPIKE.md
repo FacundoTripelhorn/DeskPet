@@ -325,7 +325,7 @@ What the live mode does, in order:
 3. **Q3:** sends "count to 300" to both. Once both have streamed progress, sends `session/cancel` for A's probe-created session only. Waits for both turns, then sends "reply READY" to B.
 4. **Q4 discovery:** `session/list` on A (only if advertised), following `nextCursor` for at most 10 pages and stopping on a repeating cursor. The returned ids are compared in memory with the two probe session ids; only booleans and counts are printed.
 5. **Q5:** closes stdin of A and B, waits 5 s, then terminates only those child handles (`child.kill()`, then `SIGKILL` after 3 s).
-6. **Q4 restoration:** spawns fresh processes **C** (folder `a`) and **D** (folder `b`) only after A and B have exited, so no session ever has two live owners. Each loads its original session with the production shape `{ cwd, mcpServers: [], sessionId }`, counts replayed history events, and answers "reply READY". C and D are then closed like A and B.
+6. **Q4 restoration:** spawns fresh processes **C** (folder `a`) and **D** (folder `b`) only after the disposal results of **both** A and B report that the process actually exited, so no session ever has two live owners. If either original survives stdin EOF, `child.kill()` and `SIGKILL`, restoration is skipped entirely (no C or D, no `session/load`): Q4 is Inconclusive (`restore-skipped-original-process-still-alive`), Q5 is Failed, and the run is NO-GO. Each loads its original session with the production shape `{ cwd, mcpServers: [], sessionId }`, counts replayed history events, and answers "reply READY". C and D are then closed like A and B.
 
 Safety guarantees:
 
@@ -333,7 +333,7 @@ Safety guarantees:
 - Only probe-owned child handles are terminated. Never `taskkill /IM` or `/T`, never by image name.
 - Output is redacted: no absolute paths, session ids, prompt or reply text, titles, tokens, raw provider errors or stderr contents. Errors print as `kind=<category> code=<number>`.
 - Temp working folders are removed in `finally`. Cleanup runs on every path, including failures.
-- Asynchronous `stdin`/`stdout` stream errors (for example `EPIPE`) reject every pending request with a sanitized transport failure; prompts resolve to a record and never reject, so no rejection can go unhandled.
+- Asynchronous `stdin`/`stdout` stream errors (for example `EPIPE` or `EIO`) reject every pending request with a sanitized transport failure. The same handler is registered on the `readline` interface over stdout, which re-emits stdout errors and would otherwise raise an uncaught exception. Prompts resolve to a record and never reject, so no rejection can go unhandled.
 
 ### How the evidence is measured
 
