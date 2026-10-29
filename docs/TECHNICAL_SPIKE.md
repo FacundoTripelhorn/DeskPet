@@ -293,3 +293,78 @@ No hace falta otro adaptador para dar este paso.
 El adaptador medido quedó en `src/providers/cursor/adapter.mjs`, con la cola en `src/session/turn-queue.mjs`. `discover` real del 2026-10-14 devolvió `resume: true`, `steering: false` y autenticación `cursor_login`. Los tests de protocolo simulado están en `src/providers/cursor/adapter.test.mjs` y no sustituyen las pruebas de ejecución de este informe.
 
 El companion de escritorio ya usa ese adaptador desde el proceso principal de Electron. No hay otro proveedor, ni SQLite, ni aprobación interactiva. La transparencia de la ventana, el arrastre y un login real de Cursor siguen pendientes de comprobación en Windows. Este archivo no se reescribe con esos resultados.
+
+---
+
+## Concurrent sessions probe (Issue #30 Phase 2)
+
+Architecture reference: [CONCURRENT_SESSIONS_ARCHITECTURE.md](CONCURRENT_SESSIONS_ARCHITECTURE.md) (PR #50). This section answers open questions Q1–Q7 with a standalone diagnostic. It does **not** implement `SessionManager`, `ConversationRuntime`, concurrent UI, or any production behavior change.
+
+### Probe script
+
+| Item | Value |
+| --- | --- |
+| Script | `scripts/probe-concurrent-sessions.mjs` |
+| Client helper | `scripts/probe-concurrent-client.mjs` |
+| Sanitizer | `scripts/probe-concurrent-sanitize.mjs` (reuses `probe-session-list-sanitize.mjs`) |
+| Deterministic tests | `scripts/probe-concurrent-sessions.test.mjs` (fake ACP; no Cursor auth / no live usage) |
+| CLI under test | `agent` 2026.09.15-d2fe57e |
+
+```powershell
+# Harmless: launch resolution + instructions only. No ACP spawn. No prompts. No usage.
+node .\scripts\probe-concurrent-sessions.mjs --check-env
+
+# Live: two independent agent acp processes, temp cwds, short read-only prompts.
+# Requires explicit approval. May consume Cursor usage. Deny-by-default for tool permissions.
+node .\scripts\probe-concurrent-sessions.mjs --live --i-approve-cursor-usage
+```
+
+Safety guarantees of the probe:
+
+- Client filesystem write and terminal capabilities are off.
+- `session/request_permission` is always answered with `cancelled` (never allow shell or writes).
+- Only probe-owned children are disposed (stdin close → grace → `child.kill()` on that handle). Never `taskkill /IM` or `/T`.
+- Shareable stdout is redacted: no absolute paths, session ids, prompt text, titles, tokens, or raw stderr.
+- Temp working directories are created under the OS temp folder and removed in `finally`.
+
+### Live Windows execution status (this environment)
+
+| Check | Result |
+| --- | --- |
+| OS | Windows (win32) |
+| `agent --version` | `2026.09.15-d2fe57e` (`%LOCALAPPDATA%\cursor-agent`) |
+| `agent status` | **Not logged in** |
+| `--check-env` | Runnable without usage. Probe launch falls back past a PATH-first cloud-worker CLI layout that lacks a sibling `versions/` directory, then selects the real Windows install. Production `resolveAgentLaunch` is unchanged. |
+| `--live --i-approve-cursor-usage` | **Not executed** — authentication missing; live prompts also require explicit operator approval |
+
+Automated fake-ACP tests cover dual processes, id routing, overlapping pending prompts, cancel isolation, auth failure, crash, timeout/cleanup, malformed JSON, redaction, partial init failure, unsupported capabilities, and no interaction with unrelated process handles. Those tests are **not** evidence of real Cursor concurrency.
+
+### Q1–Q7 acceptance table
+
+| Question | Status | Evidence | Limitations |
+|---|---|---|---|
+| Q1 — Two authenticated processes | Inconclusive | CLI present; `--check-env` ok; live dual `authenticate` + `session/new` not run (`agent status` → Not logged in) | Requires `agent login` and `--live --i-approve-cursor-usage` |
+| Q2 — Overlapping execution | Inconclusive | Fake-ACP tests confirm the probe can detect `overlapping-progress` vs sequential submit; no live dual `session/prompt` timestamps | Must not claim genuine parallelism from mocks |
+| Q3 — Cancellation isolation | Inconclusive | Fake tests cancel only process A; live cancel-while-pending not run | If A finishes before cancel, live result may stay inconclusive |
+| Q4 — Discovery and restoration | Inconclusive | Capability-gated `session/list` / `session/load` paths implemented; not exercised live | Populated list rows and cross-process load need an authenticated account |
+| Q5 — Process termination | Inconclusive | Probe measures stdin-EOF grace then force-kill of probe-owned handles; live exit timing not measured here | Historical spike (2026-10-14) already observed ACP surviving stdin EOF and needing explicit kill |
+| Q6 — Subprocess cleanup | Inconclusive | Probe does **not** auto-run long-lived shells. Manual procedure only (below) | Do not use image-name kills |
+| Q7 — Resource usage | Not measured | Windows sampler via `Get-Process` is wired for idle/working phases when live | Observations only; not benchmarks; unavailable when not logged in |
+
+### Manual Q6 procedure (probe-owned PIDs only)
+
+Use only after a live probe prints that two processes started, and only with PIDs you positively recorded from that probe run (never from a broad process list by image name):
+
+1. Note probe labels A/B and their PIDs from Task Manager / `Get-Process -Id` while the probe is paused in a debugger, or extend a private local fork to print `pid=present` counts only.
+2. Do **not** allow shell tools in the stock probe (permissions are denied). A private one-off that allows a single `ping -n 60 127.0.0.1` must record the grandchild PID and creation time before dispose.
+3. Dispose the probe client (stdin close + kill of the ACP root handle only).
+4. Re-check the recorded grandchild PID. If it survives, the only acceptable future cleanup is parent-PID **and** creation-time verification (architecture §18.4) — never `taskkill /T` or `/IM`.
+
+### Recommendation for Phase 3 (`ConversationRuntime` extraction)
+
+**INCONCLUSIVE** in this environment.
+
+- Fake-ACP coverage and the opt-in probe are ready to produce shareable Q1–Q7 evidence.
+- Real Cursor concurrency (Q1–Q2) is **unverified** until an authenticated Windows operator runs `--live --i-approve-cursor-usage`.
+- Do **not** start the `ConversationRuntime` / `SessionManager` extraction on the strength of mocked tests alone.
+- Proceed to Phase 3 only after live evidence shows at least Q1 Confirmed and Q2 Confirmed (or documents a serializing provider limit that forces an architecture revision). If live Q1/Q2 Fail, stop and revise the PR #50 design before extraction.
