@@ -304,8 +304,8 @@ export async function runConcurrentProbe(options = {}) {
     const [initA, initB] = await Promise.all([clientA.initialize(), clientB.initialize()]);
     onLog(formatAuthMethods(initA?.authMethods));
     onLog(formatAuthMethods(initB?.authMethods));
-    onLog(formatProcessState("A", { ...clientA.state(), listCap: clientA.listCap, loadSession: clientA.loadSession }));
-    onLog(formatProcessState("B", { ...clientB.state(), listCap: clientB.listCap, loadSession: clientB.loadSession }));
+    onLog(formatProcessState("A", { ...clientA.state(), listCap: clientA.listCap, loadSession: clientA.supportsLoadSession }));
+    onLog(formatProcessState("B", { ...clientB.state(), listCap: clientB.listCap, loadSession: clientB.supportsLoadSession }));
 
     let authOk = true;
     try {
@@ -337,14 +337,18 @@ export async function runConcurrentProbe(options = {}) {
     }
 
     if (results.q[1].status === "Confirmed") {
-      // Q2 overlapping prompts — attach settlement handlers immediately so a mid-flight
-      // crash cannot become an unhandled rejection during sampling/cancel delays.
+      // Q2 overlapping prompts — settle each prompt as soon as it starts so a rejection
+      // during the stagger (or sampling/cancel delays) cannot become unhandled.
       const promptTimeout = options.promptTimeoutMs ?? 120_000;
-      const promptA = clientA.prompt("slow", { timeoutMs: promptTimeout });
+      const settlePrompt = (promise) => promise.then(
+        (value) => ({ status: "fulfilled", value }),
+        (reason) => ({ status: "rejected", reason }),
+      );
+      const settledA = settlePrompt(clientA.prompt("slow", { timeoutMs: promptTimeout }));
       // Small stagger so both are clearly in flight but B starts while A is pending.
       await new Promise((r) => setTimeout(r, options.staggerMs ?? 50));
-      const promptB = clientB.prompt("slow", { timeoutMs: promptTimeout });
-      const bothPrompts = Promise.allSettled([promptA, promptB]);
+      const settledB = settlePrompt(clientB.prompt("slow", { timeoutMs: promptTimeout }));
+      const bothPrompts = Promise.all([settledA, settledB]);
 
       // Resource sample while both should be working
       await new Promise((r) => setTimeout(r, options.workingSampleDelayMs ?? 200));
@@ -423,7 +427,7 @@ export async function runConcurrentProbe(options = {}) {
         } else {
           onLog("session/list=NOT ADVERTISED");
         }
-        if (clientB.loadSession === true && clientB.hasSession) {
+        if (clientB.supportsLoadSession === true && clientB.hasSession) {
           await clientB.loadSession();
           onLog("session.load.B=ok");
           results.q[4] = { status: "Confirmed", note: "list-and-load-ok" };

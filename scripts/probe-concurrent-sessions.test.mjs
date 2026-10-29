@@ -313,7 +313,10 @@ test("two independent fake ACP processes authenticate and create sessions", asyn
   assert.equal(results.q[1].status, "Confirmed");
   assert.equal(results.q[2].status, "Confirmed");
   assert.ok(["Confirmed", "Inconclusive"].includes(results.q[3].status));
+  assert.equal(results.q[4].status, "Confirmed");
   assert.equal(results.q[5].status, "Confirmed");
+  assert.ok(children[1].child.messages.some((m) => m.method === "session/load"));
+  assert.match(logs.transcript(), /session\.load\.B=ok/);
   for (const pattern of FORBIDDEN) {
     assert.doesNotMatch(logs.transcript(), pattern);
   }
@@ -645,4 +648,65 @@ test("categorizeProbeError stays redacted for concurrent failures", () => {
   });
   assert.deepEqual(categorizeProbeError(err), { kind: "auth-required", code: -32000 });
   assert.equal(formatOverlap({ kind: "failed", detail: "prompt-error" }), "overlap.kind=failed detail=prompt-error");
+});
+
+test("agent request with colliding id is not treated as a client response", async () => {
+  const child = createFakeChild({ pid: 9401, sessionId: "sess-collide" });
+  const logs = [];
+  const client = createAcpProbeClient({
+    label: "A",
+    cwd: "C:\\tmp\\collide",
+    spawnChild: () => child,
+    requestTimeoutMs: 1_000,
+    onLog: (line) => logs.push(line),
+  });
+  await client.start();
+  await client.initialize();
+  await client.authenticate();
+  await client.createSession();
+
+  // Start a prompt (next outbound id), then inject an agent request that reuses that same id.
+  const promptPromise = client.prompt("harmless", { timeoutMs: 1_000 });
+  await new Promise((r) => setTimeout(r, 5));
+  const promptMsg = child.messages.find((m) => m.method === "session/prompt");
+  assert.ok(promptMsg);
+  child.request(promptMsg.id, "session/request_permission", {
+    sessionId: "sess-collide",
+    options: [{ optionId: "r1", kind: "reject_once" }],
+    toolCall: { toolCallId: "t1", title: "echo", kind: "execute" },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(client.permissionDenials >= 1);
+  assert.ok(logs.some((line) => /permission=denied/.test(line)));
+  // Prompt must still be pending until a real response arrives.
+  child.reply(promptMsg.id, { stopReason: "end_turn" });
+  const result = await promptPromise;
+  assert.equal(result.stopReason, "end_turn");
+  await client.dispose({ graceMs: 20, forceAfterMs: 20 });
+});
+
+test("prompt rejection during stagger is settled without unhandled rejection", async () => {
+  const logs = collectLogs();
+  const results = await runConcurrentProbe({
+    mode: "live",
+    approveUsage: true,
+    launch: { note: "test-fake" },
+    spawnChild: spawnFactory({
+      A: { pid: 9501, sessionId: "sess-a", promptDelayMs: 5, crashOnPrompt: true },
+      B: { pid: 9502, sessionId: "sess-b", promptDelayMs: 40 },
+    }),
+    cwds: { a: "C:\\tmp\\a", b: "C:\\tmp\\b" },
+    onLog: logs.onLog,
+    resourceSampler: async () => ({ available: false, reason: "test" }),
+    graceMs: 40,
+    forceAfterMs: 20,
+    staggerMs: 80,
+    cancelAfterMs: 500,
+    workingSampleDelayMs: 5,
+    skipCancel: true,
+    requestTimeoutMs: 2_000,
+    promptTimeoutMs: 2_000,
+  });
+  assert.ok(results.recommendation);
+  assert.doesNotMatch(logs.transcript(), /Facundo|sess-a/);
 });

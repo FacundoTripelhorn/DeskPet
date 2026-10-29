@@ -123,6 +123,17 @@ export function createAcpProbeClient(options) {
     } catch {
       return;
     }
+    // Agent→client requests can reuse numeric ids that the client already has pending.
+    // Route anything with a method first so a permission request never settles a prompt.
+    if (typeof message.method === "string" && message.method) {
+      if (!firstActivityAt && (message.method === "session/update" || message.method === "session/request_permission")) {
+        firstActivityAt = now();
+      }
+      const note = formatNotify(message.method);
+      if (note) onLog(`process.${label} ${note}`);
+      if (message.id != null) handleAgentRequest(message);
+      return;
+    }
     if (message.id != null && pending.has(message.id)) {
       const waiter = pending.get(message.id);
       pending.delete(message.id);
@@ -132,15 +143,6 @@ export function createAcpProbeClient(options) {
       } else {
         waiter.resolve(message.result);
       }
-      return;
-    }
-    if (message.method) {
-      if (!firstActivityAt && (message.method === "session/update" || message.method === "session/request_permission")) {
-        firstActivityAt = now();
-      }
-      const note = formatNotify(message.method);
-      if (note) onLog(`process.${label} ${note}`);
-      if (message.id != null) handleAgentRequest(message);
     }
   }
 
@@ -192,7 +194,8 @@ export function createAcpProbeClient(options) {
     get hasSession() { return typeof sessionId === "string" && sessionId.length > 0; },
     get sessionId() { return sessionId; },
     get listCap() { return listCap; },
-    get loadSession() { return loadSession; },
+    /** Advertised ACP loadSession capability (boolean). Distinct from loadSession(). */
+    get supportsLoadSession() { return loadSession; },
     get authKind() { return authKind; },
     get stderrBytes() { return stderrBytes; },
     get permissionDenials() { return permissionDenials.count; },
