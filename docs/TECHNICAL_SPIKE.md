@@ -298,7 +298,7 @@ El companion de escritorio ya usa ese adaptador desde el proceso principal de El
 
 ## Concurrent sessions probe (Issue #30 Phase 2)
 
-Architecture reference: [CONCURRENT_SESSIONS_ARCHITECTURE.md](CONCURRENT_SESSIONS_ARCHITECTURE.md) (PR #50). This section answers open questions Q1–Q7 with a standalone diagnostic. It does **not** implement `SessionManager`, `ConversationRuntime`, concurrent UI, or any production behavior change.
+Architecture reference: [CONCURRENT_SESSIONS_ARCHITECTURE.md](CONCURRENT_SESSIONS_ARCHITECTURE.md) (PR #50). This section answers open questions Q1–Q7 with a standalone diagnostic. It does **not** implement `SessionManager`, `ConversationRuntime`, concurrent UI, or any production behavior change. Nothing in `src/` imports the probe.
 
 ### Probe script
 
@@ -306,65 +306,116 @@ Architecture reference: [CONCURRENT_SESSIONS_ARCHITECTURE.md](CONCURRENT_SESSION
 | --- | --- |
 | Script | `scripts/probe-concurrent-sessions.mjs` |
 | Client helper | `scripts/probe-concurrent-client.mjs` |
-| Sanitizer | `scripts/probe-concurrent-sanitize.mjs` (reuses `probe-session-list-sanitize.mjs`) |
-| Deterministic tests | `scripts/probe-concurrent-sessions.test.mjs` (fake ACP; no Cursor auth / no live usage) |
+| Sanitizer and pure verdict logic | `scripts/probe-concurrent-sanitize.mjs` (reuses `probe-session-list-sanitize.mjs`) |
+| Deterministic tests | `scripts/probe-concurrent-sessions.test.mjs` (fake ACP; no Cursor auth, no live usage) |
 | CLI under test | `agent` 2026.09.15-d2fe57e |
 
 ```powershell
 # Harmless: launch resolution + instructions only. No ACP spawn. No prompts. No usage.
 node .\scripts\probe-concurrent-sessions.mjs --check-env
 
-# Live: two independent agent acp processes, temp cwds, short read-only prompts.
-# Requires explicit approval. May consume Cursor usage. Deny-by-default for tool permissions.
+# Live: requires explicit approval. Consumes Cursor usage (7 short prompts).
 node .\scripts\probe-concurrent-sessions.mjs --live --i-approve-cursor-usage
 ```
 
-Safety guarantees of the probe:
+What the live mode does, in order:
 
-- Client filesystem write and terminal capabilities are off.
-- `session/request_permission` is always answered with `cancelled` (never allow shell or writes).
-- Only probe-owned children are disposed (stdin close → grace → `child.kill()` on that handle). Never `taskkill /IM` or `/T`.
-- Shareable stdout is redacted: no absolute paths, session ids, prompt text, titles, tokens, or raw stderr.
-- Temp working directories are created under the OS temp folder and removed in `finally`.
+1. Spawns **A** in temp folder `a`, initializes it, then **B** in temp folder `b`. Authenticates both at the same time (`cursor_login`), then `session/new` on each with the production shape `{ cwd, mcpServers: [] }`.
+2. **Q2:** sends "count to 30" to A and, 50 ms later, to B. Records submit, first provider progress, last progress and completion for each.
+3. **Q3:** sends "count to 300" to both. Once both have streamed progress, sends `session/cancel` for A's probe-created session only. Waits for both turns, then sends "reply READY" to B.
+4. **Q4 discovery:** `session/list` on A (only if advertised), following `nextCursor` for at most 10 pages and stopping on a repeating cursor. The returned ids are compared in memory with the two probe session ids; only booleans and counts are printed.
+5. **Q5:** closes stdin of A and B, waits 5 s, then terminates only those child handles (`child.kill()`, then `SIGKILL` after 3 s).
+6. **Q4 restoration:** spawns fresh processes **C** (folder `a`) and **D** (folder `b`) only after A and B have exited, so no session ever has two live owners. Each loads its original session with the production shape `{ cwd, mcpServers: [], sessionId }`, counts replayed history events, and answers "reply READY". C and D are then closed like A and B.
 
-### Live Windows execution status (this environment)
+Safety guarantees:
+
+- Client filesystem write and terminal capabilities are off. `session/request_permission` is always answered `cancelled`; no allow option is ever selected. Unknown agent requests get `-32601`.
+- Only probe-owned child handles are terminated. Never `taskkill /IM` or `/T`, never by image name.
+- Output is redacted: no absolute paths, session ids, prompt or reply text, titles, tokens, raw provider errors or stderr contents. Errors print as `kind=<category> code=<number>`.
+- Temp working folders are removed in `finally`. Cleanup runs on every path, including failures.
+- Asynchronous `stdin`/`stdout` stream errors (for example `EPIPE`) reject every pending request with a sanitized transport failure; prompts resolve to a record and never reject, so no rejection can go unhandled.
+
+### How the evidence is measured
+
+- **One clock.** Every timestamp of every process comes from one monotonic clock (`performance.now()`), and every printed time is milliseconds since one probe origin. Times from A and B are therefore directly comparable, regardless of when each process started. (The first revision measured each process relative to its own start, which could fake an overlap.)
+- **Progress is not completion.** Progress is a `session/update` for that session while its prompt is open: `agent_message_chunk`, `agent_thought_chunk`, `tool_call`, `tool_call_update` or `plan`. Housekeeping updates such as `available_commands_update` do not count. A prompt that completes without progress has no first-progress time, and the overlap is **inconclusive**.
+- **Overlap rule.** Q2 is Confirmed only if both prompts end with `end_turn`, both were submitted while the other was still open, and each produced its first progress before the other completed. A rejected prompt (for example an account-level concurrency limit) is Failed. Everything else is Inconclusive.
+- **Limits of ACP observation.** The probe sees when updates arrive at the client, not how Cursor schedules work server-side. Interleaved streams prove both sessions produced output in the same window. They do not prove equal throughput or the absence of server-side queuing before the first token.
+
+### Decision matrix (Phase 3 recommendation)
+
+| Outcome | Rule |
+| --- | --- |
+| **GO** | Q1–Q5 all **Confirmed**: two authenticated processes with distinct sessions, overlapping progress, cancel isolation (A reports `cancelled`, B ends `end_turn` and answers a follow-up), both sessions listed with their cwd and restored in fresh processes, and every probe-owned process exits on stdin EOF without forced termination |
+| **NO-GO** | Any of Q1–Q5 **Failed**: one of two simultaneous logins fails, a concurrent prompt is rejected, B is cancelled or disconnected by A's cancel, a probe session fails to load in a fresh process, or a probe-owned process survives forced termination |
+| **INCONCLUSIVE** | Anything else: missing, ambiguous or unsupported evidence, an interrupted run, a missing CLI, or an **unauthenticated environment** (both logins refused is not evidence against concurrency). Forced termination that succeeded is safe cleanup but not the Q5 property, so it is Inconclusive |
+
+Q6 is a separate manual risk: it never changes the outcome and is always printed with it (`q6=manual-risk-open`). Q7 is an observation without thresholds and never changes the outcome.
+
+### Live Windows run (2026-10-29)
 
 | Check | Result |
 | --- | --- |
-| OS | Windows (win32) |
-| `agent --version` | `2026.09.15-d2fe57e` (`%LOCALAPPDATA%\cursor-agent`) |
-| `agent status` | **Not logged in** |
-| `--check-env` | Runnable without usage. Probe launch falls back past a PATH-first cloud-worker CLI layout that lacks a sibling `versions/` directory, then selects the real Windows install. Production `resolveAgentLaunch` is unchanged. |
-| `--live --i-approve-cursor-usage` | **Not executed** — authentication missing; live prompts also require explicit operator approval |
+| OS | Windows 11 Enterprise (win32) |
+| Node.js | v22.23.1 |
+| `agent --version` | `2026.09.15-d2fe57e` (`%LOCALAPPDATA%\cursor-agent`, wrapper resolution) |
+| `agent status` | Logged in (account not recorded). The earlier revision of this section reported "Not logged in"; that came from a different, unauthenticated environment |
+| `--check-env` | ok, no spawn |
+| `--live --i-approve-cursor-usage` | Run once with the owner's explicit approval. Exit 0, 72 s total, 4 probe-owned processes (max 2 at a time), 7 prompts |
 
-Automated fake-ACP tests cover dual processes, id routing, overlapping pending prompts, cancel isolation, auth failure, crash, timeout/cleanup, malformed JSON, redaction, partial init failure, unsupported capabilities, and no interaction with unrelated process handles. Those tests are **not** evidence of real Cursor concurrency.
+Sanitized evidence (times are ms since the probe origin):
+
+| Step | A | B |
+| --- | --- | --- |
+| Q2 submitted | 15554 | 15618 |
+| Q2 first progress | 22105 | 22265 |
+| Q2 last progress | 23165 | 23745 |
+| Q2 completed | 23661, `end_turn`, 64 progress events | 24155, `end_turn`, 63 progress events |
+| Q3 submitted | 24155 | 24156 |
+| Q3 first progress | 30653 | 30807 |
+| Q3 completed | 30832, **`cancelled`** (cancel sent right after B's first progress) | 35157, **`end_turn`**, 604 progress events, last progress 34803 |
+| Q3 follow-up | — | `end_turn` at 42462 |
+| Q4 list (on A) | 1 page, 28 rows, exhausted; A listed with its cwd | B listed with its cwd |
+| Q4 restore | C: load ok, 3 replay events, follow-up `end_turn` | D: load ok, 9 replay events, follow-up `end_turn` |
+| Q5 close | A, C: no exit within 5 s of stdin EOF; exited after `child.kill()` | B, D: same |
+| Transport | 0 malformed lines, 0 unknown responses, 0 foreign updates, 0 permission requests in all four processes | |
+
+Resource observations (Q7, `Get-Process` working set and cumulative CPU seconds; one sample each, not a benchmark):
+
+| Phase | Working set | CPU seconds (cumulative) |
+| --- | --- | --- |
+| One idle process (A, after initialize) | 167 MB | 2.4 |
+| Two idle processes (after `session/new`) | A 188 MB, B 200 MB | A 4.4, B 3.6 |
+| "Working" (1 s after submit) | A 193 MB, B 148 MB | A 4.6, B 4.1 |
+| Restored idle process (C, after initialize) | 188 MB | 3.9 |
+
+The "working" row of this run was taken 1 s after submission, about 5.5 s **before** either session streamed, so it reflects two processes waiting on the provider, not streaming. The probe now waits until both sessions show progress before taking that sample (labelled `working-unconfirmed` if they never do). CPU seconds are cumulative since process start and include startup.
 
 ### Q1–Q7 acceptance table
 
 | Question | Status | Evidence | Limitations |
 |---|---|---|---|
-| Q1 — Two authenticated processes | Inconclusive | CLI present; `--check-env` ok; live dual `authenticate` + `session/new` not run (`agent status` → Not logged in) | Requires `agent login` and `--live --i-approve-cursor-usage` |
-| Q2 — Overlapping execution | Inconclusive | Fake-ACP tests confirm the probe can detect `overlapping-progress` vs sequential submit; no live dual `session/prompt` timestamps | Must not claim genuine parallelism from mocks |
-| Q3 — Cancellation isolation | Inconclusive | Fake tests cancel only process A; live cancel-while-pending not run | If A finishes before cancel, live result may stay inconclusive |
-| Q4 — Discovery and restoration | Inconclusive | Capability-gated `session/list` / `session/load` paths implemented; not exercised live | Populated list rows and cross-process load need an authenticated account |
-| Q5 — Process termination | Inconclusive | Probe measures stdin-EOF grace then force-kill of probe-owned handles; live exit timing not measured here | Historical spike (2026-10-14) already observed ACP surviving stdin EOF and needing explicit kill |
-| Q6 — Subprocess cleanup | Inconclusive | Probe does **not** auto-run long-lived shells. Manual procedure only (below) | Do not use image-name kills |
-| Q7 — Resource usage | Not measured | Windows sampler via `Get-Process` is wired for idle/working phases when live | Observations only; not benchmarks; unavailable when not logged in |
+| Q1 — Two authenticated processes | **Confirmed** | A and B authenticated simultaneously with `cursor_login`, created distinct sessions, and both stayed usable (A two turns, B three). C and D authenticated afterwards, so neither login logged the other out | One run, one account, one machine |
+| Q2 — Overlapping execution | **Confirmed** | Both "count to 30" turns streamed in the same window on one clock: A 22105–23165 ms, B 22265–23745 ms (≈900 ms of overlapping streams); each started streaming before the other completed; both `end_turn`. Not merely two live processes or two pending requests | ACP shows arrival of updates, not server-side scheduling. Both first tokens arrived ≈6.5 s after submit, so possible queuing before the first token cannot be ruled out. One round, short prompts |
+| Q3 — Cancellation isolation | **Confirmed** | `session/cancel` for A only: A `cancelled` 25 ms after; B kept streaming for ≈4 s (604 events), ended `end_turn`, then answered a follow-up `end_turn` | Single cancel timing. The cancel went out right after B's first progress, so B's turn was only just under way |
+| Q4 — Discovery and restoration | **Confirmed** | `session/list` (1 page, exhausted) returned both probe sessions with matching cwds. After A and B exited, fresh C and D loaded them concurrently in their original folders, replayed history (3 and 9 events) and answered a follow-up | Did not test `session/load` of a session that is still live in another process (Q11). Two probe sessions remain in the account's history (`session/close` is not advertised) |
+| Q5 — Process termination | **Inconclusive** (property not met) | 0 of 4 `agent acp` processes exited within 5 s of stdin EOF; all 4 exited after `child.kill()` on their own handle. Matches the 2026-10-14 spike | Whether they exit later than 5 s was not measured. A real DeskPet crash (S10) was not exercised |
+| Q6 — Subprocess cleanup | **Inconclusive** | The probe denies every permission, and no permission request arrived, so no agent subprocess was started | Manual procedure only (below) |
+| Q7 — Resource usage | **Measured** | ≈167–200 MB working set per idle process; about 2.4–4.6 CPU-seconds each by the end of setup | Single samples; the working sample of this run predates streaming (see above). Observation, not a benchmark |
 
 ### Manual Q6 procedure (probe-owned PIDs only)
 
-Use only after a live probe prints that two processes started, and only with PIDs you positively recorded from that probe run (never from a broad process list by image name):
+Use only with PIDs positively recorded from a probe run, never from a broad process list by image name:
 
-1. Note probe labels A/B and their PIDs from Task Manager / `Get-Process -Id` while the probe is paused in a debugger, or extend a private local fork to print `pid=present` counts only.
-2. Do **not** allow shell tools in the stock probe (permissions are denied). A private one-off that allows a single `ping -n 60 127.0.0.1` must record the grandchild PID and creation time before dispose.
-3. Dispose the probe client (stdin close + kill of the ACP root handle only).
-4. Re-check the recorded grandchild PID. If it survives, the only acceptable future cleanup is parent-PID **and** creation-time verification (architecture §18.4) — never `taskkill /T` or `/IM`.
+1. The stock probe denies every permission, so it never starts a shell. A private one-off that allows a single `ping -n 60 127.0.0.1` must record the grandchild PID **and** creation time (architecture §18.4 step 3) before dispose.
+2. Dispose the probe client (stdin close, then kill of the ACP root handle only).
+3. Re-check the recorded grandchild by PID and creation time. If it survives, the only acceptable future cleanup is parent-PID **and** creation-time verification (§18.4). Never `taskkill /T` or `/IM`.
 
 ### Recommendation for Phase 3 (`ConversationRuntime` extraction)
 
-**INCONCLUSIVE** in this environment.
+**INCONCLUSIVE** under the matrix above: Q1–Q4 are Confirmed, and **Q5 blocks GO**.
 
-- Fake-ACP coverage and the opt-in probe are ready to produce shareable Q1–Q7 evidence.
-- Real Cursor concurrency (Q1–Q2) is **unverified** until an authenticated Windows operator runs `--live --i-approve-cursor-usage`.
-- Do **not** start the `ConversationRuntime` / `SessionManager` extraction on the strength of mocked tests alone.
-- Proceed to Phase 3 only after live evidence shows at least Q1 Confirmed and Q2 Confirmed (or documents a serializing provider limit that forces an architecture revision). If live Q1/Q2 Fail, stop and revise the PR #50 design before extraction.
+- Concurrency itself held on this machine: two independent `agent acp` processes authenticated together, streamed at the same time, cancelled independently, and both sessions were discoverable and restorable in fresh processes.
+- What must be reconsidered before treating the architecture as fully validated is the process-exit assumption. `agent acp` does **not** exit on stdin EOF within 5 s. A normal quit is still safe, because §6.4's dispose escalates to `child.kill()`, and that worked 4/4. But §6.4, §16 ("Main process killed") and §18.4 rely on stdin EOF as the **only** cleanup after a forced kill of DeskPet. That cleanup is now known not to happen within seconds, so a DeskPet crash with two live sessions should be expected to leave two agent processes running.
+- Owner decision needed: either (a) accept this as a documented risk and proceed with Phase 3 (the extraction does not change process ownership), or (b) first add orphan handling to the plan for PR 4/5: a Job Object (§17) or a startup sweep restricted to recorded PID + creation time (§18.4).
+- Q6 stays a manual, open risk either way.

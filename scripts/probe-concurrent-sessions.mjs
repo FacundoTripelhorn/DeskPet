@@ -13,25 +13,35 @@ import { spawn, execFile } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, resolve as resolvePath } from "node:path";
 import { resolveAgentLaunch } from "../src/providers/cursor/launch.mjs";
 import { createAcpProbeClient } from "./probe-concurrent-client.mjs";
 import {
   categorizeProbeError,
+  classifyCancelIsolation,
+  classifyLifecycle,
   classifyOverlap,
+  classifyRestore,
+  combineQ4,
+  decideRecommendation,
   formatAuthFailure,
   formatAuthMethods,
   formatCancelIsolation,
+  formatDiscovery,
   formatFatal,
   formatLaunchLine,
   formatLifecycle,
   formatListError,
-  formatListSummary,
   formatOverlap,
   formatProcessState,
   formatPromptTiming,
   formatQuestionStatus,
+  formatRecommendation,
   formatResourceSample,
+  formatRestore,
+  formatStderrActivity,
+  overlapStatus,
+  summarizeDiscovery,
   transportFailure,
 } from "./probe-concurrent-sanitize.mjs";
 
@@ -110,7 +120,8 @@ function printHelp() {
 Harmless environment check (no prompts, no Cursor usage):
   node scripts/probe-concurrent-sessions.mjs --check-env
 
-Live concurrency probe (two ACP processes, short read-only prompts; may consume usage):
+Live concurrency probe (up to 4 probe-owned ACP processes, 2 at a time; 7 short read-only
+prompts; may consume usage):
   node scripts/probe-concurrent-sessions.mjs --live --i-approve-cursor-usage
 
 Safety: denies tool permissions; no filesystem write/terminal client caps; cleans up only
@@ -188,6 +199,17 @@ async function makeTempCwd(label) {
   return dir;
 }
 
+function samePath(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const left = resolvePath(a);
+  const right = resolvePath(b);
+  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+function delay(ms) {
+  return new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
+}
+
 /**
  * @param {object} options
  * @param {"check-env"|"live"} options.mode
@@ -196,32 +218,53 @@ async function makeTempCwd(label) {
  * @param {{ note?: string }} [options.launch]
  * @param {(line: string) => void} [options.onLog]
  * @param {(pid: number, phase: string) => Promise<object>} [options.resourceSampler]
- * @param {() => number} [options.now]
+ * @param {() => number} [options.now] - one monotonic clock for every client (default performance.now)
  * @param {number} [options.requestTimeoutMs]
+ * @param {number} [options.promptTimeoutMs]
+ * @param {number} [options.cancelWaitMs] - how long Q3 waits for both sessions to progress
+ * @param {number} [options.maxListPages]
  * @param {number} [options.graceMs]
  * @param {number} [options.forceAfterMs]
- * @param {boolean} [options.skipTempDirs] - tests supply cwd via spawnChild closure
- * @param {{ a: string, b: string }} [options.cwds]
+ * @param {{ a: string, b: string }} [options.cwds] - tests supply cwds; no temp dirs are created
  */
 export async function runConcurrentProbe(options = {}) {
   const mode = options.mode || "check-env";
   const onLog = options.onLog || log;
-  const now = options.now || (() => Date.now());
+  const now = options.now || (() => performance.now());
   const resourceSampler = options.resourceSampler || sampleProcessResources;
+  const disposeOptions = { graceMs: options.graceMs ?? 5_000, forceAfterMs: options.forceAfterMs ?? 3_000 };
+  const promptTimeoutMs = options.promptTimeoutMs ?? 120_000;
   const results = {
     mode,
     q: {
-      1: { status: "Inconclusive", note: "" },
-      2: { status: "Inconclusive", note: "" },
-      3: { status: "Inconclusive", note: "" },
-      4: { status: "Inconclusive", note: "" },
-      5: { status: "Inconclusive", note: "" },
+      1: { status: "Inconclusive", note: "not-run" },
+      2: { status: "Inconclusive", note: "not-run" },
+      3: { status: "Inconclusive", note: "not-run" },
+      4: { status: "Inconclusive", note: "not-run" },
+      5: { status: "Inconclusive", note: "not-run" },
       6: { status: "Inconclusive", note: "manual-only; probe does not spawn long-running shells" },
       7: { status: "Not measured", note: "" },
     },
     overlap: null,
+    cancel: null,
+    discovery: null,
+    restores: {},
+    lifecycle: {},
     recommendation: "INCONCLUSIVE",
+    blocking: ["Q1", "Q2", "Q3", "Q4", "Q5"],
+    interrupted: false,
   };
+
+  function finish() {
+    for (const [id, entry] of Object.entries(results.q)) {
+      onLog(formatQuestionStatus(id, entry.status, entry.note));
+    }
+    const decision = decideRecommendation(results.q);
+    results.recommendation = decision.decision;
+    results.blocking = decision.blocking;
+    onLog(formatRecommendation(decision));
+    return results;
+  }
 
   let launch = options.launch;
   if (!launch) {
@@ -229,9 +272,9 @@ export async function runConcurrentProbe(options = {}) {
       launch = resolveProbeLaunch();
     } catch (error) {
       onLog(formatFatal(error?.transportError ? error : transportFailure(error)));
-      results.q[1] = { status: "Failed", note: "launch-missing" };
-      results.recommendation = "NO-GO";
-      return results;
+      // A missing CLI is the environment, not evidence about concurrency.
+      results.q[1] = { status: "Inconclusive", note: "launch-missing" };
+      return finish();
     }
   }
 
@@ -242,263 +285,335 @@ export async function runConcurrentProbe(options = {}) {
   if (mode === "check-env") {
     onLog("check-env=ok (no ACP spawn; no prompts; no Cursor usage)");
     onLog("live_requires=--live --i-approve-cursor-usage");
-    onLog(formatQuestionStatus(1, "Inconclusive", "check-env-only"));
-    onLog(formatQuestionStatus(2, "Inconclusive", "check-env-only"));
-    onLog(formatQuestionStatus(3, "Inconclusive", "check-env-only"));
-    onLog(formatQuestionStatus(4, "Inconclusive", "check-env-only"));
-    onLog(formatQuestionStatus(5, "Inconclusive", "check-env-only"));
-    onLog(formatQuestionStatus(6, "Inconclusive", "manual-only"));
-    onLog(formatQuestionStatus(7, "Not measured", "check-env-only"));
-    onLog("recommendation=INCONCLUSIVE");
-    return results;
+    for (const id of [1, 2, 3, 4, 5]) results.q[id] = { status: "Inconclusive", note: "check-env-only" };
+    results.q[6] = { status: "Inconclusive", note: "manual-only" };
+    results.q[7] = { status: "Not measured", note: "check-env-only" };
+    return finish();
   }
 
   if (!options.approveUsage) {
     onLog("FATAL kind=approval-required code=none");
     onLog("live prompts require --i-approve-cursor-usage (may consume Cursor usage)");
-    results.recommendation = "INCONCLUSIVE";
-    return results;
+    return finish();
   }
 
   const spawnChild = options.spawnChild || defaultSpawnChild(launch);
+  const origin = now();
   const temps = [];
-  let clientA = null;
-  let clientB = null;
+  const clients = [];
+  let measured = false;
+
+  const makeClient = (label, cwd) => {
+    const client = createAcpProbeClient({
+      label,
+      cwd,
+      spawnChild,
+      requestTimeoutMs: options.requestTimeoutMs,
+      onLog,
+      now,
+    });
+    clients.push(client);
+    return client;
+  };
+
+  const sample = async (client, phase) => {
+    const result = await resourceSampler(client.pid, phase);
+    onLog(formatResourceSample(client.label, result));
+    if (result?.available) measured = true;
+  };
+
+  const disposeClient = async (client) => {
+    const result = await client.dispose(disposeOptions);
+    if (!result.repeated) {
+      results.lifecycle[client.label] = result;
+      onLog(formatLifecycle(client.label, result));
+    }
+    return result;
+  };
+
+  /** start + initialize; returns an error kind or null. Never throws. */
+  const handshake = async (client) => {
+    try {
+      await client.start();
+      const init = await client.initialize();
+      onLog(formatAuthMethods(init?.authMethods));
+      return null;
+    } catch (error) {
+      const { kind } = categorizeProbeError(error);
+      onLog(`initialize.${client.label}=ERROR kind=${kind}`);
+      return kind;
+    }
+  };
+
+  const authenticate = async (client) => {
+    try {
+      await client.authenticate();
+      onLog(`authenticate.${client.label}=ok`);
+      return null;
+    } catch (error) {
+      onLog(`${formatAuthFailure(error)} process=${client.label}`);
+      return categorizeProbeError(error).kind;
+    }
+  };
 
   try {
     const cwdA = options.cwds?.a || await makeTempCwd("a");
     const cwdB = options.cwds?.b || await makeTempCwd("b");
-    if (!options.cwds) {
-      temps.push(cwdA, cwdB);
-    }
+    if (!options.cwds) temps.push(cwdA, cwdB);
 
-    clientA = createAcpProbeClient({
-      label: "A",
-      cwd: cwdA,
-      spawnChild,
-      requestTimeoutMs: options.requestTimeoutMs,
-      onLog,
-      now,
-    });
-    clientB = createAcpProbeClient({
-      label: "B",
-      cwd: cwdB,
-      spawnChild,
-      requestTimeoutMs: options.requestTimeoutMs,
-      onLog,
-      now,
-    });
+    // ---- Q1: two processes, both authenticated, two distinct sessions --------------------------
+    const clientA = makeClient("A", cwdA);
+    const clientB = makeClient("B", cwdB);
+    const initA = await handshake(clientA);
+    if (!initA) await sample(clientA, "idle-one");
+    const initB = await handshake(clientB);
+    onLog(`spawn.both=${clientA.started && clientB.started} independent=${clientA.pid !== clientB.pid || clientA.pid == null}`);
 
-    await Promise.all([clientA.start(), clientB.start()]);
-    onLog(`spawn.both=ok independent=${clientA.pid !== clientB.pid || clientA.pid == null}`);
-
-    // Q7 idle samples (one then two)
-    const idleA = await resourceSampler(clientA.pid, "idle-one");
-    onLog(formatResourceSample("A", idleA));
-    const idleB = await resourceSampler(clientB.pid, "idle-two");
-    onLog(formatResourceSample("B", idleB));
-    if (idleA.available || idleB.available) {
-      results.q[7] = { status: "Measured", note: "idle-samples" };
-    }
-
-    const [initA, initB] = await Promise.all([clientA.initialize(), clientB.initialize()]);
-    onLog(formatAuthMethods(initA?.authMethods));
-    onLog(formatAuthMethods(initB?.authMethods));
-    onLog(formatProcessState("A", { ...clientA.state(), listCap: clientA.listCap, loadSession: clientA.supportsLoadSession }));
-    onLog(formatProcessState("B", { ...clientB.state(), listCap: clientB.listCap, loadSession: clientB.supportsLoadSession }));
-
-    let authOk = true;
-    try {
-      await Promise.all([clientA.authenticate(), clientB.authenticate()]);
-      onLog("authenticate.A=ok");
-      onLog("authenticate.B=ok");
-    } catch (error) {
-      authOk = false;
-      onLog(formatAuthFailure(error));
-      results.q[1] = { status: "Failed", note: categorizeProbeError(error).kind };
-    }
-
-    if (!authOk) {
-      results.recommendation = "NO-GO";
-      // Still measure lifecycle on whatever started.
+    let q1Ready = false;
+    if (initA || initB) {
+      results.q[1] = { status: "Inconclusive", note: `initialize-${initA || initB}` };
     } else {
-      try {
-        await Promise.all([clientA.createSession(), clientB.createSession()]);
-        onLog("session.new.A=ok");
-        onLog("session.new.B=ok");
-        onLog(formatProcessState("A", clientA.state()));
-        onLog(formatProcessState("B", clientB.state()));
-        results.q[1] = { status: "Confirmed", note: "two-auth-sessions" };
-      } catch (error) {
-        onLog(`session.new=ERROR kind=${categorizeProbeError(error).kind}`);
-        results.q[1] = { status: "Failed", note: "session-new" };
-        results.recommendation = "NO-GO";
+      // Authenticate both at the same time: the case most likely to expose shared-login conflicts.
+      const [authA, authB] = await Promise.all([authenticate(clientA), authenticate(clientB)]);
+      if (!authA && !authB) {
+        q1Ready = true;
+      } else if (authA && authB) {
+        // Both refused: the machine is not logged in (or similar). Not evidence against concurrency.
+        results.q[1] = { status: "Inconclusive", note: `environment-${authA}` };
+      } else {
+        // One of two simultaneous logins failed while the other succeeded.
+        results.q[1] = { status: "Failed", note: `one-process-auth-failed-${authA || authB}` };
       }
     }
 
-    if (results.q[1].status === "Confirmed") {
-      // Q2 overlapping prompts — settle each prompt as soon as it starts so a rejection
-      // during the stagger (or sampling/cancel delays) cannot become unhandled.
-      const promptTimeout = options.promptTimeoutMs ?? 120_000;
-      const settlePrompt = (promise) => promise.then(
-        (value) => ({ status: "fulfilled", value }),
-        (reason) => ({ status: "rejected", reason }),
-      );
-      const settledA = settlePrompt(clientA.prompt("slow", { timeoutMs: promptTimeout }));
-      // Small stagger so both are clearly in flight but B starts while A is pending.
-      await new Promise((r) => setTimeout(r, options.staggerMs ?? 50));
-      const settledB = settlePrompt(clientB.prompt("slow", { timeoutMs: promptTimeout }));
-      const bothPrompts = Promise.all([settledA, settledB]);
-
-      // Resource sample while both should be working
-      await new Promise((r) => setTimeout(r, options.workingSampleDelayMs ?? 200));
-      const workA = await resourceSampler(clientA.pid, "working");
-      const workB = await resourceSampler(clientB.pid, "working");
-      onLog(formatResourceSample("A", workA));
-      onLog(formatResourceSample("B", workB));
-      if (workA.available || workB.available) {
-        results.q[7] = { status: "Measured", note: "idle-and-working" };
+    if (q1Ready) {
+      const created = await Promise.allSettled([clientA.createSession(), clientB.createSession()]);
+      const errors = created.filter((entry) => entry.status === "rejected").map((entry) => categorizeProbeError(entry.reason).kind);
+      onLog(`session.new.A=${created[0].status === "fulfilled" ? "ok" : "error"} session.new.B=${created[1].status === "fulfilled" ? "ok" : "error"}`);
+      if (errors.length > 0) {
+        results.q[1] = { status: "Inconclusive", note: `session-new-${errors[0]}` };
+        q1Ready = false;
+      } else if (clientA.sessionId === clientB.sessionId) {
+        results.q[1] = { status: "Failed", note: "sessions-not-distinct" };
+        q1Ready = false;
+      } else {
+        results.q[1] = { status: "Confirmed", note: "two-processes-authenticated-distinct-sessions" };
       }
+    }
+    onLog(formatProcessState("A", clientA.state()));
+    onLog(formatProcessState("B", clientB.state()));
 
-      // Q3: cancel A while both pending (best-effort)
-      let cancelTested = false;
-      if (options.skipCancel !== true) {
-        await new Promise((r) => setTimeout(r, options.cancelAfterMs ?? 300));
-        if (clientA.timing().completedMs == null) {
-          try {
-            clientA.cancelSession();
-            cancelTested = true;
-            onLog("cancel.A=sent");
-          } catch (error) {
-            onLog(`cancel.A=ERROR kind=${categorizeProbeError(error).kind}`);
-          }
-        } else {
-          onLog("cancel.A=skipped already-complete");
-        }
+    if (q1Ready) {
+      await sample(clientA, "idle-two");
+      await sample(clientB, "idle-two");
+
+      // ---- Q2: two prompts in flight; progress compared on one clock -------------------------
+      const promptA = clientA.prompt("slow", { timeoutMs: promptTimeoutMs });
+      await delay(options.staggerMs ?? 50);
+      const promptB = clientB.prompt("slow", { timeoutMs: promptTimeoutMs });
+      // Sample "working" only once both sessions are visibly streaming (bounded wait); a fixed
+      // delay can land before the provider starts and measure waiting instead of work.
+      const sampleWaitStart = now();
+      while (now() - sampleWaitStart < (options.workingSampleWaitMs ?? 30_000)) {
+        if (!clientA.promptOpen || !clientB.promptOpen) break;
+        if (clientA.progressEvents >= 1 && clientB.progressEvents >= 1) break;
+        await delay(options.pollMs ?? 25);
       }
-
-      const settled = await bothPrompts;
-      onLog(formatPromptTiming("A", clientA.timing()));
-      onLog(formatPromptTiming("B", clientB.timing()));
-
-      const overlap = classifyOverlap(clientA.timing(), clientB.timing());
+      const streaming = clientA.promptOpen && clientB.promptOpen && clientA.progressEvents >= 1 && clientB.progressEvents >= 1;
+      await sample(clientA, streaming ? "working" : "working-unconfirmed");
+      await sample(clientB, streaming ? "working" : "working-unconfirmed");
+      await Promise.all([promptA, promptB]);
+      const timingA = clientA.timing(origin);
+      const timingB = clientB.timing(origin);
+      onLog(formatPromptTiming("q2.A", timingA));
+      onLog(formatPromptTiming("q2.B", timingB));
+      const overlap = classifyOverlap(timingA, timingB);
       results.overlap = overlap;
       onLog(formatOverlap(overlap));
+      results.q[2] = { status: overlapStatus(overlap), note: overlap.detail };
 
-      if (overlap.kind === "overlapping-progress") {
-        results.q[2] = { status: "Confirmed", note: overlap.detail };
-      } else if (overlap.kind === "concurrent-pending-only") {
-        results.q[2] = { status: "Inconclusive", note: overlap.detail };
-      } else if (overlap.kind === "failed") {
-        results.q[2] = { status: "Failed", note: overlap.detail };
+      // ---- Q3: cancel A's turn mid-flight; B must finish and stay usable ---------------------
+      if (clientA.alive && clientB.alive) {
+        const cancelA = clientA.prompt("long", { timeoutMs: promptTimeoutMs });
+        const cancelB = clientB.prompt("long", { timeoutMs: promptTimeoutMs });
+        const waitStart = now();
+        const cancelWaitMs = options.cancelWaitMs ?? 30_000;
+        while (now() - waitStart < cancelWaitMs) {
+          if (!clientA.promptOpen || !clientB.promptOpen) break;
+          if (clientA.progressEvents >= 1 && clientB.progressEvents >= 1) break;
+          await delay(options.pollMs ?? 25);
+        }
+        const facts = { cancelSent: false, skipReason: null };
+        if (!clientA.promptOpen) facts.skipReason = "A-finished-before-cancel";
+        else if (!clientB.promptOpen) facts.skipReason = "B-finished-before-cancel";
+        else if (clientA.progressEvents < 1 || clientB.progressEvents < 1) facts.skipReason = "no-progress-before-cancel";
+        else {
+          try {
+            clientA.cancelSession();
+            facts.cancelSent = true;
+            onLog("cancel.A=sent");
+          } catch (error) {
+            facts.skipReason = `cancel-send-${categorizeProbeError(error).kind}`;
+          }
+        }
+        if (!facts.cancelSent) {
+          // Do not leave a 300-line turn running: cancel only the probe's own open sessions.
+          for (const client of [clientA, clientB]) {
+            if (client.promptOpen) {
+              try { client.cancelSession(); } catch { /* gone */ }
+            }
+          }
+        }
+        const turnA = await cancelA;
+        const turnB = await cancelB;
+        onLog(formatPromptTiming("q3.A", clientA.timing(origin)));
+        onLog(formatPromptTiming("q3.B", clientB.timing(origin)));
+        facts.aStopReason = turnA.stopReason;
+        facts.aErrorKind = turnA.errorKind;
+        facts.bStopReason = turnB.stopReason;
+        facts.bErrorKind = turnB.errorKind;
+        facts.bAliveAfter = clientB.alive;
+        if (facts.cancelSent && clientB.alive) {
+          const followUp = await clientB.prompt("harmless", { timeoutMs: promptTimeoutMs });
+          onLog(formatPromptTiming("q3.B-follow-up", clientB.timing(origin)));
+          facts.bFollowUpStopReason = followUp.stopReason;
+          facts.bFollowUpErrorKind = followUp.errorKind;
+          facts.bAliveAfter = clientB.alive;
+        }
+        const cancel = classifyCancelIsolation(facts);
+        results.cancel = cancel;
+        onLog(formatCancelIsolation(facts, cancel));
+        results.q[3] = { status: cancel.status, note: cancel.detail };
       } else {
-        results.q[2] = { status: "Inconclusive", note: overlap.detail };
+        results.q[3] = { status: "Inconclusive", note: "process-not-alive-after-q2" };
       }
 
-      if (cancelTested) {
-        const aStop = clientA.timing().stopReason;
-        const bOk = settled[1].status === "fulfilled" && clientB.alive !== false;
-        onLog(formatCancelIsolation({
-          cancelledLabel: "A",
-          otherLabel: "B",
-          cancelledStop: aStop,
-          otherAlive: clientB.alive,
-          otherCompleted: clientB.timing().completedMs != null,
-          otherErrorKind: clientB.timing().errorKind,
-        }));
-        if (aStop === "cancelled" && bOk && clientB.timing().errorKind == null) {
-          results.q[3] = { status: "Confirmed", note: "A-cancelled-B-independent" };
-        } else if (aStop === "end_turn") {
-          results.q[3] = { status: "Inconclusive", note: "A-finished-before-cancel-effect" };
-        } else {
-          results.q[3] = { status: "Inconclusive", note: "cancel-outcome-unclear" };
-        }
-      } else {
-        results.q[3] = { status: "Inconclusive", note: "cancel-not-tested" };
-      }
-
-      // Q4 discovery / load
-      try {
-        if (clientA.listCap === true) {
-          const listedA = await clientA.listSessions({});
-          for (const line of formatListSummary("A", listedA, cwdA)) onLog(line);
-          const listedB = await clientB.listSessions({});
-          for (const line of formatListSummary("B", listedB, cwdB)) onLog(line);
-        } else {
-          onLog("session/list=NOT ADVERTISED");
-        }
-        if (clientB.supportsLoadSession === true && clientB.hasSession) {
-          await clientB.loadSession();
-          onLog("session.load.B=ok");
-          results.q[4] = { status: "Confirmed", note: "list-and-load-ok" };
-        } else if (clientA.listCap === true) {
-          results.q[4] = { status: "Inconclusive", note: "list-ok-load-skipped" };
-        } else {
-          results.q[4] = { status: "Inconclusive", note: "list-absent" };
-        }
-      } catch (error) {
-        onLog(formatListError("discovery", error));
-        results.q[4] = { status: "Failed", note: categorizeProbeError(error).kind };
-      }
-    }
-
-    // Q5 lifecycle
-    const lifeA = await clientA.dispose({
-      graceMs: options.graceMs ?? 5_000,
-      forceAfterMs: options.forceAfterMs ?? 3_000,
-    });
-    const lifeB = await clientB.dispose({
-      graceMs: options.graceMs ?? 5_000,
-      forceAfterMs: options.forceAfterMs ?? 3_000,
-    });
-    clientA = null;
-    clientB = null;
-    onLog(formatLifecycle("A", lifeA));
-    onLog(formatLifecycle("B", lifeB));
-    if (lifeA.exited && lifeB.exited) {
-      results.q[5] = {
-        status: "Confirmed",
-        note: lifeA.forced || lifeB.forced ? "exited-with-force" : "graceful-stdin-eof",
+      // ---- Q4a: discovery of both probe sessions, bounded pagination -------------------------
+      const expected = {
+        A: { sessionId: clientA.sessionId, cwd: cwdA },
+        B: { sessionId: clientB.sessionId, cwd: cwdB },
       };
-    } else {
-      results.q[5] = { status: "Failed", note: "process-still-alive" };
-    }
-
-    // Q6 remains manual
-    onLog(formatQuestionStatus(6, "Inconclusive", "manual PID procedure only; see TECHNICAL_SPIKE"));
-
-    for (const [id, entry] of Object.entries(results.q)) {
-      onLog(formatQuestionStatus(id, entry.status, entry.note));
-    }
-
-    const q1 = results.q[1].status;
-    const q2 = results.q[2].status;
-    const q3 = results.q[3].status;
-    if (q1 === "Confirmed" && q2 === "Confirmed" && (q3 === "Confirmed" || q3 === "Inconclusive")) {
-      results.recommendation = q3 === "Confirmed" ? "GO" : "INCONCLUSIVE";
-      if (q3 === "Inconclusive" && q2 === "Confirmed" && q1 === "Confirmed" && results.q[5].status === "Confirmed") {
-        // Overlap confirmed is the feasibility gate; cancel inconclusive is acceptable with note.
-        results.recommendation = "GO";
+      let discovery;
+      if (clientA.listCap !== true) {
+        discovery = { status: "Inconclusive", detail: "list-not-advertised", pages: 0, rows: 0, found: {}, cwdMatch: {}, exhausted: false };
+      } else if (!clientA.alive) {
+        discovery = { status: "Inconclusive", detail: "process-not-alive", pages: 0, rows: 0, found: {}, cwdMatch: {}, exhausted: false };
+      } else {
+        const pages = [];
+        const cursors = new Set();
+        let cursor = null;
+        let exhausted = false;
+        let listError = null;
+        const maxPages = options.maxListPages ?? 10;
+        for (let page = 0; page < maxPages; page += 1) {
+          let result;
+          try {
+            result = await clientA.listSessions(cursor ? { cursor } : {});
+          } catch (error) {
+            listError = error;
+            break;
+          }
+          pages.push(result);
+          const next = typeof result?.nextCursor === "string" && result.nextCursor ? result.nextCursor : null;
+          if (!next) {
+            exhausted = true;
+            break;
+          }
+          if (summarizeDiscovery({ pages, expected, samePath }).status === "Confirmed") break;
+          if (cursors.has(next)) break; // a repeating cursor would loop forever
+          cursors.add(next);
+          cursor = next;
+        }
+        if (listError) {
+          onLog(formatListError("discovery", listError));
+          discovery = { status: "Inconclusive", detail: `list-error-${categorizeProbeError(listError).kind}`, pages: pages.length, rows: 0, found: {}, cwdMatch: {}, exhausted: false };
+        } else {
+          discovery = summarizeDiscovery({ pages, exhausted, expected, samePath });
+        }
       }
-    } else if (q1 === "Failed" || q2 === "Failed") {
-      results.recommendation = "NO-GO";
-    } else {
-      results.recommendation = "INCONCLUSIVE";
+      results.discovery = discovery;
+      onLog(formatDiscovery(discovery));
     }
-    onLog(`recommendation=${results.recommendation}`);
+
+    // ---- Q5 (originals): close stdin, measure exit ---------------------------------------------
+    const sessionsToRestore = q1Ready ? [["C", "A", clientA.sessionId, cwdA], ["D", "B", clientB.sessionId, cwdB]] : [];
+    await Promise.all([disposeClient(clientA), disposeClient(clientB)]);
+
+    // ---- Q4b: restore each session in a FRESH process, in its original cwd ---------------------
+    // A and B are disposed first, so a session never has two live owners.
+    if (sessionsToRestore.length === 2) {
+      const restorers = [];
+      for (const [label, , , cwd] of sessionsToRestore) {
+        const client = makeClient(label, cwd);
+        const initError = await handshake(client);
+        const authError = initError ? null : await authenticate(client);
+        restorers.push({ client, initError, authError });
+      }
+      if (restorers[0].client.started && !restorers[0].initError) await sample(restorers[0].client, "restored-idle");
+      const facts = await Promise.all(restorers.map(async ({ client, initError, authError }, index) => {
+        const sessionId = sessionsToRestore[index][2];
+        const record = { setupErrorKind: initError || authError, loadAdvertised: client.supportsLoadSession, loaded: false, replayEvents: 0 };
+        if (record.setupErrorKind || !record.loadAdvertised) return record;
+        try {
+          const loaded = await client.loadSession(sessionId);
+          record.loaded = true;
+          record.replayEvents = loaded.replayEvents;
+        } catch (error) {
+          record.loadErrorKind = categorizeProbeError(error).kind;
+          return record;
+        }
+        const followUp = await client.prompt("harmless", { timeoutMs: promptTimeoutMs });
+        record.followUpStopReason = followUp.stopReason;
+        record.followUpErrorKind = followUp.errorKind;
+        return record;
+      }));
+      const restores = facts.map((record, index) => {
+        const [label, source] = sessionsToRestore[index];
+        const classification = classifyRestore(record);
+        results.restores[label] = classification;
+        onLog(formatRestore(label, source, record, classification));
+        return classification;
+      });
+      await Promise.all(restorers.map(({ client }) => disposeClient(client)));
+      const q4 = combineQ4(results.discovery, restores);
+      results.q[4] = q4;
+    } else if (q1Ready) {
+      results.q[4] = { status: "Inconclusive", note: "restore-not-run" };
+    } else {
+      results.q[4] = { status: "Inconclusive", note: "q1-not-confirmed" };
+    }
   } catch (error) {
+    results.interrupted = true;
     onLog(formatFatal(error));
-    results.recommendation = "NO-GO";
-    onLog(`recommendation=${results.recommendation}`);
   } finally {
-    try { if (clientA) await clientA.dispose({ graceMs: 2_000, forceAfterMs: 1_000 }); } catch { /* ignore */ }
-    try { if (clientB) await clientB.dispose({ graceMs: 2_000, forceAfterMs: 1_000 }); } catch { /* ignore */ }
+    // Cleanup runs on every path, and only for children this probe spawned.
+    for (const client of clients) {
+      try { await disposeClient(client); } catch { /* ignore */ }
+    }
     for (const dir of temps) {
       try { await rm(dir, { recursive: true, force: true }); } catch { /* ignore */ }
     }
   }
 
-  return results;
+  for (const client of clients) {
+    const counters = client.counters;
+    const stderr = formatStderrActivity(client.stderrBytes);
+    onLog(
+      `transport.${client.label} malformed_lines=${counters.malformedLines} unknown_responses=${counters.unknownResponses}`
+      + ` foreign_updates=${counters.foreignUpdates} permission_denials=${counters.permissionDenials}${stderr ? ` ${stderr}` : ""}`,
+    );
+  }
+
+  const lifecycle = classifyLifecycle(Object.values(results.lifecycle));
+  results.q[5] = lifecycle;
+  if (measured) results.q[7] = { status: "Measured", note: "observation-only-no-thresholds" };
+  results.q[6] = { status: "Inconclusive", note: "manual PID procedure only; see TECHNICAL_SPIKE" };
+  if (results.interrupted) {
+    for (const id of [1, 2, 3, 4]) {
+      if (results.q[id].status === "Inconclusive" && results.q[id].note === "not-run") results.q[id].note = "interrupted";
+    }
+  }
+  return finish();
 }
 
 async function main() {
