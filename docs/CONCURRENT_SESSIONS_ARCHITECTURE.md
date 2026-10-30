@@ -1,6 +1,6 @@
 # Concurrent Cursor sessions — architecture proposal
 
-Issue: [#30](https://github.com/FacundoTripelhorn/DeskPet/issues/30) · Status: **proposed, not implemented** · Base: `main` at `5e4dd0e` (after Issue #7) · Revision 3
+Issue: [#30](https://github.com/FacundoTripelhorn/DeskPet/issues/30) · Status: **proposed, not implemented** · Base: `main` at `5e4dd0e` (after Issue #7) · Revision 2
 
 This document is the first, design-only step of Issue #30. It changes no runtime behavior. Everything in it is a proposal for review; nothing here is a verified fact about Cursor unless it says so. Decision references (D-0xx) are in [DECISIONS.md](DECISIONS.md).
 
@@ -15,8 +15,6 @@ Scope: several concurrent sessions of **one provider (Cursor)**. Multi-provider 
 | P2 — Status probe contradicted single-owner adapters | Transient manager-owned probe, disposed after the handshake, never handed to a runtime | 6.3 |
 | P2 — `taskkill /IM electron.exe` could kill unrelated apps | PID- and parent-based identification, single-PID termination, explicit guarantees | 18.4, Q6 |
 
-**Revision 3** follows PR 2's real Windows probe (`TECHNICAL_SPIKE.md`): Q1–Q4 held, but Q5 did not (`agent acp` does not exit on stdin EOF). Owner decision of 2026-10-29: end agents with a guard process and a startup sweep, in a new PR 2b (6.5, 19).
-
 ---
 
 ## 1. Summary
@@ -29,7 +27,7 @@ DeskPet today has one write-capable Cursor session, owned directly by `DeskPetCo
 4. Makes every session-targeted IPC action name its **DeskPet conversation id**, and accepts it only when it is the conversation the sending surface is showing right now. There is no exception for background conversations (5.5).
 5. Changes **no storage format**, no permission policy and no ACP usage. One `agent acp` process per session, as today.
 
-The work is split into five PRs plus PR 2b, the agent lifetime guard (section 19). The backend lands behind the existing limit of 1, so the shipped product never has a background session the UI cannot reach; the UI PR raises the limit to 2.
+The work is split into five PRs (section 19). The backend lands behind the existing limit of 1, so the shipped product never has a background session the UI cannot reach; the UI PR raises the limit to 2.
 
 ### Key decisions at a glance
 
@@ -47,7 +45,6 @@ The work is split into five PRs plus PR 2b, the agent lifetime guard (section 19
 | K9 | Allow once arms 1 s after the **latest** event that made that specific card actionable (request raised, conversation shown, panel focused, card presented). Main owns every timestamp; the renderer only reports which cards it presents; Deny never waits | 10.3 |
 | K10 | After restart nothing is live; liveness comes only from a runtime in this process, never from stored status | 11 |
 | K11 | Status-check adapters are transient probes owned by the manager and disposed after the handshake; an adapter is never transferred between owners | 6.3 |
-| K12 | Every `agent acp` runs under a small guard process that ends it, and its positively identified descendants, whenever DeskPet ends, including a crash; a startup sweep ends anything that escaped before anything can spawn or Continue | 6.5 |
 
 ---
 
@@ -370,29 +367,8 @@ Unchanged from D-014: opening the panel, the bubble, History, focusing or browsi
 - A runtime that fails setup is disposed by the manager in the same `finally` that releases its slot.
 - `disposeAll()` (quit) disposes everything in `processes` in parallel with `Promise.allSettled`, each bounded by `AcpConnection.dispose`'s existing 5 s graceful + 3 s forced timers. Quit keeps today's sequence and bounds (settle reads and History writes, answer approvals, write records, dispose processes, wait for the store); because disposal runs in parallel, two sessions do not double the wait.
 - **What DeskPet owns.** Only processes it spawned (the `agent acp` children in `processes`) and, if Q6 shows they survive, their descendants **positively identified** by parent PID and creation time (18.4). DeskPet never terminates anything by image name (`electron.exe`, `node.exe`) or by `taskkill /T`.
-- **Grandchildren.** `child.kill()` on Windows terminates that `node.exe` only. Shell commands the agent started may survive a forced kill. This is an existing risk that doubles with two sessions; Q6 says how to verify it. The guard (6.5) ends them with the 18.4 rules.
-- **A forced kill of DeskPet itself.** If DeskPet's main process is killed, none of this code runs. PR 2's probe showed that `agent acp` does **not** exit on stdin EOF (Q5), so without more, the agents would keep running for an unknown time. This already applies to today's single session. 6.5 closes it. On next launch the store still revives the conversations as `interrupted` and nothing is shown live (I12).
-
-### 6.5 Agent lifetime guard and startup sweep (Q5 decision, PR 2b)
-
-On Windows, 0 of 4 `agent acp` processes exited within 5 s of stdin EOF, and all 4 needed `child.kill()` (`TECHNICAL_SPIKE.md`). A graceful quit is covered by dispose. A crash or End Task of DeskPet is not. Owner decision (2026-10-29): end orphans with two layers. Neither needs native code or a new dependency.
-
-**Guard (primary).** Every `agent acp` starts through a small pure-Node guard, `src/providers/cursor/agent-guard.mjs`. It runs with DeskPet's own Electron binary and `ELECTRON_RUN_AS_NODE=1`; if a packaged build turns that fuse off, it runs with the Cursor CLI's own `node.exe` that the launch already resolves. `spawnCursorAgent` is the only change point. The adapter, `AcpConnection` and every caller get the same `ChildProcess`-shaped object as today.
-
-- The guard spawns the agent with today's resolved command, args, `cwd` and env (`shell: false`, `windowsHide`) and relays stdin, stdout and stderr byte for byte. It never parses ACP and adds no protocol.
-- A fourth pipe (fd 3) carries one line from the guard to DeskPet: the agent's PID and creation time, for the ledger. Nothing else.
-- **Trigger.** The guard's stdin closing. That happens when DeskPet disposes the session and also when DeskPet's process dies for any reason, because Windows closes a dead process's pipe handles. A check every 2 s that DeskPet's main process (PID **and** creation time) is still alive is the backstop.
-- **On trigger.** Close the agent's stdin and wait 2 s. Then enumerate the agent's descendants with the 18.4 step-3 rule (parent PID **and** creation time no earlier than the parent's). Terminate the agent by its `ChildProcess` handle, then each descendant individually by PID (`taskkill /PID <n> /F`, fixed argv, `shell: false`, never `/T`, never image names). If enumeration fails or any check is inconclusive, only the agent itself is terminated. Then the guard exits.
-- **DeskPet's dispose** keeps its sequence and bounds (close stdin, wait, force). The guard now does the ending, so the normal case finishes inside the grace period. DeskPet never terminates a guard while its agent may be alive. The forced fallback first terminates the agent by its recorded PID after checking its creation time, then the guard.
-- **Cost.** One extra small process per live session and per status probe. PR 2b records its working set next to Q7's numbers.
-
-**Ledger and startup sweep (backstop).** This covers what the guard cannot, such as the guard itself being ended from Task Manager.
-
-- Main keeps `agent-processes.json` in `userData`: one entry per guard/agent pair, `{ deskpetPid, deskpetCreatedAt, guardPid, guardCreatedAt, agentPid, agentCreatedAt }`. An entry is written atomically when the fd-3 line arrives and removed once the exit is confirmed. It holds no paths, prompts or session ids. Creation times come from a `Get-CimInstance Win32_Process` query with fixed arguments, as in 18.4.
-- At startup, **before** anything can spawn (first message, Check again or Continue), main runs the sweep. An entry is acted on only if its DeskPet main process is gone. Then the recorded agent and guard are terminated only if the same PID still has the same creation time (and, for the agent, a command line ending in `index.js acp`), together with their descendants by the step-3 rule. Entries that cannot be verified are dropped without terminating anything. The sweep is bounded (5 s) and logs only counts.
-- This makes I5 hold across a crash: Continue never sends `session/load` while the session's original process may still be alive, so Q11 does not arise inside DeskPet.
-
-**Guarantees once PR 2b lands.** After a crash, agents and their identified descendants end within seconds (guard). Anything that escapes ends at the next launch, before Continue (sweep). Nothing that is not positively identified as DeskPet's is ever terminated. On platforms other than Windows the guard uses the same trigger and ends only the agent; descendant enumeration is Windows-only.
+- **Grandchildren.** `child.kill()` on Windows terminates that `node.exe` only. Shell commands the agent started may survive a forced kill. This is an existing risk that doubles with two sessions; Q6 says how to verify it, and 18.4 the only cleanup that would be acceptable. No cleanup is implemented by this proposal.
+- **What a forced kill of DeskPet itself cannot guarantee.** If DeskPet's main process is killed, none of this code runs. Then only two things hold: the agent processes lose their stdin and may exit by themselves (Q5, unverified), and on next launch the store revives the conversations as `interrupted` and nothing is shown live (I12). 18.4 states how S10 checks this without touching other applications.
 
 ---
 
@@ -760,8 +736,7 @@ Each conversation id gets its own composer text in the panel renderer's memory (
 | Status probe crashes or times out | Status line shows the fixed connection message; no runtime affected; next check starts a new probe |
 | Quit with two working sessions | Both records saved `interrupted`, approvals cancelled, both processes disposed in parallel, bounded waits |
 | Quit during a status check | Probe disposed with the rest; the check resolves with the shutdown error |
-| Main process killed (crash, End Task) | No cleanup runs in DeskPet's process. Agents do not exit on stdin EOF (Q5), so each guard ends its agent and the agent's identified descendants within seconds (6.5). Anything left is ended by the startup sweep before anything can spawn or Continue. Records are revived `interrupted` and nothing is shown live. Verified by S10 and S15 without touching other applications (18.4) |
-| A guard process is ended while DeskPet runs | That runtime sees its process exit and goes `disconnected`, as for an agent crash. Dispose terminates the agent by its recorded PID after checking its creation time. B is unaffected (I14) |
+| Main process killed (crash, End Task) | No DeskPet cleanup runs. Agents may exit on stdin EOF (Q5, unverified); their grandchildren may survive (Q6). On next start records are revived `interrupted` and nothing is shown live. Verified by S10 without touching other applications (18.4) |
 | Store write fails for A | A's in-memory transcript kept; global save notice (unchanged); B writes continue |
 | A turn stalls (no events for 180 s) | A shows "No reply for a while"; B unaffected (idle timer is per connection) |
 | A's approval answered from a stale card after A disconnected | Request no longer in A's map (or generation changed) → "no longer waiting" |
@@ -792,9 +767,7 @@ Each conversation id gets its own composer text in the panel renderer's memory (
 | **Transfer the status probe into the next session** (finding 3, option 2) | Needs an atomic handover protocol and its races for one saved process start after a rare action (6.3) |
 | **Terminate by image name** (`taskkill /IM electron.exe`, `/IM node.exe`) | Kills unrelated Electron apps, Cursor IDE/CLI processes and user workloads (18.4) |
 | **`taskkill /T` for agent descendants** | Follows parent PIDs without checking creation time, so a reused PID can pull in an unrelated process (Q6) |
-| **Windows Job Object (kill-on-close) for agents** | The strongest guarantee, but needs native code or a new dependency (D-008: few dependencies). The guard (6.5) gives the same crash behavior in plain Node. Revisit only if the guard proves insufficient on Windows |
-| **Rely on the agent exiting on stdin EOF** | Measured not to happen within 5 s (Q5, PR 2) |
-| **Startup sweep only, without a guard** | Orphans would keep running for an unknown time until DeskPet is opened again. Rejected by the owner (2026-10-29) |
+| **Windows Job Object (kill-on-close) for agents** | The cleanest guarantee, but needs native code or a new dependency (D-008: few dependencies). Revisit only if Q6 shows real orphans and the PID-based fallback is not enough |
 
 ---
 
@@ -827,13 +800,6 @@ New files: `src/app/session-manager.test.mjs`, `src/app/workspace-locks.test.mjs
 | T15 | Status probe (6.3) | Nothing live: Check again spawns one probe that only sends `initialize`/`authenticate`, then is disposed and leaves `processes`; two concurrent checks spawn once; a check while a runtime is live or starting spawns nothing; a send during a check spawns its own child and the probe never receives `session/new`; a probe result that started earlier never overwrites a later session handshake (`authSeq`); a probe crash changes only the status line; shutdown during a check disposes the probe |
 | T16 | End session targeting (5.5) | Ending a background A while B is shown is refused and A is untouched; the History path (select A, then `end-session` for A with A's `sessionId`) ends A only; a stale `sessionId` after A was ended and restored is refused; an idle confirmation is refused if a turn started first; a focus change between dialog and confirm is refused; End session on A never cancels or disposes B; `cancel` leaves the session live and `end-session` is the only way to end it |
 
-PR 2b adds its own deterministic tests (`src/providers/cursor/agent-guard.test.mjs`, a sweep test file), with fake agents that ignore stdin EOF as the real one does:
-
-| # | Test | Asserts |
-|---|---|---|
-| T17 | Guard | Relay is byte-exact (split chunks, large lines, stderr kept separate); the fd-3 line carries only PID and creation time; closing the guard's stdin ends an agent that ignores EOF, plus its fake descendants; the parent-alive backstop triggers the same; a process that is not a positively identified descendant is never terminated; an inconclusive enumeration ends only the agent; dispose finishes inside its existing bounds |
-| T18 | Ledger and sweep | Entry from a dead DeskPet with the same PID and creation time: agent, guard and descendants terminated. Same PID with a different creation time (reuse): untouched. Unverifiable entry: dropped, nothing terminated. Entries of the running DeskPet: untouched. No spawn, Check again or Continue starts before the sweep finishes. The ledger holds no paths or session ids |
-
 Plus: all existing controller tests pass with `maxLiveSessions: 1` and unchanged expectations (the compatibility branch), which is the evidence that PR 3/4 changed no single-session behavior beyond the two deliberate changes below. Those two exceptions, each called out in its PR: in PR 3 the status-check tests expect the probe to be disposed rather than reused (6.3); in PR 4 `approval.test.mjs`'s Allow-once helpers send a presentation report before answering (the new C4). Every other approval and status assertion stands unchanged.
 
 ### 18.3 Real Windows Electron smoke tests (PR 5, owner-run)
@@ -851,8 +817,7 @@ Checklist added to the PR 5 description and recorded like `docs/ISSUE_7_ACCEPTAN
 | S7 | Start a third conversation in another project | Refused with the 2/2 note; text stays; no third process |
 | S8 | Pick Project A again via a junction (`mklink /J`), a lower-case path, and a subfolder | All refused while A is live |
 | S9 | Record the 18.4 listing; quit from the tray with both working; after 10 s re-check every recorded PID (18.4 step 4); relaunch | Both agent PIDs exited (graceful guarantee); descendants recorded as exited or surviving (Q6); both conversations in History as interrupted; nothing shows running; Continue A works |
-| S10 | With both working, follow 18.4 exactly: list DeskPet-owned processes, terminate **only** the DeskPet main PID, re-check after 15 s | Only that PID was terminated by the tester; every recorded guard, agent and identified descendant has exited (guard, 6.5); relaunch shows both conversations interrupted, nothing running, and the sweep reports nothing left |
-| S15 | With A working, terminate **only** A's guard PID (`Stop-Process -Id <guard PID> -Force`), then only the DeskPet main PID; relaunch before 15 s | A's agent is ended by DeskPet's dispose or, failing that, by the startup sweep before anything can spawn; Continue A then loads A in a fresh process |
+| S10 | With both working, follow 18.4 exactly: list DeskPet-owned processes, terminate **only** the DeskPet main PID, re-check after 15 s | Only that PID was terminated; whether each agent PID and descendant exited is recorded as the answer to Q5/Q6 (not guaranteed by DeskPet); relaunch shows both conversations interrupted and nothing running |
 | S11 | Hide Dinosaurio while A waits for approval | Request denied "Dinosaurio was put away" |
 | S12 | Mixed DPI/two monitors: switch conversations with the Quick Bubble open | Bubble shows the focused conversation; no focus stealing |
 | S13 | With A working in the background, choose **End session…** on A's History row; wait in the dialog while B's reply finishes; confirm | The panel shows A behind the dialog naming A, its folder and that its reply will stop; only A ends; B is untouched; **New conversation** brings back the draft text |
@@ -909,12 +874,12 @@ What each path can and cannot guarantee:
 |---|---|---|
 | Conversation records | Written as `interrupted`/`ended` before processes stop | Not written by that run. Revived as `interrupted` on next start (store recovery) |
 | Waiting approvals | Answered `cancelled` | Not answered; the process that held them is gone |
-| `agent acp` processes | stdin closed, killed after 5 s, forced after 3 more: **guaranteed** to have exited | Today: **not guaranteed**; the agent does not exit on stdin EOF (Q5). With PR 2b: ended by its guard within seconds, otherwise by the startup sweep at next launch (6.5) |
-| Commands the agent started | Not guaranteed (Q6). With PR 2b: ended with the agent when positively identified | Not guaranteed (Q6). With PR 2b: ended with the agent when positively identified |
+| `agent acp` processes | stdin closed, killed after 5 s, forced after 3 more: **guaranteed** to have exited | **Not guaranteed.** They exit only if the agent exits on stdin EOF (Q5) |
+| Commands the agent started | Not guaranteed (Q6) | Not guaranteed (Q6) |
 | After relaunch | Nothing shown live | Nothing shown live (I12) |
 | Unrelated processes | Never touched | Never touched |
 
-**Descendant cleanup** (PR 2b, done by the guard in 6.5, not implemented here): only for processes positively identified as DeskPet's. The root is the `ChildProcess` DeskPet spawned, while its handle is still open (libuv keeps the process handle until the exit is reaped, so that PID cannot be reused during `dispose`). Descendants are enumerated immediately before termination with the step-3 rule (parent PID **and** creation time no earlier than the parent's), and each is terminated individually by PID (`taskkill /PID <n> /F`, fixed argv, `shell: false`, no `/T`, no image names). If enumeration fails or any check is inconclusive, nothing beyond the root is terminated. A Job Object would be stronger but needs native code (17).
+**Future cleanup, if Q6 shows survivors** (not implemented here): only on the forced path of `AcpConnection.dispose` on `win32`, and only for processes positively identified as DeskPet's. The root is the `ChildProcess` DeskPet spawned, while its handle is still open (libuv keeps the process handle until the exit is reaped, so that PID cannot be reused during `dispose`). Descendants are enumerated immediately before termination with the step-3 rule (parent PID **and** creation time no earlier than the parent's), and each is terminated individually by PID (`taskkill /PID <n> /F`, fixed argv, `shell: false`, no `/T`, no image names). If enumeration fails or any check is inconclusive, nothing beyond the root is terminated. A Job Object would be stronger but needs native code (17).
 
 ---
 
@@ -926,7 +891,6 @@ The issue proposes three PRs. This proposal splits the backend into three smalle
 |---|---|---|---|
 | **1 — Architecture** (this) | This document; D-022 *proposed* in DECISIONS.md | None | Review and approval |
 | **2 — Concurrency probe** | `scripts/probe-concurrent-sessions.mjs` (opt-in, like `probe-session-list.mjs`, sanitized output, no credentials), its sanitizer tests, results recorded in `docs/TECHNICAL_SPIKE.md` | None | Owner runs it on Windows; Q1–Q7 answered. If two processes are not safe, stop and revise this design |
-| **2b — Agent lifetime guard** | `src/providers/cursor/agent-guard.mjs` wired in at `spawnCursorAgent`, the `agent-processes.json` ledger, the startup sweep, T17–T18, S10 and S15 on Windows (6.5) | Agents end when DeskPet ends, including on a crash; one extra small process per session | Independent of PRs 3–4 and fixes today's single session too; must land before PR 5 raises the limit. CI green, Codex review, owner Windows check |
 | **3 — Extract `ConversationRuntime`** | Move per-conversation state and methods out of the controller; introduce `SessionManager` with `maxLiveSessions: 1`, the `processes` registry and the transient status probe (6.3, T15); multi-child fake agent | One, called out: Check again's process is disposed instead of reused by the next message (6.3). Everything else unchanged, existing tests unchanged except the status-reuse expectations | CI green; Codex review |
 | **4 — Multi-session core** | Capacity, `WorkspaceLocks`, provider-id uniqueness, per-runtime locks, restore into its own runtime, session-targeted IPC (+ preload/renderer passing ids), `end-session` bound to the runtime instance (5.5), approval presentation epochs and the panel's `approval-presented` report (10.3.1), snapshot `live`/`capacity`, publish rule, T1–T14 and T16. Default limit stays 1 | IPC payload shapes (renderer updated in the same PR); Allow once also requires the card to be reported on screen, which closes the History/Settings gap for one session too | CI green; Codex review |
 | **5 — UI and Windows** | Active now, capacity chip, attention strip, focus-first End session confirmation, per-conversation drafts, `maxLiveSessions: 2`, delete the limit-1 compatibility branch, docs (DESIGN.md, CONVERSATION_STORAGE.md one line, D-022 accepted), S1–S14 using 18.4 | Feature on | Design approval first (screen mock), CI, Codex review, owner Windows smoke |
@@ -945,13 +909,13 @@ Each is answered by PR 2's probe unless noted. "Unverified" until then.
 | Q2 | Do two simultaneous `session/prompt` turns really run in parallel, or does Cursor serialize or reject the second (account-level concurrency limit)? | "Genuinely concurrent", not sequential | Probe sends a slow prompt to each and compares event timestamps; records any error code |
 | Q3 | Does `session/cancel` in one process affect the other? | T3 in real life | Probe cancels one mid-turn |
 | Q4 | Shared on-disk state: does Cursor's local chat store (or token refresh) conflict between processes (lock errors, lost sessions)? | Silent corruption risk | Run Q2 several times; then `session/list` and `session/load` both sessions afterwards |
-| Q5 | On Windows, does `agent acp` exit on stdin EOF within a few seconds, including when DeskPet's main process dies? | Cleanup after a forced kill of DeskPet (18.4) | **Answered by PR 2: no.** 0/4 exited within 5 s; 4/4 exited after `child.kill()`. Addressed by the guard and sweep (6.5, PR 2b); S10 checks the real crash |
+| Q5 | On Windows, does `agent acp` exit on stdin EOF within a few seconds, including when DeskPet's main process dies? | The only cleanup possible after a forced kill of DeskPet (18.4) | Probe closes stdin and measures exit; S10 (18.4) for the real crash |
 | Q6 | After a forced kill of the agent's `node.exe`, do commands the agent started (allowed once) survive? | Orphans | Manual: allow a long `ping -n 60 127.0.0.1`, record the 18.4 listing, force-dispose (or S10), then `Show-Owned`. If they survive, the only acceptable cleanup is the PID- and creation-time-verified one in 18.4; never `taskkill /T` or image names |
 | Q7 | Memory and CPU per idle and working `agent acp` process | Justifies the limit of 2 | Owner records each process's working set and CPU in Task Manager while idle and while working |
 | Q8 | Do mapped drives / UNC shares report stable `dev`/`ino` through Node on Windows? | Alias detection for network folders (7.3) | Owner check with a mapped drive, if used; otherwise documented as unverified |
 | Q9 | Does `agent acp` behave differently in a never-seen cwd (workspace trust prompt, created state)? | Only for a future per-conversation General folder | Not needed for PR 4 |
 | Q10 | Does one `agent acp` process accept several `session/new` calls with different cwds? | Only to record why K1 is chosen | Optional probe step; informational |
-| Q11 | Does `session/load` of a session id that is already loaded in another process fail, duplicate, or steal it? | I5 prevents it in DeskPet, and the startup sweep (6.5) ensures the original owner is gone before Continue after a crash; this is about external Cursor clients | Optional; informational |
+| Q11 | Does `session/load` of a session id that is already loaded in another process fail, duplicate, or steal it? | I5 prevents it in DeskPet; this is about external Cursor clients | Optional; informational |
 
 ---
 

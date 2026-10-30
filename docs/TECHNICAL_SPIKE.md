@@ -418,9 +418,4 @@ Use only with PIDs positively recorded from a probe run, never from a broad proc
 - Concurrency itself held on this machine: two independent `agent acp` processes authenticated together, streamed at the same time, cancelled independently, and both sessions were discoverable and restorable in fresh processes.
 - What must be reconsidered before treating the architecture as fully validated is the process-exit assumption. `agent acp` does **not** exit on stdin EOF within 5 s. A normal quit is still safe, because §6.4's dispose escalates to `child.kill()`, and that worked 4/4. But §6.4, §16 ("Main process killed") and §18.4 rely on stdin EOF as the **only** cleanup after a forced kill of DeskPet. That cleanup is now known not to happen within seconds, so a DeskPet crash with two live sessions should be expected to leave two agent processes running.
 - Owner decision needed: either (a) accept this as a documented risk and proceed with Phase 3 (the extraction does not change process ownership), or (b) first add orphan handling to the plan for PR 4/5: a Job Object (§17) or a startup sweep restricted to recorded PID + creation time (§18.4).
-- **Owner decision (2026-10-29): (b).** Orphans must not run for an unknown time. The plan now has **PR 2b, Agent lifetime guard** (architecture §6.5, D-023):
-  - Every agent runs under a small pure-Node guard that ends it, and its positively identified descendants, when DeskPet ends for any reason.
-  - A startup sweep driven by a PID + creation-time ledger ends anything left before any spawn or Continue.
-  - PR 2b is independent of the `ConversationRuntime` extraction and also fixes today's single session. It must land before PR 5 enables two sessions.
-  - The Q5 observation above is unchanged, and the probe's own verdict stays INCONCLUSIVE; the decision addresses its consequence.
 - Q6 stays a manual, open risk either way.
