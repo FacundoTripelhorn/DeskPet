@@ -182,7 +182,7 @@ test("browsing History during a running turn does not interrupt it", async () =>
     running.catch(() => {});
     chunk(agent, "sess-2", "Part one");
     await waitFor(() => controller.snapshot().messages.some((message) => message.content === "Part one"), "stream");
-    const adapter = controller.adapter;
+    const adapter = controller.runtime.adapter;
 
     const viewing = await controller.selectConversation(oldId);
     assert.deepEqual(texts(viewing.viewing.messages), ["user:First topic:complete", "assistant:First reply.:complete"]);
@@ -198,7 +198,7 @@ test("browsing History during a running turn does not interrupt it", async () =>
     const done = await running;
     assert.equal(done.viewing.id, oldId, "the saved conversation stays on screen");
     assert.equal(countMethod(agent, "session/cancel"), 0);
-    assert.equal(controller.adapter, adapter);
+    assert.equal(controller.runtime.adapter, adapter);
     assert.equal(agent.child.exited, false);
     const back = await controller.selectConversation(null);
     assert.equal(back.viewing, null);

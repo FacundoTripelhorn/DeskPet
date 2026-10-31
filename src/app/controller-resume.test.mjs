@@ -420,8 +420,8 @@ test("abandon during a stalled History write releases the adapter lock for a new
     await handshakeNumber(agent, 1);
     await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
     agent.reply(lastMessage(agent, "session/load").id, {});
-    // Load finished; promote waits on the stalled mark-read while holding withAdapterLock.
-    await waitFor(() => controller.adapter?.sessionId === saved.sessionId, "session loaded");
+    // Load finished; promote waits on the stalled mark-read while holding the lifecycle lock.
+    await waitFor(() => controller.restoreRuntime?.adapter?.sessionId === saved.sessionId, "session loaded");
     await waitFor(() => controller.resumeWaiters.size > 0, "Continue waiting on History write");
 
     await controller.selectConversation(null);
@@ -731,7 +731,7 @@ test("permission from an abandoned session/load does not mutate the newly select
     continuing.catch(() => {});
     await handshakeNumber(agent, 1);
     await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
-    const resumeAdapter = controller.adapter;
+    const resumeAdapter = controller.restoreRuntime.adapter;
 
     await controller.selectConversation(secondId);
     assert.equal(controller.snapshot().viewing.id, secondId);
@@ -769,7 +769,7 @@ test("permission from an abandoned session/load does not mutate the newly select
     assert.notEqual(snap.conversation.id, firstSaved.id);
     assert.notEqual(snap.phase, "working");
     assert.equal(countMethod(agent, "session/new"), 0);
-    assert.ok(resumeAdapter.disposed || controller.adapter !== resumeAdapter || !controller.adapter?.sessionId);
+    assert.ok(resumeAdapter.disposed || controller.runtime.adapter !== resumeAdapter || !controller.runtime.adapter?.sessionId);
   } finally {
     await controller.shutdown();
   }
@@ -805,6 +805,8 @@ test("permission after abandon to empty chat does not block a new conversation",
     sending.catch(() => {});
     agent.reply(lastMessage(agent, "session/load").id, {});
     await continuing.catch(() => {});
+    // The abandoned restore's process is disposed; the new conversation gets its own (Issue #30 I1).
+    await handshakeNumber(agent, 2);
     await waitFor(() => countMethod(agent, "session/new") >= 1, "session/new");
     agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-empty-new" });
     await waitFor(() => prompts(agent).at(-1) === "Brand new", "prompt");
@@ -960,7 +962,9 @@ test("abandoning restore then sending a new message survives late session/load c
     sending.catch(() => {});
     agent.reply(lastMessage(agent, "session/load").id, {});
     await continuing.catch(() => {});
-    // Abandoned mid-load cancels before binding sessionId, so session/new reuses the same process.
+    // Abandoned mid-load cancels before binding sessionId. Its process belonged to the restore and is
+    // disposed; the new conversation starts its own (Issue #30 I1: an adapter is never transferred).
+    await handshakeNumber(agent, 2);
     await waitFor(() => countMethod(agent, "session/new") >= 1, "session/new");
     agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-fresh" });
     await waitFor(() => prompts(agent).at(-1) === "Fresh start", "prompt");
@@ -971,7 +975,8 @@ test("abandoning restore then sending a new message survives late session/load c
     assert.equal(after.sessions[0]?.active, true);
     assert.ok(after.messages.some((message) => message.content === "Fresh start"));
     assert.equal(countMethod(agent, "session/load"), 1);
-    assert.equal(countMethod(agent, "initialize"), 1, "late cleanup must not kill the reused adapter");
+    assert.equal(countMethod(agent, "initialize"), 2, "the new conversation handshakes its own process");
+    assert.equal(agent.spawnCount, 2, "the abandoned restore's process is never reused");
   } finally {
     await controller.shutdown();
   }
@@ -1001,7 +1006,7 @@ test("failed post-load transcript read disposes the orphan adapter so Try again 
     await assert.rejects(first, /cancelled/i);
     failPromoteRead = false;
     assert.equal(controller.snapshot().sessions.length, 0);
-    assert.ok(!controller.adapter?.sessionId, "failed restore must not leave a bound provider session");
+    assert.ok(!controller.runtime.adapter?.sessionId, "failed restore must not leave a bound provider session");
 
     await controller.selectConversation(saved.id);
     const retry = controller.continueConversation(saved.id);
@@ -1085,16 +1090,16 @@ test("stale events from a previous adapter do not mutate the resumed conversatio
     const continuing = controller.continueConversation(saved.id);
     await acceptLoad(agent, { sessionId: saved.sessionId });
     await continuing;
-    const live = controller.adapter;
+    const live = controller.runtime.adapter;
     const stale = {
       disposed: true,
       sessionId: "sess-stale",
     };
     const before = texts(controller.snapshot().messages);
-    controller.onEvent({ type: "assistant_delta", text: "stale ghost" }, stale);
-    controller.onEvent({ type: "run_completed", sessionId: "sess-stale" }, stale);
+    controller.runtime.onEvent({ type: "assistant_delta", text: "stale ghost" }, stale);
+    controller.runtime.onEvent({ type: "run_completed", sessionId: "sess-stale" }, stale);
     assert.deepEqual(texts(controller.snapshot().messages), before);
-    assert.equal(controller.adapter, live);
+    assert.equal(controller.runtime.adapter, live);
     assert.equal(controller.snapshot().messages.some((message) => message.content.includes("stale ghost")), false);
   } finally {
     await controller.shutdown();

@@ -20,8 +20,12 @@ export function createFakeAgent() {
     child.emit("exit", code, signal);
   }
 
-  function createChild() {
+  function createChild(cwd) {
     const child = new EventEmitter();
+    child.cwd = cwd ?? null;
+    child.index = children.length;
+    /** This child's own JSON-RPC log; `messages` above keeps every child's, in order. */
+    child.messages = [];
     child.stdout = new PassThrough();
     child.stderr = new PassThrough();
     child.stdin = new PassThrough();
@@ -32,6 +36,14 @@ export function createFakeAgent() {
       finishChild(child, null, signal);
     };
     child.stdin.on("finish", () => finishChild(child, 0, null));
+    const write = (payload) => child.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...payload })}\n`);
+    child.reply = (id, result) => write({ id, result });
+    child.fail = (id, error) => write({ id, error });
+    child.notify = (method, params) => write({ method, params });
+    child.request = (id, method, params) => write({ id, method, params });
+    child.exit = (code = 1, signal = null) => finishChild(child, code, signal);
+    child.last = (method) => child.messages.filter((message) => message.method === method).at(-1);
+    child.count = (method) => child.messages.filter((message) => message.method === method).length;
     let buffer = "";
     child.stdin.on("data", (chunk) => {
       buffer += chunk.toString("utf8");
@@ -39,7 +51,11 @@ export function createFakeAgent() {
       while (newline !== -1) {
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
-        if (line.trim()) messages.push(JSON.parse(line));
+        if (line.trim()) {
+          const message = JSON.parse(line);
+          messages.push(message);
+          child.messages.push(message);
+        }
         newline = buffer.indexOf("\n");
       }
     });
@@ -48,14 +64,16 @@ export function createFakeAgent() {
 
   return {
     messages,
+    /** One record per spawned process (Issue #30): its cwd, its own log and its own helpers. */
+    children,
     get spawnCount() {
       return children.length;
     },
     get child() {
       return active;
     },
-    spawn() {
-      active = createChild();
+    spawn(cwd) {
+      active = createChild(cwd);
       children.push(active);
       return active;
     },

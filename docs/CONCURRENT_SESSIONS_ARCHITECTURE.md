@@ -194,6 +194,16 @@ New fields:
 
 **No change required.** One `CursorAdapter` keeps one `AcpConnection`, one child and at most one write-capable session (D-011). The proposal relies on that: isolation between sessions is process isolation.
 
+### 3.7 As implemented in PR 3 (limit 1)
+
+PR 3 moves ownership without changing what the person sees. Where it stops short of the design above, it does so on purpose; PR 4 completes it.
+
+- `DeskPetController.runtime` is the current conversation, from its empty draft to its end, so the snapshot keeps exactly today's fields. The separate `draft` object and `focusedId` arrive with PR 4.
+- A runtime still holds one error slot for run and status errors, so they replace each other exactly as before. The split into a runtime run error and a controller status error lands with PR 4.
+- Before a provider session is reserved, a runtime may stop its handshake-only process (a context change after a failed start, or a restore that needs the slot) and later get a fresh one. Once a session is reserved, its adapter is fixed. An adapter never moves between runtimes, and only `SessionManager` constructs or disposes one.
+- Session start, restore, New conversation and context changes are serialized by `SessionManager.serialize`, like the old single adapter lock. Per-runtime locks arrive with PR 4.
+- Two process-level differences, neither visible in the panel: (1) Check again's probe is disposed after its handshake and never reused (6.3); (2) Continue always restores in a fresh process, so a process left by an abandoned restore, or kept from a failed start, is stopped instead of being reused by the next conversation (I1).
+
 ---
 
 ## 4. Identity model
