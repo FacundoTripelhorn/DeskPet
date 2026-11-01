@@ -769,7 +769,11 @@ export class DeskPetController {
           await this.manager.release(runtime);
           opened = null;
         }
-        if (!opened) opened = this.manager.attach(runtime, cwd);
+        if (!opened) {
+          // A process whose stop was never confirmed still holds its slot; try stopping it again.
+          if (this.manager.unresolved.size > 0) await this.manager.retryUnresolved();
+          opened = this.manager.attach(runtime, cwd);
+        }
         // A cached failed login would never change, so read it again after `agent login`.
         const recheck = (this.auth.checked && !this.auth.authenticated) || opened.auth?.authenticated !== true;
         let status;
@@ -820,7 +824,8 @@ export class DeskPetController {
       this.setup = null;
       // Status errors already carry one of DeskPet's fixed messages.
       const status = error?.statusError === true;
-      const message = status ? error.message : error?.capacity === true ? CAPACITY_REACHED : DIAGNOSTIC.sessionStart;
+      // Capacity refusals carry one of the manager's fixed DeskPet messages.
+      const message = status || error?.capacity === true ? error.message : DIAGNOSTIC.sessionStart;
       if (status) runtime.noteStatusError(message);
       else {
         this.noteFailure("session start", error);
@@ -1145,6 +1150,7 @@ export class DeskPetController {
             throw failure;
           }
 
+          if (this.manager.unresolved.size > 0) await this.manager.retryUnresolved();
           restoring = this.createRuntime({ ...draftConversation(), id });
           this.restoreRuntime = restoring;
           const adapter = this.manager.attach(restoring, cwd, { restoring: true });
@@ -1649,7 +1655,15 @@ export class DeskPetController {
     // Anything still unconfirmed after that is not promised: it is saved as unread.
     runtime.saveActive(true, { settledOnly: true });
     // Every process DeskPet started: this conversation's, a restore in flight, a status probe.
-    await this.manager.disposeAll();
+    // One whose exit could not be confirmed stays tracked; it is logged, never reported stopped.
+    const { unresolved } = await this.manager.disposeAll();
+    if (unresolved > 0) {
+      try {
+        this.log(`Cursor shutdown: ${unresolved} process(es) did not confirm exit.`);
+      } catch {
+        // Logging must never change what happens next.
+      }
+    }
     for (const session of runtime.sessions) session.active = false;
     // Let pending writes (History, and the first-run preference saved when the first
     // conversation started) reach the disk, for a bounded time so Quit never hangs.

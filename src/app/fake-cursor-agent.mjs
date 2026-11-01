@@ -24,6 +24,8 @@ export function createFakeAgent() {
     const child = new EventEmitter();
     child.cwd = cwd ?? null;
     child.index = children.length;
+    /** A spawned OS process has a pid; DeskPet only counts it gone once its exit is seen. */
+    child.pid = 40_000 + children.length;
     /** This child's own JSON-RPC log; `messages` above keeps every child's, in order. */
     child.messages = [];
     child.stdout = new PassThrough();

@@ -7,7 +7,7 @@ import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { DeskPetController } from "./controller.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { INIT_RESULT, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
-import { CAPACITY_REACHED, MAX_LIVE_SESSIONS, SessionManager } from "./session-manager.mjs";
+import { CAPACITY_REACHED, MAX_LIVE_SESSIONS, PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
 
 /** Issue #30 PR 3: the SessionManager owns every Cursor adapter and the session lifecycle. */
 
@@ -486,4 +486,289 @@ test("T15: with a live session or a session starting, Check again starts no proc
   } finally {
     await controller.shutdown();
   }
+});
+
+// ---- Release and disposal safety (PR #53 review: findings A and B) ---------------------------
+
+const unhandled = [];
+process.on("unhandledRejection", (reason) => unhandled.push(reason));
+
+/** A runtime whose adapter finished its handshake, ready to be released. */
+async function liveRuntime(manager, agent, cwd = workdir()) {
+  const runtime = new ConversationRuntime();
+  const before = agent.spawnCount;
+  const adapter = manager.attach(runtime, cwd);
+  const ready = adapter.getAuthStatus();
+  const child = await nextChild(agent, before);
+  await handshakeChild(child);
+  await ready;
+  return { runtime, adapter, child };
+}
+
+/** The child ignores stdin EOF, like the real `agent acp` (Q5), until the test lets it exit. */
+function holdExit(child) {
+  child.stdin.removeAllListeners("finish");
+}
+
+function countCalls(target, method) {
+  const original = target[method].bind(target);
+  let calls = 0;
+  target[method] = (...args) => {
+    calls += 1;
+    return original(...args);
+  };
+  return () => calls;
+}
+
+/** The connection's stop sequence fails `times` times, leaving the process running, then works. */
+function failConnectionDispose(adapter, times = 1) {
+  const connection = adapter.connection;
+  const original = connection.dispose.bind(connection);
+  let left = times;
+  connection.dispose = () => {
+    if (left > 0) {
+      left -= 1;
+      return Promise.reject(new Error("stop failed"));
+    }
+    return original();
+  };
+}
+
+const tick = () => new Promise((resolveTick) => setTimeout(resolveTick, 10));
+
+test("A1: concurrent releases share one operation; the slot stays held until the process exits", async () => {
+  const { agent, manager } = harness();
+  const { runtime, adapter, child } = await liveRuntime(manager, agent);
+  holdExit(child);
+  const disposals = countCalls(adapter, "dispose");
+  const id = runtime.conversation.id;
+  let slotFrees = 0;
+  const removeSlot = manager.runtimes.delete.bind(manager.runtimes);
+  manager.runtimes.delete = (key) => {
+    if (key === id) slotFrees += 1;
+    return removeSlot(key);
+  };
+  const first = manager.release(runtime);
+  const second = manager.release(runtime);
+  assert.equal(second, first, "the second caller joins the first release");
+  await tick();
+  assert.equal(disposals(), 1);
+  assert.equal(manager.used, 1, "still counted while the process may run");
+  assert.ok(manager.processes.has(adapter));
+  assert.equal(manager.ownerOf(adapter), runtime);
+  assert.equal(child.exited, false);
+
+  child.exit(0);
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.equal(disposals(), 1);
+  assert.equal(slotFrees, 1, "the slot is freed exactly once");
+  assert.equal(manager.used, 0);
+  assert.equal(manager.processes.size, 0);
+  await manager.disposeAll();
+});
+
+test("A2: while the only session is being released, another session is refused before any spawn", async () => {
+  const { agent, manager, constructed } = harness();
+  const { runtime, child } = await liveRuntime(manager, agent);
+  holdExit(child);
+  const releasing = manager.release(runtime);
+  const other = new ConversationRuntime();
+  assert.throws(() => manager.attach(other, workdir()), (error) => {
+    assert.equal(error.message, PREVIOUS_STOPPING);
+    assert.equal(error.unsent, true);
+    assert.equal(error.capacity, true);
+    return true;
+  });
+  assert.equal(constructed.length, 1, "no adapter was constructed for the refused start");
+  assert.equal(other.adapter, null);
+
+  child.exit(0);
+  assert.equal(await releasing, true);
+  manager.attach(other, workdir());
+  assert.equal(constructed.length, 2);
+  assert.equal(manager.runtimes.get(other.conversation.id), other);
+  await manager.disposeAll();
+});
+
+test("A3: a runtime being released cannot get a new adapter until its old process is gone", async () => {
+  const { agent, manager, constructed } = harness();
+  const { runtime, adapter, child } = await liveRuntime(manager, agent);
+  holdExit(child);
+  const releasing = manager.release(runtime);
+  assert.throws(() => manager.attach(runtime, workdir()), (error) => error.message === PREVIOUS_STOPPING);
+  assert.equal(runtime.adapter, null);
+  assert.deepEqual(manager.ownedBy(runtime), [adapter], "only the old, stopping adapter is owned");
+  assert.equal(constructed.length, 1);
+
+  child.exit(0);
+  await releasing;
+  const fresh = manager.attach(runtime, workdir());
+  assert.notEqual(fresh, adapter);
+  assert.deepEqual(manager.ownedBy(runtime), [fresh], "never two adapters for one runtime");
+  assert.equal(manager.used, 1);
+  await manager.disposeAll();
+});
+
+test("A4: releasing an already released runtime changes nothing", async () => {
+  const { agent, manager } = harness();
+  const { runtime, adapter } = await liveRuntime(manager, agent);
+  assert.equal(await manager.release(runtime), true);
+  const disposals = countCalls(adapter, "dispose");
+  const connectionStops = countCalls(adapter.connection, "dispose");
+  assert.equal(await manager.release(runtime), true);
+  assert.equal(await manager.release(runtime), true);
+  assert.equal(disposals(), 0);
+  assert.equal(connectionStops(), 0);
+  assert.equal(manager.used, 0);
+  assert.equal(manager.processes.size, 0);
+  assert.equal(manager.releasing.size, 0);
+  const other = new ConversationRuntime();
+  manager.attach(other, workdir());
+  assert.equal(manager.used, 1);
+  await manager.disposeAll();
+});
+
+test("B1: a failed stop keeps the process tracked, owned and holding its slot", async () => {
+  const { agent, manager, constructed } = harness();
+  const { runtime, adapter, child } = await liveRuntime(manager, agent);
+  failConnectionDispose(adapter, 2);
+  assert.equal(await manager.release(runtime), false, "not reported as stopped");
+  assert.equal(adapter.disposed, true, "CursorAdapter marked itself disposed before the stop failed");
+  assert.equal(child.exited, false, "the process is still running");
+  assert.ok(manager.processes.has(adapter));
+  assert.equal(manager.ownerOf(adapter), runtime);
+  assert.match(String(manager.unresolved.get(adapter)?.error?.message), /stop failed/);
+  assert.equal(manager.used, 1, "the slot is not freed");
+  assert.throws(() => manager.attach(new ConversationRuntime(), workdir()), (error) => error.message === PREVIOUS_STOPPING);
+  assert.equal(constructed.length, 1);
+  // Calling disposeAdapter directly retries through the connection and still does not lie.
+  assert.equal(await manager.disposeAdapter(adapter), false);
+  assert.ok(manager.processes.has(adapter));
+  child.exit(0);
+  await tick();
+  await manager.disposeAll();
+});
+
+test("B2: shutdown after a failed stop retries, stays bounded, and reports the process unresolved", async () => {
+  const { agent, manager } = harness();
+  const { runtime, adapter, child } = await liveRuntime(manager, agent);
+  failConnectionDispose(adapter, 2);
+  await manager.release(runtime);
+  const connectionStops = countCalls(adapter.connection, "dispose");
+  const started = Date.now();
+  const result = await manager.disposeAll();
+  assert.ok(Date.now() - started < 2_000, "bounded");
+  assert.equal(connectionStops(), 1, "one more bounded attempt");
+  assert.deepEqual(result, { unresolved: 1 });
+  assert.ok(manager.processes.has(adapter), "still accounted for");
+  assert.equal(manager.ownerOf(adapter), runtime);
+  assert.equal(manager.used, 1);
+  child.exit(0);
+  await tick();
+  assert.equal(manager.processes.size, 0, "its exit, once seen, is recorded");
+  assert.equal(manager.used, 0);
+});
+
+test("B3: shutdown during a stop joins it instead of starting another, and keeps ownership until exit", async () => {
+  const { agent, manager } = harness();
+  const { runtime, adapter, child } = await liveRuntime(manager, agent);
+  holdExit(child);
+  const disposals = countCalls(adapter, "dispose");
+  const connectionStops = countCalls(adapter.connection, "dispose");
+  const stopping = manager.release(runtime);
+  const quitting = manager.disposeAll();
+  await tick();
+  assert.equal(disposals(), 1);
+  assert.equal(connectionStops(), 1);
+  assert.ok(manager.processes.has(adapter));
+  assert.equal(manager.ownerOf(adapter), runtime);
+  assert.equal(manager.used, 1);
+  child.exit(0);
+  assert.equal(await stopping, true);
+  assert.deepEqual(await quitting, { unresolved: 0 });
+  assert.equal(disposals(), 1);
+  assert.equal(connectionStops(), 1);
+  assert.equal(manager.processes.size, 0);
+  assert.equal(manager.used, 0);
+});
+
+test("B4a: a process whose stop failed is forgotten only once its exit is observed", async () => {
+  const { agent, manager } = harness();
+  const { runtime, adapter, child } = await liveRuntime(manager, agent);
+  failConnectionDispose(adapter, 1);
+  assert.equal(await manager.release(runtime), false);
+  await tick();
+  assert.ok(manager.processes.has(adapter), "no exit yet, so still tracked");
+  assert.equal(manager.used, 1);
+  child.exit(0);
+  await tick();
+  assert.equal(manager.processes.has(adapter), false);
+  assert.equal(manager.ownerOf(adapter), null);
+  assert.equal(manager.unresolved.size, 0);
+  assert.equal(manager.used, 0);
+  manager.attach(new ConversationRuntime(), workdir());
+  await manager.disposeAll();
+});
+
+test("B4b: a retry after a failed stop runs the connection's stop sequence and confirms the exit", async () => {
+  const { agent, manager } = harness();
+  const { runtime, adapter, child } = await liveRuntime(manager, agent);
+  failConnectionDispose(adapter, 1);
+  assert.equal(await manager.release(runtime), false);
+  assert.equal(adapter.disposed, true);
+  // adapter.dispose() returns early now; the retry must reach the connection anyway.
+  assert.equal(await manager.retryUnresolved(), 0);
+  assert.equal(child.exited, true, "the retry really stopped the process");
+  assert.equal(manager.processes.size, 0);
+  assert.equal(manager.used, 0);
+  await manager.disposeAll();
+});
+
+test("a process that could not be confirmed stopped blocks the next conversation until a retry stops it", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  try {
+    const opening = controller.createSession();
+    const first = await nextChild(agent, 0);
+    await handshakeChild(first);
+    await waitFor(() => first.count("session/new") > 0, "session/new");
+    first.reply(first.last("session/new").id, { sessionId: "sess-1" });
+    await opening;
+
+    // New conversation stops the old process; its stop fails twice (then works).
+    failConnectionDispose(controller.runtime.adapter, 2);
+    await controller.newConversation();
+    assert.equal(first.exited, false);
+    assert.equal(controller.manager.used, 1);
+
+    // The next message retries the stop once; it fails again, so nothing new starts.
+    await assert.rejects(controller.sendPrompt("Too soon"), (error) => {
+      assert.equal(error.message, PREVIOUS_STOPPING);
+      assert.equal(error.unsent, true);
+      return true;
+    });
+    assert.equal(agent.spawnCount, 1, "no second process while the first may be alive");
+    assert.equal(controller.snapshot().error, PREVIOUS_STOPPING);
+    assert.equal(controller.snapshot().messages.length, 0, "the message was put back");
+
+    // The next attempt's retry works: the old process exits, then the new session starts.
+    const sending = controller.sendPrompt("Now");
+    const second = await nextChild(agent, 1);
+    assert.equal(first.exited, true);
+    await handshakeChild(second);
+    await waitFor(() => second.count("session/new") > 0, "session/new 2");
+    second.reply(second.last("session/new").id, { sessionId: "sess-2" });
+    await waitFor(() => second.count("session/prompt") > 0, "prompt");
+    second.reply(second.last("session/prompt").id, { stopReason: "end_turn" });
+    const sent = await sending;
+    assert.equal(sent.sessions[0].providerSessionId, "sess-2");
+    assert.deepEqual([...controller.manager.processes], [controller.runtime.adapter]);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("no lifecycle path left an unhandled rejection", async () => {
+  await tick();
+  assert.deepEqual(unhandled.map((reason) => String(reason?.message ?? reason)), []);
 });
