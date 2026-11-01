@@ -165,7 +165,7 @@ test("create and cancel a Cursor turn through the app controller", async () => {
     assert.equal(created.pet, "idle");
     assert.equal(created.sessions.length, 1);
     assert.equal(created.activeSessionId, created.sessions[0].deskpetSessionId);
-    assert.equal(controller.adapter.sessionId, "sess-1");
+    assert.equal(controller.runtime.adapter.sessionId, "sess-1");
 
     const running = controller.sendPrompt("Say hello");
     await waitFor(() => countMethod(agent, "session/prompt") === 1);
@@ -333,8 +333,8 @@ test("a Cursor process crash disconnects the UI and does not spawn a replacement
     assert.equal(snapshot.phase, "disconnected");
     assert.equal(snapshot.sessions[0].active, false);
     assert.equal(agent.spawnCount, 1);
-    assert.equal(controller.adapter.disposed, false);
-    assert.equal(controller.adapter.disconnected, true);
+    assert.equal(controller.runtime.adapter.disposed, false);
+    assert.equal(controller.runtime.adapter.disconnected, true);
   } finally {
     await controller.shutdown();
   }
@@ -362,12 +362,12 @@ test("closing the panel does not drop the in-memory session", async () => {
     assert.deepEqual(snapshot.messages.map((message) => message.id), beforeClose);
     assert.equal(snapshot.sessions[0].active, true);
     assert.equal(snapshot.phase, "working");
-    assert.equal(controller.adapter.disposed, false);
-    assert.equal(controller.adapter.sessionId, "sess-1");
+    assert.equal(controller.runtime.adapter.disposed, false);
+    assert.equal(controller.runtime.adapter.sessionId, "sess-1");
     assert.equal(countMethod(agent, "session/cancel"), 0);
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
     assert.equal((await running).phase, "completed");
-    assert.equal(controller.adapter.sessionId, "sess-1");
+    assert.equal(controller.runtime.adapter.sessionId, "sess-1");
   } finally {
     await controller.shutdown();
   }
@@ -390,7 +390,7 @@ test("a disconnected renderer does not kill the Cursor session", async () => {
       update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Still live" } },
     });
     await waitFor(() => assistantText(controller.snapshot()) === "Still live");
-    assert.equal(controller.adapter.disposed, false);
+    assert.equal(controller.runtime.adapter.disposed, false);
     assert.equal(controller.snapshot().sessions[0].active, true);
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
     await running;
@@ -405,7 +405,7 @@ test("shutdown disposes the Cursor process and marks the session inactive", asyn
   const directory = mkdtempSync(join(tmpdir(), "deskpet-quit-"));
   await openSession(controller, agent, directory);
   const snapshot = await controller.shutdown();
-  assert.equal(controller.adapter.disposed, true);
+  assert.equal(controller.runtime.adapter.disposed, true);
   assert.equal(snapshot.sessions[0].active, false);
   assert.equal(snapshot.phase, "disconnected");
   assert.equal(agent.child.exited, true);
@@ -492,8 +492,13 @@ test("Check Cursor sees an external login without an app restart or a folder cha
     assert.equal(checked.projectDirectory, directory);
     assert.equal(checked.phase, "idle");
     assert.equal(agent.spawnCount, 2);
-    assert.equal(controller.adapter.disconnected, false);
-    assert.equal(controller.adapter.sessionId, "");
+    // Issue #30 PR 3: the check ran in a transient probe that is disposed and never reused. The
+    // conversation keeps only its own process from the failed start, still without a session.
+    assert.equal(controller.manager.probe, null);
+    assert.equal(controller.manager.processes.size, 1);
+    assert.equal(controller.manager.ownerOf(controller.runtime.adapter), controller.runtime);
+    assert.equal(controller.runtime.adapter.disconnected, false);
+    assert.equal(controller.runtime.adapter.sessionId, "");
   } finally {
     await controller.shutdown();
   }
@@ -513,8 +518,8 @@ test("a status check keeps an open session and its run error", async () => {
     assert.equal(agent.spawnCount, 1);
     assert.equal(countMethod(agent, "initialize"), 1);
     assert.equal(countMethod(agent, "session/cancel"), 0);
-    assert.equal(controller.adapter.busy, true);
-    assert.equal(controller.adapter.sessionId, "sess-1");
+    assert.equal(controller.runtime.adapter.busy, true);
+    assert.equal(controller.runtime.adapter.sessionId, "sess-1");
 
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "refusal" });
     const failed = await running;
@@ -527,7 +532,7 @@ test("a status check keeps an open session and its run error", async () => {
     assert.equal(agent.spawnCount, 1);
     assert.equal(countMethod(agent, "initialize"), 1);
     assert.equal(countMethod(agent, "session/cancel"), 0);
-    assert.equal(controller.adapter.sessionId, "sess-1");
+    assert.equal(controller.runtime.adapter.sessionId, "sess-1");
   } finally {
     await controller.shutdown();
   }
@@ -553,7 +558,7 @@ test("streaming past the idle window finishes the turn without a disconnect", as
     assert.equal(mid.phase, "working");
     assert.equal(mid.sessions[0].active, true);
     assert.equal(mid.sessions[0].providerSessionId, "sess-1");
-    assert.equal(controller.adapter.disconnected, false);
+    assert.equal(controller.runtime.adapter.disconnected, false);
     assert.equal(agent.child.exited, false);
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
     const done = await running;
@@ -580,8 +585,8 @@ test("a quiet prompt says the turn stalled and keeps the session open", async ()
     assert.equal(stalled.pet, "error");
     assert.equal(stalled.sessions[0].active, true);
     assert.equal(stalled.sessions[0].providerSessionId, "sess-1");
-    assert.equal(controller.adapter.disconnected, false);
-    assert.equal(controller.adapter.sessionId, "sess-1");
+    assert.equal(controller.runtime.adapter.disconnected, false);
+    assert.equal(controller.runtime.adapter.sessionId, "sess-1");
     assert.equal(agent.child.exited, false);
     assert.equal(agent.spawnCount, 1);
 
@@ -600,7 +605,7 @@ test("a quiet prompt says the turn stalled and keeps the session open", async ()
     assert.equal(cancelled.phase, "cancelled");
     assert.equal(cancelled.error, null);
     assert.equal(cancelled.sessions[0].active, true);
-    assert.equal(controller.adapter.disconnected, false);
+    assert.equal(controller.runtime.adapter.disconnected, false);
     assert.equal(agent.child.exited, false);
   } finally {
     await controller.shutdown();
@@ -684,7 +689,7 @@ test("closing and reopening the panel keeps the same conversation", async () => 
     assert.equal(reopened.panelOpen, true);
     assert.deepEqual(reopened.messages, openIds);
     assert.equal(reopened.sessions[0].providerSessionId, "sess-1");
-    assert.equal(controller.adapter.disposed, false);
+    assert.equal(controller.runtime.adapter.disposed, false);
   } finally {
     await controller.shutdown();
   }
@@ -919,11 +924,11 @@ test("a secret split across assistant deltas stays out of the conversation and t
       controller.setPanelOpen(false);
       try {
         for (const chunk of chunks) {
-          controller.appendAssistantDelta(chunk);
+          controller.runtime.appendAssistantDelta(chunk);
           const shown = assistantText(controller.snapshot());
           assert.equal(shown.includes(sample.secret), false);
         }
-        const finished = controller.finishAssistant("complete");
+        const finished = controller.runtime.finishAssistant("complete");
         const expected = redactTranscript(sample.text);
         assert.equal(finished.content, expected);
         assert.equal(finished.content.includes(sample.secret), false);
@@ -1225,8 +1230,8 @@ test("a failed session/new leaves no active session and the retry sends once", a
     assert.equal(broken.setup, null);
     assert.equal(broken.phase, "idle");
     assert.equal(broken.errorKind, "run");
-    assert.equal(controller.adapter.sessionId, "");
-    assert.equal(controller.adapter.sessionReservation, 0);
+    assert.equal(controller.runtime.adapter.sessionId, "");
+    assert.equal(controller.runtime.adapter.sessionReservation, 0);
     assert.equal(countMethod(agent, "session/prompt"), 0);
 
     const retried = controller.sendPrompt("Hello");
@@ -1285,7 +1290,7 @@ test("changing context cannot silently replace a starting or active session", as
     await waitFor(() => countMethod(agent, "session/new") === 1);
     agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
     await waitFor(() => countMethod(agent, "session/prompt") === 1);
-    const adapter = controller.adapter;
+    const adapter = controller.runtime.adapter;
     const generalCwd = adapter.cwd;
 
     await assert.rejects(controller.setProjectDirectory(project), /new conversation/i);
@@ -1296,7 +1301,7 @@ test("changing context cannot silently replace a starting or active session", as
     const mid = controller.snapshot();
     assert.equal(mid.phase, "working");
     assert.equal(mid.projectDirectory, null);
-    assert.equal(controller.adapter, adapter);
+    assert.equal(controller.runtime.adapter, adapter);
     assert.equal(adapter.cwd, generalCwd);
     assert.equal(adapter.sessionId, "sess-1");
     assert.equal(countMethod(agent, "session/cancel"), 0);

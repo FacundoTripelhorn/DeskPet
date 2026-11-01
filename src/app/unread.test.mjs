@@ -161,7 +161,7 @@ test("an empty completion is not unread, and a repeated completion adds nothing"
     const replyId = await turn(controller, agent, "sess-1", "Now say hi", "Hi.");
     assert.deepEqual(controller.snapshot().conversation.unreadMessageIds, [replyId]);
     // The same session event again (nothing streaming) and many republished snapshots change nothing.
-    controller.onEvent({ type: "run_completed", stopReason: "end_turn" });
+    controller.runtime.onEvent({ type: "run_completed", stopReason: "end_turn" });
     for (let i = 0; i < 5; i += 1) controller.publish();
     assert.deepEqual(controller.snapshot().conversation.unreadMessageIds, [replyId]);
     assert.equal(controller.snapshot().unread.total, 1);
@@ -639,7 +639,7 @@ test("a save made while a read is being confirmed cannot write the reply back as
     await waitFor(() => held, "write in progress");
     assert.equal(controller.snapshot().unread.total, 1, "unread until the disk confirms");
     // Another save of the conversation arrives meanwhile (any later event would do this).
-    controller.persist(true);
+    controller.runtime.persist(true);
     release();
     const done = await reading;
     store.fs = real;
