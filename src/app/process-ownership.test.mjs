@@ -847,6 +847,32 @@ test("Finding B: an unreadable ledger blocks every launch while it stays unreada
   assert.equal(readable.blockedReason(), null);
 });
 
+test("Finding B (Codex P2): a folder that cannot be listed keeps Continue refused even when the ledger reads fine", async (t) => {
+  const table = processTable([]);
+  const dir = tempDir(t);
+  const file = join(dir, PROCESS_LEDGER_FILE);
+  writeLedger(file, []);
+  writeFileSync(`${file}.corrupt-1-win-a`, "{broken");
+  let listable = false;
+  const readDir = (path) => {
+    if (!listable) throw Object.assign(new Error("denied"), { code: "EACCES" });
+    return readdirSync(path);
+  };
+  const next = launch(file, table, "win-a", { readDir });
+  const status = await next.recover();
+  assert.equal(status.unreadable, true);
+  assert.equal(next.blockedReason(), RECOVERY_UNCONFIRMED, "unseen evidence is never assumed absent");
+  // A retry inspects the folder again; once it can, the same-boot evidence is found and still blocks.
+  listable = true;
+  await next.retry();
+  assert.equal(next.blockedReason(), RECOVERY_UNCONFIRMED);
+  assert.deepEqual(next.evidence, [`${PROCESS_LEDGER_FILE}.corrupt-1-win-a`]);
+  // Without evidence, a listable folder unblocks.
+  rmSync(`${file}.corrupt-1-win-a`);
+  await next.retry();
+  assert.equal(next.blockedReason(), null);
+});
+
 // ---- Finding C: ownership is durable before any agent exists ----
 
 /** A fake guard process that records the control messages DeskPet sends it. */

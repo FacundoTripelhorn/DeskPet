@@ -403,6 +403,7 @@ export class ProcessOwnership {
     log = () => {},
     graceMs = 5_000,
     guardTimings = {},
+    readDir = readdirSync,
   } = {}) {
     if (typeof file !== "string" || !file) throw new Error("ProcessOwnership needs a ledger file.");
     this.file = file;
@@ -427,6 +428,9 @@ export class ProcessOwnership {
     this.corrupt = false;
     /** Unresolved corrupt-ledger evidence files: earlier records nobody could read. */
     this.evidence = [];
+    /** The ledger's folder could not be listed, so evidence may exist unseen: blocks until it can. */
+    this.evidenceUnknown = false;
+    this.readDir = readDir;
     /** This boot's id, or null when the platform cannot say. */
     this.bootId = null;
     /** Earlier runs' records that may leak a process but cannot hold a session (see sweepEntries). */
@@ -511,15 +515,17 @@ export class ProcessOwnership {
     const base = basename(this.file);
     let names;
     try {
-      names = readdirSync(dirname(this.file));
+      names = this.readDir(dirname(this.file));
     } catch (error) {
       if (error?.code === "ENOENT") names = [];
       else {
-        // Unknown means unresolved.
-        this.unreadable = true;
+        // Unknown means unresolved, independently of whether the ledger itself can be read.
+        this.evidenceUnknown = true;
+        this.note(`ledger folder could not be listed${typeof error?.code === "string" ? ` (${error.code})` : ""}.`);
         return;
       }
     }
+    this.evidenceUnknown = false;
     const unresolved = [];
     for (const name of names) {
       if (!name.startsWith(base)) continue;
@@ -579,10 +585,12 @@ export class ProcessOwnership {
   /** Try earlier runs' unresolved records again (Continue does this before refusing). */
   retry() {
     if (!this.recovered) return this.recover();
-    if (this.previous.size === 0 && !this.unreadable && this.evidence.length === 0) return Promise.resolve(this.status());
+    if (this.previous.size === 0 && !this.unreadable && this.evidence.length === 0 && !this.evidenceUnknown) {
+      return Promise.resolve(this.status());
+    }
     this.retrying ??= (async () => {
       try {
-        if (this.evidence.length > 0) this.checkEvidence();
+        if (this.evidence.length > 0 || this.evidenceUnknown) this.checkEvidence();
         if (this.unreadable && !this.loadPrevious()) return this.status();
         await this.sweepPrevious();
       } catch {
@@ -596,7 +604,10 @@ export class ProcessOwnership {
   }
 
   status() {
-    return { unresolved: this.blocking(), unreadable: this.unreadable || this.corrupt || this.evidence.length > 0 };
+    return {
+      unresolved: this.blocking(),
+      unreadable: this.unreadable || this.corrupt || this.evidence.length > 0 || this.evidenceUnknown,
+    };
   }
 
   /** Earlier records that keep a restore refused (a sessionless one cannot conflict with it). */
@@ -609,7 +620,9 @@ export class ProcessOwnership {
   /** Why a restore must wait, or null. A restore may load a session an old process still holds. */
   blockedReason() {
     if (!this.recovered) return RECOVERY_PENDING;
-    return this.blocking() > 0 || this.unreadable || this.corrupt || this.evidence.length > 0 ? RECOVERY_UNCONFIRMED : null;
+    return this.blocking() > 0 || this.unreadable || this.corrupt || this.evidence.length > 0 || this.evidenceUnknown
+      ? RECOVERY_UNCONFIRMED
+      : null;
   }
 
   add(entry) {
