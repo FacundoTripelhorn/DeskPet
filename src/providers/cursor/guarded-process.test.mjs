@@ -373,7 +373,9 @@ test("a soft-timeout request (session/list) stops nothing", async () => {
 
 test("reset() after a loss keeps an unconfirmed agent tracked as abandoned until its exit is confirmed", async () => {
   const world = fakeWorld({ mode: "ignore", fallback: "unconfirmed" });
-  const { connection } = guardedConnection(world);
+  // The final dispose waits up to forceMs for the abandoned child; the retry below needs the
+  // 20 ms control timeout plus the fallback, so leave room for coarse (~15.6 ms) Windows timers.
+  const { connection } = guardedConnection(world, { stopTimings: { ...FAST, forceMs: 2_000 } });
   // stdout fails on DeskPet's side: the connection is lost, nothing is killed by that path itself.
   world.guard.stdout.emit("error", new Error("EPIPE"));
   assert.equal(connection.dead, true);
