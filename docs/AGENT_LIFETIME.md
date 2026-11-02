@@ -44,7 +44,13 @@ DeskPet main (Electron) ── stdin/stdout/stderr + IPC ──▶ guard (DeskPe
         └── records owner, guard {pid, at, token}, agent {pid, at}   agent acp (Cursor CLI)
 ```
 
-- **Guard** (`src/providers/cursor/agent-guard.mjs`, bundled as `dist/agent-guard.cjs`). It relays bytes and never parses ACP. It ends its agent through its own handle when any of these happens:
+- **Two-phase startup.** Nothing runs before DeskPet owns it durably:
+  1. DeskPet starts the guard, which waits and starts nothing.
+  2. DeskPet records the guard (PID, time, token) on disk, then sends `start` with the token. A guard that is not authorized leaves without starting anything: DeskPet disappeared (IPC, stdin, parent PID), the start timed out (30 s), the token was wrong, or the record failed (DeskPet then ends the waiting guard itself, which is safe because no agent can exist yet).
+  3. The guard starts the agent and reports its PID. DeskPet records it on disk and only then sends `open`. Until `open`, the guard holds DeskPet's stdin bytes (`initialize` included) and relays them afterwards, in order. If the agent's PID cannot be recorded, `open` is never sent and the start fails; the guard also ends an agent that is never opened (120 s).
+
+  So **an agent whose PID is not in the ledger has never received a request**, and cannot hold a Cursor session.
+- **Guard** (`src/providers/cursor/agent-guard.mjs`, bundled as `dist/agent-guard.cjs`). It relays bytes and never parses ACP. Once started, it ends its agent through its own handle when any of these happens:
   - a `kill` request arrives on IPC;
   - IPC disconnects;
   - stdin hits EOF and the agent has not exited after a 5 s grace (the same as `dispose`);
@@ -66,7 +72,16 @@ DeskPet main (Electron) ── stdin/stdout/stderr + IPC ──▶ guard (DeskPe
   - If that run's DeskPet is verifiably still running, the record is left alone.
   - Otherwise the agent is ended (verified, by that one PID) and confirmed gone, and then the guard.
   - A record it cannot decide stays.
-- **Restore gate.** Continue retries the sweep, then refuses with a fixed message while any earlier record is unresolved, or while the ledger was unreadable or corrupt. A corrupt ledger is moved aside and blocks Continue for that run only. A ledger that cannot be read is never overwritten: a new record is written only after the existing ledger has been read and merged, otherwise the new process is stopped and its start fails. An agent whose PID was never recorded (its guard died first) is looked for among the recorded guard PID's children on Windows. A child that might be it but cannot be proven (an unreadable command line or creation time, or a slow guard start while the guard PID may have been reused) is never terminated, and it keeps the record unresolved. A guard that may still be starting is stopped before the final look, and its children are listed again once it is confirmed gone, so an agent it started at the last moment is still found. That wider look applies only to a guard positively verified as the recorded one, and only to children created before its confirmed exit and before whatever process now holds its PID; anything later is never terminated and keeps the record unresolved. The check runs before the current conversation is ended, so a refusal changes nothing. New conversations stay allowed, because a new session id cannot conflict with an old one.
+- **An agent whose PID was never recorded** (the guard died, or went silent, before reporting it). Windows keeps an orphan's parent PID, but a *reused* guard PID's children look exactly like an orphan's, so time alone never proves ownership. A child is terminated only when it was created strictly inside an interval in which the guard's PID provably belonged to DeskPet's guard:
+  - **In this run** (the guard exited): from the guard's record to the moment DeskPet saw it exit. DeskPet held the guard's handle until then, so no other process could have that PID. Nothing created before the `start` can be the agent.
+  - **At the next start, guard still running and verified** (PID, creation time, token): from the guard's own creation time to the moment it was verified. The guard is then stopped, verified again immediately before, and its children are listed once more, bounded by that last verification and by whatever process now holds the PID.
+  - **At the next start, guard gone** (or its PID now someone else's): nothing can be proven, so **nothing is terminated**.
+
+  Children in the clock-tolerance bands (500 ms on Windows) or with an unreadable command line or creation time are never terminated and keep the result unconfirmed.
+- **Restore gate.** Continue retries the sweep, then refuses with a fixed message while any blocking earlier record is unresolved, while the ledger is unreadable, or while unresolved corrupt-ledger evidence exists. The check runs before the current conversation is ended, so a refusal changes nothing. New conversations stay allowed, because a new session id cannot conflict with an old one.
+  - A record whose agent PID is missing, made with the handshake, is **sessionless**. If its agent cannot be proven gone, the record is kept and checked again at every start, and nothing is terminated. It does not block Continue, because that agent never received a request (phase 2). A record without the handshake (from an earlier build of this PR) still blocks.
+  - A ledger that cannot be read is never overwritten. A new record is written only after the existing ledger has been read and merged; otherwise the new process is stopped and its start fails. This holds at every launch while the file stays unreadable.
+  - A **corrupt** ledger is kept as evidence (`cursor-processes.json.corrupt-<time>-<boot id>`). While such a file exists, Continue stays refused at every launch, and new ledger writes never touch it. It is resolved automatically only once the machine has restarted since it was detected (a different boot id: no process of the earlier boot can still run). The file is then renamed `….resolved-corrupt-…` and kept. Otherwise, see §6.
 
 ## 4. Every `AcpConnection` termination path
 
@@ -91,11 +106,20 @@ DeskPet main (Electron) ── stdin/stdout/stderr + IPC ──▶ guard (DeskPe
 | Guard hung (alive, unresponsive) | DeskPet ends the agent itself, verified, then the guard. If the agent cannot be verified, the guard is left alone (it still holds the agent's handle and still ends the agent when DeskPet exits) | Never kills a guard while its agent may be alive |
 | Ledger cannot be written at spawn | The process is stopped and the start fails | Nothing runs unrecorded |
 | Identity query fails or times out | Nothing is terminated; records are kept; Continue refused; retried at every Continue | Fails closed |
+| DeskPet dies after starting the guard, before recording it | The guard is never authorized, starts nothing, and leaves on the IPC disconnect | No agent exists |
+| DeskPet and the guard die after the agent starts, before its PID is recorded | The agent survives, idle: it never received a request. At the next start it is ended only if the guard is still running and verified; otherwise the record is kept as sessionless and nothing is terminated | No session conflict; a leaked idle process is possible (risk 8) |
+| The guard's PID is reused by an unrelated process that starts its own `agent acp` | Never terminated: its children are outside every proven interval | No unrelated termination |
+| Ledger found corrupt | Kept as evidence; Continue refused at this and every later launch until a reboot or the manual step in §6 | Unknown earlier processes are never assumed gone |
 
 ## 6. Configuration
 
 - `DESKPET_AGENT_GUARD=off` starts `agent acp` directly, as before PR #52. It is still recorded, swept and restore-gated, but nothing ends it the moment DeskPet dies. This is for diagnosis and comparison (checklist W8).
-- Ledger: `%APPDATA%\deskpet\cursor-processes.json`. A corrupt ledger is moved to `cursor-processes.json.corrupt`.
+- Ledger: `%APPDATA%\deskpet\cursor-processes.json`. A corrupt ledger is moved to `cursor-processes.json.corrupt-<time>-<boot id>` (`unknown` when the boot id could not be read).
+- **Resolving corrupt-ledger evidence by hand** (only needed when the machine has not restarted since, or the boot id was unknown). DeskPet cannot know which processes the unreadable file recorded, so it never decides this itself:
+  1. Quit DeskPet.
+  2. Run the §8 listing (steps 2–4, with `$main` set to nothing). Confirm that no process has a command line containing `agent-guard.cjs --deskpet-guard=`, and that no `index.js acp` process you do not recognize is left. Stop any such process only by its PID, after checking its row; never by name.
+  3. Or restart Windows, which resolves it automatically at the next launch.
+  4. Rename `cursor-processes.json.corrupt-…` to `cursor-processes.json.resolved-corrupt-…`. The file is kept.
 - `maxLiveSessions` is still 1. Nothing here enables concurrent sessions.
 
 ## 7. Remaining risks and recommendation
@@ -107,6 +131,8 @@ DeskPet main (Electron) ── stdin/stdout/stderr + IPC ──▶ guard (DeskPe
 5. Packaged builds: the `RunAsNode` fuse and the location of the guard script relative to asar.
 6. About 50–80 MB extra per session.
 7. The identity check on Windows depends on `powershell.exe` and CIM. Where these are blocked, the sweep and the fallback fail closed: Continue stays refused while a recorded PID is still running.
+8. If DeskPet and the guard die in the milliseconds between the agent's start and its record, and the guard is gone at the next start, the idle agent (which never received a request) is not terminated, because its ownership cannot be proven. Its record is kept and checked at every start.
+9. Automatic resolution of corrupt-ledger evidence relies on the Windows boot counter (`PrefetchParameters\BootId`, read with `reg.exe`). Where it cannot be read, the evidence stays unresolved until the manual step.
 
 **Recommendation:** run the checklist. If W3 or W5 fail, or if risks 2 and 3 are not acceptable for concurrent sessions (PR 5), approve a Job Object (one FFI dependency, used only on `win32`, the handle held by the main process) and keep the ledger, the sweep and the restore gate from this PR as its fail-closed backstop.
 
@@ -168,5 +194,6 @@ $ledger = Join-Path $env:APPDATA 'deskpet\cursor-processes.json'
 | W7 | (from W6) | Continue does not load until the log shows the recovery line. The recorded agent is `exited` before `session/load`. Continue then succeeds. `Show-Bystanders` untouched |
 | W8 | Overhead: during W1, `Get-Process -Id $guards[0].ProcessId \| Select-Object WorkingSet64, CPU`. Time send to first token 3 times, then again with `$env:DESKPET_AGENT_GUARD="off"; npm start` | Record both. Expect about 40–80 MB per guard and tens to low hundreds of ms of startup |
 | W9 | Normal use for a day: Check again, New conversation, Continue, Stop, an Allow once approval | No regressions. The ledger is empty after each quit |
+| W10 | Corrupt ledger: with DeskPet quit, `Set-Content $ledger '{broken'`. Launch, try Continue, quit; launch again, try Continue. Run `reg query "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters" /v BootId`. Restart Windows, launch, try Continue | Continue is refused on both launches before the restart, and a `cursor-processes.json.corrupt-<time>-win-<id>` file is kept (no `-unknown`). `reg query` shows a `BootId`. After the restart, Continue works and the file is renamed `….resolved-corrupt-…` |
 
 Do not mark this checklist passed unless each row was run on Windows and its result recorded in the PR.

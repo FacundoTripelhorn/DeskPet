@@ -1,12 +1,13 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
-import { dirname } from "node:path";
+import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { agentSpawnSpec } from "../providers/cursor/launch.mjs";
 import { GuardedProcess } from "../providers/cursor/guarded-process.mjs";
 import {
   MAX_QUERY_PIDS,
   classify,
+  clockTolerance,
   discoverAgents,
   readStartKey,
   systemProcesses,
@@ -69,6 +70,7 @@ export function validEntry(entry) {
   if (!validRecord(entry.owner)) return false;
   if (entry.guard != null && !validRecord(entry.guard, { token: true })) return false;
   if (entry.agent != null && !validRecord(entry.agent)) return false;
+  if (entry.gated != null && typeof entry.gated !== "boolean") return false;
   return entry.guard != null || entry.agent != null;
 }
 
@@ -87,6 +89,9 @@ function serializeEntry(entry) {
     owner: pickRecord(entry.owner),
     guard: pickRecord(entry.guard, { token: true }),
     agent: pickRecord(entry.agent),
+    // The guard was started with the two-phase handshake: an agent whose PID this record lacks never
+    // received a request (agent-guard.mjs), so it cannot hold a Cursor session.
+    gated: entry.gated === true,
   };
 }
 
@@ -171,7 +176,11 @@ export async function queryInBatches(ops, { pids = [], parentPids = [] }) {
 /**
  * Resolve the entries of earlier runs. For each entry: if DeskPet's recorded main process is still
  * running (verified), it is left alone. Otherwise the agent is ended first (verified, confirmed),
- * then the guard. Resolves to `Map<id, "gone" | "unresolved">`. Never rejects.
+ * then the guard. Resolves to `Map<id, "gone" | "unresolved" | "sessionless">`. Never rejects.
+ *
+ * "sessionless" is a guard-only record of the two-phase handshake whose agent could not be proven
+ * gone: nothing is terminated and the record stays, but an agent that was never recorded never
+ * received a request, so it cannot hold a session that a restore would conflict with.
  *
  * The cheap check comes first: a PID with no running process cannot be ours, so when every
  * recorded PID of an entry is gone (the usual case: the guard ended its agent when DeskPet died),
@@ -199,9 +208,10 @@ export async function sweepEntries(entries, deps = {}) {
     snapshot = null;
   }
 
+  const unresolved = (entry) => (entry.gated === true && !entry.agent ? "sessionless" : "unresolved");
   for (const entry of pending) {
     if (!snapshot) {
-      results.set(entry.id, "unresolved");
+      results.set(entry.id, unresolved(entry));
       continue;
     }
     const owner = classify(entry.owner, snapshot.processes.get(entry.owner.pid), { kind: "owner", platform: ops.platform });
@@ -214,9 +224,9 @@ export async function sweepEntries(entries, deps = {}) {
     const guardExpect = entry.guard ? { kind: "guard", token: entry.guard.token, platform: ops.platform } : null;
     const guardState = entry.guard ? classify(entry.guard, snapshot.processes.get(entry.guard.pid), guardExpect) : "gone";
     if (!entry.agent) {
-      // The agent's PID was never recorded: verified, quiesced and re-listed in there.
+      // The agent's PID was never recorded: only a verified guard's children can be proven its own.
       const outcome = await endUnrecordedAgents(entry.guard, ops);
-      results.set(entry.id, outcome === "gone" ? "gone" : "unresolved");
+      results.set(entry.id, outcome === "gone" ? "gone" : unresolved(entry));
       continue;
     }
     const agents = [entry.agent];
@@ -243,33 +253,39 @@ export async function sweepEntries(entries, deps = {}) {
 }
 
 /**
- * Windows only: end the agents of a guard whose agent PID was never recorded, and confirm none is
- * left. Never rejects; resolves to "gone" or "unconfirmed".
+ * End the agent of a guard whose agent PID was never recorded, when it can be proven to be that
+ * guard's, and confirm none is left. Never terminates a process whose ownership is not positively
+ * established. Never rejects. Resolves to:
+ * - "gone": every listing was complete and every agent found is confirmed gone;
+ * - "unprovable": the recorded guard is gone (or its PID is someone else's now), and a child of
+ *   that PID might be its agent but cannot be proven so. A reused PID's children look exactly
+ *   like an orphan's, so nothing is terminated;
+ * - "unconfirmed": anything else that could not be finished or decided.
  *
- * 1. One listing of the guard PID and its children. Only if that process is positively the
- *    recorded guard (PID, creation time, token) are its `acp` children accepted up to now;
- *    otherwise only those created right after the guard's record (it starts its agent at once).
- * 2. A guard that is ours may still start its agent at any moment, so it is stopped (verified by
- *    PID and token) and its children are listed again once it is confirmed gone. Windows keeps an
- *    orphan's parent PID, so anything it started in between is found. A child created after
- *    whatever now holds that PID (a reuse), or after the guard's confirmed exit, is someone
- *    else's or unprovable: never terminated, and it keeps the result unconfirmed.
- *
- * "gone" requires every listing to be complete and every agent found confirmed gone.
+ * Ownership is proven only through the guard itself (Windows, which keeps an orphan's parent PID):
+ * if the process holding the recorded guard PID is positively that guard (PID, creation time,
+ * token), then that PID was the guard's from its creation time to the moment it was verified, and
+ * an `acp` child created strictly inside that interval is its agent. The guard is then stopped
+ * (verified again immediately before) and its children listed once more, so an agent it started at
+ * the last moment is still found; a child created after the last verification, or after whatever
+ * holds the PID now, stays unproven.
  */
 export async function endUnrecordedAgents(guard, ops) {
   const platform = ops.platform;
-  if (platform !== "win32" || !guard) return "unconfirmed";
+  if (platform !== "win32" || !guard) return "unprovable";
   const clock = typeof ops.clock === "function" ? ops.clock : Date.now;
+  const tolerance = clockTolerance(platform);
   const agentExpect = { kind: "agent", platform, parentPid: guard.pid, notBefore: guard.at };
   const guardExpect = { kind: "guard", token: guard.token, platform };
   const look = async () => {
+    const startedAt = clock();
     const snapshot = await ops.query({ pids: [guard.pid], parentPids: [guard.pid] });
-    return { at: clock(), holder: snapshot.processes.get(guard.pid), children: snapshot.children?.get(guard.pid) ?? [] };
+    return { startedAt, holder: snapshot.processes.get(guard.pid), children: snapshot.children?.get(guard.pid) ?? [] };
   };
+  // Proven agents are always ended; an uncertain child still keeps the result unconfirmed.
   const endAll = async (found) => {
-    if (!found || found.uncertain > 0) return false;
-    let ok = true;
+    if (!found) return false;
+    let ok = found.uncertain === 0;
     for (const agent of found.agents) {
       if ((await terminateVerified(agent, agentExpect, ops)) !== "gone") ok = false;
     }
@@ -278,22 +294,60 @@ export async function endUnrecordedAgents(guard, ops) {
   try {
     const first = await look();
     const state = classify(guard, first.holder, guardExpect);
-    if (state !== "ours" && state !== "gone") return "unconfirmed";
-    const verified = state === "ours";
-    const found = discoverAgents(guard, first.children, { platform, guardAlive: verified, notAfter: first.at });
-    if (!(await endAll(found))) return "unconfirmed";
-    // A guard that was already gone (or whose PID someone else holds) cannot start anything more.
-    if (!verified) return "gone";
-    if ((await terminateVerified(guard, guardExpect, ops)) !== "gone") return "unconfirmed";
-    const stoppedAt = clock();
+    if (state === "unverifiable") return "unconfirmed";
+    if (state !== "ours") {
+      // Not this guard any more: no child of that PID can be proven its own. Nothing is terminated.
+      const found = discoverAgents(guard, first.children, { platform, skipBefore: guard.at - tolerance });
+      return found.uncertain > 0 ? "unprovable" : "gone";
+    }
+    // The PID was this guard's from its own creation (same clock as its children's) until this look.
+    const created = first.holder.createdAt;
+    const proven = (until) => ({ platform, skipBefore: created, from: created, until });
+    if (!(await endAll(discoverAgents(guard, first.children, proven(first.startedAt - tolerance))))) return "unconfirmed";
+    // Stop the guard, so it cannot start anything after the final look.
+    let lastVerified = first.startedAt;
+    const stopped = await terminateVerified(guard, guardExpect, { ...ops, onVerified: (at) => { lastVerified = at; } });
+    if (stopped !== "gone") return "unconfirmed";
     const second = await look();
-    // Ours ended no later than `stoppedAt`; a process holding the PID now started after ours ended.
-    let notAfter = stoppedAt;
+    // Whatever holds the PID now was created after ours ended; its children are not ours.
+    let until = lastVerified - tolerance;
     if (second.holder) {
       if (second.holder.createdAt == null) return "unconfirmed";
-      notAfter = Math.min(notAfter, second.holder.createdAt);
+      until = Math.min(until, second.holder.createdAt - 1);
     }
-    return (await endAll(discoverAgents(guard, second.children, { platform, guardAlive: true, notAfter }))) ? "gone" : "unconfirmed";
+    return (await endAll(discoverAgents(guard, second.children, proven(until)))) ? "gone" : "unconfirmed";
+  } catch {
+    return "unconfirmed";
+  }
+}
+
+/**
+ * In this run, the guard exited before reporting its agent. Until that "exit" this process held the
+ * guard's handle, so no other process could have the guard's PID: a child of that PID created after
+ * the guard was recorded and before the exit was observed is the guard's agent. The guard starts
+ * its agent only after `start`, so nothing created before `authorizedAt` is. Children in the clock
+ * tolerance bands stay unproven. Never rejects.
+ */
+export async function endAgentsOfExitedGuard(guard, ops, { authorizedAt, guardExitAt }) {
+  const platform = ops.platform;
+  if (platform !== "win32" || !guard || !Number.isFinite(authorizedAt) || !Number.isFinite(guardExitAt)) return "unconfirmed";
+  const tolerance = clockTolerance(platform);
+  const agentExpect = { kind: "agent", platform, parentPid: guard.pid, notBefore: guard.at };
+  try {
+    const snapshot = await ops.query({ pids: [], parentPids: [guard.pid] });
+    const found = discoverAgents(guard, snapshot.children?.get(guard.pid) ?? [], {
+      platform,
+      skipBefore: authorizedAt - tolerance,
+      from: guard.at,
+      until: guardExitAt - tolerance,
+    });
+    if (!found) return "unconfirmed";
+    // Proven agents are always ended; an uncertain child still keeps the result unconfirmed.
+    let outcome = found.uncertain > 0 ? "unconfirmed" : "gone";
+    for (const agent of found.agents) {
+      if ((await terminateVerified(agent, agentExpect, ops)) !== "gone") outcome = "unconfirmed";
+    }
+    return outcome;
   } catch {
     return "unconfirmed";
   }
@@ -302,6 +356,21 @@ export async function endUnrecordedAgents(guard, ops) {
 /** A discovered agent's own process row (it came from the children listing, not the PID list). */
 function agentInfo(snapshot, entry, agent) {
   return snapshot.children?.get(entry.guard?.pid)?.find((info) => info.pid === agent.pid);
+}
+
+/**
+ * A corrupt ledger is kept as evidence next to the ledger, named
+ * `<ledger>.corrupt-<detected ms>-<boot tag>`. Its records are unknown, so while any such file
+ * exists, Continue stays refused, across any number of restarts. It is resolved (renamed to
+ * `<ledger>.resolved-corrupt-…`, still kept) only when the machine has restarted since it was
+ * detected (a different boot id: no process of the earlier boot can still run), or by the owner by
+ * hand after checking that no DeskPet process is left (docs/AGENT_LIFETIME.md). A bare
+ * `<ledger>.corrupt` (from an earlier build) has an unknown boot and needs the manual step.
+ */
+const EVIDENCE = /^\.corrupt(?:-(\d+)-([A-Za-z0-9-]{1,80}))?$/;
+
+function bootTag(bootId) {
+  return typeof bootId === "string" && /^[A-Za-z0-9-]{1,80}$/.test(bootId) ? bootId : "unknown";
 }
 
 /**
@@ -354,8 +423,14 @@ export class ProcessOwnership {
     this.previous = new Set();
     /** Set while the ledger could not be read, so earlier runs' processes are unknown. */
     this.unreadable = false;
-    /** The ledger was invalid at startup: earlier runs' processes stay unknown for this whole run. */
+    /** The ledger was found invalid in this run (its evidence file blocks later runs too). */
     this.corrupt = false;
+    /** Unresolved corrupt-ledger evidence files: earlier records nobody could read. */
+    this.evidence = [];
+    /** This boot's id, or null when the platform cannot say. */
+    this.bootId = null;
+    /** Earlier runs' records that may leak a process but cannot hold a session (see sweepEntries). */
+    this.sessionless = new Set();
     /** The invalid ledger could not be moved aside, so it must not be overwritten. */
     this.corruptKept = false;
     this.recovered = false;
@@ -408,15 +483,17 @@ export class ProcessOwnership {
     }
     if (loaded.corrupt) {
       // Keep the evidence, start a new ledger, and refuse Continue for this run.
+      const evidence = `${this.file}.corrupt-${this.now()}-${bootTag(this.bootId)}`;
       try {
-        renameSync(this.file, `${this.file}.corrupt`);
+        renameSync(this.file, evidence);
+        this.evidence.push(basename(evidence));
       } catch {
         // It stays in place, so the next start sees it again and refuses again. It is never
         // overwritten this run (`persist` refuses), so nothing new can be recorded either.
         this.corruptKept = true;
       }
       this.corrupt = true;
-      this.note("ledger was invalid; Continue stays unavailable until DeskPet restarts.");
+      this.note("ledger was invalid; it is kept as evidence and Continue stays unavailable until it is resolved.");
       return false;
     }
     this.unreadable = false;
@@ -429,8 +506,49 @@ export class ProcessOwnership {
     return true;
   }
 
+  /** List unresolved corrupt-ledger evidence; resolve any from an earlier boot. */
+  checkEvidence() {
+    const base = basename(this.file);
+    let names;
+    try {
+      names = readdirSync(dirname(this.file));
+    } catch (error) {
+      if (error?.code === "ENOENT") names = [];
+      else {
+        // Unknown means unresolved.
+        this.unreadable = true;
+        return;
+      }
+    }
+    const unresolved = [];
+    for (const name of names) {
+      if (!name.startsWith(base)) continue;
+      const match = EVIDENCE.exec(name.slice(base.length));
+      if (!match) continue;
+      const tag = match[2] ?? "unknown";
+      if (tag !== "unknown" && this.bootId && tag !== this.bootId) {
+        // Every process of that earlier boot has ended. Keep the evidence, resolved.
+        try {
+          renameSync(join(dirname(this.file), name), join(dirname(this.file), `${base}.resolved-${name.slice(base.length + 1)}`));
+          this.note("corrupt ledger evidence from an earlier boot resolved.");
+          continue;
+        } catch {
+          // Still in place: still unresolved.
+        }
+      }
+      unresolved.push(name);
+    }
+    this.evidence = unresolved;
+  }
+
   async runRecovery() {
     try {
+      try {
+        this.bootId = (await this.processes.bootId?.()) ?? null;
+      } catch {
+        this.bootId = null;
+      }
+      this.checkEvidence();
       if (!this.loadPrevious() && this.entries.length === 0) return this.status();
       await this.sweepPrevious();
     } catch {
@@ -445,6 +563,8 @@ export class ProcessOwnership {
     const results = await sweepEntries(targets, { ...this.processes, platform: this.platform });
     let cleaned = 0;
     for (const [id, result] of results) {
+      if (result === "sessionless") this.sessionless.add(id);
+      else this.sessionless.delete(id);
       if (result !== "gone") continue;
       this.previous.delete(id);
       this.entries = this.entries.filter((entry) => entry.id !== id);
@@ -452,15 +572,17 @@ export class ProcessOwnership {
     }
     if (cleaned > 0) this.persist();
     const left = this.previous.size;
-    this.note(`recovery: ${cleaned} earlier process record(s) confirmed gone, ${left} unresolved.`);
+    this.note(`recovery: ${cleaned} earlier process record(s) confirmed gone, ${left} unresolved`
+      + `${this.sessionless.size ? ` (${this.sessionless.size} without a session, kept and not terminated)` : ""}.`);
   }
 
   /** Try earlier runs' unresolved records again (Continue does this before refusing). */
   retry() {
     if (!this.recovered) return this.recover();
-    if (this.previous.size === 0 && !this.unreadable) return Promise.resolve(this.status());
+    if (this.previous.size === 0 && !this.unreadable && this.evidence.length === 0) return Promise.resolve(this.status());
     this.retrying ??= (async () => {
       try {
+        if (this.evidence.length > 0) this.checkEvidence();
         if (this.unreadable && !this.loadPrevious()) return this.status();
         await this.sweepPrevious();
       } catch {
@@ -474,13 +596,20 @@ export class ProcessOwnership {
   }
 
   status() {
-    return { unresolved: this.previous.size, unreadable: this.unreadable || this.corrupt };
+    return { unresolved: this.blocking(), unreadable: this.unreadable || this.corrupt || this.evidence.length > 0 };
+  }
+
+  /** Earlier records that keep a restore refused (a sessionless one cannot conflict with it). */
+  blocking() {
+    let count = 0;
+    for (const id of this.previous) if (!this.sessionless.has(id)) count += 1;
+    return count;
   }
 
   /** Why a restore must wait, or null. A restore may load a session an old process still holds. */
   blockedReason() {
     if (!this.recovered) return RECOVERY_PENDING;
-    return this.previous.size > 0 || this.unreadable || this.corrupt ? RECOVERY_UNCONFIRMED : null;
+    return this.blocking() > 0 || this.unreadable || this.corrupt || this.evidence.length > 0 ? RECOVERY_UNCONFIRMED : null;
   }
 
   add(entry) {
@@ -549,16 +678,17 @@ export class ProcessOwnership {
       [this.guard.script, `--deskpet-guard=${token}`, `--parent=${process.pid}`, `--spec=${payload}`],
       { cwd, env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe", "ipc"] },
     );
-    const entry = { id: randomUUID(), run: this.runId, owner: this.owner, guard: null, agent: null };
+    const entry = { id: randomUUID(), run: this.runId, owner: this.owner, guard: null, agent: null, gated: true };
     const guarded = new GuardedProcess({
       guard: guardChild,
       now: this.now,
       ...this.guardTimings,
-      terminateAgent: (agent) => this.terminateAgent(entry, agent),
+      terminateAgent: (agent, context) => this.terminateAgent(entry, agent, context),
       hooks: {
         agent: (agent) => {
           entry.agent = { pid: agent.pid, at: agent.at, start: readStartKey(agent.pid, { platform: this.platform }) };
-          if (!this.persist()) guarded.fail(new Error(RECORD_FAILED));
+          // Phase 2: ACP reaches the agent only once its PID is durably recorded.
+          if (!this.persist() || !guarded.open()) guarded.fail(new Error(RECORD_FAILED));
         },
         settled: () => this.remove(entry.id),
         unresolved: () => this.note("a Cursor process could not be confirmed stopped; its record is kept."),
@@ -567,18 +697,24 @@ export class ProcessOwnership {
     guarded.launch = spec.launch;
     if (validPid(guardChild.pid)) {
       entry.guard = { pid: guardChild.pid, at: this.now(), start: readStartKey(guardChild.pid, { platform: this.platform }), token };
-      if (!this.add(entry)) guarded.fail(new Error(RECORD_FAILED));
+      // Phase 1: the guard starts its agent only once the guard itself is durably recorded. If the
+      // record fails, it is never authorized, so it is ended with nothing started.
+      if (!this.add(entry) || !guarded.start(token)) guarded.fail(new Error(RECORD_FAILED));
     }
     return guarded;
   }
 
   /** The guard could not end its agent (or is gone): end it by recorded PID, verified. */
-  async terminateAgent(entry, agent) {
+  async terminateAgent(entry, agent, context = {}) {
     const expect = { kind: "agent", platform: this.platform, parentPid: entry.guard?.pid, notBefore: entry.guard?.at };
     if (agent) return terminateVerified(entry.agent ?? { ...agent, start: null }, expect, this.processes);
-    // The guard never reported its agent (it died first, or it is silent). Windows keeps the
-    // parent PID, so look for it; a live guard is verified and stopped before the final look.
-    if (this.platform !== "win32" || !entry.guard) return "unconfirmed";
-    return endUnrecordedAgents(entry.guard, { ...this.processes, platform: this.platform });
+    if (!entry.guard) return "unconfirmed";
+    const ops = { ...this.processes, platform: this.platform };
+    // The guard never reported its agent. If it already exited, its PID was ours until then (we held
+    // its handle); otherwise it is verified alive, stopped, and its children are checked again.
+    const outcome = Number.isFinite(context.guardExitAt)
+      ? await endAgentsOfExitedGuard(entry.guard, ops, context)
+      : await endUnrecordedAgents(entry.guard, ops);
+    return outcome === "gone" ? "gone" : "unconfirmed";
   }
 }

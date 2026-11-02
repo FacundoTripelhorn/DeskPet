@@ -18,8 +18,18 @@ import { join } from "node:path";
  * "unverifiable". Nothing here terminates by image name or walks a process tree.
  */
 
-/** Clock and creation-time granularity tolerated when comparing a creation time with `at`. */
+/**
+ * Tolerance when comparing a creation time with a time DeskPet took. On Windows both are system
+ * time (creation times can lag by a timer tick), so it is small; on Linux the creation time is
+ * derived from a boot time in whole seconds, so it is wider there (records also carry the exact
+ * start token, which decides).
+ */
 export const IDENTITY_SLACK_MS = 2_000;
+export const WIN32_CLOCK_TOLERANCE_MS = 500;
+
+export function clockTolerance(platform = process.platform) {
+  return platform === "win32" ? WIN32_CLOCK_TOLERANCE_MS : IDENTITY_SLACK_MS;
+}
 export const QUERY_TIMEOUT_MS = 8_000;
 /** The most PIDs plus parent PIDs one query may name (callers batch above this). */
 export const MAX_QUERY_PIDS = 64;
@@ -37,14 +47,24 @@ function validPid(pid) {
   return Number.isSafeInteger(pid) && pid > 0;
 }
 
-/** Whether a process with this PID is running now. EPERM means one exists (not ours to signal). */
-export function pidExists(pid) {
+/**
+ * Whether a process with this PID is running now. EPERM means one exists (not ours to signal).
+ * On Linux an exited process that its parent has not collected yet (a zombie, for example an
+ * orphan waiting for PID 1) still answers signal 0; it is not running, so it does not count.
+ */
+export function pidExists(pid, { platform = process.platform, readFile = readFileSync } = {}) {
   if (!validPid(pid)) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     return error?.code !== "ESRCH";
+  }
+  if (platform !== "linux") return true;
+  try {
+    const stat = parseProcStat(readFile(`/proc/${pid}/stat`, "utf8"));
+    return !(stat && (stat.state === "Z" || stat.state === "X"));
+  } catch (error) {
+    return error?.code !== "ENOENT";
   }
 }
 
@@ -239,15 +259,16 @@ export async function queryProcesses({ pids = [], parentPids = [] } = {}, option
 export function classify(record, info, expect = {}) {
   if (!info) return "gone";
   const platform = expect.platform ?? process.platform;
+  const tolerance = clockTolerance(platform);
   const exact = record.start != null && info.startKey != null;
   if (exact) {
     if (String(record.start) !== String(info.startKey)) return "gone";
   } else {
     if (info.createdAt == null || !Number.isFinite(record.at)) return "unverifiable";
     // Created after DeskPet recorded the PID (while it held a handle): a different process.
-    if (info.createdAt > record.at + IDENTITY_SLACK_MS) return "gone";
+    if (info.createdAt > record.at + tolerance) return "gone";
   }
-  if (Number.isFinite(expect.notBefore) && info.createdAt != null && info.createdAt < expect.notBefore - IDENTITY_SLACK_MS) {
+  if (Number.isFinite(expect.notBefore) && info.createdAt != null && info.createdAt < expect.notBefore - tolerance) {
     return "gone";
   }
   if (platform === "win32" && validPid(expect.parentPid) && info.ppid !== expect.parentPid) return "gone";
@@ -269,22 +290,30 @@ export function classify(record, info, expect = {}) {
 }
 
 /**
- * Windows only: agents the guard started but whose PID DeskPet never recorded (the guard died
- * before its report arrived). Windows keeps an orphan's parent PID, so every candidate is a child
- * of the recorded guard PID running `agent acp`, created no earlier than the guard.
+ * Windows only: which children of the recorded guard PID may be its agent, when DeskPet never
+ * recorded the agent's PID. Windows keeps an orphan's parent PID, so a child of that PID created
+ * while the PID was provably held by DeskPet's guard is the guard's agent; the guard starts only
+ * that one `agent acp`.
  *
- * Resolves to `{ agents, uncertain }`, or null where this cannot be answered (POSIX re-parents
- * orphans). `agents` are positively identified: created within `IDENTITY_SLACK_MS` of the guard's
- * record (the guard starts its agent at once), or at any time after it while `guardAlive` (the
- * recorded guard itself, verified, still holds its PID). `uncertain` counts children that might be
- * the agent but cannot be proven so: an unreadable command line or creation time, or an `acp`
- * child created later than the window while the guard PID may have been reused. `notAfter` bounds
- * `guardAlive`: after the guard is confirmed gone, a child created later belongs to whatever holds
- * that PID now. They are never
- * terminated, and they keep the result unconfirmed: an empty `agents` list means "gone" only when
- * `uncertain` is 0.
+ * The caller supplies the window it can prove, as creation times:
+ * - `skipBefore`: anything created earlier was started before this guard existed (a previous holder
+ *   of the PID) and is ignored;
+ * - `from` (exclusive) and `until` (inclusive): the interval in which the PID was held by this guard
+ *   for certain (for example from the guard's own creation time to a moment it was verified alive).
+ *   Only `acp` children created strictly inside it are `agents`.
+ *
+ * Every other child that might be the agent is `uncertain`: an unreadable command line or creation
+ * time, or an `acp` child created between `skipBefore` and `from`, or after `until` (the PID may
+ * have been reused). Uncertain children are never terminated, and they keep the result
+ * unconfirmed. Resolves to `{ agents, uncertain }`, or null where this cannot be answered (POSIX
+ * re-parents orphans).
  */
-export function discoverAgents(guard, children, { platform = process.platform, guardAlive = false, notAfter = Number.POSITIVE_INFINITY } = {}) {
+export function discoverAgents(guard, children, {
+  platform = process.platform,
+  skipBefore = Number.NEGATIVE_INFINITY,
+  from = Number.POSITIVE_INFINITY,
+  until = Number.NEGATIVE_INFINITY,
+} = {}) {
   if (platform !== "win32" || !Array.isArray(children)) return null;
   const agents = [];
   let uncertain = 0;
@@ -294,9 +323,10 @@ export function discoverAgents(guard, children, { platform = process.platform, g
       uncertain += 1;
       continue;
     }
-    // Not `agent acp`, or created before the guard: someone else's child (a reused guard PID).
-    if (!AGENT_COMMAND_LINE.test(info.commandLine) || info.createdAt < guard.at - IDENTITY_SLACK_MS) continue;
-    if ((guardAlive && info.createdAt <= notAfter) || info.createdAt <= guard.at + IDENTITY_SLACK_MS) {
+    if (info.createdAt < skipBefore) continue;
+    // The guard starts only `agent acp`; any other child of that PID is not its agent.
+    if (!AGENT_COMMAND_LINE.test(info.commandLine)) continue;
+    if (info.createdAt > from && info.createdAt <= until) {
       // Recorded at its observed creation time, so a later re-check matches only this process.
       agents.push({ pid: info.pid, at: info.createdAt, start: null });
     } else {
@@ -310,10 +340,68 @@ function sleep(ms) {
   return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 }
 
+/**
+ * An identifier of the current boot, so evidence recorded in an earlier boot can be recognized:
+ * no process of an earlier boot can still be running. Windows: the kernel's boot counter
+ * (`PrefetchParameters\BootId`, read with reg.exe, fixed argv); Linux: `/proc/sys/kernel/random/boot_id`.
+ * Resolves to null when the platform cannot say. Never rejects.
+ */
+export function readBootId({ platform = process.platform, spawnImpl = spawn, readFile = readFileSync, timeoutMs = 5_000 } = {}) {
+  if (platform === "linux") {
+    try {
+      const id = readFile("/proc/sys/kernel/random/boot_id", "utf8").trim();
+      return Promise.resolve(/^[0-9a-f-]{36}$/i.test(id) ? `linux-${id.toLowerCase()}` : null);
+    } catch {
+      return Promise.resolve(null);
+    }
+  }
+  if (platform !== "win32") return Promise.resolve(null);
+  return new Promise((resolveBoot) => {
+    let child;
+    try {
+      const root = process.env.SystemRoot || process.env.windir || "C:\\Windows";
+      child = spawnImpl(join(root, "System32", "reg.exe"), [
+        "query",
+        "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\PrefetchParameters",
+        "/v",
+        "BootId",
+      ], { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+    } catch {
+      resolveBoot(null);
+      return;
+    }
+    let output = "";
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolveBoot(value);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {
+        // Our own reg.exe; it may have exited already.
+      }
+      finish(null);
+    }, timeoutMs);
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (text) => {
+      output += text;
+    });
+    child.on("error", () => finish(null));
+    child.on("close", (code) => {
+      const match = /BootId\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(output);
+      finish(code === 0 && match ? `win-${match[1].toLowerCase()}` : null);
+    });
+  });
+}
+
 /** The real platform operations; tests replace any of them. */
 export const systemProcesses = Object.freeze({
   query: (request) => queryProcesses(request),
-  exists: pidExists,
+  exists: (pid) => pidExists(pid),
   // One PID, forcefully: TerminateProcess on Windows (any signal), SIGKILL on POSIX. A verified
   // orphan has no one left to ask politely.
   kill: (pid) => process.kill(pid, "SIGKILL"),
@@ -321,6 +409,7 @@ export const systemProcesses = Object.freeze({
   now: () => Date.now(),
   /** Wall-clock time, comparable with creation times (`now` may be replaced to drive waits). */
   clock: () => Date.now(),
+  bootId: () => readBootId(),
 });
 
 /**
@@ -337,8 +426,11 @@ export async function terminateVerified(record, expect, deps = {}) {
   if (!ops.exists(record.pid)) return "gone";
   let state;
   try {
+    const queriedAt = typeof ops.clock === "function" ? ops.clock() : Date.now();
     const snapshot = await ops.query({ pids: [record.pid] });
     state = classify(record, snapshot.processes.get(record.pid), expect);
+    // The process was verified ours at some moment after `queriedAt` (callers bound ownership by it).
+    if (state === "ours") ops.onVerified?.(queriedAt);
   } catch {
     return ops.exists(record.pid) ? "unconfirmed" : "gone";
   }

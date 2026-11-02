@@ -43,6 +43,10 @@ async function until(predicate, ms, label) {
   return Date.now() - started;
 }
 
+/**
+ * Start a guard as DeskPet does: `authorize` sends the phase-1 `start` (with its token) at once,
+ * `autoOpen` sends the phase-2 `open` as soon as the agent is reported.
+ */
 function startGuard({
   graceMs = 200,
   parent = process.pid,
@@ -51,9 +55,13 @@ function startGuard({
   runtime = process.execPath,
   env = {},
   argv = null,
+  authorize = true,
+  autoOpen = true,
+  startTimeoutMs = 10_000,
+  openTimeoutMs = 10_000,
 } = {}) {
   const token = randomBytes(16).toString("hex");
-  const spec = Buffer.from(JSON.stringify({ command, args, graceMs, stripRunAsNode: Boolean(env.ELECTRON_RUN_AS_NODE) })).toString("base64");
+  const spec = Buffer.from(JSON.stringify({ command, args, graceMs, stripRunAsNode: Boolean(env.ELECTRON_RUN_AS_NODE), startTimeoutMs, openTimeoutMs })).toString("base64");
   const child = spawn(runtime, argv ?? [GUARD, `--deskpet-guard=${token}`, `--parent=${parent}`, `--spec=${spec}`], {
     stdio: ["pipe", "pipe", "pipe", "ipc"],
     env: { ...process.env, STUBBORN_IGNORE_TERM: "1", ...env },
@@ -63,7 +71,10 @@ function startGuard({
   child.on("message", (message) => {
     state.messages.push(message);
     state.events.push(`message:${message.t}`);
+    if (message.t === "spawned" && autoOpen) state.open();
   });
+  state.authorize = (value = token) => child.send({ t: "start", token: value });
+  state.open = () => child.send({ t: "open" });
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (text) => {
     state.stdout += text;
@@ -89,6 +100,7 @@ function startGuard({
   state.send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
   // Complete lines only: a response may still be arriving in pieces.
   state.responses = () => state.stdout.split("\n").slice(0, -1).filter(Boolean).map((line) => JSON.parse(line));
+  if (authorize && !argv) state.authorize();
   return state;
 }
 
@@ -284,7 +296,7 @@ test("the ledger file never holds a path, a prompt or a session id", LIMIT, asyn
     assert.equal(text.includes(dir), false);
     assert.equal(text.includes(AGENT), false);
     assert.equal(text.includes("stubborn"), false);
-    assert.deepEqual(Object.keys(JSON.parse(text).entries[0]).sort(), ["agent", "guard", "id", "owner", "run"]);
+    assert.deepEqual(Object.keys(JSON.parse(text).entries[0]).sort(), ["agent", "gated", "guard", "id", "owner", "run"]);
     const exited = new Promise((resolveExit) => child.once("exit", resolveExit));
     child.stdin.end();
     await exited;
@@ -292,4 +304,69 @@ test("the ledger file never holds a path, a prompt or a session id", LIMIT, asyn
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- Two-phase startup (Finding C) ----
+
+test("without authorization a guard starts nothing, and leaves when DeskPet disconnects", LIMIT, async () => {
+  const guard = startGuard({ authorize: false });
+  await sleep(500);
+  assert.equal(guard.message("spawned"), undefined, "no agent before the guard is recorded and authorized");
+  guard.child.disconnect();
+  const exit = await guard.exited;
+  assert.equal(exit.code, 65);
+  assert.equal(guard.messages.length, 0);
+});
+
+test("a waiting guard leaves without starting anything when stdin closes, or when the start never comes", LIMIT, async () => {
+  const closed = startGuard({ authorize: false });
+  closed.child.stdin.end();
+  assert.equal((await closed.exited).code, 65);
+  assert.equal(closed.message("spawned"), undefined);
+  const late = startGuard({ authorize: false, startTimeoutMs: 300 });
+  assert.equal((await late.exited).code, 65);
+  assert.equal(late.message("spawned"), undefined);
+});
+
+test("a start with the wrong token is refused: nothing started, usage error", LIMIT, async () => {
+  const guard = startGuard({ authorize: false });
+  guard.authorize("f".repeat(32));
+  assert.equal((await guard.exited).code, 64);
+  assert.equal(guard.message("spawned"), undefined);
+});
+
+test("the parent-gone backstop also releases a waiting guard without starting anything", LIMIT, async () => {
+  const short = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  const deadPid = short.pid;
+  await new Promise((resolveExit) => short.once("exit", resolveExit));
+  await until(() => !pidExists(deadPid), 5_000, "short process gone");
+  const guard = startGuard({ authorize: false, parent: deadPid });
+  assert.equal((await guard.exited).code, 65);
+  assert.equal(guard.message("spawned"), undefined);
+});
+
+test("DeskPet's stdin is held until open, then relayed in order with nothing lost", LIMIT, async () => {
+  const guard = startGuard({ authorize: false, autoOpen: false });
+  try {
+    // Written while the guard is still waiting (AcpConnection writes initialize at once).
+    guard.send({ id: 1, method: "test/echo", params: { n: 1 } });
+    guard.authorize();
+    await guard.agentPid();
+    guard.send({ id: 2, method: "test/echo", params: { n: 2 } });
+    await sleep(300);
+    assert.equal(guard.stdout, "", "the agent received nothing before open");
+    guard.open();
+    await until(() => guard.responses().length >= 2, 10_000, "both responses");
+    assert.deepEqual(guard.responses().map((response) => response.id), [1, 2]);
+  } finally {
+    await stopGuard(guard);
+  }
+});
+
+test("an agent whose PID DeskPet never acknowledged is ended by the guard (open timeout)", LIMIT, async () => {
+  const guard = startGuard({ autoOpen: false, openTimeoutMs: 300 });
+  const agentPid = await guard.agentPid();
+  await guard.exited;
+  assert.ok(guard.message("exit"), "the agent's exit is reported");
+  assert.equal(pidExists(agentPid), false);
 });

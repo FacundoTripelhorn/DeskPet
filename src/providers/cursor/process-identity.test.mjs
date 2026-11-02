@@ -73,28 +73,30 @@ test("classify: anything that cannot be decided is unverifiable, never ours", ()
   assert.equal(classify(record, info(), { kind: "mystery", platform: "win32" }), "unverifiable");
 });
 
-test("discoverAgents (Windows): only `acp` children of the guard PID created right after the guard", () => {
+test("discoverAgents (Windows): only `acp` children of the guard PID inside the proven window are agents", () => {
   const guard = { pid: 5, at: T };
   const found = discoverAgents(guard, [
     info({ pid: 11, createdAt: T + 50 }),
     info({ pid: 13, createdAt: T + 50, commandLine: "cmd.exe /c ping" }),
     info({ pid: 14, createdAt: T + 50, ppid: 9 }),
     info({ pid: 15, createdAt: T - 60_000 }),
-  ], { platform: "win32" });
+  ], { platform: "win32", skipBefore: T, from: T, until: T + 1_000 });
   assert.deepEqual(found, { agents: [{ pid: 11, at: T + 50, start: null }], uncertain: 0 });
   assert.equal(discoverAgents(guard, [], { platform: "linux" }), null, "POSIX cannot find a re-parented orphan this way");
 });
 
-test("discoverAgents (Codex P1): a child that might be the agent but cannot be proven is uncertain, never dropped", () => {
+test("discoverAgents: anything that might be the agent but is not proven is uncertain, never dropped or accepted", () => {
   const guard = { pid: 5, at: T };
+  const window = { platform: "win32", skipBefore: T - 100, from: T, until: T + 1_000 };
   // Unreadable command line or creation time.
-  assert.deepEqual(discoverAgents(guard, [info({ pid: 11, commandLine: null, createdAt: T + 50 })], { platform: "win32" }), { agents: [], uncertain: 1 });
-  assert.deepEqual(discoverAgents(guard, [info({ pid: 11, createdAt: null })], { platform: "win32" }), { agents: [], uncertain: 1 });
-  // A slow guard start: the agent appeared after the window. Unprovable while the guard PID may be reused.
-  const late = [info({ pid: 12, createdAt: T + 60_000 })];
-  assert.deepEqual(discoverAgents(guard, late, { platform: "win32" }), { agents: [], uncertain: 1 });
-  // With the recorded guard itself still holding its PID, its later `acp` child is its agent.
-  assert.deepEqual(discoverAgents(guard, late, { platform: "win32", guardAlive: true }), { agents: [{ pid: 12, at: T + 60_000, start: null }], uncertain: 0 });
+  assert.deepEqual(discoverAgents(guard, [info({ pid: 11, commandLine: null, createdAt: T + 50 })], window), { agents: [], uncertain: 1 });
+  assert.deepEqual(discoverAgents(guard, [info({ pid: 11, createdAt: null })], window), { agents: [], uncertain: 1 });
+  // After the proven window (the PID may have been reused), or in the band before it.
+  assert.deepEqual(discoverAgents(guard, [info({ pid: 12, createdAt: T + 60_000 })], window), { agents: [], uncertain: 1 });
+  assert.deepEqual(discoverAgents(guard, [info({ pid: 12, createdAt: T - 50 })], window), { agents: [], uncertain: 1 });
+  assert.deepEqual(discoverAgents(guard, [info({ pid: 12, createdAt: T })], window), { agents: [], uncertain: 1 }, "the window's start is exclusive");
+  // With no proven window at all (the guard is gone), every candidate is uncertain.
+  assert.deepEqual(discoverAgents(guard, [info({ pid: 12, createdAt: T + 50 })], { platform: "win32", skipBefore: T - 100 }), { agents: [], uncertain: 1 });
 });
 
 test("the Windows query is one fixed CIM call built from integers, with no double quotes to mis-escape", () => {
@@ -236,4 +238,11 @@ test("real platform: terminateVerified ends a stubborn process this test started
   const outcome = await terminateVerified(record, { kind: "agent", platform: process.platform, parentPid: process.pid });
   await exited;
   assert.equal(outcome, "gone");
+});
+
+test("pidExists: on Linux an exited process its parent has not collected yet (a zombie) is not running", () => {
+  const fields = (state) => `${process.pid} (node) ${state} 1 ${Array.from({ length: 17 }, () => "0").join(" ")} 123 0`;
+  assert.equal(pidExists(process.pid, { platform: "linux", readFile: () => fields("Z") }), false);
+  assert.equal(pidExists(process.pid, { platform: "linux", readFile: () => fields("S") }), true);
+  assert.equal(pidExists(process.pid, { platform: "win32", readFile: () => fields("Z") }), true, "Windows already reports an exited process as gone");
 });

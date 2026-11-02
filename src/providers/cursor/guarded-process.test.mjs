@@ -29,8 +29,9 @@ async function until(predicate, label, ms = 2_000) {
  * reports, "ignore" does nothing (hung guard). Killing the guard itself is recorded with whether
  * the agent was still alive at that moment, which must never be true.
  */
-function fakeWorld({ mode = "obey", fallback = "gone", agentPid = 7_001, autoSpawn = true, stdinEof = "ignore" } = {}) {
-  const world = { agentAlive: false, guardKills: [], unsafeGuardKills: 0, sent: [], fallbackCalls: [], fallback };
+function fakeWorld({ mode = "obey", fallback = "gone", agentPid = 7_001, autoSpawn = true, stdinEof = "ignore", authorize = true } = {}) {
+  /** `sent` holds kill requests; `control` the handshake (`start`, `open`). */
+  const world = { agentAlive: false, guardKills: [], unsafeGuardKills: 0, sent: [], control: [], fallbackCalls: [], contexts: [], fallback };
   const guard = new EventEmitter();
   guard.pid = 6_001;
   guard.connected = true;
@@ -49,8 +50,13 @@ function fakeWorld({ mode = "obey", fallback = "gone", agentPid = 7_001, autoSpa
     guard.emit("message", { t: "exit", code, signal });
   };
   guard.send = (message, callback) => {
-    world.sent.push(message);
     if (!guard.connected) throw new Error("channel closed");
+    if (message.t === "start" || message.t === "open") {
+      world.control.push(message);
+      callback?.(null);
+      return;
+    }
+    world.sent.push(message);
     callback?.(null);
     if (message.t === "kill" && mode === "obey") {
       queueMicrotask(() => {
@@ -82,8 +88,9 @@ function fakeWorld({ mode = "obey", fallback = "gone", agentPid = 7_001, autoSpa
       guard,
       controlMs: 20,
       lingerMs: 20,
-      terminateAgent: async (agent) => {
+      terminateAgent: async (agent, context) => {
         world.fallbackCalls.push(agent);
+        world.contexts.push(context);
         await sleep(5);
         const outcome = typeof world.fallback === "function" ? world.fallback(agent) : world.fallback;
         if (outcome === "gone") world.agentAlive = false;
@@ -101,6 +108,7 @@ function fakeWorld({ mode = "obey", fallback = "gone", agentPid = 7_001, autoSpa
       ...options,
     });
     world.proc = proc;
+    if (authorize) proc.start("0123456789abcdef0123456789abcdef");
     if (autoSpawn) world.spawnAgent();
     return proc;
   };
@@ -275,6 +283,58 @@ test("malformed control messages are ignored", async () => {
   }
   assert.equal(proc.agent, null);
   assert.equal(proc.exitCode, null);
+});
+
+// ---- Two-phase startup (Finding C) ----
+
+test("before authorization no agent can exist: kill() ends the waiting guard itself, with no fallback", async () => {
+  const world = fakeWorld({ authorize: false, autoSpawn: false });
+  const proc = world.make();
+  const exited = exitOf(proc);
+  proc.kill();
+  await exited;
+  assert.deepEqual(world.guardKills, ["SIGKILL"]);
+  assert.equal(world.unsafeGuardKills, 0);
+  assert.equal(world.fallbackCalls.length, 0);
+  assert.equal(proc.start("0123456789abcdef0123456789abcdef"), false, "a stopped guard is never authorized");
+  assert.deepEqual(world.control, []);
+});
+
+test("a guard that exits before authorization is a confirmed end, not a lost agent", async () => {
+  const world = fakeWorld({ authorize: false, autoSpawn: false });
+  const proc = world.make();
+  const errors = [];
+  proc.on("error", (error) => errors.push(error));
+  const exited = exitOf(proc);
+  world.guard.exitNow(65);
+  await exited;
+  assert.deepEqual(errors, []);
+  assert.equal(world.fallbackCalls.length, 0);
+});
+
+test("authorization and open are sent once each, open only after authorization", async () => {
+  const world = fakeWorld({ authorize: false, autoSpawn: false });
+  const proc = world.make();
+  assert.equal(proc.open(), false, "nothing is relayed before the guard was authorized");
+  assert.equal(proc.start("0123456789abcdef0123456789abcdef"), true);
+  assert.equal(proc.start("0123456789abcdef0123456789abcdef"), false);
+  assert.equal(proc.open(), true);
+  assert.equal(proc.open(), false);
+  assert.deepEqual(world.control.map((message) => message.t), ["start", "open"]);
+  assert.ok(Number.isFinite(proc.authorizedAt));
+});
+
+test("a guard lost after authorization but before its report gives the fallback its proven window", async () => {
+  const world = fakeWorld({ autoSpawn: false, fallback: "gone" });
+  const proc = world.make();
+  proc.on("error", () => {});
+  const exited = exitOf(proc);
+  world.guard.exitNow(1);
+  await exited;
+  assert.deepEqual(world.fallbackCalls, [null]);
+  const [context] = world.contexts;
+  assert.ok(Number.isFinite(context.authorizedAt) && Number.isFinite(context.guardExitAt));
+  assert.ok(context.guardExitAt >= context.authorizedAt);
 });
 
 // ---- Every AcpConnection termination path, with a guarded child ----

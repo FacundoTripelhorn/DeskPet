@@ -26,6 +26,11 @@ function transport(message, extra = {}) {
  *    that cannot be confirmed, no "exit" is emitted, `exitCode` stays null and `unresolved` is set,
  *    so the SessionManager keeps the process tracked and the ledger keeps its record.
  *
+ * Startup is two-phase (agent-guard.mjs): the guard starts nothing until `start(token)`, which the
+ * owner sends only after the guard is durably recorded, and relays no stdin until `open()`, which
+ * the owner sends only after the agent's PID is durably recorded. Before `start`, no agent can
+ * exist, so stopping the guard itself is safe and a guard exit is a confirmed end.
+ *
  * `pid` is the guard's PID (null if the guard never started). `agent` is `{ pid, at }` once the
  * guard reported it.
  */
@@ -65,6 +70,12 @@ export class GuardedProcess extends EventEmitter {
     this.lingerTimer = null;
     this.fallbackRun = null;
     this.guardRss = null;
+    /** Whether `start` was sent, and when: no agent can exist before it. */
+    this.authorized = false;
+    this.authorizedAt = null;
+    /** When the guard's exit was observed; its PID was still ours until then (handle held). */
+    this.guardExitAt = null;
+    this.opened = false;
 
     guard.on("message", (message) => this.onMessage(message));
     guard.on("error", (error) => this.onGuardError(error));
@@ -112,8 +123,13 @@ export class GuardedProcess extends EventEmitter {
 
   onGuardExit() {
     this.guardExited = true;
+    // Taken before anything awaits: until this 'exit', this process held the guard's handle, so no
+    // other process could have the guard's PID; any child of that PID created up to now is its.
+    this.guardExitAt = this.now();
     if (this.lingerTimer) this.clearTimer(this.lingerTimer);
     this.lingerTimer = null;
+    // Never authorized: the guard cannot have started an agent.
+    if (!this.authorized) this.agentExit ??= { code: null, signal: null };
     if (this.agentExit || this.pid == null) {
       this.agentExit ??= { code: null, signal: null };
       this.settle();
@@ -140,9 +156,13 @@ export class GuardedProcess extends EventEmitter {
     }, this.lingerMs);
   }
 
-  /** Terminate the guard process itself. Only ever called once the agent's exit is confirmed. */
+  /**
+   * Terminate the guard process itself. Only ever called once the agent's exit is confirmed, or
+   * before the guard was authorized to start one.
+   */
   killGuard() {
-    if (!this.agentExit || this.guardExited || this.pid == null) return;
+    if (this.guardExited || this.pid == null) return;
+    if (!this.agentExit && this.authorized) return;
     try {
       this.guard.kill("SIGKILL");
     } catch {
@@ -176,6 +196,12 @@ export class GuardedProcess extends EventEmitter {
   kill(signal = "SIGTERM") {
     if (this.settled) return false;
     this.killed = true;
+    if (!this.authorized) {
+      // No agent can exist: end the waiting guard itself, and never authorize it now.
+      this.agentExit ??= { code: null, signal: null };
+      this.killGuard();
+      return true;
+    }
     if (this.agentExit) {
       this.killGuard();
       return true;
@@ -216,7 +242,10 @@ export class GuardedProcess extends EventEmitter {
     const run = (async () => {
       let outcome = "unconfirmed";
       try {
-        outcome = await this.terminateAgent(this.agent);
+        outcome = await this.terminateAgent(this.agent, {
+          authorizedAt: this.authorizedAt,
+          guardExitAt: this.guardExited ? this.guardExitAt : null,
+        });
       } catch {
         outcome = "unconfirmed";
       }
@@ -237,6 +266,39 @@ export class GuardedProcess extends EventEmitter {
     });
     this.fallbackRun = run;
     return run;
+  }
+
+  /**
+   * Authorize the guard to start its agent. The owner calls this only once the guard is durably
+   * recorded. Returns whether the request was sent; a guard that was not authorized starts nothing.
+   */
+  start(token) {
+    if (this.authorized || this.settled || this.killed || this.guardExited || !this.guard.connected) return false;
+    // Taken before the request leaves, so it is never later than the agent's creation.
+    const at = this.now();
+    try {
+      this.guard.send({ t: "start", token });
+    } catch {
+      return false;
+    }
+    this.authorized = true;
+    this.authorizedAt = at;
+    return true;
+  }
+
+  /**
+   * Let DeskPet's stdin through to the agent. The owner calls this only once the agent's PID is
+   * durably recorded, so an agent that was never recorded never received a request.
+   */
+  open() {
+    if (this.opened || !this.authorized || this.settled || this.guardExited || !this.guard.connected) return false;
+    try {
+      this.guard.send({ t: "open" });
+    } catch {
+      return false;
+    }
+    this.opened = true;
+    return true;
   }
 
   /** The owner could not record this process: stop it and report the start as failed. */
