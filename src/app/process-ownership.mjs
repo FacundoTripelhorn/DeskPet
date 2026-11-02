@@ -185,9 +185,21 @@ export async function sweepEntries(entries, deps = {}) {
       continue;
     }
     const parent = entry.guard ?? entry.owner;
-    let agents = entry.agent ? [entry.agent] : discoverAgents(entry.guard, snapshot.children?.get(entry.guard.pid), { platform: ops.platform });
-    let resolved = Array.isArray(agents);
-    agents ??= [];
+    const guardExpect = entry.guard ? { kind: "guard", token: entry.guard.token, platform: ops.platform } : null;
+    const guardState = entry.guard ? classify(entry.guard, snapshot.processes.get(entry.guard.pid), guardExpect) : "gone";
+    let agents = [];
+    let resolved = true;
+    if (entry.agent) {
+      agents = [entry.agent];
+    } else {
+      const found = discoverAgents(entry.guard, snapshot.children?.get(entry.guard.pid), {
+        platform: ops.platform,
+        guardAlive: guardState === "ours",
+      });
+      // No answer, or a child that might be the agent but cannot be proven: never "gone".
+      if (!found || found.uncertain > 0) resolved = false;
+      agents = found?.agents ?? [];
+    }
     const agentExpect = { kind: "agent", platform: ops.platform, parentPid: parent.pid, notBefore: parent.at };
     for (const agent of agents) {
       const state = classify(agent, snapshot.processes.get(agent.pid) ?? agentInfo(snapshot, entry, agent), agentExpect);
@@ -199,11 +211,10 @@ export async function sweepEntries(entries, deps = {}) {
       const outcome = await terminateVerified(agent, agentExpect, ops);
       if (outcome !== "gone") resolved = false;
     }
+    // The guard is ended only once every agent it may hold is confirmed gone.
     if (resolved && entry.guard) {
-      const guardExpect = { kind: "guard", token: entry.guard.token, platform: ops.platform };
-      const state = classify(entry.guard, snapshot.processes.get(entry.guard.pid), guardExpect);
-      if (state === "ours") resolved = (await terminateVerified(entry.guard, guardExpect, ops)) === "gone";
-      else if (state !== "gone") resolved = false;
+      if (guardState === "ours") resolved = (await terminateVerified(entry.guard, guardExpect, ops)) === "gone";
+      else if (guardState !== "gone") resolved = false;
     }
     results.set(entry.id, resolved ? "gone" : "unresolved");
   }
@@ -267,6 +278,8 @@ export class ProcessOwnership {
     this.unreadable = false;
     /** The ledger was invalid at startup: earlier runs' processes stay unknown for this whole run. */
     this.corrupt = false;
+    /** The invalid ledger could not be moved aside, so it must not be overwritten. */
+    this.corruptKept = false;
     this.recovered = false;
     this.recovering = null;
     this.retrying = null;
@@ -281,6 +294,16 @@ export class ProcessOwnership {
   }
 
   persist() {
+    // Never replace a ledger whose earlier records were not read: they would be lost, and a later
+    // retry would then find nothing to stop. Read and merge it first, or refuse to write.
+    if (this.unreadable && !this.loadPrevious()) {
+      this.note("ledger write refused: the existing ledger could not be read.");
+      return false;
+    }
+    if (this.corruptKept) {
+      this.note("ledger write refused: the invalid ledger could not be moved aside.");
+      return false;
+    }
     try {
       writeLedger(this.file, this.entries);
       return true;
@@ -310,7 +333,9 @@ export class ProcessOwnership {
       try {
         renameSync(this.file, `${this.file}.corrupt`);
       } catch {
-        // If it cannot be moved, the next start sees it again and refuses again.
+        // It stays in place, so the next start sees it again and refuses again. It is never
+        // overwritten this run (`persist` refuses), so nothing new can be recorded either.
+        this.corruptKept = true;
       }
       this.corrupt = true;
       this.note("ledger was invalid; Continue stays unavailable until DeskPet restarts.");
@@ -477,9 +502,12 @@ export class ProcessOwnership {
     if (this.platform !== "win32" || !entry.guard) return "unconfirmed";
     try {
       const snapshot = await this.processes.query({ pids: [], parentPids: [entry.guard.pid] });
-      const found = discoverAgents(entry.guard, snapshot.children.get(entry.guard.pid), { platform: this.platform }) ?? [];
-      let outcome = "gone";
-      for (const candidate of found) {
+      // DeskPet still holds the guard's handle here, so its PID cannot have been reused.
+      const found = discoverAgents(entry.guard, snapshot.children.get(entry.guard.pid), { platform: this.platform, guardAlive: true });
+      if (!found) return "unconfirmed";
+      // A child that might be the agent but cannot be proven keeps this unconfirmed.
+      let outcome = found.uncertain > 0 ? "unconfirmed" : "gone";
+      for (const candidate of found.agents) {
         if ((await terminateVerified(candidate, expect, this.processes)) !== "gone") outcome = "unconfirmed";
       }
       return outcome;

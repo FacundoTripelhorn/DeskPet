@@ -77,12 +77,24 @@ test("discoverAgents (Windows): only `acp` children of the guard PID created rig
   const guard = { pid: 5, at: T };
   const found = discoverAgents(guard, [
     info({ pid: 11, createdAt: T + 50 }),
-    info({ pid: 12, createdAt: T + 60_000 }),
     info({ pid: 13, createdAt: T + 50, commandLine: "cmd.exe /c ping" }),
     info({ pid: 14, createdAt: T + 50, ppid: 9 }),
+    info({ pid: 15, createdAt: T - 60_000 }),
   ], { platform: "win32" });
-  assert.deepEqual(found.map((agent) => agent.pid), [11]);
+  assert.deepEqual(found, { agents: [{ pid: 11, at: T + 50, start: null }], uncertain: 0 });
   assert.equal(discoverAgents(guard, [], { platform: "linux" }), null, "POSIX cannot find a re-parented orphan this way");
+});
+
+test("discoverAgents (Codex P1): a child that might be the agent but cannot be proven is uncertain, never dropped", () => {
+  const guard = { pid: 5, at: T };
+  // Unreadable command line or creation time.
+  assert.deepEqual(discoverAgents(guard, [info({ pid: 11, commandLine: null, createdAt: T + 50 })], { platform: "win32" }), { agents: [], uncertain: 1 });
+  assert.deepEqual(discoverAgents(guard, [info({ pid: 11, createdAt: null })], { platform: "win32" }), { agents: [], uncertain: 1 });
+  // A slow guard start: the agent appeared after the window. Unprovable while the guard PID may be reused.
+  const late = [info({ pid: 12, createdAt: T + 60_000 })];
+  assert.deepEqual(discoverAgents(guard, late, { platform: "win32" }), { agents: [], uncertain: 1 });
+  // With the recorded guard itself still holding its PID, its later `acp` child is its agent.
+  assert.deepEqual(discoverAgents(guard, late, { platform: "win32", guardAlive: true }), { agents: [{ pid: 12, at: T + 60_000, start: null }], uncertain: 0 });
 });
 
 test("the Windows query is one fixed CIM call built from integers, with no double quotes to mis-escape", () => {

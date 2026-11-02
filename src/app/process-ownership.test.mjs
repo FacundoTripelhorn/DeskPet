@@ -138,11 +138,33 @@ test("sweep: when every recorded PID is gone (the guard did its job), no system 
 });
 
 test("sweep (Windows): an agent whose PID was never recorded is found as its guard's child, by time window", async () => {
-  const table = processTable([AGENT_ROW, { ...AGENT_ROW, pid: 301, createdAt: T + 3_600_000 }]);
+  // 301 was created before the guard: a reused guard PID's child, provably not ours.
+  const table = processTable([AGENT_ROW, { ...AGENT_ROW, pid: 301, createdAt: T - 3_600_000 }]);
   const results = await sweepEntries([entry({ agent: null })], table);
   assert.equal(results.get("e1"), "gone");
   assert.deepEqual(table.kills, [300], "only the child created right after the guard");
   assert.deepEqual(table.queries[0].parentPids, [200]);
+});
+
+test("sweep (Codex P1): an unrecorded agent whose identity cannot be read keeps the record and terminates nothing", async () => {
+  const table = processTable([{ ...AGENT_ROW, commandLine: null }]);
+  const results = await sweepEntries([entry({ agent: null })], table);
+  assert.equal(results.get("e1"), "unresolved");
+  assert.deepEqual(table.kills, []);
+});
+
+test("sweep (Codex P1): an agent started late by a slow guard is not proven, so it is kept, not reported gone", async () => {
+  const table = processTable([{ ...AGENT_ROW, createdAt: GUARD_RECORD.at + 30_000 }]);
+  const results = await sweepEntries([entry({ agent: null })], table);
+  assert.equal(results.get("e1"), "unresolved");
+  assert.deepEqual(table.kills, []);
+});
+
+test("sweep: while the verified guard still runs, its late `acp` child is its agent; agent first, then guard", async () => {
+  const table = processTable([GUARD_ROW, { ...AGENT_ROW, createdAt: GUARD_RECORD.at + 30_000 }]);
+  const results = await sweepEntries([entry({ agent: null })], table);
+  assert.equal(results.get("e1"), "gone");
+  assert.deepEqual(table.kills, [300, 200]);
 });
 
 test("sweep (POSIX): an unrecorded agent cannot be found once re-parented, so the record stays", async () => {
@@ -250,6 +272,77 @@ test("recover(): a corrupt ledger is moved aside and Continue stays refused for 
   assert.equal(ownership.blockedReason(), RECOVERY_UNCONFIRMED);
 });
 
+test("recover() (Codex P1): an unreadable ledger is never overwritten, so earlier records are not lost", async (t) => {
+  const table = processTable([GUARD_ROW, AGENT_ROW]);
+  const child = fakeChild();
+  const { file, ownership } = ownershipWith(t, table, { spec: SPEC, spawnImpl: () => child });
+  writeLedger(file, [entry()]);
+  const original = readFileSync(file, "utf8");
+  // The first read fails (a scanner holding the file, say); later reads work.
+  let failures = 1;
+  const real = ownership.loadPrevious.bind(ownership);
+  ownership.loadPrevious = () => {
+    if (failures > 0) {
+      failures -= 1;
+      ownership.unreadable = true;
+      return false;
+    }
+    return real();
+  };
+  await ownership.recover();
+  assert.equal(ownership.blockedReason(), RECOVERY_UNCONFIRMED);
+  // A new session's record is written only after the earlier records were read and merged.
+  ownership.spawn(process.cwd());
+  const written = readLedger(file).entries.map((row) => row.id);
+  assert.ok(written.includes("e1"), "the earlier run's record survives");
+  assert.equal(written.length, 2);
+  assert.notEqual(readFileSync(file, "utf8"), original);
+  // Continue stays refused until that earlier record is swept.
+  assert.equal(ownership.blockedReason(), RECOVERY_UNCONFIRMED);
+  await ownership.retry();
+  assert.deepEqual(table.kills, [300, 200]);
+  assert.equal(ownership.blockedReason(), null);
+  child.emit("exit", 0, null);
+});
+
+test("an unreadable ledger that stays unreadable refuses new records, so the start fails instead", async (t) => {
+  const table = processTable([]);
+  const child = fakeChild();
+  const { file, ownership } = ownershipWith(t, table, { spec: SPEC, spawnImpl: () => child });
+  mkdirSync(file);
+  await ownership.recover();
+  const spawned = ownership.spawn(process.cwd());
+  const errors = [];
+  spawned.on("error", (error) => errors.push(error));
+  await until(() => child.kills.length > 0, "stopped");
+  assert.match(errors[0].message, /could not record/);
+  assert.ok(statSync(file).isDirectory(), "nothing replaced what could not be read");
+});
+
+test("an invalid ledger that cannot be moved aside is never overwritten this run", async (t) => {
+  const table = processTable([]);
+  const child = fakeChild();
+  const { file, ownership } = ownershipWith(t, table, { spec: SPEC, spawnImpl: () => child });
+  writeFileSync(file, "{broken");
+  ownership.corruptKept = false;
+  const realRename = ownership.loadPrevious.bind(ownership);
+  ownership.loadPrevious = () => {
+    // Simulate the move-aside failing: the corrupt file stays where it is.
+    const result = realRename();
+    if (existsSync(`${file}.corrupt`)) {
+      writeFileSync(file, readFileSync(`${file}.corrupt`));
+      rmSync(`${file}.corrupt`);
+      ownership.corruptKept = true;
+    }
+    return result;
+  };
+  await ownership.recover();
+  const spawned = ownership.spawn(process.cwd());
+  spawned.on("error", () => {});
+  await until(() => child.kills.length > 0, "stopped");
+  assert.equal(readFileSync(file, "utf8"), "{broken");
+});
+
 test("recover(): an unreadable ledger blocks Continue until a retry can read it", async (t) => {
   const table = processTable([]);
   const { file, ownership } = ownershipWith(t, table);
@@ -311,6 +404,16 @@ test("spawn(): if the process cannot be recorded, it is stopped and the start fa
   await until(() => child.kills.length > 0, "stopped");
   assert.equal(errors[0].transportError, true);
   assert.match(errors[0].message, /could not record/);
+});
+
+test("terminateAgent (Codex P1): a guard that died before reporting, with an unprovable child, is never confirmed gone", async (t) => {
+  const table = processTable([{ ...AGENT_ROW, commandLine: null }]);
+  const { ownership } = ownershipWith(t, table);
+  const outcome = await ownership.terminateAgent({ guard: GUARD_RECORD, agent: null }, null);
+  assert.equal(outcome, "unconfirmed");
+  assert.deepEqual(table.kills, []);
+  table.procs.clear();
+  assert.equal(await ownership.terminateAgent({ guard: GUARD_RECORD, agent: null }, null), "gone", "no child at all is gone");
 });
 
 // ---- Real processes (Linux in the cloud, Windows on the Windows runner) ----

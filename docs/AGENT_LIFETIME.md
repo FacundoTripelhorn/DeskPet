@@ -66,7 +66,7 @@ DeskPet main (Electron) ── stdin/stdout/stderr + IPC ──▶ guard (DeskPe
   - If that run's DeskPet is verifiably still running, the record is left alone.
   - Otherwise the agent is ended (verified, by that one PID) and confirmed gone, and then the guard.
   - A record it cannot decide stays.
-- **Restore gate.** Continue retries the sweep, then refuses with a fixed message while any earlier record is unresolved, or while the ledger was unreadable or corrupt. A corrupt ledger is moved aside and blocks Continue for that run only. The check runs before the current conversation is ended, so a refusal changes nothing. New conversations stay allowed, because a new session id cannot conflict with an old one.
+- **Restore gate.** Continue retries the sweep, then refuses with a fixed message while any earlier record is unresolved, or while the ledger was unreadable or corrupt. A corrupt ledger is moved aside and blocks Continue for that run only. A ledger that cannot be read is never overwritten: a new record is written only after the existing ledger has been read and merged, otherwise the new process is stopped and its start fails. An agent whose PID was never recorded (its guard died first) is looked for among the recorded guard PID's children on Windows. A child that might be it but cannot be proven (an unreadable command line or creation time, or a slow guard start while the guard PID may have been reused) is never terminated, and it keeps the record unresolved. The check runs before the current conversation is ended, so a refusal changes nothing. New conversations stay allowed, because a new session id cannot conflict with an old one.
 
 ## 4. Every `AcpConnection` termination path
 

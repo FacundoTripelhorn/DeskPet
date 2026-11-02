@@ -268,19 +268,39 @@ export function classify(record, info, expect = {}) {
 }
 
 /**
- * Windows only: an agent the guard started but whose PID DeskPet never recorded. A candidate is a
- * child of the recorded guard PID, created within `IDENTITY_SLACK_MS` of the guard's record (the
- * guard starts its agent immediately), running `agent acp`. Windows keeps the parent PID of an
- * orphan, so this finds it even after the guard died; the time window keeps a reused guard PID's
- * own children out.
+ * Windows only: agents the guard started but whose PID DeskPet never recorded (the guard died
+ * before its report arrived). Windows keeps an orphan's parent PID, so every candidate is a child
+ * of the recorded guard PID running `agent acp`, created no earlier than the guard.
+ *
+ * Resolves to `{ agents, uncertain }`, or null where this cannot be answered (POSIX re-parents
+ * orphans). `agents` are positively identified: created within `IDENTITY_SLACK_MS` of the guard's
+ * record (the guard starts its agent at once), or at any time after it while `guardAlive` (the
+ * recorded guard itself, verified, still holds its PID). `uncertain` counts children that might be
+ * the agent but cannot be proven so: an unreadable command line or creation time, or an `acp`
+ * child created later than the window while the guard PID may have been reused. They are never
+ * terminated, and they keep the result unconfirmed: an empty `agents` list means "gone" only when
+ * `uncertain` is 0.
  */
-export function discoverAgents(guard, children, { platform = process.platform } = {}) {
+export function discoverAgents(guard, children, { platform = process.platform, guardAlive = false } = {}) {
   if (platform !== "win32" || !Array.isArray(children)) return null;
-  return children
-    .filter((info) => info.ppid === guard.pid && info.createdAt != null
-      && info.createdAt >= guard.at - IDENTITY_SLACK_MS && info.createdAt <= guard.at + IDENTITY_SLACK_MS
-      && info.commandLine != null && AGENT_COMMAND_LINE.test(info.commandLine))
-    .map((info) => ({ pid: info.pid, at: guard.at + IDENTITY_SLACK_MS, start: null }));
+  const agents = [];
+  let uncertain = 0;
+  for (const info of children) {
+    if (info.ppid !== guard.pid) continue;
+    if (info.createdAt == null || info.commandLine == null) {
+      uncertain += 1;
+      continue;
+    }
+    // Not `agent acp`, or created before the guard: someone else's child (a reused guard PID).
+    if (!AGENT_COMMAND_LINE.test(info.commandLine) || info.createdAt < guard.at - IDENTITY_SLACK_MS) continue;
+    if (guardAlive || info.createdAt <= guard.at + IDENTITY_SLACK_MS) {
+      // Recorded at its observed creation time, so a later re-check matches only this process.
+      agents.push({ pid: info.pid, at: info.createdAt, start: null });
+    } else {
+      uncertain += 1;
+    }
+  }
+  return { agents, uncertain };
 }
 
 function sleep(ms) {
