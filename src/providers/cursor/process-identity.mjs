@@ -277,11 +277,13 @@ export function classify(record, info, expect = {}) {
  * record (the guard starts its agent at once), or at any time after it while `guardAlive` (the
  * recorded guard itself, verified, still holds its PID). `uncertain` counts children that might be
  * the agent but cannot be proven so: an unreadable command line or creation time, or an `acp`
- * child created later than the window while the guard PID may have been reused. They are never
+ * child created later than the window while the guard PID may have been reused. `notAfter` bounds
+ * `guardAlive`: after the guard is confirmed gone, a child created later belongs to whatever holds
+ * that PID now. They are never
  * terminated, and they keep the result unconfirmed: an empty `agents` list means "gone" only when
  * `uncertain` is 0.
  */
-export function discoverAgents(guard, children, { platform = process.platform, guardAlive = false } = {}) {
+export function discoverAgents(guard, children, { platform = process.platform, guardAlive = false, notAfter = Number.POSITIVE_INFINITY } = {}) {
   if (platform !== "win32" || !Array.isArray(children)) return null;
   const agents = [];
   let uncertain = 0;
@@ -293,7 +295,7 @@ export function discoverAgents(guard, children, { platform = process.platform, g
     }
     // Not `agent acp`, or created before the guard: someone else's child (a reused guard PID).
     if (!AGENT_COMMAND_LINE.test(info.commandLine) || info.createdAt < guard.at - IDENTITY_SLACK_MS) continue;
-    if (guardAlive || info.createdAt <= guard.at + IDENTITY_SLACK_MS) {
+    if ((guardAlive && info.createdAt <= notAfter) || info.createdAt <= guard.at + IDENTITY_SLACK_MS) {
       // Recorded at its observed creation time, so a later re-check matches only this process.
       agents.push({ pid: info.pid, at: info.createdAt, start: null });
     } else {
@@ -316,6 +318,8 @@ export const systemProcesses = Object.freeze({
   kill: (pid) => process.kill(pid, "SIGKILL"),
   sleep,
   now: () => Date.now(),
+  /** Wall-clock time, comparable with creation times (`now` may be replaced to drive waits). */
+  clock: () => Date.now(),
 });
 
 /**

@@ -167,6 +167,41 @@ test("sweep: while the verified guard still runs, its late `acp` child is its ag
   assert.deepEqual(table.kills, [300, 200]);
 });
 
+/** A still-starting guard that spawns its agent at the moment it is terminated (Codex P2). */
+function startingGuardTable(lateAgent = {}) {
+  const table = processTable([GUARD_ROW]);
+  table.clock = () => GUARD_RECORD.at + 60_000;
+  const kill = table.kill;
+  table.kill = (pid) => {
+    if (pid === GUARD_RECORD.pid) table.procs.set(301, { ...AGENT_ROW, pid: 301, createdAt: GUARD_RECORD.at + 50_000, ...lateAgent });
+    kill(pid);
+  };
+  return table;
+}
+
+test("sweep (Codex P2): a guard that starts its agent while being stopped: the agent is found afterwards and ended", async () => {
+  const table = startingGuardTable();
+  const results = await sweepEntries([entry({ agent: null })], table);
+  assert.equal(results.get("e1"), "gone");
+  assert.deepEqual(table.kills, [200, 301], "the guard is stopped, then its late agent");
+  assert.equal(table.procs.size, 0);
+});
+
+test("sweep (Codex P2): if that late agent cannot be proven, the record stays and nothing more is terminated", async () => {
+  const table = startingGuardTable({ commandLine: null });
+  const results = await sweepEntries([entry({ agent: null })], table);
+  assert.equal(results.get("e1"), "unresolved");
+  assert.deepEqual(table.kills, [200]);
+  assert.ok(table.procs.has(301));
+});
+
+test("terminateAgent (Codex P2): the live-guard fallback also re-checks after stopping the guard", async (t) => {
+  const table = startingGuardTable();
+  const { ownership } = ownershipWith(t, table);
+  assert.equal(await ownership.terminateAgent({ guard: GUARD_RECORD, agent: null }, null), "gone");
+  assert.deepEqual(table.kills, [200, 301]);
+});
+
 test("sweep (POSIX): an unrecorded agent cannot be found once re-parented, so the record stays", async () => {
   const table = processTable([], {});
   table.platform = "linux";
