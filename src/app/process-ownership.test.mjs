@@ -1,0 +1,457 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { CursorAdapter } from "../providers/cursor/adapter.mjs";
+import { pidExists, readStartKey } from "../providers/cursor/process-identity.mjs";
+import {
+  PROCESS_LEDGER_FILE,
+  ProcessOwnership,
+  RECOVERY_PENDING,
+  RECOVERY_UNCONFIRMED,
+  readLedger,
+  sweepEntries,
+  writeLedger,
+} from "./process-ownership.mjs";
+
+const GUARD = fileURLToPath(new URL("../providers/cursor/agent-guard.mjs", import.meta.url));
+const AGENT = fileURLToPath(new URL("../providers/cursor/test-fixtures/stubborn-agent.mjs", import.meta.url));
+const T = 1_800_000_000_000;
+const TOKEN = "0123456789abcdef0123456789abcdef";
+const LIMIT = { timeout: 30_000 };
+
+function tempDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), "deskpet-ownership-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function sleep(ms) {
+  return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+}
+
+async function until(predicate, label, ms = 10_000) {
+  const started = Date.now();
+  while (!predicate()) {
+    if (Date.now() - started > ms) throw new Error(`timed out waiting for ${label}`);
+    await sleep(10);
+  }
+}
+
+/** A fake process table. Only `kill` changes it; every call is recorded. */
+function processTable(rows, { survivors = [], failQuery = false } = {}) {
+  const procs = new Map(rows.map((row) => [row.pid, row]));
+  let clock = 0;
+  const table = {
+    procs,
+    kills: [],
+    queries: [],
+    exists: (pid) => procs.has(pid),
+    query: async ({ pids = [], parentPids = [] }) => {
+      table.queries.push({ pids, parentPids });
+      if (failQuery) throw new Error("query failed");
+      return {
+        processes: new Map(pids.filter((pid) => procs.has(pid)).map((pid) => [pid, procs.get(pid)])),
+        children: new Map(parentPids.map((parent) => [parent, [...procs.values()].filter((row) => row.ppid === parent)])),
+      };
+    },
+    kill: (pid) => {
+      table.kills.push(pid);
+      if (!survivors.includes(pid)) procs.delete(pid);
+    },
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    now: () => clock,
+    confirmMs: 300,
+    platform: "win32",
+  };
+  return table;
+}
+
+const OWNER = { pid: 100, at: T, start: null };
+const GUARD_RECORD = { pid: 200, at: T + 10, start: null, token: TOKEN };
+const AGENT_RECORD = { pid: 300, at: T + 20, start: null };
+const GUARD_ROW = { pid: 200, ppid: 100, createdAt: T + 5, startKey: null, commandLine: `electron.exe agent-guard.cjs --deskpet-guard=${TOKEN} --parent=100` };
+const AGENT_ROW = { pid: 300, ppid: 200, createdAt: T + 15, startKey: null, commandLine: '"C:\\cursor\\node.exe" "C:\\cursor\\index.js" acp' };
+
+function entry(fields = {}) {
+  return { id: "e1", run: "earlier-run", owner: OWNER, guard: GUARD_RECORD, agent: AGENT_RECORD, ...fields };
+}
+
+test("sweep: a surviving guard and agent with the recorded identity are ended, agent first", async () => {
+  const table = processTable([GUARD_ROW, AGENT_ROW]);
+  const results = await sweepEntries([entry()], table);
+  assert.equal(results.get("e1"), "gone");
+  assert.deepEqual(table.kills, [300, 200]);
+});
+
+test("sweep (PID reuse): processes now holding the recorded PIDs are someone else's and are left alone", async () => {
+  const table = processTable([
+    { ...GUARD_ROW, commandLine: "C:\\Windows\\System32\\svchost.exe -k netsvcs" },
+    { ...AGENT_ROW, createdAt: T + 3_600_000, commandLine: "C:\\Program Files\\Cursor\\Cursor.exe" },
+  ]);
+  const results = await sweepEntries([entry()], table);
+  assert.equal(results.get("e1"), "gone", "the recorded processes no longer exist");
+  assert.deepEqual(table.kills, []);
+  assert.equal(table.procs.size, 2);
+});
+
+test("sweep: an unverifiable identity terminates nothing (not even the guard) and keeps the record", async () => {
+  const table = processTable([GUARD_ROW, { ...AGENT_ROW, commandLine: null }]);
+  const results = await sweepEntries([entry()], table);
+  assert.equal(results.get("e1"), "unresolved");
+  assert.deepEqual(table.kills, []);
+});
+
+test("sweep: a failed query terminates nothing and keeps the record", async () => {
+  const table = processTable([GUARD_ROW, AGENT_ROW], { failQuery: true });
+  const results = await sweepEntries([entry()], table);
+  assert.equal(results.get("e1"), "unresolved");
+  assert.deepEqual(table.kills, []);
+});
+
+test("sweep: a process that survives termination keeps its record (never reported gone)", async () => {
+  const table = processTable([GUARD_ROW, AGENT_ROW], { survivors: [300] });
+  const results = await sweepEntries([entry()], table);
+  assert.equal(results.get("e1"), "unresolved");
+  assert.deepEqual(table.kills, [300], "the guard is not ended while its agent may live");
+});
+
+test("sweep: entries whose DeskPet is still running are never touched", async () => {
+  const table = processTable([{ pid: 100, ppid: 1, createdAt: T - 60_000, startKey: null, commandLine: "electron.exe ." }, GUARD_ROW, AGENT_ROW]);
+  const results = await sweepEntries([entry()], table);
+  assert.equal(results.get("e1"), "unresolved");
+  assert.deepEqual(table.kills, []);
+});
+
+test("sweep: when every recorded PID is gone (the guard did its job), no system query runs", async () => {
+  const table = processTable([]);
+  const results = await sweepEntries([entry()], table);
+  assert.equal(results.get("e1"), "gone");
+  assert.equal(table.queries.length, 0);
+});
+
+test("sweep (Windows): an agent whose PID was never recorded is found as its guard's child, by time window", async () => {
+  const table = processTable([AGENT_ROW, { ...AGENT_ROW, pid: 301, createdAt: T + 3_600_000 }]);
+  const results = await sweepEntries([entry({ agent: null })], table);
+  assert.equal(results.get("e1"), "gone");
+  assert.deepEqual(table.kills, [300], "only the child created right after the guard");
+  assert.deepEqual(table.queries[0].parentPids, [200]);
+});
+
+test("sweep (POSIX): an unrecorded agent cannot be found once re-parented, so the record stays", async () => {
+  const table = processTable([], {});
+  table.platform = "linux";
+  const results = await sweepEntries([entry({ agent: null })], table);
+  assert.equal(results.get("e1"), "unresolved");
+});
+
+test("writeLedger is atomic and private, and writes only the allowed fields", (t) => {
+  const dir = tempDir(t);
+  const file = join(dir, "nested", PROCESS_LEDGER_FILE);
+  writeLedger(file, [{ ...entry(), cwd: "C:\\Users\\someone\\project", prompt: "secret", sessionId: "abc" }]);
+  const text = readFileSync(file, "utf8");
+  assert.equal(text.includes("someone"), false);
+  assert.equal(text.includes("secret"), false);
+  assert.equal(text.includes("sessionId"), false);
+  assert.deepEqual(readdirSync(join(dir, "nested")), [PROCESS_LEDGER_FILE], "no temporary file left behind");
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.deepEqual(readLedger(file).entries, [entry()]);
+});
+
+test("writeLedger retries a briefly locked file (Windows scanners) and gives up on other errors", () => {
+  let renames = 0;
+  const fs = {
+    mkdirSync: () => {},
+    openSync: () => 1,
+    writeSync: () => {},
+    fsyncSync: () => {},
+    closeSync: () => {},
+    rmSync: () => {},
+    renameSync: () => {
+      renames += 1;
+      if (renames < 3) throw Object.assign(new Error("busy"), { code: "EPERM" });
+    },
+  };
+  writeLedger("/virtual/ledger.json", [], fs);
+  assert.equal(renames, 3);
+  let attempts = 0;
+  assert.throws(() => writeLedger("/virtual/ledger.json", [], {
+    ...fs,
+    renameSync: () => {
+      attempts += 1;
+      throw Object.assign(new Error("nope"), { code: "ENOSPC" });
+    },
+  }), /nope/);
+  assert.equal(attempts, 1);
+});
+
+test("readLedger: missing, corrupt and invalid ledgers are told apart", (t) => {
+  const dir = tempDir(t);
+  const file = join(dir, PROCESS_LEDGER_FILE);
+  assert.deepEqual(readLedger(file), { entries: [], missing: true });
+  writeFileSync(file, "{not json");
+  assert.deepEqual(readLedger(file), { corrupt: true });
+  writeFileSync(file, JSON.stringify({ version: 1, entries: [{ ...entry(), guard: { ...GUARD_RECORD, token: "short" } }] }));
+  assert.deepEqual(readLedger(file), { corrupt: true });
+  writeFileSync(file, JSON.stringify({ version: 2, entries: [] }));
+  assert.deepEqual(readLedger(file), { corrupt: true });
+});
+
+function ownershipWith(t, table, options = {}) {
+  const dir = tempDir(t);
+  const file = join(dir, PROCESS_LEDGER_FILE);
+  return { file, ownership: new ProcessOwnership({ file, processes: table, platform: "win32", ...options }) };
+}
+
+test("recover(): earlier runs' survivors are ended, the ledger rewritten, and Continue unblocked", async (t) => {
+  const table = processTable([GUARD_ROW, AGENT_ROW]);
+  const { file, ownership } = ownershipWith(t, table);
+  writeLedger(file, [entry()]);
+  assert.equal(ownership.blockedReason(), RECOVERY_PENDING);
+  const [first, second] = await Promise.all([ownership.recover(), ownership.recover()]);
+  assert.deepEqual(first, { unresolved: 0, unreadable: false });
+  assert.equal(first, second, "concurrent callers share one sweep");
+  // One batch query, then each PID is verified again immediately before it is terminated.
+  assert.deepEqual(table.queries.map((query) => query.pids), [[100, 200, 300], [300], [200]]);
+  assert.deepEqual(table.kills, [300, 200], "each survivor terminated once");
+  assert.deepEqual(readLedger(file).entries, []);
+  assert.equal(ownership.blockedReason(), null);
+});
+
+test("recover(): an unverifiable survivor keeps its record and blocks Continue; a later retry can clear it", async (t) => {
+  const table = processTable([GUARD_ROW, { ...AGENT_ROW, commandLine: null }]);
+  const { file, ownership } = ownershipWith(t, table);
+  writeLedger(file, [entry()]);
+  assert.deepEqual(await ownership.recover(), { unresolved: 1, unreadable: false });
+  assert.equal(ownership.blockedReason(), RECOVERY_UNCONFIRMED);
+  assert.equal(readLedger(file).entries.length, 1, "the record is kept on disk too");
+  assert.deepEqual(table.kills, []);
+  // The process exits on its own; the retry confirms it (cheap check, no query needed).
+  table.procs.clear();
+  await ownership.retry();
+  assert.equal(ownership.blockedReason(), null);
+  assert.deepEqual(readLedger(file).entries, []);
+});
+
+test("recover(): a corrupt ledger is moved aside and Continue stays refused for this run", async (t) => {
+  const table = processTable([]);
+  const { file, ownership } = ownershipWith(t, table);
+  writeFileSync(file, "{broken");
+  assert.deepEqual(await ownership.recover(), { unresolved: 0, unreadable: true });
+  assert.ok(existsSync(`${file}.corrupt`));
+  await ownership.retry();
+  assert.equal(ownership.blockedReason(), RECOVERY_UNCONFIRMED);
+});
+
+test("recover(): an unreadable ledger blocks Continue until a retry can read it", async (t) => {
+  const table = processTable([]);
+  const { file, ownership } = ownershipWith(t, table);
+  mkdirSync(file);
+  await ownership.recover();
+  assert.equal(ownership.blockedReason(), RECOVERY_UNCONFIRMED);
+  rmSync(file, { recursive: true });
+  await ownership.retry();
+  assert.equal(ownership.blockedReason(), null);
+});
+
+function fakeChild(pid = 4242) {
+  const child = new EventEmitter();
+  child.pid = pid;
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.kills = [];
+  child.kill = (signal) => {
+    child.kills.push(signal ?? "SIGTERM");
+    queueMicrotask(() => child.emit("exit", null, signal ?? "SIGTERM"));
+    return true;
+  };
+  return child;
+}
+
+const SPEC = () => ({ command: "agent", args: ["acp"], env: {}, launch: { note: "test" } });
+
+test("spawn(): nothing starts before the startup sweep, and this run's records are never swept", async (t) => {
+  const table = processTable([]);
+  const child = fakeChild();
+  const { file, ownership } = ownershipWith(t, table, { spec: SPEC, spawnImpl: () => child });
+  assert.throws(() => ownership.spawn(process.cwd()), new RegExp(RECOVERY_PENDING.slice(0, 30)));
+  await ownership.recover();
+  ownership.spawn(process.cwd());
+  assert.equal(readLedger(file).entries.length, 1, "recorded before it is used");
+  table.procs.set(4242, { pid: 4242, ppid: process.pid, createdAt: Date.now(), startKey: null, commandLine: "agent acp" });
+  ownership.previous.clear();
+  await ownership.retry();
+  assert.deepEqual(table.kills, [], "the running DeskPet's own process is untouched");
+  child.emit("exit", 0, null);
+  assert.deepEqual(readLedger(file).entries, [], "a confirmed exit removes the record");
+});
+
+test("spawn(): if the process cannot be recorded, it is stopped and the start fails", async (t) => {
+  const dir = tempDir(t);
+  writeFileSync(join(dir, "not-a-directory"), "");
+  const child = fakeChild();
+  const ownership = new ProcessOwnership({
+    file: join(dir, "not-a-directory", PROCESS_LEDGER_FILE),
+    spec: SPEC,
+    spawnImpl: () => child,
+    processes: processTable([]),
+  });
+  await ownership.recover();
+  const spawned = ownership.spawn(dir);
+  const errors = [];
+  spawned.on("error", (error) => errors.push(error));
+  await until(() => child.kills.length > 0, "stopped");
+  assert.equal(errors[0].transportError, true);
+  assert.match(errors[0].message, /could not record/);
+});
+
+// ---- Real processes (Linux in the cloud, Windows on the Windows runner) ----
+
+function realPlatform(t) {
+  if (process.platform === "linux" || process.platform === "win32") return true;
+  t.skip(`no identity provider on ${process.platform}`);
+  return false;
+}
+
+async function deadPid() {
+  const short = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  const pid = short.pid;
+  await new Promise((resolveExit) => short.once("exit", resolveExit));
+  await until(() => !pidExists(pid), "short process gone");
+  return pid;
+}
+
+function startStubborn(t, extraArgs = []) {
+  const child = spawn(process.execPath, [AGENT, ...extraArgs, "acp"], {
+    stdio: ["pipe", "pipe", "pipe"],
+    env: { ...process.env, STUBBORN_IGNORE_TERM: "1" },
+    windowsHide: true,
+  });
+  child.stdout.resume();
+  child.stderr.resume();
+  child.stdin.end();
+  t.after(() => {
+    if (child.exitCode == null && child.signalCode == null) child.kill("SIGKILL");
+  });
+  return child;
+}
+
+test("real sweep: a surviving agent recorded by an earlier run is ended; a reused PID and this test runner are untouched", LIMIT, async (t) => {
+  if (!realPlatform(t)) return;
+  const dir = tempDir(t);
+  const file = join(dir, PROCESS_LEDGER_FILE);
+  const survivor = startStubborn(t);
+  const bystander = startStubborn(t, ["--bystander"]);
+  await until(() => pidExists(survivor.pid) && pidExists(bystander.pid), "children running");
+  const now = Date.now();
+  const owner = { pid: await deadPid(), at: now - 1_000, start: null };
+  // The "guard" PID is this test runner: alive, but without the token, so it is not ours.
+  const guard = { pid: process.pid, at: now - 500, start: null, token: TOKEN };
+  writeLedger(file, [
+    { id: "survivor", run: "earlier", owner, guard, agent: { pid: survivor.pid, at: now, start: readStartKey(survivor.pid) } },
+    // A PID that an unrelated process holds now: recorded long before that process existed.
+    { id: "reused", run: "earlier", owner, guard, agent: { pid: bystander.pid, at: now - 3_600_000, start: process.platform === "linux" ? "1" : null } },
+  ]);
+  const exited = new Promise((resolveExit) => survivor.once("exit", resolveExit));
+  const ownership = new ProcessOwnership({ file });
+  const status = await ownership.recover();
+  await exited;
+  assert.deepEqual(status, { unresolved: 0, unreadable: false });
+  assert.equal(pidExists(survivor.pid), false, "the survivor was ended");
+  assert.equal(pidExists(bystander.pid), true, "the unrelated process holding a recorded PID is untouched");
+  assert.equal(pidExists(process.pid), true);
+  assert.deepEqual(readLedger(file).entries, []);
+});
+
+function guardedOwnership(t, options = {}) {
+  const dir = tempDir(t);
+  const file = join(dir, PROCESS_LEDGER_FILE);
+  const ownership = new ProcessOwnership({
+    file,
+    guard: { runtime: process.execPath, script: GUARD },
+    spec: () => ({ command: process.execPath, args: [AGENT, "acp"], env: { ...process.env, STUBBORN_IGNORE_TERM: "1" }, launch: { note: "test" } }),
+    graceMs: 100,
+    ...options,
+  });
+  return { dir, file, ownership };
+}
+
+function guardedAdapter(ownership, dir) {
+  let child = null;
+  const adapter = new CursorAdapter({
+    cwd: dir,
+    timeoutMs: 10_000,
+    stopTimings: { graceMs: 200, killMs: 1_000, forceMs: 1_000 },
+    spawnImpl: (cwd) => {
+      child = ownership.spawn(cwd);
+      return child;
+    },
+  });
+  return { adapter, child: () => child };
+}
+
+test("real end to end: normal startup, a turn, and shutdown through the guard leave nothing running and no record", LIMIT, async (t) => {
+  const { dir, file, ownership } = guardedOwnership(t);
+  await ownership.recover();
+  const { adapter, child } = guardedAdapter(ownership, dir);
+  const events = [];
+  adapter.subscribe((event) => events.push(event.type));
+  const { sessionId } = await adapter.createSession({ cwd: dir });
+  assert.equal(sessionId, "stubborn-session");
+  const guarded = child();
+  await until(() => guarded.agent, "agent pid");
+  const { pid: agentPid } = guarded.agent;
+  assert.equal(readLedger(file).entries.length, 1);
+  assert.deepEqual(await adapter.send({ sessionId, text: "hello" }), { stopReason: "end_turn" });
+  assert.ok(events.includes("assistant_delta"));
+  await adapter.dispose();
+  assert.equal(guarded.exitCode !== null || guarded.signalCode !== null || guarded.settled, true, "exit confirmed");
+  assert.equal(pidExists(agentPid), false);
+  await until(() => !pidExists(guarded.pid), "guard exit");
+  assert.deepEqual(readLedger(file).entries, []);
+});
+
+test("real guard failure during a working turn: the turn fails, the agent is ended by DeskPet, the record cleared", LIMIT, async (t) => {
+  if (!realPlatform(t)) return;
+  const { dir, file, ownership } = guardedOwnership(t);
+  await ownership.recover();
+  const { adapter, child } = guardedAdapter(ownership, dir);
+  const events = [];
+  adapter.subscribe((event) => events.push(event.type));
+  const { sessionId } = await adapter.createSession({ cwd: dir });
+  const guarded = child();
+  await until(() => guarded.agent, "agent pid");
+  const { pid: agentPid } = guarded.agent;
+  const turn = adapter.send({ sessionId, text: "hang" }).catch((error) => error);
+  await until(() => events.includes("assistant_delta"), "turn working");
+  // Someone ends the guard process alone (End Task on it). Through its own handle, test-only.
+  guarded.guard.kill("SIGKILL");
+  const error = await turn;
+  assert.equal(error.transportError, true);
+  assert.ok(events.includes("provider_disconnected"));
+  await until(() => guarded.settled, "agent exit confirmed by DeskPet's fallback");
+  assert.equal(pidExists(agentPid), false);
+  assert.deepEqual(readLedger(file).entries, []);
+  await adapter.dispose();
+});
+
+test("real shutdown during setup: a guard whose handshake is still pending is stopped and its record cleared", LIMIT, async (t) => {
+  const { dir, file, ownership } = guardedOwnership(t);
+  await ownership.recover();
+  const { adapter, child } = guardedAdapter(ownership, dir);
+  const creating = adapter.createSession({ cwd: dir }).catch((error) => error);
+  await until(() => child()?.agent, "agent started");
+  const { pid: agentPid } = child().agent;
+  await adapter.dispose();
+  assert.ok((await creating) instanceof Error);
+  assert.equal(pidExists(agentPid), false);
+  assert.deepEqual(readLedger(file).entries, []);
+});

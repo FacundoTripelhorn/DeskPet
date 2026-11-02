@@ -17,6 +17,7 @@ import { DeskPetController } from "../app/controller.mjs";
 import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-store.mjs";
 import { generalChatDirectory } from "../app/general-chat.mjs";
 import { FIRST_RUN_FILE, FirstRunStore } from "../app/first-run-store.mjs";
+import { PROCESS_LEDGER_FILE, ProcessOwnership } from "../app/process-ownership.mjs";
 import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
@@ -121,10 +122,21 @@ const firstRunStore = new FirstRunStore({
   file: path.join(app.getPath("userData"), FIRST_RUN_FILE),
   log: (message: string) => console.info(`DeskPet first run: ${message}`),
 });
+// Issue #52: each `agent acp` runs under a small guard (agent-guard.cjs, run by this executable as
+// Node) that ends it when DeskPet exits for any reason. DESKPET_AGENT_GUARD=off starts the agent
+// directly; it is still recorded and swept at the next start.
+const processOwnership = new ProcessOwnership({
+  file: path.join(app.getPath("userData"), PROCESS_LEDGER_FILE),
+  guard: process.env.DESKPET_AGENT_GUARD === "off"
+    ? null
+    : { runtime: process.execPath, script: path.join(here, "agent-guard.cjs"), runAsNode: true },
+  log: (message: string) => console.info(`DeskPet processes: ${message}`),
+});
 const controller = new DeskPetController({
   generalChatDirectory: () => generalChatDirectory(app.getPath("userData")),
   conversationStore,
   firstRunStore,
+  processOwnership,
   log: (message: string) => console.info(`DeskPet Cursor: ${message}`),
 });
 let petWindow: BrowserWindow | null = null;
@@ -955,6 +967,9 @@ function installSessionPolicy(): void {
 }
 
 async function start(): Promise<void> {
+  // First, and only once this instance holds the single-instance lock: end any Cursor process an
+  // earlier run left behind. Every spawn, status check and Continue waits for it.
+  void controller.startProcessRecovery();
   if (process.platform === "win32") app.setAppUserModelId("com.deskpet.app");
   installSessionPolicy();
   installPassthrough();
