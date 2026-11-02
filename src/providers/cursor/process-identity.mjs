@@ -21,7 +21,8 @@ import { join } from "node:path";
 /** Clock and creation-time granularity tolerated when comparing a creation time with `at`. */
 export const IDENTITY_SLACK_MS = 2_000;
 export const QUERY_TIMEOUT_MS = 8_000;
-const MAX_QUERY_PIDS = 64;
+/** The most PIDs plus parent PIDs one query may name (callers batch above this). */
+export const MAX_QUERY_PIDS = 64;
 /** The command line `agent acp` runs with: the Cursor CLI's index.js (Windows) or `agent` with `acp` last. */
 export const AGENT_COMMAND_LINE = /(?:^|\s)"?acp"?\s*$/;
 

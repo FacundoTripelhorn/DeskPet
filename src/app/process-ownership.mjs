@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import { agentSpawnSpec } from "../providers/cursor/launch.mjs";
 import { GuardedProcess } from "../providers/cursor/guarded-process.mjs";
 import {
+  MAX_QUERY_PIDS,
   classify,
   discoverAgents,
   readStartKey,
@@ -143,6 +144,31 @@ export function writeLedger(file, entries, fs = {}) {
 }
 
 /**
+ * One logical process query split into requests of at most `MAX_QUERY_PIDS` names each, with the
+ * results merged, so a ledger with many unresolved entries never exceeds the per-query limit
+ * (which would fail the whole sweep, every time). Rejects if any batch fails: a partial answer
+ * is not used.
+ */
+export async function queryInBatches(ops, { pids = [], parentPids = [] }) {
+  const names = [
+    ...[...new Set(pids)].map((pid) => ["pid", pid]),
+    ...[...new Set(parentPids)].map((pid) => ["parent", pid]),
+  ];
+  const processes = new Map();
+  const children = new Map();
+  for (let start = 0; start < names.length; start += MAX_QUERY_PIDS) {
+    const batch = names.slice(start, start + MAX_QUERY_PIDS);
+    const result = await ops.query({
+      pids: batch.filter(([kind]) => kind === "pid").map(([, pid]) => pid),
+      parentPids: batch.filter(([kind]) => kind === "parent").map(([, pid]) => pid),
+    });
+    for (const [pid, info] of result.processes ?? []) processes.set(pid, info);
+    for (const [parent, rows] of result.children ?? []) children.set(parent, [...(children.get(parent) ?? []), ...rows]);
+  }
+  return { processes, children };
+}
+
+/**
  * Resolve the entries of earlier runs. For each entry: if DeskPet's recorded main process is still
  * running (verified), it is left alone. Otherwise the agent is ended first (verified, confirmed),
  * then the guard. Resolves to `Map<id, "gone" | "unresolved">`. Never rejects.
@@ -165,7 +191,7 @@ export async function sweepEntries(entries, deps = {}) {
 
   let snapshot = null;
   try {
-    snapshot = await ops.query({
+    snapshot = await queryInBatches(ops, {
       pids: pending.flatMap((entry) => [entry.owner, entry.guard, entry.agent].filter(Boolean).map((record) => record.pid)),
       parentPids: ops.platform === "win32" ? pending.filter((entry) => entry.guard && !entry.agent).map((entry) => entry.guard.pid) : [],
     });

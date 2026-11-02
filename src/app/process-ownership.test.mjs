@@ -56,6 +56,8 @@ function processTable(rows, { survivors = [], failQuery = false } = {}) {
     query: async ({ pids = [], parentPids = [] }) => {
       table.queries.push({ pids, parentPids });
       if (failQuery) throw new Error("query failed");
+      // The real per-query limit (process-identity.mjs MAX_QUERY_PIDS).
+      if (new Set(pids).size + new Set(parentPids).size > 64) throw new Error("Too many processes to query at once.");
       return {
         processes: new Map(pids.filter((pid) => procs.has(pid)).map((pid) => [pid, procs.get(pid)])),
         children: new Map(parentPids.map((parent) => [parent, [...procs.values()].filter((row) => row.ppid === parent)])),
@@ -244,6 +246,21 @@ test("sweep (POSIX): an unrecorded agent cannot be found once re-parented, so th
   table.platform = "linux";
   const results = await sweepEntries([entry({ agent: null })], table);
   assert.equal(results.get("e1"), "unresolved");
+});
+
+test("sweep (Codex P2): many unresolved entries are queried in bounded batches, never one oversized query", async () => {
+  // 40 guard-only entries sharing one owner: 41 PIDs plus 40 parent PIDs, over the 64-name limit.
+  // Every recorded process has exited, so all of them must resolve.
+  const entries = Array.from({ length: 40 }, (_, index) => entry({
+    id: `e${index}`,
+    guard: { ...GUARD_RECORD, pid: 1_000 + index },
+    agent: null,
+  }));
+  const table = processTable([]);
+  const results = await sweepEntries(entries, table);
+  assert.equal([...results.values()].filter((result) => result === "gone").length, 40);
+  assert.ok(table.queries.every((query) => new Set(query.pids).size + new Set(query.parentPids).size <= 64));
+  assert.ok(table.queries.length > 1, "the snapshot was split");
 });
 
 test("writeLedger is atomic and private, and writes only the allowed fields", (t) => {
