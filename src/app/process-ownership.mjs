@@ -5,7 +5,6 @@ import { dirname } from "node:path";
 import { agentSpawnSpec } from "../providers/cursor/launch.mjs";
 import { GuardedProcess } from "../providers/cursor/guarded-process.mjs";
 import {
-  IDENTITY_SLACK_MS,
   classify,
   discoverAgents,
   readStartKey,
@@ -189,15 +188,8 @@ export async function sweepEntries(entries, deps = {}) {
     const guardExpect = entry.guard ? { kind: "guard", token: entry.guard.token, platform: ops.platform } : null;
     const guardState = entry.guard ? classify(entry.guard, snapshot.processes.get(entry.guard.pid), guardExpect) : "gone";
     if (!entry.agent) {
-      // The agent's PID was never recorded. The guard is stopped in there too, then re-checked.
-      if (guardState !== "ours" && guardState !== "gone") {
-        results.set(entry.id, "unresolved");
-        continue;
-      }
-      const outcome = await endUnrecordedAgents(entry.guard, ops, {
-        children: snapshot.children?.get(entry.guard.pid) ?? null,
-        guardAlive: guardState === "ours",
-      });
+      // The agent's PID was never recorded: verified, quiesced and re-listed in there.
+      const outcome = await endUnrecordedAgents(entry.guard, ops);
       results.set(entry.id, outcome === "gone" ? "gone" : "unresolved");
       continue;
     }
@@ -226,38 +218,56 @@ export async function sweepEntries(entries, deps = {}) {
 
 /**
  * Windows only: end the agents of a guard whose agent PID was never recorded, and confirm none is
- * left. A guard that is still running may start its agent at any moment, including after the
- * child listing, so the guard is stopped (verified, by its PID and token) and its children are
- * listed again once it is confirmed gone. Windows keeps an orphan's parent PID, so anything it
- * started in between is found then. Resolves to "gone" only if both listings are complete and
- * every agent found is confirmed gone; anything unprovable stays "unconfirmed". Never rejects.
+ * left. Never rejects; resolves to "gone" or "unconfirmed".
+ *
+ * 1. One listing of the guard PID and its children. Only if that process is positively the
+ *    recorded guard (PID, creation time, token) are its `acp` children accepted up to now;
+ *    otherwise only those created right after the guard's record (it starts its agent at once).
+ * 2. A guard that is ours may still start its agent at any moment, so it is stopped (verified by
+ *    PID and token) and its children are listed again once it is confirmed gone. Windows keeps an
+ *    orphan's parent PID, so anything it started in between is found. A child created after
+ *    whatever now holds that PID (a reuse), or after the guard's confirmed exit, is someone
+ *    else's or unprovable: never terminated, and it keeps the result unconfirmed.
+ *
+ * "gone" requires every listing to be complete and every agent found confirmed gone.
  */
-export async function endUnrecordedAgents(guard, ops, { children = null, guardAlive = false } = {}) {
+export async function endUnrecordedAgents(guard, ops) {
   const platform = ops.platform;
   if (platform !== "win32" || !guard) return "unconfirmed";
-  const expect = { kind: "agent", platform, parentPid: guard.pid, notBefore: guard.at };
-  const listChildren = async () => (await ops.query({ pids: [], parentPids: [guard.pid] })).children?.get(guard.pid) ?? [];
+  const clock = typeof ops.clock === "function" ? ops.clock : Date.now;
+  const agentExpect = { kind: "agent", platform, parentPid: guard.pid, notBefore: guard.at };
+  const guardExpect = { kind: "guard", token: guard.token, platform };
+  const look = async () => {
+    const snapshot = await ops.query({ pids: [guard.pid], parentPids: [guard.pid] });
+    return { at: clock(), holder: snapshot.processes.get(guard.pid), children: snapshot.children?.get(guard.pid) ?? [] };
+  };
   const endAll = async (found) => {
     if (!found || found.uncertain > 0) return false;
     let ok = true;
     for (const agent of found.agents) {
-      if ((await terminateVerified(agent, expect, ops)) !== "gone") ok = false;
+      if ((await terminateVerified(agent, agentExpect, ops)) !== "gone") ok = false;
     }
     return ok;
   };
   try {
-    const first = discoverAgents(guard, children ?? (await listChildren()), { platform, guardAlive });
-    if (!(await endAll(first))) return "unconfirmed";
-    // Quiesce: the guard must not be able to start another agent after the second listing.
-    const guardExpect = { kind: "guard", token: guard.token, platform };
+    const first = await look();
+    const state = classify(guard, first.holder, guardExpect);
+    if (state !== "ours" && state !== "gone") return "unconfirmed";
+    const verified = state === "ours";
+    const found = discoverAgents(guard, first.children, { platform, guardAlive: verified, notAfter: first.at });
+    if (!(await endAll(found))) return "unconfirmed";
+    // A guard that was already gone (or whose PID someone else holds) cannot start anything more.
+    if (!verified) return "gone";
     if ((await terminateVerified(guard, guardExpect, ops)) !== "gone") return "unconfirmed";
-    const clock = typeof ops.clock === "function" ? ops.clock : Date.now;
-    const second = discoverAgents(guard, await listChildren(), {
-      platform,
-      guardAlive: true,
-      notAfter: clock() + IDENTITY_SLACK_MS,
-    });
-    return (await endAll(second)) ? "gone" : "unconfirmed";
+    const stoppedAt = clock();
+    const second = await look();
+    // Ours ended no later than `stoppedAt`; a process holding the PID now started after ours ended.
+    let notAfter = stoppedAt;
+    if (second.holder) {
+      if (second.holder.createdAt == null) return "unconfirmed";
+      notAfter = Math.min(notAfter, second.holder.createdAt);
+    }
+    return (await endAll(discoverAgents(guard, second.children, { platform, guardAlive: true, notAfter }))) ? "gone" : "unconfirmed";
   } catch {
     return "unconfirmed";
   }
@@ -541,9 +551,8 @@ export class ProcessOwnership {
     const expect = { kind: "agent", platform: this.platform, parentPid: entry.guard?.pid, notBefore: entry.guard?.at };
     if (agent) return terminateVerified(entry.agent ?? { ...agent, start: null }, expect, this.processes);
     // The guard never reported its agent (it died first, or it is silent). Windows keeps the
-    // parent PID, so look for it; the guard is stopped before the final look (it might still
-    // start its agent). DeskPet holds the guard's handle, so its PID cannot have been reused yet.
+    // parent PID, so look for it; a live guard is verified and stopped before the final look.
     if (this.platform !== "win32" || !entry.guard) return "unconfirmed";
-    return endUnrecordedAgents(entry.guard, { ...this.processes, platform: this.platform }, { guardAlive: true });
+    return endUnrecordedAgents(entry.guard, { ...this.processes, platform: this.platform });
   }
 }

@@ -14,6 +14,7 @@ import {
   ProcessOwnership,
   RECOVERY_PENDING,
   RECOVERY_UNCONFIRMED,
+  endUnrecordedAgents,
   readLedger,
   sweepEntries,
   writeLedger,
@@ -68,6 +69,8 @@ function processTable(rows, { survivors = [], failQuery = false } = {}) {
       clock += ms;
     },
     now: () => clock,
+    /** Wall clock comparable with the rows' creation times: well after every fixture row. */
+    clock: () => T + 600_000,
     confirmMs: 300,
     platform: "win32",
   };
@@ -193,6 +196,40 @@ test("sweep (Codex P2): if that late agent cannot be proven, the record stays an
   assert.equal(results.get("e1"), "unresolved");
   assert.deepEqual(table.kills, [200]);
   assert.ok(table.procs.has(301));
+});
+
+test("sweep (Codex P1, round 3): a reused guard PID's later `acp` child is never treated as ours", async () => {
+  // The recorded guard is gone; an unrelated process now holds its PID and starts an `acp` child
+  // while recovery runs.
+  const replacement = { pid: 200, ppid: 1, createdAt: GUARD_RECORD.at + 100_000, startKey: null, commandLine: "C:\\Other\\tool.exe" };
+  const table = processTable([replacement]);
+  const query = table.query;
+  table.query = async (request) => {
+    if (table.queries.length >= 1) table.procs.set(401, { ...AGENT_ROW, pid: 401, ppid: 200, createdAt: GUARD_RECORD.at + 200_000 });
+    return query(request);
+  };
+  const results = await sweepEntries([entry({ agent: null })], table);
+  assert.deepEqual(table.kills, [], "neither the replacement nor its child is touched");
+  assert.ok(table.procs.has(401));
+  assert.equal(results.get("e1"), "unresolved", "an `acp` child it cannot prove keeps the record");
+});
+
+test("endUnrecordedAgents (Codex P1, round 3): a guard replaced right after it stopped: later children are not ours", async () => {
+  // Ours is verified and stopped; by the second listing its PID belongs to a new process, whose
+  // `acp` child is newer than that process and so is not ours: unprovable, kept, never killed.
+  const table = processTable([GUARD_ROW]);
+  const kill = table.kill;
+  table.kill = (pid) => {
+    kill(pid);
+    if (pid === GUARD_RECORD.pid) {
+      table.procs.set(200, { pid: 200, ppid: 1, createdAt: GUARD_RECORD.at + 100_000, startKey: null, commandLine: "C:\\Other\\tool.exe" });
+      table.procs.set(402, { ...AGENT_ROW, pid: 402, ppid: 200, createdAt: GUARD_RECORD.at + 150_000 });
+    }
+  };
+  const outcome = await endUnrecordedAgents(GUARD_RECORD, table);
+  assert.equal(outcome, "unconfirmed");
+  assert.deepEqual(table.kills, [200], "only our verified guard was terminated");
+  assert.ok(table.procs.has(402));
 });
 
 test("terminateAgent (Codex P2): the live-guard fallback also re-checks after stopping the guard", async (t) => {
