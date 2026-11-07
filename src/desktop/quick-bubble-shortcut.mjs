@@ -1,3 +1,4 @@
+// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 /**
  * The global Quick Bubble shortcut (Issue #33): shortcut, type, Enter, Esc, back to work.
  *

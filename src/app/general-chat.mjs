@@ -8,6 +8,7 @@ export const GENERAL_CHAT_LABEL = "General chat";
  * The working directory for a conversation without a project.
  * It lives under Electron's userData folder. It is the `cwd` ACP requires,
  * not a confinement boundary: Cursor tools can still read outside it.
+ * @param {unknown} userDataDirectory
  */
 export function generalChatDirectory(userDataDirectory) {
   if (typeof userDataDirectory !== "string" || userDataDirectory.length === 0) {
@@ -19,7 +20,10 @@ export function generalChatDirectory(userDataDirectory) {
   return join(resolve(userDataDirectory), GENERAL_CHAT_FOLDER);
 }
 
-/** Create the general-chat folder when needed and return its canonical absolute path. */
+/**
+ * Create the general-chat folder when needed and return its canonical absolute path.
+ * @param {unknown} directory
+ */
 export function ensureGeneralChatDirectory(directory) {
   if (typeof directory !== "string" || directory.length === 0 || directory.includes("\u0000") || !isAbsolute(directory)) {
     throw new Error("The general chat folder is not configured.");
@@ -41,6 +45,7 @@ export function ensureGeneralChatDirectory(directory) {
   return canonical;
 }
 
+/** @param {string | null | undefined} projectDirectory */
 export function contextLabel(projectDirectory) {
   if (!projectDirectory) return GENERAL_CHAT_LABEL;
   return basename(projectDirectory) || projectDirectory;

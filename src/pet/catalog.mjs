@@ -17,7 +17,12 @@ export function headerMarkBox(frameWidth = FRAME_WIDTH, frameHeight = FRAME_HEIG
   return { width, height, scale: width / frameWidth };
 }
 
+/** @typedef {{ file: string, ms: number }} PetFrame */
+/** @typedef {{ loop: boolean, frames: PetFrame[] }} PetClip */
+
+/** @type {(file: string, ms: number) => PetFrame} */
 const frame = (file, ms) => ({ file, ms });
+/** @type {(name: string, count: number, ms: number) => PetFrame[]} */
 const sequence = (name, count, ms) => Array.from({ length: count }, (_, index) => frame(`${name}-${index + 1}.png`, ms));
 
 export const CLIPS = {
@@ -100,6 +105,7 @@ export const AGENT_STATES = ["idle", "working", "waiting", "completed", "error"]
 /** Behaviors that may play only while the agent is not working or waiting. */
 export const REST_BEHAVIORS = ["idle", "groom", "stretch", "walk", "sleep", "look"];
 
+/** @param {string} agent */
 export function clipForAgent(agent) {
   if (agent === "working" || agent === "waiting" || agent === "completed" || agent === "error") return agent;
   return "idle";

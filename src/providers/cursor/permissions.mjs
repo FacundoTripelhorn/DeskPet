@@ -2,6 +2,17 @@
  * Remember structured tool input for diagnostics.
  * It is not authorization: the agent resolves the executable, and DeskPet cannot
  * prove that a path or a bare `git` name is a trusted binary.
+ *
+ * @typedef {object} ToolCallRecord
+ * @property {unknown} rawInput
+ * @property {string} kind
+ * @property {string} title
+ * @property {boolean} conflict
+ * @property {string} serialized
+ * @property {boolean} hasCommand
+ *
+ * @param {Map<string, ToolCallRecord>} store
+ * @param {Record<string, any> | null | undefined} update Raw ACP tool-call update.
  */
 export function rememberToolCall(store, update) {
   if (!update || (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update")) return;
@@ -37,6 +48,10 @@ export function rememberToolCall(store, update) {
   store.set(update.toolCallId, prev);
 }
 
+/**
+ * @param {unknown} options
+ * @param {string} kind
+ */
 function permissionOption(options, kind) {
   if (!Array.isArray(options)) return null;
   return options.find((option) => option?.kind === kind && typeof option.optionId === "string" && option.optionId.length > 0) ?? null;
@@ -49,6 +64,8 @@ function permissionOption(options, kind) {
  * adapter (Issue #19, `approvals.mjs`), never through this function. `CursorAdapter` does not
  * set `manualAllowOnce`; that key exists for the spike client only.
  * A missing reject_once option cancels the request and the turn; reject_always is never chosen.
+ * @param {Record<string, any> | null | undefined} params Raw ACP `session/request_permission` params.
+ * @param {{ cancelRequested?: boolean, manualAllowOnce?: boolean }} [policy]
  */
 export function decidePermission(params, policy = {}) {
   if (policy.cancelRequested === true) {

@@ -1,3 +1,4 @@
+// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";

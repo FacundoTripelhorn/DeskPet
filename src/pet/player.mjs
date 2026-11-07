@@ -8,11 +8,28 @@ import { CLIPS, REST_BEHAVIORS, clipForAgent } from "./catalog.mjs";
 
 const AGENTS = new Set(["idle", "working", "waiting", "completed", "error"]);
 
+/** @typedef {import("./catalog.mjs").PetClip} PetClip */
+/** @typedef {{ agent: string, clip: string, file: string, index: number, ms: number }} PetFrameState */
+/** @typedef {(state: PetFrameState) => void} PetListener */
+
+/** @param {string} value */
 function normalizeAgent(value) {
   return AGENTS.has(value) ? value : "idle";
 }
 
+/**
+ * @param {{
+ *   clips?: Record<string, PetClip>,
+ *   behaviors?: string[],
+ *   random?: () => number,
+ *   reducedMotion?: boolean,
+ *   schedule?: (fn: () => void, ms: number) => unknown,
+ *   cancel?: (id: any) => void,
+ *   initialAgent?: string,
+ * }} [options]
+ */
 export function createPetPlayer(options = {}) {
+  /** @type {Record<string, PetClip>} */
   const clips = options.clips ?? CLIPS;
   const behaviors = options.behaviors ?? REST_BEHAVIORS;
   const random = options.random ?? Math.random;
@@ -24,8 +41,10 @@ export function createPetPlayer(options = {}) {
   let clipName = clipForAgent(agent);
   let index = 0;
   let completedVisual = false;
+  /** @type {unknown} */
   let timer = null;
   let disposed = false;
+  /** @type {PetListener} */
   let listener = () => {};
 
   function state() {
@@ -53,6 +72,7 @@ export function createPetPlayer(options = {}) {
     }, frame.ms);
   }
 
+  /** @param {string} name */
   function startClip(name) {
     clipName = name;
     index = 0;
@@ -111,6 +131,7 @@ export function createPetPlayer(options = {}) {
   arm();
 
   return {
+    /** @param {string} next */
     setAgentState(next) {
       if (disposed) return state();
       const name = normalizeAgent(next);
@@ -121,6 +142,7 @@ export function createPetPlayer(options = {}) {
       return state();
     },
     getState: state,
+    /** @param {PetListener | null | undefined} fn */
     subscribe(fn) {
       listener = typeof fn === "function" ? fn : () => {};
       listener(state());

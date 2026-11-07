@@ -9,13 +9,15 @@
  */
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Zs}\p{Default_Ignorable_Code_Point}]/u;
 
+/** @param {string} char A single, non-empty code point. */
 function codeLabel(char) {
-  return `U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+  return `U+${/** @type {number} */ (char.codePointAt(0)).toString(16).toUpperCase().padStart(4, "0")}`;
 }
 
 /**
  * The text as segments: plain text, and every hidden character as its own visible `⟨U+XXXX⟩`
  * marker. Nothing is dropped or shortened.
+ * @param {unknown} value
  * @returns {Array<{ text: string, hidden: boolean, code?: string }>}
  */
 export function commandSegments(value) {
@@ -36,7 +38,10 @@ export function commandSegments(value) {
   return segments;
 }
 
-/** The same text with every hidden character written as its marker. */
+/**
+ * The same text with every hidden character written as its marker.
+ * @param {unknown} value
+ */
 export function visibleCharacters(value) {
   return commandSegments(value).map((segment) => segment.text).join("");
 }

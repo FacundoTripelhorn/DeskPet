@@ -41,6 +41,7 @@ export function badgeAnchor(image, { size = BADGE_SIZE } = {}) {
   // No pixels to go by (missing or blank frame): the frame's top-right corner, never off-frame.
   const fallback = { x: Math.max(0, width - size - 4), y: 0, found: false };
   if (!data || width <= 0 || height <= 0 || data.length < width * height * 4) return fallback;
+  /** @type {(x: number, y: number) => boolean} */
   const opaque = (x, y) => data[(y * width + x) * 4 + 3] > ALPHA_THRESHOLD;
 
   let top = -1;
@@ -102,13 +103,19 @@ export function badgeAnchor(image, { size = BADGE_SIZE } = {}) {
   };
 }
 
-/** What the badge says: the unread reply count, capped at "9+". Null when nothing is unread. */
+/**
+ * What the badge says: the unread reply count, capped at "9+". Null when nothing is unread.
+ * @param {number} total
+ */
 export function badgeLabel(total) {
   if (!Number.isFinite(total) || total < 1) return null;
   return total > 9 ? "9+" : String(Math.floor(total));
 }
 
-/** The pet's accessible name with the count, in words (the badge itself is decoration). */
+/**
+ * The pet's accessible name with the count, in words (the badge itself is decoration).
+ * @param {number} total
+ */
 export function badgeDescription(total) {
   if (!Number.isFinite(total) || total < 1) return null;
   const count = Math.floor(total);

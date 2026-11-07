@@ -6,11 +6,13 @@ const EMAIL = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const EMAIL_TAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*$/;
 const COMPLETE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
+/** @param {unknown} value */
 export function redactTranscript(value) {
   const text = String(value ?? "").replaceAll("\u0000", "");
   return redact(text).replace(EMAIL, "[REDACTED]");
 }
 
+/** @type {Array<[RegExp, string]>} */
 const STORAGE_PATTERNS = [
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, "[REDACTED PRIVATE KEY]"],
   [/\bgithub_pat_[A-Za-z0-9_]{20,}/g, "[REDACTED]"],
@@ -26,6 +28,7 @@ const STORAGE_PATTERNS = [
  * Text written to the local conversation files. It adds a few well-known
  * token shapes to the transcript redaction. Pattern matching cannot catch
  * every secret, so a saved transcript can still contain sensitive text.
+ * @param {unknown} value
  */
 export function redactForStorage(value) {
   return STORAGE_PATTERNS.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), redactTranscript(value));
@@ -34,6 +37,7 @@ export function redactForStorage(value) {
 /**
  * Status, tool, and error text stays single-line and bounded.
  * A user instruction uses userInstructionText instead.
+ * @param {unknown} value
  */
 export function sanitizeUserText(value) {
   return redactTranscript(value).replace(/\s+/g, " ").trim().slice(0, 500);
@@ -42,6 +46,7 @@ export function sanitizeUserText(value) {
 /**
  * The conversation shows the instruction forwarded to Cursor.
  * Line breaks stay, and the validated prompt is not shortened here.
+ * @param {unknown} value
  */
 export function userInstructionText(value) {
   return typeof value === "string" ? value : String(value ?? "");
@@ -51,12 +56,14 @@ export function userInstructionText(value) {
  * Assistant text safe to show while more deltas may arrive.
  * A finished secret is redacted. An email that has started but does not yet
  * match the pattern stays out of the result until it is complete or flushed.
+ * @param {unknown} raw
  */
 export function streamingAssistantText(raw) {
   const text = String(raw ?? "").replaceAll("\u0000", "");
   return redactTranscript(text.slice(0, incompleteEmailCut(text)));
 }
 
+/** @param {string} text */
 function incompleteEmailCut(text) {
   const match = EMAIL_TAIL.exec(text);
   if (!match) return text.length;

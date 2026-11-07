@@ -4,7 +4,10 @@ const PREVIEW_LIMIT = 90;
  * Short desktop preview of a real assistant message.
  * The text is only a trimmed excerpt. It never adds a greeting or other dialogue.
  */
-/** A desktop bubble is a short plain-text preview, never a Markdown renderer. */
+/**
+ * A desktop bubble is a short plain-text preview, never a Markdown renderer.
+ * @param {unknown} content
+ */
 function readablePreview(content) {
   const lines = String(content ?? "").replace(/\r\n?/g, "\n").split("\n");
   const out = [];
@@ -30,6 +33,7 @@ function readablePreview(content) {
   return out.join(" ").replace(/\s+/g, " ").trim();
 }
 
+/** @param {unknown} content */
 export function speechPreviewText(content) {
   const text = readablePreview(content);
   if (!text) return "";
@@ -41,6 +45,7 @@ export function speechPreviewText(content) {
 /**
  * Compact activity line from a normalized event.
  * Tool and permission events are real session events. Silence stays unlabeled.
+ * @param {Record<string, any> | null | undefined} event
  */
 export function activityLabel(event) {
   if (!event) return null;

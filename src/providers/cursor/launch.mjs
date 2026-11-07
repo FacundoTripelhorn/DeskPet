@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
+/** @param {string} name */
 function versionKey(name) {
   const datePart = name.split("-")[0];
   const parts = datePart.split(".");
@@ -10,6 +11,7 @@ function versionKey(name) {
   return Number(year + month.padStart(2, "0") + day.padStart(2, "0"));
 }
 
+/** @param {string[]} names */
 function findOnPath(names) {
   const entries = (process.env.PATH || "").split(delimiter).filter(Boolean);
   for (const entry of entries) {
@@ -68,6 +70,7 @@ export function resolveAgentLaunch() {
   return { command, args: [indexJs, "acp"], note: `windows-wrapper-resolution:${selected}` };
 }
 
+/** @param {string} cwd */
 export function spawnCursorAgent(cwd) {
   const launch = resolveAgentLaunch();
   const env = { ...process.env };
@@ -75,13 +78,13 @@ export function spawnCursorAgent(cwd) {
   if (process.platform === "win32" && !env.NODE_COMPILE_CACHE && env.LOCALAPPDATA) {
     env.NODE_COMPILE_CACHE = join(env.LOCALAPPDATA, "cursor-compile-cache");
   }
-  const child = spawn(launch.command, launch.args, {
+  const child = /** @type {import("node:child_process").ChildProcessWithoutNullStreams & { launch: typeof launch }} */ (spawn(launch.command, launch.args, {
     cwd,
     env,
     shell: false,
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
-  });
+  }));
   child.launch = launch;
   return child;
 }
