@@ -2,6 +2,7 @@
 import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { unsentError } from "./conversation-runtime.mjs";
+import { RECOVERY_PENDING } from "./process-ownership.mjs";
 
 /** The shipped limit until the concurrent-sessions UI exists (Issue #30, PR 5). */
 export const MAX_LIVE_SESSIONS = 1;
@@ -11,15 +12,21 @@ export const CAPACITY_REACHED = "One Cursor session is already open.";
 /** A slot is still held by a process DeskPet is stopping, or could not confirm stopped. */
 export const PREVIOUS_STOPPING = "DeskPet is still stopping the previous Cursor process. Try again in a moment.";
 
+/** Nothing may start before the startup sweep of earlier runs' processes has finished (Issue #52). */
+export { RECOVERY_PENDING };
+
 /**
  * Whether an adapter's process is known to be gone. `adapter.disposed` and a resolved
  * `dispose()` prove nothing: `CursorAdapter.dispose()` sets `disposed` before it waits, and
  * `AcpConnection.dispose()` resolves after its kill timers even if no exit was seen. Only an
  * observed exit counts, or a child that never became an OS process (no pid: the spawn failed).
+ * A child the connection dropped without a confirmed exit (Issue #52: a guarded child whose agent
+ * could not be confirmed stopped) keeps the adapter "not gone".
  */
 export function processGone(adapter) {
   const connection = adapter?.connection;
   if (!connection) return false;
+  if (connection.abandoned?.size > 0) return false;
   const child = connection.child;
   if (!child) return true;
   if (child.pid == null) return true;
@@ -54,8 +61,15 @@ export class SessionManager {
    * @param {object} options
    * @param {(cwd: string) => CursorAdapter} [options.createAdapter] adapter factory
    * @param {number} [options.maxLiveSessions] defaults to the shipped limit of 1
+   * @param {object|null} [options.recovery] process ownership (Issue #52): `recover()` sweeps earlier
+   *   runs' processes, `retry()` sweeps the unresolved ones again, `blockedReason()` says why a
+   *   restore must wait. Every spawn path waits for `recover()`.
    */
-  constructor({ createAdapter = (cwd) => new CursorAdapter({ cwd }), maxLiveSessions = MAX_LIVE_SESSIONS } = {}) {
+  constructor({
+    createAdapter = (cwd) => new CursorAdapter({ cwd }),
+    maxLiveSessions = MAX_LIVE_SESSIONS,
+    recovery = null,
+  } = {}) {
     if (!Number.isInteger(maxLiveSessions) || maxLiveSessions < 1) throw new Error("maxLiveSessions must be a positive integer.");
     this.createAdapter = createAdapter;
     this.maxLiveSessions = maxLiveSessions;
@@ -72,8 +86,28 @@ export class SessionManager {
     /** `{ adapter, promise }` while a status check runs. At most one exists. */
     this.probe = null;
     this.closed = false;
+    this.recovery = recovery;
+    /** False until the startup sweep has finished; nothing is constructed before then. */
+    this.recovered = !recovery;
+    /** The startup sweep, once started (`ensureRecovery`). Never rejects. */
+    this.recoveryGate = recovery ? null : Promise.resolve();
     /** Serializes session start, restore, replacement and ending, as the controller always did. */
     this.lock = Promise.resolve();
+  }
+
+  /**
+   * Start the startup sweep of earlier runs' processes (Issue #52), or join it. main starts it as
+   * soon as DeskPet holds its single-instance lock; every lifecycle step and status check waits
+   * for it anyway, so nothing can spawn, check or restore before it has finished.
+   */
+  ensureRecovery() {
+    this.recoveryGate ??= Promise.resolve()
+      .then(() => this.recovery.recover())
+      .catch(() => {})
+      .then(() => {
+        this.recovered = true;
+      });
+    return this.recoveryGate;
   }
 
   /** Live slots in use. */
@@ -90,6 +124,7 @@ export class SessionManager {
     });
     this.lock = gate;
     try {
+      if (!this.recovered) await this.ensureRecovery();
       await previous;
       return await fn();
     } finally {
@@ -117,6 +152,8 @@ export class SessionManager {
   }
 
   construct(cwd, owner) {
+    // Defense in depth: every caller already waits for `ensureRecovery()`.
+    if (!this.recovered) throw refuse(RECOVERY_PENDING);
     const adapter = this.createAdapter(resolve(cwd));
     this.processes.add(adapter);
     this.owners.set(adapter, owner);
@@ -132,6 +169,12 @@ export class SessionManager {
   attach(runtime, cwd, { restoring = false } = {}) {
     if (this.closed) throw new Error("DeskPet is shutting down.");
     if (runtime.adapter) throw new Error("This conversation already has a Cursor process.");
+    if (!this.recovered) throw refuse(RECOVERY_PENDING);
+    // A restore may `session/load` a session an earlier run's process still holds (Issue #52).
+    if (restoring) {
+      const blocked = this.recovery?.blockedReason?.() ?? null;
+      if (blocked) throw refuse(blocked);
+    }
     if (this.stopping(runtime)) throw refuse(PREVIOUS_STOPPING);
     const id = runtime.conversation.id;
     const holder = this.runtimes.get(id);
@@ -222,7 +265,8 @@ export class SessionManager {
 
   /** An unresolved process that exits later is forgotten then, and its runtime's slot freed. */
   watchExit(adapter) {
-    const exited = adapter.connection?.exitPromise;
+    const connection = adapter.connection;
+    const exited = typeof connection?.whenAllExited === "function" ? connection.whenAllExited() : connection?.exitPromise;
     if (!exited || this.unresolved.get(adapter)?.watched) return;
     this.unresolved.get(adapter).watched = true;
     exited.then(() => {
@@ -248,6 +292,21 @@ export class SessionManager {
     await Promise.all([...this.unresolved.keys()].map((adapter) => this.disposeAdapter(adapter)));
     for (const runtime of [...this.runtimes.values()]) this.dropSlot(runtime);
     return this.unresolved.size;
+  }
+
+  /**
+   * Sweep earlier runs' unresolved processes again (bounded). A restore calls this before
+   * `attach`, so a sweep that failed at startup (a query timeout, say) does not block Continue
+   * for the rest of the run once it succeeds. Never rejects.
+   */
+  async retryRecovery() {
+    await this.ensureRecovery();
+    if (!this.recovery?.blockedReason?.()) return;
+    try {
+      await this.recovery.retry();
+    } catch {
+      // `blockedReason()` still reports it.
+    }
   }
 
   /** A runtime still in setup or restore reads login itself; a status check must not spawn then. */
@@ -280,6 +339,8 @@ export class SessionManager {
     if (this.probe) return this.probe.promise;
     const entry = { adapter: null, promise: null };
     entry.promise = (async () => {
+      // Synchronous up to the spawn once recovered, as before (no extra await).
+      if (!this.recovered) await this.ensureRecovery();
       for (const stale of this.ownedBy("probe")) {
         if (!(await this.disposeAdapter(stale))) throw new Error(PREVIOUS_STOPPING);
       }

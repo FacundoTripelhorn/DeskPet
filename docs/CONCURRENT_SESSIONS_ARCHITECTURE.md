@@ -845,10 +845,13 @@ Run in PowerShell from the DeskPet checkout while DeskPet is running from it (`n
 # 1. DeskPet's main process: the Electron browser process (no --type= flag) of THIS checkout.
 $electron = (Resolve-Path .\node_modules\electron\dist\electron.exe).Path
 $main = @(Get-CimInstance Win32_Process -Filter "Name = 'electron.exe'" |
-  Where-Object { $_.ExecutablePath -eq $electron -and $_.CommandLine -notmatch '--type=' })
+  Where-Object { $_.ExecutablePath -eq $electron -and $_.CommandLine -notmatch '--type=' -and $_.CommandLine -notmatch 'agent-guard\.cjs' })
 if ($main.Count -ne 1) { throw "Expected exactly one DeskPet main process, found $($main.Count). Stop here." }
 $main = $main[0]
 
+# Since Issue #52 each agent runs under a guard (electron.exe running agent-guard.cjs), so the
+# agent's parent is the guard, not $main. AGENT_LIFETIME.md §8 has the guard-aware listing; the
+# steps below describe DESKPET_AGENT_GUARD=off.
 # 2. Cursor ACP processes DeskPet launched: direct children of that PID, created after it,
 #    running the Cursor CLI's node.exe with "index.js acp". A Cursor IDE or a terminal `agent`
 #    has a different parent, so it never matches.
@@ -889,6 +892,8 @@ What each path can and cannot guarantee:
 | Commands the agent started | Not guaranteed (Q6) | Not guaranteed (Q6) |
 | After relaunch | Nothing shown live | Nothing shown live (I12) |
 | Unrelated processes | Never touched | Never touched |
+
+**Issue #52 (proposed, see [AGENT_LIFETIME.md](AGENT_LIFETIME.md)):** a per-agent guard process ends the agent when DeskPet dies, and a PID + creation-time ledger lets the next start end survivors before anything spawns or restores. The "Forced kill" column above describes DeskPet without it (`DESKPET_AGENT_GUARD=off`).
 
 **Future cleanup, if Q6 shows survivors** (not implemented here): only on the forced path of `AcpConnection.dispose` on `win32`, and only for processes positively identified as DeskPet's. The root is the `ChildProcess` DeskPet spawned, while its handle is still open (libuv keeps the process handle until the exit is reaped, so that PID cannot be reused during `dispose`). Descendants are enumerated immediately before termination with the step-3 rule (parent PID **and** creation time no earlier than the parent's), and each is terminated individually by PID (`taskkill /PID <n> /F`, fixed argv, `shell: false`, no `/T`, no image names). If enumeration fails or any check is inconclusive, nothing beyond the root is terminated. A Job Object would be stronger but needs native code (17).
 

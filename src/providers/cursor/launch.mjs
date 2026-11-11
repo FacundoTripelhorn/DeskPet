@@ -70,21 +70,30 @@ export function resolveAgentLaunch() {
   return { command, args: [indexJs, "acp"], note: `windows-wrapper-resolution:${selected}` };
 }
 
-/** @param {string} cwd */
-export function spawnCursorAgent(cwd) {
+/**
+ * What `spawnCursorAgent` runs: command, argv and environment, without starting anything.
+ * The process-lifetime guard (Issue #52) starts the same command through `agent-guard.mjs`.
+ */
+export function agentSpawnSpec() {
   const launch = resolveAgentLaunch();
   const env = { ...process.env };
   if (!env.CURSOR_INVOKED_AS) env.CURSOR_INVOKED_AS = "agent";
   if (process.platform === "win32" && !env.NODE_COMPILE_CACHE && env.LOCALAPPDATA) {
     env.NODE_COMPILE_CACHE = join(env.LOCALAPPDATA, "cursor-compile-cache");
   }
-  const child = /** @type {import("node:child_process").ChildProcessWithoutNullStreams & { launch: typeof launch }} */ (spawn(launch.command, launch.args, {
+  return { command: launch.command, args: launch.args, env, launch };
+}
+
+/** @param {string} cwd */
+export function spawnCursorAgent(cwd) {
+  const spec = agentSpawnSpec();
+  const child = /** @type {import("node:child_process").ChildProcessWithoutNullStreams & { launch: typeof spec.launch }} */ (spawn(spec.command, spec.args, {
     cwd,
-    env,
+    env: spec.env,
     shell: false,
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
   }));
-  child.launch = launch;
+  child.launch = spec.launch;
   return child;
 }

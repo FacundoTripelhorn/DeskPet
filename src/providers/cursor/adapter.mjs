@@ -27,6 +27,7 @@ export class CursorAdapter {
       spawnImpl: options.spawnImpl,
       timeoutMs: this.timeoutMs,
       onUnexpectedExit: (error) => this.onUnexpectedExit(error),
+      ...(options.stopTimings ? { stopTimings: options.stopTimings } : {}),
     });
     this.capabilities = capabilitiesFromAgent(null);
     this.auth = { authenticated: false, method: null };

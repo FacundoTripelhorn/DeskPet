@@ -13,6 +13,7 @@ import {
 } from "./conversation-runtime.mjs";
 import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
 import { speechPreviewText } from "./messages.mjs";
+import { RECOVERY_PENDING, RECOVERY_UNCONFIRMED } from "./process-ownership.mjs";
 import { CAPACITY_REACHED, SessionManager } from "./session-manager.mjs";
 import { sanitizeUserText } from "./text.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
@@ -185,15 +186,24 @@ export class DeskPetController {
       this.store.onWriteError = () => this.noteSaveFailed();
       this.store.onWriteOk = () => this.noteSaveOk();
     }
+    /**
+     * Issue #52: records every Cursor process in a ledger, starts it through the lifetime guard,
+     * and sweeps survivors of an earlier run before anything can spawn, check or restore.
+     */
+    this.processOwnership = options.processOwnership ?? null;
     // The shipped limit stays one session; there is deliberately no option to raise it here.
-    this.manager = new SessionManager({ createAdapter: (cwd) => this.createAdapter(cwd) });
+    this.manager = new SessionManager({
+      createAdapter: (cwd) => this.createAdapter(cwd),
+      recovery: this.processOwnership,
+    });
     this.runtime = this.createRuntime();
   }
 
   createAdapter(cwd) {
+    const ownership = this.processOwnership;
     return new CursorAdapter({
       cwd,
-      spawnImpl: this.spawnImpl,
+      spawnImpl: this.spawnImpl ?? (ownership ? (directory) => ownership.spawn(directory) : undefined),
       timeoutMs: this.timeoutMs,
       // Issue #19: commands Cursor describes exactly wait for Allow once or Deny.
       interactivePermissions: true,
@@ -598,6 +608,14 @@ export class DeskPetController {
     this.authApplied = seq;
     this.auth = auth;
     return true;
+  }
+
+  /**
+   * Start the startup sweep of an earlier run's Cursor processes (Issue #52). Lifecycle steps and
+   * status checks wait for it whether or not this was called; main calls it as early as it can.
+   */
+  startProcessRecovery() {
+    return this.manager.ensureRecovery();
   }
 
   /** A login state known right now, without a handshake (CLI missing). */
@@ -1130,6 +1148,12 @@ export class DeskPetController {
         try {
           this.assertConversationIdle({ allowOwnResume: true });
           if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
+          // Issue #52: never `session/load` while a process of an earlier run may still hold the
+          // session. Checked before the current conversation is ended, so a refusal changes nothing.
+          await this.manager.retryRecovery();
+          if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
+          const blocked = this.processOwnership?.blockedReason?.() ?? null;
+          if (blocked) throw new Error(blocked);
           if (this.viewToken !== viewToken && this.viewing?.id !== id) {
             throw new Error("Cursor session resume was cancelled.");
           }
@@ -1273,7 +1297,8 @@ export class DeskPetController {
       const status = error?.statusError === true;
       const message = status
         ? error.message
-        : (error?.message === RESUME_UNSUPPORTED || error?.message === RESUME_MISSING_FOLDER || error?.message === RESUME_BUSY)
+        : (error?.message === RESUME_UNSUPPORTED || error?.message === RESUME_MISSING_FOLDER || error?.message === RESUME_BUSY
+          || error?.message === RECOVERY_UNCONFIRMED || error?.message === RECOVERY_PENDING)
           ? error.message
           : (fromProvider(error) || error?.transportError === true)
             ? RESUME_FAILED

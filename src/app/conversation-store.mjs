@@ -26,9 +26,10 @@ const FILE_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const RENAME_RETRY_MS = [40, 120, 300];
 const RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
 
+// Not unref'd: a write waiting for its retry is work in progress, and an unref'd timer would let a
+// process with nothing else pending exit mid-write (the retries are bounded: 40 + 120 + 300 ms).
 const wait = (ms) => new Promise((resolveWait) => {
-  const timer = setTimeout(resolveWait, ms);
-  timer.unref?.();
+  setTimeout(resolveWait, ms);
 });
 
 /**

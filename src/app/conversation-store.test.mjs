@@ -563,3 +563,28 @@ test("removed queued message stays deleted after flush, reopen and subsequent sa
   assert.deepEqual(loaded.messages.map((m) => m.content), ["First"]);
   await fresh.close();
 });
+
+test("a write whose rename is briefly locked (Windows EPERM) completes, even with nothing else pending", async () => {
+  // Regression: the retry wait used an unref'd timer, so a process with nothing else to do exited
+  // mid-write ("Promise resolution is still pending but the event loop has already resolved"), as
+  // Windows CI showed in controller-history.test.mjs.
+  let locked = 1;
+  const fs = {
+    ...fsPromises,
+    rename: (...args) => {
+      if (locked > 0) {
+        locked -= 1;
+        return Promise.reject(Object.assign(new Error("locked by a scanner"), { code: "EPERM" }));
+      }
+      return fsPromises.rename(...args);
+    },
+  };
+  const directory = join(mkdtempSync(join(tmpdir(), "deskpet-store-locked-")), "conversations");
+  const store = new ConversationStore({ directory, fs, delayMs: 20 });
+  await store.load();
+  const saved = record();
+  store.save(saved);
+  await store.flush();
+  assert.equal(locked, 0, "the rename was retried");
+  assert.ok((await fsPromises.readdir(directory)).includes(`${saved.id}.json`));
+});

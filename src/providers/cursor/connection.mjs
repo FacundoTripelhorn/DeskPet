@@ -21,12 +21,19 @@ function transportFailure(error) {
   return error;
 }
 
+/**
+ * Bounded stop sequence: wait `graceMs` after stdin EOF, then kill and wait `killMs`, then force
+ * and wait `forceMs`. Tests shorten these; DeskPet uses the defaults.
+ */
+export const STOP_TIMINGS = Object.freeze({ graceMs: 5_000, killMs: 3_000, forceMs: 3_000 });
+
 export class AcpConnection {
-  constructor({ cwd, spawnImpl = spawnCursorAgent, timeoutMs = 180_000, onUnexpectedExit = null } = {}) {
+  constructor({ cwd, spawnImpl = spawnCursorAgent, timeoutMs = 180_000, onUnexpectedExit = null, stopTimings = {} } = {}) {
     this.cwd = cwd;
     this.spawnImpl = spawnImpl;
     this.timeoutMs = timeoutMs;
     this.onUnexpectedExit = onUnexpectedExit;
+    this.stopTimings = { ...STOP_TIMINGS, ...stopTimings };
     this.child = null;
     this.lines = null;
     this.nextId = 1;
@@ -39,6 +46,27 @@ export class AcpConnection {
     this.lossNotified = false;
     this.exitSettled = false;
     this.killTimer = null;
+    /**
+     * Children dropped by `reset()` before their exit was seen (Issue #52). A guarded child only
+     * reports "exit" once its agent is confirmed gone, so "killed" is not "gone": they stay here
+     * until their exit arrives, and `dispose()` stops them too.
+     */
+    this.abandoned = new Set();
+  }
+
+  /** Whether every process this connection started has a confirmed exit. */
+  get allExited() {
+    if (this.abandoned.size > 0) return false;
+    const child = this.child;
+    if (!child || child.pid == null) return true;
+    return this.exitSettled === true || typeof child.exitCode === "number" || typeof child.signalCode === "string";
+  }
+
+  /** Resolves once the current child and every abandoned one have exited. */
+  whenAllExited() {
+    const exits = [...this.abandoned].map((child) => new Promise((resolveExit) => child.once("exit", resolveExit)));
+    if (this.child && this.exitPromise && !this.exitSettled) exits.push(this.exitPromise);
+    return Promise.all(exits).then(() => undefined);
   }
 
   get running() {
@@ -75,7 +103,8 @@ export class AcpConnection {
       // The pipe may already be closed.
     }
     if (!this.exitSettled) {
-      await new Promise((resolveExit) => {
+      const finished = this.exitPromise ?? Promise.resolve();
+      const outcome = await new Promise((resolveExit) => {
         const timer = setTimeout(() => {
           this.killTimer = null;
           try {
@@ -83,15 +112,23 @@ export class AcpConnection {
           } catch {
             // The process may already have exited.
           }
-          resolveExit();
-        }, 5_000);
+          resolveExit("killed");
+        }, this.stopTimings.graceMs);
         this.killTimer = timer;
-        const finished = this.exitPromise ?? Promise.resolve();
         finished.then(() => {
           this.clearKillTimer();
-          resolveExit();
+          resolveExit("exited");
         });
       });
+      if (outcome === "killed") {
+        // A kill is a request; only an observed exit is a result (a guarded child confirms its
+        // agent's exit asynchronously). Bounded, like every other wait here.
+        let timer = null;
+        await Promise.race([finished, new Promise((resolveWait) => {
+          timer = setTimeout(resolveWait, this.stopTimings.killMs);
+        })]);
+        clearTimeout(timer);
+      }
     }
     if (this.child && !this.dead && !this.exitSettled) {
       throw new Error("Cursor ACP process is still running");
@@ -111,11 +148,20 @@ export class AcpConnection {
     this.clearKillTimer();
     this.detachIo();
     if (this.child && !this.exitSettled) {
+      const dropped = this.child;
+      let exitedNow = false;
+      const onExit = () => {
+        exitedNow = true;
+        this.abandoned.delete(dropped);
+      };
+      dropped.once("exit", onExit);
       try {
-        this.child.kill("SIGKILL");
+        dropped.kill("SIGKILL");
       } catch {
         // The process is already gone.
       }
+      if (!exitedNow && dropped.pid != null && dropped.exitCode == null && dropped.signalCode == null) this.abandoned.add(dropped);
+      else dropped.removeListener("exit", onExit);
     }
     this.child = null;
     this.dead = false;
@@ -160,6 +206,9 @@ export class AcpConnection {
     if (child.stdout) {
       this.lines = createInterface({ input: child.stdout });
       this.lines.on("line", (line) => this.onLine(line));
+      // readline re-emits stdout errors on the interface; the stdout listener above already
+      // reports the loss, and an unheard "error" here would crash DeskPet's main process.
+      this.lines.on("error", () => {});
     }
   }
 
@@ -363,12 +412,18 @@ export class AcpConnection {
   }
 
   async dispose() {
-    if (this.closed && !this.child) return;
+    if (this.closed && !this.child) {
+      await this.stopAbandoned();
+      return;
+    }
     this.expectingExit = true;
     this.closed = true;
     this.failPending(new Error("Cursor ACP connection disposed"));
     const child = this.child;
-    if (!child) return;
+    if (!child) {
+      await this.stopAbandoned();
+      return;
+    }
     try {
       child.stdin?.end();
     } catch {
@@ -383,7 +438,7 @@ export class AcpConnection {
           // The process may already have exited.
         }
         resolveExit("killed");
-      }, 5_000);
+      }, this.stopTimings.graceMs);
       this.killTimer = timer;
       const finished = this.exitPromise ?? Promise.resolve({ code: null, signal: null });
       finished.then(() => {
@@ -399,12 +454,12 @@ export class AcpConnection {
         } catch {
           // The process may already have exited.
         }
-      }, 3_000);
+      }, this.stopTimings.killMs);
       try {
         await Promise.race([
           this.exitPromise ?? Promise.resolve(),
           new Promise((resolveExit) => {
-            forceTimer = setTimeout(resolveExit, 3_000);
+            forceTimer = setTimeout(resolveExit, this.stopTimings.killMs + this.stopTimings.forceMs);
           }),
         ]);
       } finally {
@@ -414,5 +469,25 @@ export class AcpConnection {
     }
     this.detachIo();
     this.dead = true;
+    await this.stopAbandoned();
+  }
+
+  /** Ask every abandoned child to stop again and wait (bounded) for the confirmed exits. */
+  async stopAbandoned() {
+    if (this.abandoned.size === 0) return;
+    const exits = [...this.abandoned].map((dropped) => {
+      const exited = new Promise((resolveExit) => dropped.once("exit", resolveExit));
+      try {
+        dropped.kill("SIGKILL");
+      } catch {
+        // Already gone.
+      }
+      return exited;
+    });
+    let timer = null;
+    await Promise.race([Promise.all(exits), new Promise((resolveWait) => {
+      timer = setTimeout(resolveWait, this.stopTimings.forceMs);
+    })]);
+    clearTimeout(timer);
   }
 }
