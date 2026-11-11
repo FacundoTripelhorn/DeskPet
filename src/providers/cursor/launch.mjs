@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
+/** @param {string} name */
 function versionKey(name) {
   const datePart = name.split("-")[0];
   const parts = datePart.split(".");
@@ -10,6 +11,7 @@ function versionKey(name) {
   return Number(year + month.padStart(2, "0") + day.padStart(2, "0"));
 }
 
+/** @param {string[]} names */
 function findOnPath(names) {
   const entries = (process.env.PATH || "").split(delimiter).filter(Boolean);
   for (const entry of entries) {
@@ -82,15 +84,16 @@ export function agentSpawnSpec() {
   return { command: launch.command, args: launch.args, env, launch };
 }
 
+/** @param {string} cwd */
 export function spawnCursorAgent(cwd) {
   const spec = agentSpawnSpec();
-  const child = spawn(spec.command, spec.args, {
+  const child = /** @type {import("node:child_process").ChildProcessWithoutNullStreams & { launch: typeof spec.launch }} */ (spawn(spec.command, spec.args, {
     cwd,
     env: spec.env,
     shell: false,
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
-  });
+  }));
   child.launch = spec.launch;
   return child;
 }

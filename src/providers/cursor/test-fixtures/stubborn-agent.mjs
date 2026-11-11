@@ -5,6 +5,7 @@
  * (POSIX only; nothing can ignore TerminateProcess or SIGKILL). Its last argv entry is "acp" so
  * its command line matches the agent pattern. It never starts another process.
  */
+/** @param {Record<string, unknown>} message */
 const write = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 
 if (process.env.STUBBORN_IGNORE_TERM === "1") process.on("SIGTERM", () => {});
@@ -34,6 +35,7 @@ process.stdin.on("end", () => {
   process.stderr.write("stubborn-agent: stdin closed, staying alive\n");
 });
 
+/** @param {any} message */
 function handle(message) {
   if (message.id == null || !message.method) return;
   const { id, method, params } = message;

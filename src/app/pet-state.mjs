@@ -5,6 +5,10 @@
 
 export const PET_ANIMATIONS = ["idle", "working", "waiting", "completed", "error"];
 
+/**
+ * @param {string | undefined} current
+ * @param {Record<string, any> | null | undefined} event
+ */
 export function petAnimationForEvent(current, event) {
   switch (event?.type) {
     case "run_started":
@@ -34,6 +38,10 @@ export function petAnimationForEvent(current, event) {
   }
 }
 
+/**
+ * @param {string | undefined} current
+ * @param {Record<string, any> | null | undefined} event
+ */
 export function panelPhaseForEvent(current, event) {
   switch (event?.type) {
     case "run_started":

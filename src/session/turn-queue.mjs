@@ -5,9 +5,23 @@
  */
 const continueQueuedTurn = Symbol("continueQueuedTurn");
 
+/**
+ * The adapter surface the queue uses (`CursorAdapter` in the app).
+ * @typedef {object} QueueAdapter
+ * @property {{ steering?: boolean }} capabilities
+ * @property {boolean} busy
+ * @property {boolean} [cancelRequested]
+ * @property {(event: Record<string, unknown>) => void} emit
+ * @property {(request: { sessionId: string, text: string }) => Promise<{ stopReason?: string } | undefined>} send
+ */
+
+/** @typedef {{ sessionId: string, text: string, messageId: string | null }} PendingInstruction */
+
 export class TurnQueue {
+  /** @param {QueueAdapter} adapter */
   constructor(adapter) {
     this.adapter = adapter;
+    /** @type {PendingInstruction[]} */
     this.pending = [];
     this.locked = false;
   }
@@ -17,11 +31,18 @@ export class TurnQueue {
     return this.shouldQueue(false);
   }
 
+  /** @param {boolean} continuing */
   shouldQueue(continuing) {
     return this.adapter.capabilities.steering === false
       && (this.adapter.busy || this.locked || (!continuing && this.pending.length > 0));
   }
 
+  /**
+   * @param {string} sessionId
+   * @param {string} text
+   * @param {unknown} [mode] Internal: only `continueQueuedTurn` has a meaning.
+   * @param {string | null} [messageId]
+   */
   async submit(sessionId, text, mode, messageId = null) {
     const continuing = mode === continueQueuedTurn;
     if (this.shouldQueue(continuing)) {
@@ -49,6 +70,7 @@ export class TurnQueue {
   }
 
   /** Atomically remove only a waiting instruction, never one already drained. */
+  /** @param {unknown} messageId */
   removePending(messageId) {
     if (typeof messageId !== "string") return false;
     const index = this.pending.findIndex((entry) => entry.messageId === messageId);
@@ -70,6 +92,7 @@ export class TurnQueue {
     });
   }
 
+  /** @param {string} reason */
   discardPending(reason) {
     const discarded = this.pending.splice(0, this.pending.length);
     for (const entry of discarded) {

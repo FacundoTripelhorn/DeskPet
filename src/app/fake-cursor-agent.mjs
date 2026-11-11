@@ -1,3 +1,4 @@
+// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 

@@ -1,3 +1,4 @@
+// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { basename, isAbsolute } from "node:path";
 import { redactForStorage } from "./text.mjs";
 

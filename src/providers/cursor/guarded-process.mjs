@@ -1,3 +1,4 @@
+// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { EventEmitter } from "node:events";
 
 /** How long a kill request may wait for the guard's exit report before DeskPet acts itself. */

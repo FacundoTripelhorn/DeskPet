@@ -1,0 +1,12 @@
+{
+  // Type-checks the plain-JS core (app, providers, pet, desktop, session) with the same
+  // strict options as tsconfig.json. Every file is checked by default; a file that is not
+  // clean yet opts out with a first-line `// @ts-nocheck` comment. Remove that line, fix
+  // the errors with JSDoc, and keep `npm run typecheck` green.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "checkJs": true
+  },
+  "include": ["src/app", "src/providers", "src/pet", "src/desktop", "src/session"],
+  "exclude": ["**/*.test.mjs"]
+}

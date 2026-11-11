@@ -6,6 +6,11 @@ const MAX_PROMPT = 32_000;
 const MAX_COORD = 100_000;
 const MAX_TITLE_INPUT = 500;
 
+/**
+ * @param {unknown} payload
+ * @param {string[]} keys
+ * @param {string} label
+ */
 function exactObject(payload, keys, label) {
   if (payload == null || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error(`${label} payload must be an object.`);
@@ -16,7 +21,10 @@ function exactObject(payload, keys, label) {
   }
 }
 
-/** A conversation is named only by its DeskPet id; never by a path. `null` means the active one. */
+/**
+ * A conversation is named only by its DeskPet id; never by a path. `null` means the active one.
+ * @param {any} payload Untrusted renderer input, checked at runtime.
+ */
 export function validateConversationRef(payload, { allowNull = false } = {}) {
   exactObject(payload, ["id"], "Conversation");
   if (payload.id === null && allowNull) return null;
@@ -24,7 +32,10 @@ export function validateConversationRef(payload, { allowNull = false } = {}) {
   return payload.id;
 }
 
-/** A UUID-only selector for a waiting message, never arbitrary prompt content. */
+/**
+ * A UUID-only selector for a waiting message, never arbitrary prompt content.
+ * @param {any} payload Untrusted renderer input, checked at runtime.
+ */
 export function validateQueuedMessageRef(payload) {
   exactObject(payload, ["id"], "Queued message");
   if (!isConversationId(payload.id)) throw new Error("Queued message id is invalid.");
@@ -37,6 +48,7 @@ const MAX_SEEN = 50;
  * "These replies are on screen" (Issue #26): a conversation id and the ids of its replies,
  * all DeskPet UUIDs. No text, no position, nothing about the window: whether the window is
  * focused and visible is the main process's own check, never the renderer's claim.
+ * @param {any} payload Untrusted renderer input, checked at runtime.
  */
 export function validateSeen(payload) {
   exactObject(payload, ["conversationId", "messageIds"], "Seen replies");
@@ -50,6 +62,7 @@ export function validateSeen(payload) {
 /**
  * An answer to one waiting command request (Issue #19). Only ids and the choice cross the
  * bridge: the main process decides which request, conversation and session they refer to.
+ * @param {any} payload Untrusted renderer input, checked at runtime.
  */
 export function validateAnswer(payload) {
   exactObject(payload, ["conversationId", "requestId", "decision", "fingerprint"], "Permission answer");
@@ -60,6 +73,7 @@ export function validateAnswer(payload) {
   return { conversationId: payload.conversationId, requestId: payload.requestId, decision: payload.decision, fingerprint: payload.fingerprint };
 }
 
+/** @param {any} payload Untrusted renderer input, checked at runtime. */
 export function validateRename(payload) {
   exactObject(payload, ["id", "title"], "Rename");
   if (!isConversationId(payload.id)) throw new Error("Conversation id is invalid.");
@@ -70,11 +84,13 @@ export function validateRename(payload) {
   return { id: payload.id, title };
 }
 
+/** @param {unknown} payload */
 export function assertEmpty(payload) {
   if (payload == null) return;
   throw new Error("This action does not accept input.");
 }
 
+/** @param {any} payload Untrusted renderer input, checked at runtime. */
 export function validatePrompt(payload) {
   if (payload == null || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("Prompt payload must be an object.");
@@ -91,6 +107,7 @@ export function validatePrompt(payload) {
   return text;
 }
 
+/** @param {any} payload Untrusted renderer input, checked at runtime. */
 export function validateMove(payload) {
   if (payload == null || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("Pet position must be an object.");
@@ -108,6 +125,7 @@ export function validateMove(payload) {
   return { x: Math.round(payload.x), y: Math.round(payload.y) };
 }
 
+/** @param {any} payload Untrusted renderer input, checked at runtime. */
 export function validateOpen(payload) {
   if (payload == null || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("Panel payload must be an object.");
@@ -118,6 +136,7 @@ export function validateOpen(payload) {
   return payload.open;
 }
 
+/** @param {any} payload Untrusted renderer input, checked at runtime. */
 export function validatePreviews(payload) {
   if (payload == null || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("Preview payload must be an object.");
@@ -128,6 +147,7 @@ export function validatePreviews(payload) {
   return payload.enabled;
 }
 
+/** @param {unknown} input */
 export function validateDirectory(input) {
   if (typeof input !== "string") throw new Error("Project directory must be a string.");
   if (input.length === 0 || input.length > 4096) throw new Error("Project directory is invalid.");

@@ -5,6 +5,7 @@
 
 import { sessionListAdvertised } from "./session-list.mjs";
 
+/** @param {Record<string, any> | null | undefined} agentCapabilities */
 export function capabilitiesFromAgent(agentCapabilities) {
   return {
     streaming: true,
@@ -18,6 +19,10 @@ export function capabilitiesFromAgent(agentCapabilities) {
   };
 }
 
+/**
+ * @param {Record<string, any> | null | undefined} params Raw ACP `session/update` params.
+ * @param {string | null | undefined} phase
+ */
 export function mapSessionUpdate(params, phase) {
   const update = params?.update ?? {};
   const sessionId = params?.sessionId;
@@ -70,6 +75,10 @@ export function mapSessionUpdate(params, phase) {
   return { type: "session_update", sessionId, kind };
 }
 
+/**
+ * @param {string} state
+ * @param {Record<string, any> | null | undefined} event
+ */
 export function applyEvent(state, event) {
   switch (event?.type) {
     case "run_started":

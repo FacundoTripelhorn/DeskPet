@@ -1,3 +1,4 @@
+// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { promises as fsPromises } from "node:fs";
 import { dirname } from "node:path";
 
