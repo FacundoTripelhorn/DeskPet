@@ -790,6 +790,10 @@ test("History can remove a conversation after its process exited and a new one s
     const oldId = controller.snapshot().conversation.id;
     const sending = controller.sendPrompt("Remember this");
     await waitFor(() => child.count("session/prompt") > 0, "prompt");
+    child.notify("session/update", {
+      sessionId: "sess-old",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Unread reply" } },
+    });
     child.reply(child.last("session/prompt").id, { stopReason: "end_turn" });
     await sending;
     assert.equal(store.has(oldId), true);
@@ -797,6 +801,7 @@ test("History can remove a conversation after its process exited and a new one s
     await waitFor(() => controller.disconnectedRuntimes.some((runtime) => runtime.conversation.id === oldId), "disconnected");
     await controller.newConversation();
     assert.notEqual(controller.snapshot().conversation.id, oldId);
+    assert.equal(controller.unreadSummary().conversations.some((row) => row.id === oldId), true);
     await controller.deleteConversation(oldId);
     assert.equal(store.has(oldId), false);
     assert.equal(controller.disconnectedRuntimes.some((runtime) => runtime.conversation.id === oldId), false);

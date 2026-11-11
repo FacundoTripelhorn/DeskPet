@@ -461,14 +461,18 @@ export class DeskPetController {
    */
   unreadSummary() {
     const runtime = this.runtime;
-    const liveIds = new Set(this.trackedRuntimes().map((candidate) => candidate.conversation.id));
+    const liveIds = new Set(
+      this.trackedRuntimes()
+        .filter((candidate) => !candidate.retired)
+        .map((candidate) => candidate.conversation.id),
+    );
     const rows = [];
     for (const summary of this.store?.list() ?? []) {
       if (liveIds.has(summary.id) || !((summary.unreadCount ?? 0) > 0)) continue;
       rows.push({ id: summary.id, title: summary.title, count: summary.unreadCount, current: false, at: summary.updatedAt });
     }
     for (const candidate of this.trackedRuntimes()) {
-      if (candidate.unread.size === 0) continue;
+      if (candidate.retired || candidate.unread.size === 0) continue;
       rows.push({
         id: candidate.conversation.id,
         title: candidate.conversation.title ?? DEFAULT_TITLE,
@@ -1910,6 +1914,13 @@ export class DeskPetController {
       await this.runtime.commitActiveRead([...this.runtime.unread]);
       return this.snapshot();
     }
+    const background = this.trackedRuntimes().find((candidate) => !candidate.retired && candidate.conversation.id === id);
+    if (background) {
+      await background.commitActiveRead([...background.unread]);
+      this.applyStoredRead(id, null);
+      this.publish();
+      return this.snapshot();
+    }
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
     await this.trackHistoryWrite(id, this.store.markRead(id, null));
     this.applyStoredRead(id, null);
@@ -1929,7 +1940,9 @@ export class DeskPetController {
     for (const row of this.unreadSummary().conversations) {
       if (row.current) continue;
       try {
-        await this.trackHistoryWrite(row.id, this.store.markRead(row.id, null));
+        const background = this.trackedRuntimes().find((candidate) => !candidate.retired && candidate.conversation.id === row.id);
+        if (background) await background.commitActiveRead([...background.unread]);
+        else await this.trackHistoryWrite(row.id, this.store.markRead(row.id, null));
         this.applyStoredRead(row.id, null);
       } catch {
         failed = true;
@@ -2002,8 +2015,11 @@ export class DeskPetController {
   }
 
   applyStoredRead(id, messageIds) {
-    // Continue may have promoted this row while mark-read was still settling.
-    if (this.runtime.conversation.id === id) this.runtime.applyStoredRead(messageIds);
+    // A background runtime keeps its own unread set. Clearing only the focused one would let
+    // its next save put the reply back (architecture §14).
+    for (const runtime of this.trackedRuntimes()) {
+      if (!runtime.retired && runtime.conversation.id === id) runtime.applyStoredRead(messageIds);
+    }
     if (this.viewing?.id !== id) return;
     const drop = messageIds ? new Set(messageIds) : null;
     const remaining = drop ? (this.viewing.unreadMessageIds ?? []).filter((messageId) => !drop.has(messageId)) : [];

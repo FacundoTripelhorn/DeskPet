@@ -493,6 +493,26 @@ test("T13 a background reply stays unread until its own conversation is seen", a
   }
 });
 
+test("marking a background conversation read clears that runtime", async () => {
+  const agent = createFakeAgent();
+  const { controller } = withStore(agent);
+  try {
+    const a = await beginTurn(controller, agent, directory("read-a"), "Task A", "sess-a");
+    stream(a.child, "sess-a", "done in A");
+    finish(a.child);
+    await a.pending;
+    const b = await beginTurn(controller, agent, directory("read-b"), "Task B", "sess-b");
+    await controller.markConversationRead(a.id);
+    const runtime = controller.manager.runtimes.get(a.id);
+    assert.equal(runtime.unread.size, 0);
+    assert.equal(controller.snapshot().unread.conversations.some((row) => row.id === a.id), false);
+    finish(b.child);
+    await b.pending;
+  } finally {
+    await controller.shutdown();
+  }
+});
+
 test("T14 Allow once follows the arming rule and Deny does not", async () => {
   const clock = { t: 1_000_000 };
   const agent = createFakeAgent();
