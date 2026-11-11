@@ -77,7 +77,7 @@ test("Issue 15 has real queued removal, context confirmation and Enter send", ()
   assert.match(panel, /api\?\.switchProjectContext\(\)/);
   assert.match(panel, /switchGeneralContext\(\)/);
   assert.match(panel, /onRemoveQueued=\{\(id\) => void onRemoveQueued\(id\)\}/);
-  assert.match(panel, /api\?\.removeQueued\(id\)/);
+  assert.match(panel, /api\?\.removeQueued\(\{ conversationId: snapshotRef\.current\?\.conversation\.id \?\? "", id \}\)/);
   assert.match(panel, /Start new chat/);
 });
 

@@ -109,7 +109,14 @@ async function ask(t, command = "npm test", { toolCallId = `call-${nextRpc}`, de
 
 async function waitingFor(t, rpcId) {
   await waitFor(() => t.controller.snapshot().approvals.length > 0 || answers(t.agent, rpcId).length > 0, "request held or answered");
-  return t.controller.snapshot().approvals.at(-1);
+  const approval = t.controller.snapshot().approvals.at(-1);
+  if (approval && t.controller.snapshot().panelOpen) {
+    t.controller.reportApprovalsPresented({
+      conversationId: approval.conversationId,
+      requestIds: t.controller.snapshot().approvals.map((item) => item.requestId),
+    });
+  }
+  return approval;
 }
 
 /** Every answer the agent received for one request id. */
@@ -372,6 +379,11 @@ test("an answer for another conversation, or while a saved conversation is shown
     // "Review" brings the panel back to the conversation whose request waits.
     t.controller.reviewApprovals();
     assert.equal(t.controller.viewing, null);
+    t.controller.reportApprovalsPresented({
+      conversationId: approval.conversationId,
+      requestIds: [approval.requestId],
+    });
+    arm(t);
     assert.equal((await answer(t, approval, "allow")).ok, true);
     assert.equal(answers(t.agent, rpcId).length, 1);
   } finally {
@@ -550,6 +562,10 @@ test("repeated snapshots change nothing, and several requests are answered indep
     for (let index = 0; index < 5; index += 1) t.controller.publish();
     assert.deepEqual(t.controller.snapshot().approvals.map((x) => x.requestId), [first.requestId, second.requestId]);
     assert.notEqual(first.fingerprint, second.fingerprint);
+    t.controller.reportApprovalsPresented({
+      conversationId: second.conversationId,
+      requestIds: [first.requestId, second.requestId],
+    });
     arm(t);
     // B's fingerprint cannot approve A.
     assert.equal((await answer(t, first, "allow", { fingerprint: second.fingerprint })).ok, false);

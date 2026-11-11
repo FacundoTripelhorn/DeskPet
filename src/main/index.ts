@@ -482,6 +482,15 @@ function installPassthrough(): void {
       // Untrusted senders are ignored.
     }
   });
+  // Which approval cards are actually on screen. Ids only; main stamps the time (architecture §10.3).
+  ipcMain.on("deskpet:approval-presented", (event, payload: unknown) => {
+    try {
+      assertSender(event, [panelWindow]);
+      void dispatchIpc(controller, "approval-presented", payload).catch(() => {});
+    } catch {
+      // Untrusted or malformed reports are ignored. They cannot allow anything.
+    }
+  });
 }
 
 function installHandlers(): void {
@@ -565,6 +574,12 @@ function installHandlers(): void {
       channel: "deskpet:remove-queued",
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, "remove-queued", payload),
+    },
+    {
+      // End the conversation the panel is showing. Two ids and a boolean; no path or process handle.
+      channel: "deskpet:end-session",
+      windows: () => [panelWindow],
+      run: (payload) => dispatchIpc(controller, "end-session", payload),
     },
     {
       channel: "deskpet:close-panel",

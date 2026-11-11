@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DeskPetController } from "./controller.mjs";
+import { DeskPetController, NOT_ON_SCREEN } from "./controller.mjs";
 import { CURSOR_INSTALL_GUIDE_URL, INSTALL_GUIDE_FAILED, dispatchIpc, knownIpcActions } from "./ipc.mjs";
 
 function controller() {
@@ -22,7 +23,7 @@ test("IPC rejects unknown actions and renderer-supplied paths", async () => {
   const app = controller();
   let chose = false;
   await assert.rejects(() => dispatchIpc(app, "exec", { command: "calc.exe" }), /Unknown IPC action/);
-  await assert.rejects(() => dispatchIpc(app, "send-prompt", { text: "hi", shell: "cmd" }), /only accepts text/);
+  await assert.rejects(() => dispatchIpc(app, "send-prompt", { text: "hi", shell: "cmd" }), /only accepts/);
   await assert.rejects(
     () => dispatchIpc(app, "pick-directory", { directory: "C:\\Windows" }, {
       chooseDirectory: async () => {
@@ -38,16 +39,18 @@ test("IPC rejects unknown actions and renderer-supplied paths", async () => {
 
 test("IPC prompt validation happens before the controller sends", async () => {
   const app = controller();
-  await assert.rejects(() => dispatchIpc(app, "send-prompt", { text: "" }), /empty/);
-  await assert.rejects(() => dispatchIpc(app, "send-prompt", { text: "bad\u0000" }), /invalid/);
-  await assert.rejects(() => dispatchIpc(app, "send-prompt", { text: 12 }), /string/);
+  app.setPanelOpen(true);
+  const conversationId = app.snapshot().conversation.id;
+  await assert.rejects(() => dispatchIpc(app, "send-prompt", { conversationId, text: "" }), /empty/);
+  await assert.rejects(() => dispatchIpc(app, "send-prompt", { conversationId, text: "bad\u0000" }), /invalid/);
+  await assert.rejects(() => dispatchIpc(app, "send-prompt", { conversationId, text: 12 }), /string/);
   await assert.rejects(() => dispatchIpc(app, "send-prompt", null), /object/);
   await assert.rejects(
-    () => dispatchIpc(app, "send-prompt", { text: "  " }),
+    () => dispatchIpc(app, "send-prompt", { conversationId, text: "  " }),
     (error) => error.unsent === true && /empty/.test(error.message),
   );
   await assert.rejects(
-    () => dispatchIpc(app, "send-prompt", { text: "hello" }),
+    () => dispatchIpc(app, "send-prompt", { conversationId, text: "hello" }),
     (error) => error.unsent === true && /not found on PATH/.test(error.message),
   );
   const after = app.snapshot();
@@ -157,7 +160,7 @@ test("History actions name conversations by id only and never accept paths", asy
 test("snapshot and cancel actions do not accept a payload", async () => {
   const app = controller();
   await assert.rejects(() => dispatchIpc(app, "get-snapshot", { transcript: "fake" }), /does not accept input/);
-  await assert.rejects(() => dispatchIpc(app, "cancel", { sessionId: "other" }), /does not accept input/);
+  await assert.rejects(() => dispatchIpc(app, "cancel", { sessionId: "other" }), /only accepts conversationId/);
   await assert.rejects(() => dispatchIpc(app, "refresh-status", { token: "secret" }), /does not accept input/);
   const snapshot = await dispatchIpc(app, "get-snapshot", undefined);
   assert.equal(snapshot.cli.available, false);
@@ -165,9 +168,13 @@ test("snapshot and cancel actions do not accept a payload", async () => {
 
 test("remove-queued and context switching routes reject untrusted renderer payloads", async () => {
   const app = controller();
-  await assert.rejects(dispatchIpc(app, "remove-queued", { id: "bad" }), /id is invalid/);
-  await assert.rejects(dispatchIpc(app, "remove-queued", { id: "11111111-1111-4111-8111-111111111111", text: "unsafe" }), /only accepts id/);
-  await assert.rejects(dispatchIpc(app, "remove-queued", { id: "11111111-1111-4111-8111-111111111111" }), /no longer waiting/);
+  const conversationId = "11111111-1111-4111-8111-111111111111";
+  const messageId = "22222222-2222-4222-8222-222222222222";
+  await assert.rejects(dispatchIpc(app, "remove-queued", { id: "bad" }), /only accepts/);
+  await assert.rejects(dispatchIpc(app, "remove-queued", { conversationId, id: messageId, text: "unsafe" }), /only accepts/);
+  app.setPanelOpen(true);
+  const shown = app.snapshot().conversation.id;
+  await assert.rejects(dispatchIpc(app, "remove-queued", { conversationId: shown, id: messageId }), /no longer waiting/);
   await assert.rejects(dispatchIpc(app, "switch-general-context", { cwd: "/" }), /does not accept input/);
   await assert.rejects(dispatchIpc(app, "switch-project-context", { cwd: "/tmp" }, { chooseDirectory: () => "/" }), /does not accept input/);
   const selected = await dispatchIpc(app, "switch-project-context", undefined, { chooseDirectory: async () => null });
@@ -264,4 +271,52 @@ test("a failing logger cannot change the install-guide result", async () => {
     }),
     (error) => error.message === INSTALL_GUIDE_FAILED,
   );
+});
+
+const uuid = () => randomUUID();
+
+test("T12 session-targeted IPC rejects malformed, stale and off-screen ids", async () => {
+  const app = controller();
+  app.setPanelOpen(true);
+  const shown = app.snapshot().conversation.id;
+  const other = uuid();
+  const actions = knownIpcActions();
+  assert.equal(actions.includes("end-session"), true);
+  assert.equal(actions.includes("approval-presented"), true);
+
+  await assert.rejects(() => dispatchIpc(app, "send-prompt", { text: "hi" }), /only accepts/);
+  await assert.rejects(() => dispatchIpc(app, "send-prompt", { conversationId: shown, text: "hi", cwd: "C:\\" }), /only accepts/);
+  await assert.rejects(() => dispatchIpc(app, "send-prompt", { conversationId: "not-a-uuid", text: "hi" }), /Conversation id/);
+  await assert.rejects(
+    () => dispatchIpc(app, "send-prompt", { conversationId: other, text: "hi" }),
+    (error) => error.unsent === true && error.message === NOT_ON_SCREEN,
+  );
+
+  await assert.rejects(() => dispatchIpc(app, "cancel", undefined), /object/);
+  await assert.rejects(() => dispatchIpc(app, "cancel", { conversationId: shown, force: true }), /only accepts/);
+  await assert.rejects(() => dispatchIpc(app, "cancel", { conversationId: other }), (error) => error.message === NOT_ON_SCREEN);
+
+  await assert.rejects(() => dispatchIpc(app, "end-session", { conversationId: shown, sessionId: uuid() }), /only accepts/);
+  await assert.rejects(() => dispatchIpc(app, "end-session", { conversationId: shown, sessionId: uuid(), stopRunning: "yes" }), /boolean/);
+  await assert.rejects(() => dispatchIpc(app, "end-session", { conversationId: shown, sessionId: "provider-session", stopRunning: false }), /Session id/);
+  await assert.rejects(
+    () => dispatchIpc(app, "end-session", { conversationId: other, sessionId: uuid(), stopRunning: true }),
+    (error) => error.message === NOT_ON_SCREEN,
+  );
+  await assert.rejects(
+    () => dispatchIpc(app, "end-session", { conversationId: shown, sessionId: uuid(), stopRunning: false, pid: 4 }),
+    /only accepts/,
+  );
+
+  await assert.rejects(() => dispatchIpc(app, "approval-presented", { conversationId: shown, requestIds: [uuid()], at: 1 }), /only accepts/);
+  await assert.rejects(() => dispatchIpc(app, "approval-presented", { conversationId: shown, requestIds: ["nope"] }), /Request id/);
+  await assert.rejects(
+    () => dispatchIpc(app, "approval-presented", { conversationId: shown, requestIds: Array.from({ length: 9 }, () => uuid()) }),
+    /at most 8/,
+  );
+  const ignored = await dispatchIpc(app, "approval-presented", { conversationId: other, requestIds: [uuid()] });
+  assert.equal(ignored.focusedConversationId, shown);
+  assert.equal(app.presentedAt.size, 0);
+  const empty = await dispatchIpc(app, "approval-presented", { conversationId: shown, requestIds: [] });
+  assert.equal(empty.conversation.id, shown);
 });

@@ -5,6 +5,23 @@
 
 export const PET_ANIMATIONS = ["idle", "working", "waiting", "completed", "error"];
 
+/** Highest-priority pet across conversations (needs you, problem, working, done, idle). */
+const PET_RANK = { idle: 1, completed: 2, working: 3, error: 4, waiting: 5 };
+
+/** @param {string[]} states */
+export function dominantPet(states) {
+  let best = "idle";
+  let rank = 0;
+  for (const state of states) {
+    const next = Object.hasOwn(PET_RANK, state) ? PET_RANK[/** @type {keyof typeof PET_RANK} */ (state)] : 0;
+    if (next > rank) {
+      rank = next;
+      best = state;
+    }
+  }
+  return best;
+}
+
 /**
  * @param {string | undefined} current
  * @param {Record<string, any> | null | undefined} event

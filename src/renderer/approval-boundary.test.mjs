@@ -187,6 +187,18 @@ test("the Quick Bubble and the desktop only point to the panel (approved Q1, D1,
   assert.match(petMain, /closest\("\.speech-bubble, \.quick-bubble"\)/);
 });
 
+test("approval presentation is a panel-only id report and cannot send a time", () => {
+  const start = main.indexOf('ipcMain.on("deskpet:approval-presented"');
+  assert.ok(start > 0, "the one-way report is installed");
+  const handler = main.slice(start, main.indexOf("function installHandlers"));
+  assert.match(handler, /assertSender\(event, \[panelWindow\]\)/);
+  assert.match(handler, /dispatchIpc\(controller, "approval-presented", payload\)/);
+  assert.equal(petPreload.includes("approval-presented"), false);
+  assert.match(panelPreload, /ipcRenderer\.send\("deskpet:approval-presented", \{\s+conversationId: payload\?\.conversationId,\s+requestIds: payload\?\.requestIds,\s+\}\)/);
+  assert.match(panelMain, /api\.reportApprovalsPresented\(\{ conversationId, requestIds: \[\] \}\)/);
+  assert.doesNotMatch(panelPreload, /presentedAt|panelShownAt|Date\.now\(\)/);
+});
+
 test("approval styles use tokens, honor forced colors, and never animate", () => {
   const section = css.slice(css.indexOf("/* Interactive approval (Issue #19"));
   assert.ok(section.length > 0);

@@ -111,6 +111,20 @@ export interface ConversationContext {
 export interface SpeechPreview {
   messageId: string;
   text: string;
+  /** The conversation the preview belongs to, so a later notification can open it. */
+  conversationId?: string | null;
+}
+
+/** A live conversation other than a full transcript (architecture §14). No prompts or tool input. */
+export interface LiveConversation {
+  conversationId: string;
+  title: string;
+  context: ConversationContext;
+  status: string;
+  focused: boolean;
+  unread: number;
+  queued: number;
+  since: number;
 }
 
 export interface Snapshot {
@@ -169,6 +183,12 @@ export interface Snapshot {
   unread: { total: number; conversations: UnreadConversation[] };
   /** A short, non-blocking note about local history (for example a failed save). */
   storageNotice: string | null;
+  /** The conversation the composer talks to. */
+  focusedConversationId: string;
+  /** Live Cursor sessions in use, and the shipped limit. */
+  capacity: { used: number; limit: number };
+  /** Metadata for conversations that have a runtime. Not their transcripts. */
+  live: LiveConversation[];
 }
 
 /** Main-process-only layout of the panel's 14x24 decorative tail. */
@@ -218,10 +238,10 @@ export interface PetBridge {
   closePanel(): Promise<IpcResult>;
   /** Show or hide the Quick Bubble. Hiding never stops running work. */
   setQuickBubble(open: boolean): Promise<IpcResult>;
-  /** Send into the one conversation. Same validation and queue as the panel. */
-  sendPrompt(payload: { text: string }): Promise<IpcResult>;
-  /** The explicit Stop action. Esc and outside clicks never call it. */
-  cancel(): Promise<IpcResult>;
+  /** Send into the conversation the bubble is showing. Same validation and queue as the panel. */
+  sendPrompt(payload: { conversationId: string; text: string }): Promise<IpcResult>;
+  /** The explicit Stop action for that conversation. Esc and outside clicks never call it. */
+  cancel(payload: { conversationId: string }): Promise<IpcResult>;
   /**
    * The open bubble shows these whole replies (Issue #26). Main marks them read only if the pet
    * window is focused and the bubble shows that conversation.
@@ -259,9 +279,16 @@ export interface PanelBridge {
   continueConversation(id: string): Promise<IpcResult>;
   renameConversation(id: string, title: string): Promise<IpcResult>;
   deleteConversation(id: string): Promise<IpcResult>;
-  sendPrompt(payload: { text: string }): Promise<IpcResult>;
-  cancel(): Promise<IpcResult>;
-  removeQueued(id: string): Promise<IpcResult>;
+  sendPrompt(payload: { conversationId: string; text: string }): Promise<IpcResult>;
+  cancel(payload: { conversationId: string }): Promise<IpcResult>;
+  removeQueued(payload: { conversationId: string; id: string }): Promise<IpcResult>;
+  /**
+   * End the shown conversation's runtime. Phase 5's confirmation UI calls this; the panel does not
+   * offer it yet. `sessionId` is DeskPet's runtime instance id from the snapshot.
+   */
+  endSession(payload: { conversationId: string; sessionId: string; stopRunning: boolean }): Promise<IpcResult>;
+  /** Which approval cards are on screen. Ids only; main stamps the time. */
+  reportApprovalsPresented(payload: { conversationId: string; requestIds: string[] }): void;
   closePanel(): Promise<IpcResult>;
   setDesktopPreviews(enabled: boolean): Promise<IpcResult>;
   /**

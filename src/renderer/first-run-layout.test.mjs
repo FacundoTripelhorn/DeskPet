@@ -33,7 +33,7 @@ test("the notice sits above the chat and the welcome card lives inside an empty 
 });
 
 test("a failed send restores the draft through the tested rules and tolerates a thrown call", () => {
-  assert.match(panel, /sendOutcome\(await api\?\.sendPrompt\(\{ text: outgoing \}\)\)/);
+  assert.match(panel, /sendOutcome\(await api\?\.sendPrompt\(\{ conversationId: snapshotRef\.current\?\.conversation\.id \?\? "", text: outgoing \}\)\)/);
   assert.match(panel, /catch \{\s*outcome = sendOutcome\(undefined, \{ threw: true \}\)/);
   assert.match(panel, /setText\(\(current\) => restoreDraft\(current, outgoing\)\)/);
   assert.match(panel, /composerRef\.current\?\.focus\(\)/);

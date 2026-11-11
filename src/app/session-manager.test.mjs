@@ -54,16 +54,19 @@ function controllerFor(agent, overrides = {}) {
 
 // ---- SessionManager ------------------------------------------------------------------------
 
-test("the shipped limit is one live session, and the controller cannot be configured past it", async () => {
+test("the shipped limit is one live session; tests may inject a higher limit", async () => {
   assert.equal(MAX_LIVE_SESSIONS, 1);
   assert.equal(new SessionManager().maxLiveSessions, 1);
   assert.throws(() => new SessionManager({ maxLiveSessions: 0 }), /positive integer/);
   assert.throws(() => new SessionManager({ maxLiveSessions: 1.5 }), /positive integer/);
-  const controller = controllerFor(createFakeAgent(), { maxLiveSessions: 2 });
+  const shipped = controllerFor(createFakeAgent());
+  const injected = controllerFor(createFakeAgent(), { maxLiveSessions: 2 });
   try {
-    assert.equal(controller.manager.maxLiveSessions, 1);
+    assert.equal(shipped.manager.maxLiveSessions, 1);
+    assert.equal(injected.manager.maxLiveSessions, 2);
   } finally {
-    await controller.shutdown();
+    await shipped.shutdown();
+    await injected.shutdown();
   }
 });
 

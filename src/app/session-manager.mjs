@@ -1,13 +1,20 @@
 // @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { unsentError } from "./conversation-runtime.mjs";
 import { RECOVERY_PENDING } from "./process-ownership.mjs";
+import { WorkspaceLocks } from "./workspace-locks.mjs";
 
 /** The shipped limit until the concurrent-sessions UI exists (Issue #30, PR 5). */
 export const MAX_LIVE_SESSIONS = 1;
 
 export const CAPACITY_REACHED = "One Cursor session is already open.";
+
+/** Refusal when `maxLiveSessions` is already full. Limit 1 keeps the original sentence. */
+export function capacityMessage(limit) {
+  if (limit <= 1) return CAPACITY_REACHED;
+  return `${limit} of ${limit} Cursor sessions are running. End one to start another.`;
+}
 
 /** A slot is still held by a process DeskPet is stopping, or could not confirm stopped. */
 export const PREVIOUS_STOPPING = "DeskPet is still stopping the previous Cursor process. Try again in a moment.";
@@ -36,6 +43,13 @@ export function processGone(adapter) {
 function refuse(message) {
   const error = unsentError(message);
   error.capacity = true;
+  return error;
+}
+
+/** A start refused before anything is spawned, for a reason other than capacity. */
+function blocked(message, flag) {
+  const error = unsentError(message);
+  error[flag] = true;
   return error;
 }
 
@@ -83,6 +97,8 @@ export class SessionManager {
     /** runtime → its release in flight. Concurrent releases of one runtime share it. */
     this.releasing = new Map();
     this.runtimes = new Map();
+    /** Writer locks keyed by canonical workspace identity (architecture §7). */
+    this.locks = new WorkspaceLocks();
     /** `{ adapter, promise }` while a status check runs. At most one exists. */
     this.probe = null;
     this.closed = false;
@@ -166,7 +182,7 @@ export class SessionManager {
    * A runtime that still owns a process (bound, being stopped, or not confirmed stopped) never
    * gets a second one.
    */
-  attach(runtime, cwd, { restoring = false } = {}) {
+  attach(runtime, cwd, { restoring = false, providerSessionId = null } = {}) {
     if (this.closed) throw new Error("DeskPet is shutting down.");
     if (runtime.adapter) throw new Error("This conversation already has a Cursor process.");
     if (!this.recovered) throw refuse(RECOVERY_PENDING);
@@ -184,12 +200,37 @@ export class SessionManager {
     }
     if (!holder && this.runtimes.size >= this.maxLiveSessions) {
       const draining = [...this.runtimes.values()].some((held) => this.stopping(held));
-      throw refuse(draining ? PREVIOUS_STOPPING : CAPACITY_REACHED);
+      throw refuse(draining ? PREVIOUS_STOPPING : capacityMessage(this.maxLiveSessions));
     }
-    const adapter = this.construct(cwd, runtime);
-    this.runtimes.set(id, runtime);
-    runtime.bindAdapter(adapter, { restoring });
-    return adapter;
+    if (providerSessionId) {
+      for (const held of this.runtimes.values()) {
+        if (held !== runtime && held.conversation.providerSessionId === providerSessionId) {
+          throw blocked("This Cursor session is already open.", "capacity");
+        }
+      }
+    }
+    // The lock is taken before the process exists, and dropped only in `dropSlot` (process gone).
+    try {
+      this.locks.acquire(runtime, cwd, {
+        title: runtime.conversation.title || "A conversation",
+        folder: basename(resolve(cwd)) || "this folder",
+      });
+    } catch (error) {
+      if (error?.workspace === true) throw blocked(error.message, "workspace");
+      throw error;
+    }
+    let adapter = null;
+    try {
+      adapter = this.construct(cwd, runtime);
+      this.runtimes.set(id, runtime);
+      runtime.bindAdapter(adapter, { restoring });
+      return adapter;
+    } catch (error) {
+      this.locks.release(runtime);
+      if (this.runtimes.get(id) === runtime) this.runtimes.delete(id);
+      if (adapter) void this.disposeAdapter(adapter);
+      throw error;
+    }
   }
 
   /**
@@ -227,6 +268,17 @@ export class SessionManager {
     if (this.runtimes.get(id) !== runtime || this.releasing.has(runtime)) return;
     if (this.ownedBy(runtime).length > 0) return;
     this.runtimes.delete(id);
+    this.locks.release(runtime);
+  }
+
+  /**
+   * An unexpected exit already means the process is gone (architecture §5.1). Forget it, and free
+   * the slot and the writer lock, only when the exit was actually observed.
+   */
+  noteProcessExit(runtime) {
+    for (const adapter of this.ownedBy(runtime)) {
+      if (processGone(adapter)) this.forget(adapter);
+    }
   }
 
   /**

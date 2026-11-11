@@ -39,8 +39,11 @@ contextBridge.exposeInMainWorld("deskpetPet", {
   // Quick Bubble: show or hide it, send into the one conversation, or stop the running turn.
   // Each call carries only the fields below; the main process validates them again.
   setQuickBubble: (open: boolean) => ipcRenderer.invoke("deskpet:set-quick-bubble", { open: open === true }),
-  sendPrompt: (payload: { text?: unknown }) => ipcRenderer.invoke("deskpet:quick-send", { text: payload?.text }),
-  cancel: () => ipcRenderer.invoke("deskpet:quick-cancel"),
+  sendPrompt: (payload: { conversationId?: unknown; text?: unknown }) => ipcRenderer.invoke("deskpet:quick-send", {
+    conversationId: payload?.conversationId,
+    text: payload?.text,
+  }),
+  cancel: (payload: { conversationId?: unknown }) => ipcRenderer.invoke("deskpet:quick-cancel", { conversationId: payload?.conversationId }),
   // Unread replies (Issue #26): ids only. Whether the window is focused is main's own check.
   markSeen: (payload: { conversationId?: unknown; messageIds?: unknown }) => ipcRenderer.invoke("deskpet:quick-mark-seen", {
     conversationId: payload?.conversationId,
