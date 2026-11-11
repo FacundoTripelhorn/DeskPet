@@ -319,7 +319,7 @@ function Panel() {
     nodes.forEach((node) => observer.observe(node));
     if (nodes.length === 0) send();
     return () => observer.disconnect();
-  }, [approvalKey, historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.conversation.id]);
+  }, [approvalKey, historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.conversation.id, snapshot?.panelOpen]);
 
   if (!api) return <p className="missing-preload">DeskPet preload is missing.</p>;
   if (!snapshot) {

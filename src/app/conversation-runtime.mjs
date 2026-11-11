@@ -722,7 +722,8 @@ export class ConversationRuntime {
 
   /** Never blocks on disk: the store batches the write and reports failures later. */
   saveActive(immediate, options = {}) {
-    if (!this.store) return;
+    // New conversation already wrote the ended copy. A later save must not recreate a removed one.
+    if (this.retired || !this.store) return;
     const record = this.activeRecord(options);
     if (!record) return;
     const known = this.store.has(record.id);

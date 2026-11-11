@@ -196,6 +196,7 @@ test("approval presentation is a panel-only id report and cannot send a time", (
   assert.equal(petPreload.includes("approval-presented"), false);
   assert.match(panelPreload, /ipcRenderer\.send\("deskpet:approval-presented", \{\s+conversationId: payload\?\.conversationId,\s+requestIds: payload\?\.requestIds,\s+\}\)/);
   assert.match(panelMain, /api\.reportApprovalsPresented\(\{ conversationId, requestIds: \[\] \}\)/);
+  assert.match(panelMain, /reportApprovalsPresented[\s\S]*snapshot\?\.panelOpen\]\);/, "reopening the panel reports the cards again");
   assert.doesNotMatch(panelPreload, /presentedAt|panelShownAt|Date\.now\(\)/);
 });
 

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
+import { ConversationStore } from "./conversation-store.mjs";
 import { DeskPetController } from "./controller.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { INIT_RESULT, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
@@ -766,6 +767,39 @@ test("a process that could not be confirmed stopped blocks the next conversation
     const sent = await sending;
     assert.equal(sent.sessions[0].providerSessionId, "sess-2");
     assert.deepEqual([...controller.manager.processes], [controller.runtime.adapter]);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("History can remove a conversation after its process exited and a new one started", async () => {
+  const root = workdir();
+  const store = new ConversationStore({ directory: join(root, "conversations"), delayMs: 0 });
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent, {
+    conversationStore: store,
+    generalChatDirectory: join(root, "general-chat"),
+  });
+  try {
+    const opening = controller.createSession();
+    const child = await nextChild(agent, 0);
+    await handshakeChild(child);
+    await waitFor(() => child.count("session/new") > 0, "session/new");
+    child.reply(child.last("session/new").id, { sessionId: "sess-old" });
+    await opening;
+    const oldId = controller.snapshot().conversation.id;
+    const sending = controller.sendPrompt("Remember this");
+    await waitFor(() => child.count("session/prompt") > 0, "prompt");
+    child.reply(child.last("session/prompt").id, { stopReason: "end_turn" });
+    await sending;
+    assert.equal(store.has(oldId), true);
+    child.exit(0);
+    await waitFor(() => controller.disconnectedRuntimes.some((runtime) => runtime.conversation.id === oldId), "disconnected");
+    await controller.newConversation();
+    assert.notEqual(controller.snapshot().conversation.id, oldId);
+    await controller.deleteConversation(oldId);
+    assert.equal(store.has(oldId), false);
+    assert.equal(controller.disconnectedRuntimes.some((runtime) => runtime.conversation.id === oldId), false);
   } finally {
     await controller.shutdown();
   }

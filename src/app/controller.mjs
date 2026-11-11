@@ -1647,14 +1647,17 @@ export class DeskPetController {
     const unpromotedRestore = held != null && held === this.restoreRuntime && held !== this.runtime;
     if (
       !unpromotedRestore
-      && (
-        id === this.runtime.conversation.id
-        || held
-        || this.disconnectedRuntimes.some((runtime) => runtime.conversation.id === id)
-      )
+      && (id === this.runtime.conversation.id || held)
     ) {
       throw new Error("This is the current conversation. Start a new conversation first, then remove this one.");
     }
+    // A process that already exited is not the current conversation once another one is focused.
+    // Drop it so a later save cannot put the History row back.
+    this.disconnectedRuntimes = this.disconnectedRuntimes.filter((runtime) => {
+      if (runtime.conversation.id !== id || runtime === this.runtime) return true;
+      runtime.retired = true;
+      return false;
+    });
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
     // Removing the conversation being restored must cancel promotion; otherwise a late
     // session/load would recreate the deleted History entry from the in-memory record.
