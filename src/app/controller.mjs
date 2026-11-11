@@ -1533,7 +1533,6 @@ export class DeskPetController {
             if (follow) {
               this.projectDirectory = source.context.kind === "project" ? resolve(source.context.cwd) : null;
               this.runtime = restoring;
-              this.notePanelShown();
             }
           }
           this.restoreRuntime = null;
@@ -1545,6 +1544,8 @@ export class DeskPetController {
             this.viewToken += 1;
             this.viewing = null;
             this.store.setSelected(id);
+            // Viewing the saved row cleared the panel epoch. The restored chat is on screen now.
+            this.notePanelShown();
           }
           this.resume = null;
           if (this.manager.maxLiveSessions === 1) this.setup = null;

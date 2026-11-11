@@ -87,6 +87,8 @@ test("Continue in Cursor loads the original provider session and keeps DeskPet i
       `assistant:${saved.reply}:complete`,
     ]);
 
+    controller.setPanelOpen(true);
+    assert.equal(controller.panelShownAt, null, "a saved conversation on screen is not an approval surface");
     const continuing = controller.continueConversation(saved.id);
     await acceptLoad(agent, {
       sessionId: saved.sessionId,
@@ -105,6 +107,7 @@ test("Continue in Cursor loads the original provider session and keeps DeskPet i
     assert.deepEqual(load.params.mcpServers, []);
 
     assert.equal(after.viewing, null);
+    assert.equal(typeof controller.panelShownAt, "number", "Continue puts the restored chat back on the open panel");
     assert.equal(after.conversation.id, saved.id);
     assert.equal(after.conversation.live, true);
     assert.equal(after.sessions.length, 1);
