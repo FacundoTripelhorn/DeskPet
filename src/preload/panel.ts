@@ -61,9 +61,26 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
   continueConversation: (id: unknown) => ipcRenderer.invoke("deskpet:continue-conversation", { id }),
   renameConversation: (id: unknown, title: unknown) => ipcRenderer.invoke("deskpet:rename-conversation", { id, title }),
   deleteConversation: (id: unknown) => ipcRenderer.invoke("deskpet:delete-conversation", { id }),
-  sendPrompt: (payload: { text?: unknown }) => ipcRenderer.invoke("deskpet:send-prompt", { text: payload?.text }),
-  cancel: () => ipcRenderer.invoke("deskpet:cancel"),
-  removeQueued: (id: unknown) => ipcRenderer.invoke("deskpet:remove-queued", { id }),
+  sendPrompt: (payload: { conversationId?: unknown; text?: unknown }) => ipcRenderer.invoke("deskpet:send-prompt", {
+    conversationId: payload?.conversationId,
+    text: payload?.text,
+  }),
+  cancel: (payload: { conversationId?: unknown }) => ipcRenderer.invoke("deskpet:cancel", { conversationId: payload?.conversationId }),
+  removeQueued: (payload: { conversationId?: unknown; id?: unknown }) => ipcRenderer.invoke("deskpet:remove-queued", {
+    conversationId: payload?.conversationId,
+    id: payload?.id,
+  }),
+  endSession: (payload: { conversationId?: unknown; sessionId?: unknown; stopRunning?: unknown }) => ipcRenderer.invoke("deskpet:end-session", {
+    conversationId: payload?.conversationId,
+    sessionId: payload?.sessionId,
+    stopRunning: payload?.stopRunning,
+  }),
+  reportApprovalsPresented: (payload: { conversationId?: unknown; requestIds?: unknown }) => {
+    ipcRenderer.send("deskpet:approval-presented", {
+      conversationId: payload?.conversationId,
+      requestIds: payload?.requestIds,
+    });
+  },
   closePanel: () => ipcRenderer.invoke("deskpet:close-panel", { open: false }),
   setDesktopPreviews: (enabled: boolean) => ipcRenderer.invoke("deskpet:set-desktop-previews", { enabled }),
   // Unread replies (Issue #26): ids only. Whether the panel is focused is main's own check.

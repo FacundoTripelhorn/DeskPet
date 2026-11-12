@@ -110,6 +110,23 @@ export function unsentError(message) {
  * first message reaches Cursor. A new draft always gets a new id and never
  * carries an earlier provider session id.
  */
+/**
+ * User-facing status of one runtime (architecture §5.3). Derived, never stored.
+ * @param {ConversationRuntime} runtime
+ */
+export function runtimeRowStatus(runtime) {
+  const life = runtime?.lifecycle;
+  if (life === "reserved" || life === "connecting" || life === "starting") return "starting";
+  if (life === "restoring") return "restoring";
+  if (life === "ending") return "ending";
+  if (life === "disconnected") return "disconnected";
+  if (typeof runtime?.waitingApprovals === "function" && runtime.waitingApprovals() > 0) return "needs-you";
+  if (runtime?.phase === "working" || runtime?.phase === "stalled" || runtime?.adapter?.busy) return "working";
+  if (runtime?.phase === "error") return "failed";
+  if ((runtime?.unread?.size ?? 0) > 0) return "completed";
+  return "ready";
+}
+
 export function draftConversation() {
   return {
     id: randomUUID(),
@@ -176,8 +193,13 @@ export class ConversationRuntime {
       onNewRecord: hooks.onNewRecord ?? (() => {}),
       contextFallback: hooks.contextFallback ?? (() => ({ kind: "general", cwd: null, label: "General chat" })),
       noteFailure: hooks.noteFailure ?? (() => {}),
+      onDisconnected: hooks.onDisconnected ?? (() => {}),
     };
     this.lifecycle = "draft";
+    /** In-flight session start for this runtime only. Independent runtimes do not share one. */
+    this.sessionInit = null;
+    /** "connecting" | "starting" while this runtime's own setup runs; otherwise null. */
+    this.setup = null;
     /** True once the controller no longer shows this as its current conversation. */
     this.retired = false;
     this.adapter = null;
@@ -307,7 +329,7 @@ export class ConversationRuntime {
   /** `session/new` returned: this conversation now has a write-capable Cursor session. */
   markSessionStarted({ providerSessionId, cwd, context }) {
     const session = {
-      deskpetSessionId: randomUUID(),
+      deskpetSessionId: this.runtimeId,
       providerSessionId,
       cwd,
       active: true,
@@ -366,7 +388,7 @@ export class ConversationRuntime {
     this.phase = "idle";
     this.pet = "idle";
     this.sessions = [{
-      deskpetSessionId: randomUUID(),
+      deskpetSessionId: this.runtimeId,
       providerSessionId,
       cwd,
       active: true,
@@ -700,7 +722,8 @@ export class ConversationRuntime {
 
   /** Never blocks on disk: the store batches the write and reports failures later. */
   saveActive(immediate, options = {}) {
-    if (!this.store) return;
+    // New conversation already wrote the ended copy. A later save must not recreate a removed one.
+    if (this.retired || !this.store) return;
     const record = this.activeRecord(options);
     if (!record) return;
     const known = this.store.has(record.id);
@@ -787,6 +810,9 @@ export class ConversationRuntime {
   onEvent(event, source = this.adapter) {
     // Stale callbacks from a disposed or replaced adapter must not mutate this conversation.
     if (source !== this.adapter) return;
+    // Defense in depth: an event that names a different provider session is not this conversation.
+    const providerId = this.conversation.providerSessionId;
+    if (providerId && event?.sessionId && event.sessionId !== providerId) return;
     // Before a conversation has a session there is nothing to disconnect from. Whatever was
     // waiting on Cursor (the first message or a restore) reports its own failure, and the next
     // attempt starts a fresh handshake.
@@ -801,6 +827,8 @@ export class ConversationRuntime {
     const wasInFlight = this.turnInFlight();
     this.pet = petAnimationForEvent(this.pet, event);
     this.phase = panelPhaseForEvent(this.phase, event);
+    // Streamed text and tool updates are not in a background snapshot (architecture §14.2).
+    let backgroundVisible = event?.type !== "assistant_delta" && event?.type !== "tool_started" && event?.type !== "tool_updated";
     switch (event?.type) {
       case "assistant_delta":
         if (typeof event.text === "string" && event.text) {
@@ -938,11 +966,13 @@ export class ConversationRuntime {
           this.touch();
           this.persist(true);
         }
+        this.hooks.onDisconnected(this);
+        backgroundVisible = true;
         break;
       default:
         break;
     }
-    this.hooks.publish();
+    this.hooks.publish({ visible: backgroundVisible, runtime: this });
   }
 
   // ---- messages ------------------------------------------------------------------------------

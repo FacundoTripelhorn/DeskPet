@@ -6,8 +6,11 @@ import {
   validateMove,
   validateOpen,
   validatePreviews,
-  validatePrompt,
+  validateCancel,
+  validateEndSession,
+  validatePresented,
   validateQueuedMessageRef,
+  validateTargetedPrompt,
   validateRename,
   validateSeen,
 } from "./validate.mjs";
@@ -80,6 +83,8 @@ const ACTIONS = new Set([
   "quit",
   "answer-permission",
   "review-request",
+  "end-session",
+  "approval-presented",
 ]);
 
 export function knownIpcActions() {
@@ -113,8 +118,10 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case "switch-project-context": {
       assertEmpty(payload);
       if (typeof deps.chooseDirectory !== "function") throw new Error("Directory selection is unavailable.");
-      // Refuse busy transitions before opening a native picker.
-      controller.assertConversationIdle();
+      // One live session keeps today's refusal, before the native picker opens.
+      // A higher limit only chooses the next draft's folder. The working conversation
+      // is not cancelled, disposed, or replaced (architecture §5.4).
+      if ((controller.manager?.maxLiveSessions ?? 1) <= 1) controller.assertConversationIdle();
       const selected = await deps.chooseDirectory();
       if (!selected) return controller.snapshot();
       return controller.switchContext(selected);
@@ -139,41 +146,46 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case "delete-conversation":
       return controller.deleteConversation(validateConversationRef(payload));
     case "send-prompt": {
-      let text;
+      let targeted;
       try {
-        text = validatePrompt(payload);
+        targeted = validateTargetedPrompt(payload);
       } catch (error) {
         error.unsent = true;
         throw error;
       }
-      return controller.sendPrompt(text);
+      return controller.sendPromptTo("panel", targeted.conversationId, targeted.text);
     }
     case "cancel":
-      assertEmpty(payload);
-      return controller.cancel();
-    case "remove-queued":
-      return controller.removeQueuedMessage(validateQueuedMessageRef(payload));
+      return controller.cancelTo("panel", validateCancel(payload));
+    case "remove-queued": {
+      const queued = validateQueuedMessageRef(payload);
+      return controller.removeQueuedTo("panel", queued.conversationId, queued.id);
+    }
+    case "end-session":
+      return controller.endSession(validateEndSession(payload));
+    case "approval-presented":
+      controller.reportApprovalsPresented(validatePresented(payload));
+      return controller.snapshot();
     case "set-panel-open":
       controller.setPanelOpen(validateOpen(payload));
       return controller.snapshot();
     case "set-quick-bubble":
       return controller.setQuickBubbleOpen(validateOpen(payload));
     case "quick-send-prompt": {
-      let text;
+      let targeted;
       try {
+        targeted = validateTargetedPrompt(payload);
         controller.assertQuickBubbleOpen();
-        text = validatePrompt(payload);
       } catch (error) {
         // Nothing reached the controller, so the bubble puts the draft back.
         error.unsent = true;
         throw error;
       }
-      return controller.sendPrompt(text);
+      return controller.sendPromptTo("quick", targeted.conversationId, targeted.text);
     }
     case "quick-cancel":
-      assertEmpty(payload);
       controller.assertQuickBubbleOpen();
-      return controller.cancel();
+      return controller.cancelTo("quick", validateCancel(payload));
     case "set-desktop-previews":
       return controller.setDesktopPreviews(validatePreviews(payload));
     case "mark-seen":

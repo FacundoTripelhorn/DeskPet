@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
+import { ConversationStore } from "./conversation-store.mjs";
 import { DeskPetController } from "./controller.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { INIT_RESULT, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
@@ -54,16 +55,19 @@ function controllerFor(agent, overrides = {}) {
 
 // ---- SessionManager ------------------------------------------------------------------------
 
-test("the shipped limit is one live session, and the controller cannot be configured past it", async () => {
+test("the shipped limit is one live session; tests may inject a higher limit", async () => {
   assert.equal(MAX_LIVE_SESSIONS, 1);
   assert.equal(new SessionManager().maxLiveSessions, 1);
   assert.throws(() => new SessionManager({ maxLiveSessions: 0 }), /positive integer/);
   assert.throws(() => new SessionManager({ maxLiveSessions: 1.5 }), /positive integer/);
-  const controller = controllerFor(createFakeAgent(), { maxLiveSessions: 2 });
+  const shipped = controllerFor(createFakeAgent());
+  const injected = controllerFor(createFakeAgent(), { maxLiveSessions: 2 });
   try {
-    assert.equal(controller.manager.maxLiveSessions, 1);
+    assert.equal(shipped.manager.maxLiveSessions, 1);
+    assert.equal(injected.manager.maxLiveSessions, 2);
   } finally {
-    await controller.shutdown();
+    await shipped.shutdown();
+    await injected.shutdown();
   }
 });
 
@@ -763,6 +767,44 @@ test("a process that could not be confirmed stopped blocks the next conversation
     const sent = await sending;
     assert.equal(sent.sessions[0].providerSessionId, "sess-2");
     assert.deepEqual([...controller.manager.processes], [controller.runtime.adapter]);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("History can remove a conversation after its process exited and a new one started", async () => {
+  const root = workdir();
+  const store = new ConversationStore({ directory: join(root, "conversations"), delayMs: 0 });
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent, {
+    conversationStore: store,
+    generalChatDirectory: join(root, "general-chat"),
+  });
+  try {
+    const opening = controller.createSession();
+    const child = await nextChild(agent, 0);
+    await handshakeChild(child);
+    await waitFor(() => child.count("session/new") > 0, "session/new");
+    child.reply(child.last("session/new").id, { sessionId: "sess-old" });
+    await opening;
+    const oldId = controller.snapshot().conversation.id;
+    const sending = controller.sendPrompt("Remember this");
+    await waitFor(() => child.count("session/prompt") > 0, "prompt");
+    child.notify("session/update", {
+      sessionId: "sess-old",
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Unread reply" } },
+    });
+    child.reply(child.last("session/prompt").id, { stopReason: "end_turn" });
+    await sending;
+    assert.equal(store.has(oldId), true);
+    child.exit(0);
+    await waitFor(() => controller.disconnectedRuntimes.some((runtime) => runtime.conversation.id === oldId), "disconnected");
+    await controller.newConversation();
+    assert.notEqual(controller.snapshot().conversation.id, oldId);
+    assert.equal(controller.unreadSummary().conversations.some((row) => row.id === oldId), true);
+    await controller.deleteConversation(oldId);
+    assert.equal(store.has(oldId), false);
+    assert.equal(controller.disconnectedRuntimes.some((runtime) => runtime.conversation.id === oldId), false);
   } finally {
     await controller.shutdown();
   }

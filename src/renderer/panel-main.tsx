@@ -293,6 +293,34 @@ function Panel() {
     void document.fonts?.ready.then(reveal);
   }, [approvalKey, historyOpen, settingsOpen, snapshot?.viewing?.id]);
 
+  // Architecture §10.3: tell main which approval cards are actually visible. No timestamp leaves
+  // the panel. History, Settings and a saved view report an empty set so Allow once cannot arm.
+  useEffect(() => {
+    const conversationId = snapshot?.conversation.id;
+    if (!api || !conversationId) return undefined;
+    const covered = historyOpen || settingsOpen || Boolean(snapshot?.viewing);
+    const chat = chatRef.current;
+    if (covered || !chat || typeof IntersectionObserver === "undefined") {
+      api.reportApprovalsPresented({ conversationId, requestIds: [] });
+      return undefined;
+    }
+    const visible = new Set<string>();
+    const send = () => api.reportApprovalsPresented({ conversationId, requestIds: [...visible].slice(0, 8) });
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.requestId;
+        if (!id) continue;
+        if (entry.isIntersecting) visible.add(id);
+        else visible.delete(id);
+      }
+      send();
+    }, { root: chat, threshold: 0.01 });
+    const nodes = chat.querySelectorAll("[data-request-id]");
+    nodes.forEach((node) => observer.observe(node));
+    if (nodes.length === 0) send();
+    return () => observer.disconnect();
+  }, [approvalKey, historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.conversation.id, snapshot?.panelOpen]);
+
   if (!api) return <p className="missing-preload">DeskPet preload is missing.</p>;
   if (!snapshot) {
     return (
@@ -606,7 +634,7 @@ function Panel() {
     // Resolves when the whole Cursor turn ends, so nothing here may gate later sends.
     let outcome;
     try {
-      outcome = sendOutcome(await api?.sendPrompt({ text: outgoing }));
+      outcome = sendOutcome(await api?.sendPrompt({ conversationId: snapshotRef.current?.conversation.id ?? "", text: outgoing }));
     } catch {
       outcome = sendOutcome(undefined, { threw: true });
     }
@@ -624,7 +652,7 @@ function Panel() {
     setRemovingQueuedId(id);
     setActionError(null);
     try {
-      const result = await api?.removeQueued(id);
+      const result = await api?.removeQueued({ conversationId: snapshotRef.current?.conversation.id ?? "", id });
       if (!result?.ok) setActionError(result?.error ?? "The message could not be removed from the queue.");
     } catch {
       setActionError("The message could not be removed from the queue.");
@@ -636,7 +664,7 @@ function Panel() {
 
   async function onCancel() {
     setActionError(null);
-    const result = await api?.cancel();
+    const result = await api?.cancel({ conversationId: snapshotRef.current?.conversation.id ?? "" });
     if (result && !result.ok) setActionError(result.error ?? "Could not cancel the turn.");
   }
 

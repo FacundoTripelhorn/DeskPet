@@ -37,7 +37,13 @@ async function openSession(controller, agent) {
 
 const assistantText = (snapshot) => snapshot.messages.filter((m) => m.role === "assistant").map((m) => m.content).join("");
 const endTurn = (agent) => agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
-const quickSend = (controller, text) => dispatchIpc(controller, "quick-send-prompt", { text });
+const quickSend = (controller, text) => dispatchIpc(controller, "quick-send-prompt", {
+  conversationId: controller.snapshot().conversation.id,
+  text,
+});
+const quickCancel = (controller) => dispatchIpc(controller, "quick-cancel", {
+  conversationId: controller.snapshot().conversation.id,
+});
 
 test("the bubble has exactly its three IPC actions plus the unread report (Issue #26)", () => {
   const known = knownIpcActions();
@@ -111,8 +117,8 @@ test("send and stop only work through an open bubble, and nothing reaches Cursor
     controller.setQuickBubbleOpen(true);
     await assert.rejects(() => quickSend(controller, "  "), (error) => error.unsent === true && /empty/.test(error.message));
     await assert.rejects(() => quickSend(controller, 12), (error) => error.unsent === true);
-    await assert.rejects(() => dispatchIpc(controller, "quick-send-prompt", { text: "hi", cwd: "/" }), /only accepts text/);
-    await assert.rejects(() => dispatchIpc(controller, "quick-cancel", { force: true }), /does not accept input/);
+    await assert.rejects(() => dispatchIpc(controller, "quick-send-prompt", { text: "hi", cwd: "/" }), /only accepts/);
+    await assert.rejects(() => dispatchIpc(controller, "quick-cancel", { force: true }), /only accepts conversationId/);
     assert.equal(agent.spawnCount, 0);
   } finally {
     await controller.shutdown();
@@ -198,7 +204,7 @@ test("Stop is its own action and sends the real cancel", async () => {
     controller.setQuickBubbleOpen(true);
     const running = quickSend(controller, "Long task");
     await waitFor(() => countMethod(agent, "session/prompt") === 1);
-    await dispatchIpc(controller, "quick-cancel", undefined);
+    await quickCancel(controller);
     assert.equal(lastMessage(agent, "session/cancel").params.sessionId, "sess-1");
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "cancelled" });
     const stopped = await running;

@@ -317,7 +317,7 @@ test("main: get-snapshot is the only route both windows share; every other route
     assert.equal(windows.length, 1, channel);
     assert.ok(["petWindow", "panelWindow"].includes(windows[0]), channel);
   }
-  for (const channel of ["deskpet:send-prompt", "deskpet:cancel", "deskpet:select-conversation", "deskpet:quit"]) {
+  for (const channel of ["deskpet:send-prompt", "deskpet:cancel", "deskpet:end-session", "deskpet:select-conversation", "deskpet:quit"]) {
     assert.deepEqual(routes.get(channel), ["panelWindow"], channel);
   }
   for (const channel of ["deskpet:quick-send", "deskpet:quick-cancel", "deskpet:set-quick-bubble", "deskpet:move-pet"]) {

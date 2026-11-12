@@ -37,9 +37,42 @@ export function validateConversationRef(payload, { allowNull = false } = {}) {
  * @param {any} payload Untrusted renderer input, checked at runtime.
  */
 export function validateQueuedMessageRef(payload) {
-  exactObject(payload, ["id"], "Queued message");
+  exactObject(payload, ["conversationId", "id"], "Queued message");
+  if (!isConversationId(payload.conversationId)) throw new Error("Conversation id is invalid.");
   if (!isConversationId(payload.id)) throw new Error("Queued message id is invalid.");
-  return payload.id;
+  return { conversationId: payload.conversationId, id: payload.id };
+}
+
+/** Stop the turn of the conversation the surface is showing. @param {any} payload */
+export function validateCancel(payload) {
+  exactObject(payload, ["conversationId"], "Cancel");
+  if (!isConversationId(payload.conversationId)) throw new Error("Conversation id is invalid.");
+  return payload.conversationId;
+}
+
+/**
+ * End the shown conversation's runtime instance (architecture §5.5).
+ * `sessionId` is DeskPet's runtime-instance id, never a Cursor session id.
+ * @param {any} payload
+ */
+export function validateEndSession(payload) {
+  exactObject(payload, ["conversationId", "sessionId", "stopRunning"], "End session");
+  if (!isConversationId(payload.conversationId)) throw new Error("Conversation id is invalid.");
+  if (!isConversationId(payload.sessionId)) throw new Error("Session id is invalid.");
+  if (typeof payload.stopRunning !== "boolean") throw new Error("stopRunning must be a boolean.");
+  return { conversationId: payload.conversationId, sessionId: payload.sessionId, stopRunning: payload.stopRunning };
+}
+
+const MAX_PRESENTED = 8;
+
+/** Which approval cards are on screen. Ids only; main stamps the time. @param {any} payload */
+export function validatePresented(payload) {
+  exactObject(payload, ["conversationId", "requestIds"], "Presented approvals");
+  if (!isConversationId(payload.conversationId)) throw new Error("Conversation id is invalid.");
+  const ids = payload.requestIds;
+  if (!Array.isArray(ids) || ids.length > MAX_PRESENTED) throw new Error("Presented approvals must list at most 8 ids.");
+  if (!ids.every(isConversationId)) throw new Error("Request id is invalid.");
+  return { conversationId: payload.conversationId, requestIds: [...new Set(ids)] };
 }
 
 const MAX_SEEN = 50;
@@ -88,6 +121,22 @@ export function validateRename(payload) {
 export function assertEmpty(payload) {
   if (payload == null) return;
   throw new Error("This action does not accept input.");
+}
+
+/**
+ * A prompt for one shown conversation. The id is a DeskPet conversation id, never a path or a
+ * provider session (architecture §12).
+ * @param {any} payload Untrusted renderer input, checked at runtime.
+ */
+export function validateTargetedPrompt(payload) {
+  exactObject(payload, ["conversationId", "text"], "Prompt");
+  if (!isConversationId(payload.conversationId)) throw new Error("Conversation id is invalid.");
+  if (typeof payload.text !== "string") throw new Error("Prompt text must be a string.");
+  if (payload.text.includes("\u0000")) throw new Error("Prompt text is invalid.");
+  const text = payload.text.trim();
+  if (!text) throw new Error("Prompt text is empty.");
+  if (text.length > MAX_PROMPT) throw new Error("Prompt text is too long.");
+  return { conversationId: payload.conversationId, text };
 }
 
 /** @param {any} payload Untrusted renderer input, checked at runtime. */

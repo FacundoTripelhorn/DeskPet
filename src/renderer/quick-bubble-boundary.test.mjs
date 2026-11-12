@@ -47,8 +47,8 @@ test("the pet preload exposes exactly the old calls plus the narrow Quick Bubble
 
 test("the pet preload forwards only the fields each Quick Bubble call needs", () => {
   assert.match(petPreload, /"deskpet:set-quick-bubble", \{ open: open === true \}/);
-  assert.match(petPreload, /"deskpet:quick-send", \{ text: payload\?\.text \}/);
-  assert.match(petPreload, /"deskpet:quick-cancel"\)/);
+  assert.match(petPreload, /"deskpet:quick-send", \{\s+conversationId: payload\?\.conversationId,\s+text: payload\?\.text,\s+\}/);
+  assert.match(petPreload, /"deskpet:quick-cancel", \{ conversationId: payload\?\.conversationId \}\)/);
 });
 
 test("only the pet window may use the Quick Bubble routes, and the panel preload cannot", () => {
@@ -97,7 +97,7 @@ test("the pet window is still shown without focus and starts click-through", () 
 test("Esc, outside clicks and blur only hide the bubble; Stop is the one place that cancels", () => {
   assert.equal((petMain.match(/\.cancel\(/g) ?? []).length, 0, "pet-main never cancels");
   assert.equal((bubble.match(/bridge\.cancel\(/g) ?? []).length, 1, "only the Stop handler cancels");
-  assert.match(bubble, /async function onStop\(\)[\s\S]*bridge\.cancel\(\)/);
+  assert.match(bubble, /async function onStop\(\)[\s\S]*bridge\.cancel\(/);
   const dismiss = petMain.slice(petMain.indexOf("const dismiss"), petMain.indexOf("const onKey"));
   assert.equal(dismiss.trim(), "const dismiss = () => void api?.setQuickBubble(false);");
   assert.match(petMain, /shouldDismissOnKey\(event\)/);
@@ -110,7 +110,7 @@ test("Esc, outside clicks and blur only hide the bubble; Stop is the one place t
 
 test("a failed Stop re-enables the button, and leaving the bubble restores click-through", () => {
   const stop = bubble.slice(bubble.indexOf("async function onStop()"), bubble.indexOf("const { notice, error }"));
-  assert.match(stop, /cancelOutcome\(await bridge\.cancel\(\)\)/);
+  assert.match(stop, /cancelOutcome\(await bridge\.cancel\(/);
   assert.match(stop, /cancelOutcome\(undefined, \{ threw: true \}\)/);
   assert.match(stop, /if \(!outcome\.ok\) \{[\s\S]*setStopping\(false\)/, "a failure clears the pending state");
   assert.match(petMain, /document\.addEventListener\("pointermove", onMove, true\)/, "the stage ignores pointer events, so the document tracks leaving the bubble");

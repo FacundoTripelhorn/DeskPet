@@ -142,7 +142,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
     // Resolves when the whole Cursor turn ends, so it must not gate later sends.
     let outcome;
     try {
-      outcome = sendOutcome(await bridge.sendPrompt({ text: outgoing }));
+      outcome = sendOutcome(await bridge.sendPrompt({ conversationId: snapshot.conversation.id, text: outgoing }));
     } catch {
       outcome = sendOutcome(undefined, { threw: true });
     }
@@ -159,7 +159,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
     setActionError(null);
     let outcome;
     try {
-      outcome = cancelOutcome(await bridge.cancel());
+      outcome = cancelOutcome(await bridge.cancel({ conversationId: snapshot.conversation.id }));
     } catch {
       outcome = cancelOutcome(undefined, { threw: true });
     }

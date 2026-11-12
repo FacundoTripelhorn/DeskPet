@@ -1475,18 +1475,21 @@ test("Remove queued drops exactly one waiting prompt without cancelling the acti
     const second = await controller.sendPrompt("Keep this");
     assert.equal(second.queued, 2);
     const firstId = first.messages.find((m) => m.role === "user" && m.content === "Remove this").id;
-    const removed = await dispatchIpc(controller, "remove-queued", { id: firstId });
+    controller.setPanelOpen(true);
+    const conversationId = controller.snapshot().conversation.id;
+    const removed = await dispatchIpc(controller, "remove-queued", { conversationId, id: firstId });
     assert.equal(removed.queued, 1);
     assert.deepEqual(userTexts(removed), ["Main task", "Keep this"]);
     assert.equal(countMethod(agent, "session/cancel"), 0, "removing an instruction must not cancel Cursor");
-    await assert.rejects(dispatchIpc(controller, "remove-queued", { id: firstId }), /no longer waiting/);
+    await assert.rejects(dispatchIpc(controller, "remove-queued", { conversationId, id: firstId }), /no longer waiting/);
     const activeId = removed.messages.find((m) => m.role === "user" && m.content === "Main task").id;
-    await assert.rejects(dispatchIpc(controller, "remove-queued", { id: activeId }), /no longer waiting/);
+    await assert.rejects(dispatchIpc(controller, "remove-queued", { conversationId, id: activeId }), /no longer waiting/);
 
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
     await waitFor(() => countMethod(agent, "session/prompt") === 2);
     assert.deepEqual(prompts(agent), ["Main task", "Keep this"]);
     await assert.rejects(dispatchIpc(controller, "remove-queued", {
+      conversationId,
       id: second.messages.find((m) => m.role === "user" && m.content === "Keep this").id,
     }), /no longer waiting/, "once drained, a queued prompt cannot be unsent");
     agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });

@@ -56,7 +56,9 @@ async function finishTurn(agent, sessionId = "sess-1") {
 /** The same `{ ok, error, unsent }` result the main process hands the renderer. */
 async function ipcSend(controller, text) {
   try {
-    await dispatchIpc(controller, "send-prompt", { text });
+    if (!controller.snapshot().panelOpen) controller.setPanelOpen(true);
+    const conversationId = controller.snapshot().conversation.id;
+    await dispatchIpc(controller, "send-prompt", { conversationId, text });
     return { ok: true };
   } catch (error) {
     return { ok: false, error: String(error?.message ?? error), unsent: error?.unsent === true };
