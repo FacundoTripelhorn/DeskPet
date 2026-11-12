@@ -12,14 +12,17 @@
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && electron .",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json",
-    "test": "node --test --test-concurrency=1 \"src/**/*.test.mjs\" \"scripts/**/*.test.mjs\""
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.visual.json",
+    "test": "node --test --test-concurrency=1 \"src/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \"tests/**/*.test.mjs\"",
+    "test:visual": "node scripts/build.mjs && playwright test -c tests/visual/playwright.config.ts",
+    "test:visual:update": "node scripts/build.mjs && playwright test -c tests/visual/playwright.config.ts --update-snapshots"
   },
   "dependencies": {
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.0",
     "@types/node": "^22.19.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
