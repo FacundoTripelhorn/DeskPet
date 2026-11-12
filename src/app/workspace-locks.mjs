@@ -22,12 +22,32 @@ export function pathKey(directory) {
   return key;
 }
 
-function gitEntry(directory) {
+const nodeFs = { lstatSync, realpathSync, statSync };
+
+function filesystem(fs) {
+  return fs ?? nodeFs;
+}
+
+function realpathNative(fs, directory) {
+  const realpath = fs.realpathSync?.native ?? fs.realpathSync;
+  return realpath(directory);
+}
+
+/**
+ * `.git` as a directory or a file (a linked worktree). ENOENT means there is no entry.
+ * Any other error — permission, I/O, or an unexpected code — means the scope cannot be
+ * known. Treating that as "no .git" would lock a child folder on its own and split one repo.
+ */
+function gitEntry(directory, fs) {
   try {
-    const stat = lstatSync(join(directory, ".git"));
+    const stat = fs.lstatSync(join(directory, ".git"));
     return stat.isDirectory() || stat.isFile();
-  } catch {
-    return false;
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    const refused = new Error(WORKSPACE_UNKNOWN);
+    refused.workspace = true;
+    refused.code = error?.code ?? null;
+    throw refused;
   }
 }
 
@@ -35,10 +55,10 @@ function gitEntry(directory) {
  * Nearest ancestor (inclusive, at most 64 levels, stop at the volume root) that contains a
  * `.git` directory or file. A linked worktree's `.git` file is its own root. No `git` binary.
  */
-function gitScope(real) {
+function gitScope(real, fs) {
   let current = real;
   for (let depth = 0; depth < MAX_GIT_WALK; depth += 1) {
-    if (gitEntry(current)) return current;
+    if (gitEntry(current, fs)) return current;
     const parent = dirname(current);
     if (parent === current) return real;
     current = parent;
@@ -61,11 +81,13 @@ function identitiesConflict(left, right) {
  * Canonical identity of a project folder, used only for the writer lock.
  * The ACP `cwd` stays the path DeskPet recorded (architecture §7.4).
  * @param {string} dir
+ * @param {object | null} [fs] injected `{ lstatSync, realpathSync, statSync }` for tests
  */
-export function workspaceIdentity(dir) {
+export function workspaceIdentity(dir, fs = null) {
+  const io = filesystem(fs);
   let real;
   try {
-    real = stripTrailing(realpathSync.native(dir));
+    real = stripTrailing(realpathNative(io, dir));
   } catch {
     const error = new Error(WORKSPACE_UNKNOWN);
     error.workspace = true;
@@ -74,12 +96,13 @@ export function workspaceIdentity(dir) {
   let scope;
   let stat;
   try {
-    scope = gitScope(real);
-    stat = statSync(scope, { bigint: true });
-  } catch {
-    const error = new Error(WORKSPACE_UNKNOWN);
-    error.workspace = true;
-    throw error;
+    scope = gitScope(real, io);
+    stat = io.statSync(scope, { bigint: true });
+  } catch (error) {
+    if (error?.workspace === true) throw error;
+    const refused = new Error(WORKSPACE_UNKNOWN);
+    refused.workspace = true;
+    throw refused;
   }
   const fileKey = typeof stat.ino === "bigint" && stat.ino !== 0n ? `${stat.dev}:${stat.ino}` : null;
   return {
@@ -94,7 +117,11 @@ export function workspaceIdentity(dir) {
  * an ancestor, or a descendant — conflict, by canonical path and by volume/file id.
  */
 export class WorkspaceLocks {
-  constructor() {
+  /**
+   * @param {object | null} [fs] injected filesystem. Production uses `node:fs`.
+   */
+  constructor(fs = null) {
+    this.fs = fs;
     /** @type {Map<object, { identity: { pathKey: string, fileKey: string|null, folder: string }, title: string }>} */
     this.held = new Map();
   }
@@ -106,7 +133,7 @@ export class WorkspaceLocks {
    * @param {{ title?: string }} [meta]
    */
   acquire(owner, dir, meta = {}) {
-    const identity = workspaceIdentity(dir);
+    const identity = workspaceIdentity(dir, this.fs);
     const current = this.held.get(owner);
     if (current) {
       if (identitiesConflict(current.identity, identity)) return current;

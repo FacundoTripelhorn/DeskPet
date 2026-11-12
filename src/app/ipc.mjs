@@ -118,8 +118,10 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case "switch-project-context": {
       assertEmpty(payload);
       if (typeof deps.chooseDirectory !== "function") throw new Error("Directory selection is unavailable.");
-      // Refuse busy transitions before opening a native picker.
-      controller.assertConversationIdle();
+      // One live session keeps today's refusal, before the native picker opens.
+      // A higher limit only chooses the next draft's folder. The working conversation
+      // is not cancelled, disposed, or replaced (architecture §5.4).
+      if ((controller.manager?.maxLiveSessions ?? 1) <= 1) controller.assertConversationIdle();
       const selected = await deps.chooseDirectory();
       if (!selected) return controller.snapshot();
       return controller.switchContext(selected);

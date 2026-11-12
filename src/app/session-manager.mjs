@@ -78,11 +78,13 @@ export class SessionManager {
    * @param {object|null} [options.recovery] process ownership (Issue #52): `recover()` sweeps earlier
    *   runs' processes, `retry()` sweeps the unresolved ones again, `blockedReason()` says why a
    *   restore must wait. Every spawn path waits for `recover()`.
+   * @param {WorkspaceLocks | null} [options.locks] writer locks. Tests inject a filesystem; production uses `node:fs`.
    */
   constructor({
     createAdapter = (cwd) => new CursorAdapter({ cwd }),
     maxLiveSessions = MAX_LIVE_SESSIONS,
     recovery = null,
+    locks = null,
   } = {}) {
     if (!Number.isInteger(maxLiveSessions) || maxLiveSessions < 1) throw new Error("maxLiveSessions must be a positive integer.");
     this.createAdapter = createAdapter;
@@ -98,7 +100,7 @@ export class SessionManager {
     this.releasing = new Map();
     this.runtimes = new Map();
     /** Writer locks keyed by canonical workspace identity (architecture §7). */
-    this.locks = new WorkspaceLocks();
+    this.locks = locks ?? new WorkspaceLocks();
     /** `{ adapter, promise }` while a status check runs. At most one exists. */
     this.probe = null;
     this.closed = false;

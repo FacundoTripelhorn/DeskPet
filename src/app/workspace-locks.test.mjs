@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { SessionManager } from "./session-manager.mjs";
@@ -126,4 +126,168 @@ test("T7 the writer lock is released only after dispose resolves", async () => {
   assert.equal(manager.locks.has(runtime), false);
   assert.equal(manager.used, 0);
   assert.equal(manager.processes.size, 0);
+});
+
+function codeError(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+function gitStat(kind) {
+  return { isDirectory: () => kind === "dir", isFile: () => kind === "file" };
+}
+
+/** In-memory filesystem. No admin rights, and the same paths work on Windows CI. */
+function memoryFs({ git = new Map(), real = new Map(), stat = new Map() } = {}) {
+  const inos = new Map();
+  let next = 10n;
+  return {
+    lstatSync(target) {
+      if (!git.has(target)) throw codeError("ENOENT");
+      const value = git.get(target);
+      if (value instanceof Error) throw value;
+      return value;
+    },
+    realpathSync: {
+      native(target) {
+        if (!real.has(target)) return target;
+        const value = real.get(target);
+        if (value instanceof Error) throw value;
+        return value;
+      },
+    },
+    statSync(target) {
+      if (stat.has(target)) return stat.get(target);
+      if (!inos.has(target)) inos.set(target, next++);
+      return { dev: 1n, ino: inos.get(target) };
+    },
+  };
+}
+
+function memPath(...parts) {
+  return join(resolve("/"), "deskpet-mem", ...parts);
+}
+
+test("T7 ENOENT means no .git; permission and I/O errors refuse the reservation", () => {
+  const left = memPath("enoent", "left");
+  const right = memPath("enoent", "right");
+  const separate = new WorkspaceLocks(memoryFs());
+  const alpha = owner("Alpha");
+  separate.acquire(alpha, left, { title: "Alpha" });
+  separate.acquire(owner("Beta"), right, { title: "Beta" });
+  assert.equal(separate.held.size, 2);
+
+  const repo = memPath("hidden-git");
+  const child = join(repo, "packages", "app");
+  for (const code of ["EACCES", "EPERM", "EIO"]) {
+    const locks = new WorkspaceLocks(memoryFs({
+      git: new Map([[join(repo, ".git"), codeError(code)]]),
+    }));
+    const held = owner("Held");
+    locks.acquire(held, memPath("unrelated", code), { title: "Held" });
+    assert.throws(
+      () => locks.acquire(owner("Blocked"), child, { title: "Blocked" }),
+      (error) => error.message === WORKSPACE_UNKNOWN && error.workspace === true,
+    );
+    assert.equal(locks.has(held), true, "an uncertain .git does not release another writer");
+    assert.equal(locks.held.size, 1);
+  }
+});
+
+test("T7 injected git scopes keep worktrees, symlinks, ancestors and Windows case", () => {
+  const repo = memPath("repo");
+  const child = join(repo, "packages", "app");
+  const sibling = join(repo, "packages", "other");
+  const submodule = join(repo, "vendor", "lib");
+  const worktree = memPath("worktree");
+  const alias = memPath("alias");
+  const locks = new WorkspaceLocks(memoryFs({
+    git: new Map([
+      [join(repo, ".git"), gitStat("dir")],
+      [join(submodule, ".git"), gitStat("file")],
+      [join(worktree, ".git"), gitStat("file")],
+    ]),
+    real: new Map([[alias, repo]]),
+  }));
+  const alpha = owner("Alpha");
+  locks.acquire(alpha, child, { title: "Alpha" });
+  assert.throws(() => locks.acquire(owner("Parent"), repo), /\*\*Alpha\*\*/);
+  assert.throws(() => locks.acquire(owner("Sibling"), sibling), /\*\*Alpha\*\*/);
+  assert.throws(() => locks.acquire(owner("Sub"), submodule), /\*\*Alpha\*\*/);
+  assert.throws(() => locks.acquire(owner("Link"), alias), /\*\*Alpha\*\*/);
+  locks.acquire(owner("Worktree"), worktree, { title: "Worktree" });
+  assert.equal(locks.held.size, 2);
+
+  const upper = memPath("Case", "Repo");
+  const lower = memPath("Case", "repo");
+  const folded = new WorkspaceLocks(memoryFs());
+  folded.acquire(owner("Upper"), upper, { title: "Upper" });
+  if (process.platform === "win32") {
+    assert.throws(() => folded.acquire(owner("Lower"), lower), /\*\*Upper\*\*/);
+  } else {
+    folded.acquire(owner("Lower"), lower, { title: "Lower" });
+    assert.equal(folded.held.size, 2);
+  }
+
+  const sameLeft = memPath("file-id", "left");
+  const sameRight = memPath("file-id", "right");
+  const shared = { dev: 9n, ino: 42n };
+  const byId = new WorkspaceLocks(memoryFs({
+    stat: new Map([[sameLeft, shared], [sameRight, shared]]),
+  }));
+  byId.acquire(owner("Left"), sameLeft, { title: "Left" });
+  assert.throws(() => byId.acquire(owner("Right"), sameRight), /\*\*Left\*\*/);
+
+  const zeroLeft = memPath("zero-id", "left");
+  const zeroRight = memPath("zero-id", "right");
+  const zero = { dev: 3n, ino: 0n };
+  const noId = new WorkspaceLocks(memoryFs({
+    stat: new Map([[zeroLeft, zero], [zeroRight, zero]]),
+  }));
+  noId.acquire(owner("ZeroLeft"), zeroLeft, { title: "ZeroLeft" });
+  noId.acquire(owner("ZeroRight"), zeroRight, { title: "ZeroRight" });
+  assert.equal(noId.held.size, 2);
+});
+
+test("T7 an unreadable .git refuses the reservation and does not launch ACP", () => {
+  const repo = memPath("refuse");
+  const child = join(repo, "app");
+  const otherDir = memPath("refuse-other");
+  const locks = new WorkspaceLocks(memoryFs({
+    git: new Map([[join(repo, ".git"), codeError("EACCES")]]),
+  }));
+  let constructed = 0;
+  const manager = new SessionManager({
+    maxLiveSessions: 2,
+    locks,
+    createAdapter: () => {
+      constructed += 1;
+      return {
+        disposed: false,
+        connection: { child: { pid: 1 }, exitSettled: false, dead: false },
+        subscribe() {
+          return () => {};
+        },
+        async dispose() {},
+      };
+    },
+  });
+  const held = new ConversationRuntime();
+  held.conversation.title = "Other";
+  manager.attach(held, otherDir);
+  assert.equal(constructed, 1);
+  const blocked = new ConversationRuntime();
+  blocked.conversation.title = "Blocked";
+  assert.throws(() => manager.attach(blocked, child), (error) => {
+    assert.equal(error.message, WORKSPACE_UNKNOWN);
+    assert.equal(error.workspace, true);
+    assert.equal(error.unsent, true);
+    return true;
+  });
+  assert.equal(constructed, 1, "no adapter, and therefore no ACP process");
+  assert.equal(locks.has(held), true);
+  assert.equal(locks.has(blocked), false);
+  assert.equal(manager.processes.size, 1);
+  assert.equal(manager.runtimes.has(blocked.conversation.id), false);
 });

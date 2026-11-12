@@ -133,6 +133,12 @@ export class DeskPetController {
     this.setup = null;
     this.closed = false;
     this.listeners = new Set();
+    /**
+     * The draft's folder. `null` is General chat. A live conversation does not read or write this:
+     * its folder is `conversation.context`, recorded when the session starts or is restored.
+     * Only an explicit context switch, a pre-session pick, or New conversation (which adopts the
+     * conversation that was on screen) changes it. Focusing another runtime does not.
+     */
     this.projectDirectory = null;
     /** In-flight History writes (mark-read / rename) that Continue must wait on before promote. */
     this.historyWritePending = new Map();
@@ -396,9 +402,67 @@ export class DeskPetController {
     return () => this.listeners.delete(listener);
   }
 
+  /**
+   * Context a conversation recorded for itself. A draft has none until its session starts.
+   * @returns {{ kind: "project" | "general", directory: string | null, label: string } | null}
+   */
+  ownedContext(runtime = this.runtime) {
+    const recorded = runtime?.conversation?.context;
+    if (!runtime || !recorded) return null;
+    const owned = runtime.conversationStarted()
+      || runtime.lifecycle === "live"
+      || runtime.lifecycle === "disconnected"
+      || runtime.lifecycle === "restoring";
+    if (!owned) return null;
+    if (recorded.kind === "project" && typeof recorded.cwd === "string" && recorded.cwd.trim()) {
+      const directory = resolve(recorded.cwd);
+      return { kind: "project", directory, label: recorded.label || contextLabel(directory) };
+    }
+    if (recorded.kind === "general") {
+      return { kind: "general", directory: null, label: recorded.label || contextLabel(null) };
+    }
+    return null;
+  }
+
+  /** The draft folder, as the snapshot describes it when the draft is what is on screen. */
+  draftContextProjection() {
+    return {
+      projectDirectory: this.projectDirectory,
+      context: {
+        kind: this.projectDirectory ? "project" : "general",
+        label: contextLabel(this.projectDirectory),
+      },
+    };
+  }
+
+  /**
+   * The context the panel shows for the focused conversation. A started conversation uses the
+   * folder it recorded. A draft uses the draft folder. Focusing a runtime does not copy that
+   * folder onto `projectDirectory`.
+   */
+  shownContext() {
+    const owned = this.ownedContext(this.runtime);
+    if (!owned) return this.draftContextProjection();
+    return {
+      projectDirectory: owned.directory,
+      context: { kind: owned.kind, label: owned.label },
+    };
+  }
+
+  /**
+   * Folder for the next empty draft. New conversation inherits the conversation on screen
+   * (architecture §5.4). An unstarted draft keeps its own folder.
+   */
+  directoryForNewConversation() {
+    const owned = this.ownedContext(this.runtime);
+    if (owned) return owned.directory;
+    return this.projectDirectory;
+  }
+
   snapshot() {
     const runtime = this.runtime;
     const active = runtime.activeSession();
+    const shown = this.shownContext();
     const livePets = this.liveRows().map((row) => {
       const runtimeForRow = this.trackedRuntimes().find((candidate) => candidate.conversation.id === row.conversationId);
       return runtimeForRow?.pet;
@@ -406,11 +470,8 @@ export class DeskPetController {
     return {
       cli: { ...this.cli },
       auth: { ...this.auth },
-      projectDirectory: this.projectDirectory,
-      context: {
-        kind: this.projectDirectory ? "project" : "general",
-        label: contextLabel(this.projectDirectory),
-      },
+      projectDirectory: shown.projectDirectory,
+      context: shown.context,
       setup: this.setup,
       sessions: runtime.sessions.map((session) => ({ ...session })),
       activeSessionId: active?.deskpetSessionId ?? null,
@@ -1130,9 +1191,12 @@ export class DeskPetController {
   async newConversation() {
     if (this.closed) throw new Error("DeskPet is shutting down.");
     if (this.manager.maxLiveSessions > 1) {
-      // Focus a draft. Nothing live is cancelled, disposed, or forgotten (architecture §5.4).
+      // Focus a draft in the context of the conversation that was on screen.
+      // Nothing live is cancelled, disposed, or forgotten (architecture §5.4).
       this.abandonResume("new conversation");
+      const directory = this.directoryForNewConversation();
       this.focusDraft();
+      this.projectDirectory = directory;
       if (this.viewing) this.closeViewing();
       this.publish();
       return this.snapshot();
@@ -1529,11 +1593,10 @@ export class DeskPetController {
             this.runtime = restoring;
           } else {
             const follow = this.viewing?.id === id || this.runtime.conversation.id === id;
+            // session/load already used the saved cwd. Focusing the restored runtime does not
+            // rewrite the draft folder, and the runtime keeps the cwd it recorded.
             restoring.promoteFromRecord(source, { providerSessionId, cwd: resolve(source.context.cwd) });
-            if (follow) {
-              this.projectDirectory = source.context.kind === "project" ? resolve(source.context.cwd) : null;
-              this.runtime = restoring;
-            }
+            if (follow) this.runtime = restoring;
           }
           this.restoreRuntime = null;
           const followed = this.runtime === restoring;

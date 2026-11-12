@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { APPROVAL_ARM_MS, DeskPetController, NOT_ON_SCREEN } from "./controller.mjs";
 import { ConversationStore } from "./conversation-store.mjs";
-import { INIT_RESULT, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
+import { INIT_RESULT, acceptLoad, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 
 /**
@@ -656,6 +656,190 @@ test("T16 End session is bound to the shown runtime instance", async () => {
     await controller.selectConversation(b.id);
     assert.equal(controller.snapshot().phase, "completed");
     assert.equal(b.child.exited, false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("switch-project-context can pick another project while one conversation is working", async () => {
+  const agent = createFakeAgent();
+  const controller = controllerFor(agent);
+  const folderA = directory("ipc-a");
+  const folderB = directory("ipc-b");
+  try {
+    const a = await beginTurn(controller, agent, folderA, "Task A", "sess-a");
+    stream(a.child, "sess-a", "partial A");
+    const cancelsBefore = a.child.count("session/cancel");
+    let picks = 0;
+    const cancelled = await dispatchIpc(controller, "switch-project-context", undefined, {
+      chooseDirectory: async () => {
+        picks += 1;
+        return null;
+      },
+    });
+    assert.equal(picks, 1, "the picker opens even though A is working");
+    assert.equal(cancelled.conversation.id, a.id);
+    assert.equal(cancelled.projectDirectory, resolve(folderA));
+    assert.equal(a.child.count("session/cancel"), cancelsBefore);
+    assert.equal(agent.spawnCount, 1, "cancelling the picker starts nothing");
+
+    const switched = await dispatchIpc(controller, "switch-project-context", undefined, {
+      chooseDirectory: async () => folderB,
+    });
+    assert.notEqual(switched.conversation.id, a.id);
+    assert.equal(switched.sessions.length, 0);
+    assert.equal(switched.context.kind, "project");
+    assert.equal(switched.projectDirectory, resolve(folderB));
+    assert.equal(a.child.count("session/cancel"), cancelsBefore);
+    assert.equal(a.child.cwd, resolve(folderA));
+    assert.equal(controller.manager.runtimes.has(a.id), true);
+    assert.equal(controller.manager.runtimes.get(a.id).conversation.context.cwd, resolve(folderA));
+
+    const before = agent.spawnCount;
+    const pendingB = controller.sendPrompt("Task B");
+    pendingB.catch(() => {});
+    await waitFor(() => agent.spawnCount > before, "spawn B");
+    const childB = agent.children[before];
+    await handshake(childB);
+    await waitFor(() => childB.count("session/new") > 0, "session/new B");
+    assert.equal(childB.cwd, resolve(folderB));
+    childB.reply(childB.last("session/new").id, { sessionId: "sess-b" });
+    await waitFor(() => childB.count("session/prompt") > 0, "prompt B");
+    const idB = controller.snapshot().conversation.id;
+
+    await controller.selectConversation(a.id);
+    const back = controller.snapshot();
+    assert.equal(back.conversation.id, a.id);
+    assert.equal(back.projectDirectory, resolve(folderA));
+    assert.equal(back.context.label, basename(folderA));
+    assert.match(texts(back), /partial A/);
+    assert.equal(back.phase, "working");
+    assert.equal(a.child.count("session/cancel"), cancelsBefore);
+    assert.equal(a.child.count("session/prompt"), 1);
+    finish(a.child);
+    await a.pending;
+    assert.match(texts(controller.snapshot()), /partial A/);
+    assert.equal(controller.manager.runtimes.has(idB), true);
+    assert.equal(childB.count("session/cancel"), 0);
+    finish(childB);
+    await pendingB;
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("the panel context follows the focused conversation, and New conversation inherits it", async () => {
+  const agent = createFakeAgent();
+  const { controller, store } = withStore(agent);
+  const folderA = directory("ctx-a");
+  const folderB = directory("ctx-b");
+  try {
+    const a = await beginTurn(controller, agent, folderA, "Task A", "sess-a");
+    stream(a.child, "sess-a", "from A");
+    const b = await beginTurn(controller, agent, folderB, "Task B", "sess-b");
+    stream(b.child, "sess-b", "from B");
+    const runtimeA = controller.manager.runtimes.get(a.id);
+    const runtimeB = controller.manager.runtimes.get(b.id);
+    const cwdA = runtimeA.conversation.context.cwd;
+    const cwdB = runtimeB.conversation.context.cwd;
+
+    await controller.selectConversation(a.id);
+    let shown = controller.snapshot();
+    assert.equal(shown.conversation.id, a.id);
+    assert.equal(shown.projectDirectory, resolve(folderA));
+    assert.equal(shown.context.kind, "project");
+    assert.equal(shown.context.label, basename(folderA));
+    assert.equal(controller.projectDirectory, resolve(folderB), "focus does not rewrite the draft folder");
+
+    await controller.selectConversation(b.id);
+    shown = controller.snapshot();
+    assert.equal(shown.projectDirectory, resolve(folderB));
+    assert.equal(shown.context.label, basename(folderB));
+    assert.match(texts(shown), /from B/);
+    assert.doesNotMatch(texts(shown), /from A/);
+
+    await controller.selectConversation(a.id);
+    shown = controller.snapshot();
+    assert.equal(shown.projectDirectory, resolve(folderA));
+    assert.equal(shown.context.label, basename(folderA));
+    assert.match(texts(shown), /from A/);
+    assert.doesNotMatch(texts(shown), /from B/);
+    assert.equal(runtimeA.conversation.context.cwd, cwdA);
+    assert.equal(runtimeB.conversation.context.cwd, cwdB);
+    assert.equal(a.child.cwd, resolve(folderA));
+    assert.equal(b.child.cwd, resolve(folderB));
+
+    const drafted = await controller.newConversation();
+    assert.equal(drafted.sessions.length, 0);
+    assert.equal(drafted.projectDirectory, resolve(folderA));
+    assert.equal(drafted.context.label, basename(folderA));
+    assert.equal(controller.projectDirectory, resolve(folderA));
+    assert.notEqual(drafted.conversation.id, a.id);
+    assert.equal(runtimeA.conversation.context.cwd, cwdA);
+    assert.equal(runtimeB.conversation.context.cwd, cwdB);
+    assert.equal(a.child.count("session/cancel"), 0);
+    assert.equal(b.child.count("session/cancel"), 0);
+
+    finish(b.child);
+    await b.pending;
+    controller.setPanelOpen(true);
+    await controller.selectConversation(b.id);
+    const instanceB = controller.snapshot().sessions[0].deskpetSessionId;
+    await dispatchIpc(controller, "end-session", { conversationId: b.id, sessionId: instanceB, stopRunning: false });
+    await waitFor(() => !controller.manager.runtimes.has(b.id), "B released");
+    assert.equal(runtimeB.conversation.context.cwd, cwdB);
+
+    const general = await dispatchIpc(controller, "switch-general-context", undefined);
+    assert.equal(general.context.kind, "general");
+    assert.equal(general.projectDirectory, null);
+    assert.equal(general.sessions.length, 0);
+    const before = agent.spawnCount;
+    const pendingG = controller.sendPrompt("Ask in general");
+    pendingG.catch(() => {});
+    await waitFor(() => agent.spawnCount > before, "spawn general");
+    const childG = agent.children[before];
+    await handshake(childG);
+    await waitFor(() => childG.count("session/new") > 0, "session/new general");
+    const generalCwd = realpathSync(controller.generalChatDirectory);
+    assert.equal(childG.cwd, generalCwd);
+    assert.notEqual(childG.cwd, resolve(folderA));
+    childG.reply(childG.last("session/new").id, { sessionId: "sess-g" });
+    await waitFor(() => childG.count("session/prompt") > 0, "prompt general");
+    const idG = controller.snapshot().conversation.id;
+    assert.equal(controller.snapshot().context.kind, "general");
+
+    await controller.selectConversation(a.id);
+    assert.equal(controller.snapshot().context.kind, "project");
+    assert.equal(controller.snapshot().projectDirectory, resolve(folderA));
+    await controller.selectConversation(idG);
+    assert.equal(controller.snapshot().context.kind, "general");
+    assert.equal(controller.snapshot().projectDirectory, null);
+    assert.equal(controller.manager.runtimes.get(idG).conversation.context.cwd, generalCwd);
+    assert.equal(runtimeA.conversation.context.cwd, cwdA);
+
+    finish(a.child);
+    finish(childG);
+    await a.pending;
+    await pendingG;
+
+    await controller.selectConversation(a.id);
+    const instanceA = controller.snapshot().sessions[0].deskpetSessionId;
+    await dispatchIpc(controller, "end-session", { conversationId: a.id, sessionId: instanceA, stopRunning: false });
+    await waitFor(() => !controller.manager.runtimes.has(a.id), "A released");
+    await controller.switchContext(folderB);
+    assert.equal(controller.projectDirectory, resolve(folderB));
+    const continuing = controller.continueConversation(a.id);
+    await acceptLoad(agent, { sessionId: "sess-a", handshakes: 4 });
+    const restored = await continuing;
+    const loadChild = agent.children.at(-1);
+    const load = loadChild.last("session/load");
+    assert.equal(load.params.cwd, cwdA);
+    assert.equal(loadChild.cwd, cwdA);
+    assert.notEqual(resolve(load.params.cwd), resolve(folderB));
+    assert.equal(restored.conversation.id, a.id);
+    assert.equal(restored.projectDirectory, resolve(cwdA));
+    assert.equal(controller.projectDirectory, resolve(folderB), "Continue does not rewrite the draft folder");
+    assert.equal(store.has(a.id), true);
   } finally {
     await controller.shutdown();
   }
