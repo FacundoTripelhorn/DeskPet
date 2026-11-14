@@ -33,13 +33,7 @@ async function expectConversationLayout(page: Page): Promise<void> {
   await expectScrollsVertically(chat, "conversation");
   await expectNoHorizontalOverflow(page, [
     ".panel-card", ".panel-scroll", ".chat", ".bubble-user", "form.composer",
-    {
-      selector: ".bubble-assistant",
-      allow: 1,
-      reason: "Known defect, reported with Issue #58 and left as it is: a Markdown table's scroll region is "
-        + "width: 100% plus its own 1 px borders, so it ends 2 px to the right of the paragraphs and code "
-        + "blocks around it and 1 px outside the reply. Nothing is cut off (the list has 2 px of padding there).",
-    },
+    ".bubble-assistant",
   ]);
 
   // No message sticks out of the list sideways, however long its words are.
@@ -134,13 +128,16 @@ test.describe("conversation, working, night", () => {
     const context = page.getByRole("button", { name: "Choose conversation context" });
 
     await expect(page.locator(".panel-header").getByRole("status")).toContainText("harbor-notes");
-    // The reader scrolls to the newest text. (Where a panel that opens on a running reply first
-    // lands is not asserted here: see "Findings" in docs/VISUAL_TESTING.md.)
+    // StepTrail expands after the initial bottom-scroll. The panel must follow it without
+    // Playwright manually scrolling the page into the passing position.
+    const trail = chat.locator(".bubble-streaming details.dp-step-trail");
+    await expect(trail).toHaveAttribute("open", "");
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop),
+      { message: "the panel follows expanded streaming steps" }).toBeLessThanOrEqual(1);
     await scrollTo(page, chat, "bottom");
     await expectConversationLayout(page);
 
     // The running reply's steps are open, each on its own row inside the list.
-    const trail = chat.locator(".bubble-streaming details.dp-step-trail");
     await expect(trail).toHaveAttribute("open", "");
     await expect(trail.locator("summary")).toHaveText("4 steps · 2 done · 1 denied");
     await expect(trail.locator(".dp-step")).toHaveCount(4);
@@ -159,6 +156,12 @@ test.describe("conversation, working, night", () => {
       { name: "Stop", locator: stop },
       { name: "Queue", locator: queue },
     ]);
+
+    const caret = chat.locator(".bubble-streaming .dp-stream-caret");
+    const copy = chat.locator(".bubble-streaming button.copy");
+    const caretBox = await box(caret);
+    const copyBox = await box(copy);
+    expect(copyBox.top - caretBox.bottom, "the streaming caret has space above Copy").toBeGreaterThanOrEqual(8);
 
     await expect(page).toHaveScreenshot("panel-conversation-working-night.png");
     // Nothing was cancelled, queued or removed by looking.

@@ -1207,12 +1207,12 @@ button.header-action[aria-expanded="true"] {
 }
 
 .dp-stream-caret {
-  display: inline-block;
+  /* Put the streaming indicator on its own line, away from the Copy button. */
+  display: block;
   width: var(--dp-status-dot);
   height: 0.95em;
-  vertical-align: text-bottom;
   background: var(--dp-fur);
-  margin-left: var(--dp-space);
+  margin: calc(var(--dp-space) * 2) 0;
 }
 
 .dp-step-trail {
@@ -1273,6 +1273,7 @@ button.header-action[aria-expanded="true"] {
 
 /* Readable GFM tables in a 380-DIP Hearth Balloon: never widen the panel. */
 .dp-table-scroll {
+  box-sizing: border-box;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -1892,7 +1893,10 @@ button.context-option:focus-visible {
 }
 
 .qb-entry textarea:focus-visible {
-  outline: none;
+  /* Keep the keyboard focus ring inside the compact Bubble's clipped edges. */
+  outline: var(--dp-focus-width) solid var(--dp-state);
+  outline-offset: calc(-1 * var(--dp-focus-width));
+  border-radius: var(--dp-radius-input);
 }
 
 .qb-entry textarea:disabled {

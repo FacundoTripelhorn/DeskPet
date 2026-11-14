@@ -174,20 +174,21 @@ function Panel() {
     };
   }, []);
 
-  // Resizing the composer changes the remaining chat height. Keep the latest
-  // reply visible only when the reader was already following the bottom.
-  useEffect(() => {
+  // Tool trails can expand after the initial bottom-scroll (their own passive effect).
+  // Observe content as well as the scroller: following readers stay at the newest reply;
+  // readers who manually scrolled up keep their position.
+  useLayoutEffect(() => {
     const node = chatRef.current;
     if (!node) return undefined;
     const observer = new ResizeObserver(() => {
       if (stickToBottom.current) node.scrollTop = node.scrollHeight;
-      // A taller list can bring an unread reply's end into view with no scroll, focus or
-      // snapshot change (a shorter composer, a resized work area): check it (Codex review on #45).
+      // Layout-only changes can expose the end of an unread reply without a new snapshot.
       checkSeen.current();
     });
     observer.observe(node);
+    for (const child of node.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [historyOpen, settingsOpen, snapshot?.viewing?.id]);
+  }, [historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.messages]);
 
   useEffect(() => {
     if (!api) return undefined;

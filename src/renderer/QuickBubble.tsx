@@ -268,7 +268,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
           rows={1}
           value={draft}
           disabled={model.inputDisabled}
-          placeholder={model.empty ? "Ask Dinosaurio…" : model.placeholder}
+          placeholder={model.empty ? "Ask Dinosaurio…" : model.working ? "Message…" : model.placeholder}
           aria-label="Message Dinosaurio"
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
