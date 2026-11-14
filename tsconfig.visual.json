@@ -1,0 +1,12 @@
+{
+  // Type-checks the visual regression suite (tests/visual): the Playwright specs and fixtures in
+  // TypeScript, and the test-only Electron harness in plain JS with JSDoc. The fixtures import
+  // DeskPet's own `Snapshot` type, so a change to the snapshot shape fails here until they match.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "checkJs": true,
+    "types": ["node"]
+  },
+  "include": ["tests/visual"],
+  "exclude": ["**/*.test.mjs", "tests/visual/test-results", "tests/visual/playwright-report"]
+}

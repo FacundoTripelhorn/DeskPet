@@ -57,6 +57,8 @@ There is no installer in this milestone.
 
 `npm test` runs the Cursor adapter tests, the desktop controller tests, the conversation-history tests, and the pet placement and recovery tests with synthetic displays. It does not launch Electron or contact Cursor.
 
+`npm run test:visual` renders the real panel and Quick Bubble in a test-only Electron harness on Windows and compares them with the reviewed screenshots in `tests/visual/__screenshots__`. It uses fixture conversations in a temporary profile and never starts Cursor. See [docs/VISUAL_TESTING.md](docs/VISUAL_TESTING.md) for how to read a failure and how to accept an intended change.
+
 ## Find Dinosaurio again
 
 Dinosaurio stays out of the taskbar. If another window covers him, or he ends up off screen, use one of these:

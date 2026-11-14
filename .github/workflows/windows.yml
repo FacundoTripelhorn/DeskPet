@@ -35,3 +35,62 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # Issue #58: the real renderer, in a test-only Electron harness, against committed baselines.
+  # No Cursor CLI, login or network is used. See docs/VISUAL_TESTING.md.
+  visual:
+    name: Visual regression
+    # A fixed image, not windows-latest: the baselines are this image's rendering, and a new
+    # image should arrive as a reviewed change, not as a surprise failure.
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # Builds the app, starts the harness for each test and compares with the baselines in
+      # tests/visual/__screenshots__. Baselines are never written here: a missing or different
+      # one fails the job.
+      - name: Build and run visual tests
+        run: npm run test:visual
+
+      - name: Upload screenshots, diffs and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-test-results
+          path: |
+            tests/visual/test-results/
+            tests/visual/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Each test ends its own harness and removes its profile, pass or fail. This checks that
+      # really happened, ends anything left, and fails the job if something was.
+      - name: Check nothing was left running
+        if: always()
+        shell: pwsh
+        run: |
+          $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'electron.exe'" |
+            Where-Object { $_.CommandLine -like '*deskpet-visual-*' })
+          $folders = @(Get-ChildItem -Path $env:TEMP -Directory -Filter 'deskpet-visual-*' -ErrorAction SilentlyContinue)
+          foreach ($process in $processes) {
+            Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+          }
+          foreach ($folder in $folders) {
+            Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          if ($processes.Count -gt 0 -or $folders.Count -gt 0) {
+            Write-Error "Left behind: $($processes.Count) harness process(es), $($folders.Count) profile folder(s)."
+            exit 1
+          }
+          Write-Host "No harness process or profile folder was left behind."
