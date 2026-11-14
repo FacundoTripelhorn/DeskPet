@@ -120,6 +120,30 @@ test.describe("conversation", () => {
 test.describe("conversation, working, night", () => {
   test.use({ theme: "dark" });
 
+  test("manual scrolling up survives late tool-step updates", async ({ visual }) => {
+    const original = workingConversation();
+    const page = await visual.openPanel(original);
+    const chat = page.locator(".chat");
+    await expect(page.locator(".bubble-streaming details.dp-step-trail")).toHaveAttribute("open", "");
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+
+    // Exercise real user intent, not just an injected scrollTop assignment.
+    await chat.hover();
+    await page.mouse.wheel(0, -1200);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+
+    const updated = {
+      ...original,
+      messages: original.messages.map((message) => message.status === "streaming" && message.steps?.length
+        ? { ...message, steps: [...message.steps, { ...message.steps[0], id: "late-step", title: "Read another lengthy file during the stream" }] }
+        : message),
+    };
+    await visual.setSnapshot(updated);
+    await expect(chat.locator(".bubble-streaming .dp-step")).toHaveCount(5);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+    expect(await visual.actions()).toEqual([]);
+  });
+
   test("a streaming reply shows its steps, Stop and the queued message without crowding the composer", async ({ visual }) => {
     const page = await visual.openPanel(workingConversation());
     const chat = page.locator(".chat");
