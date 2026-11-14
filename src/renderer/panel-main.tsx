@@ -284,7 +284,11 @@ function Panel() {
       const node = chat?.querySelector(`[data-request-id="${pending[pending.length - 1]}"]`);
       if (!chat || !node) return;
       // The whole card when it fits, its buttons last; otherwise its top, so the command shows first.
-      node.scrollIntoView({ block: node.getBoundingClientRect().height <= chat.clientHeight ? "end" : "start" });
+      const fits = node.getBoundingClientRect().height <= chat.clientHeight;
+      // An oversized approval intentionally shows the command first. Never let the streaming
+      // ResizeObserver pull it back to the actions while the reader is deciding.
+      if (!fits) stickToBottom.current = false;
+      node.scrollIntoView({ block: fits ? "end" : "start" });
       for (const id of pending) {
         if (chat.querySelector(`[data-request-id="${id}"]`)) revealedApprovals.current.add(id);
       }
@@ -838,6 +842,7 @@ function Panel() {
               )}
             </div>
             <div className="chat" ref={chatRef} onScroll={onChatScroll}
+              onFocusCapture={() => { stickToBottom.current = false; }}
               onWheelCapture={(event) => {
                 if (event.deltaY < 0) stickToBottom.current = false;
                 else afterUserScroll();

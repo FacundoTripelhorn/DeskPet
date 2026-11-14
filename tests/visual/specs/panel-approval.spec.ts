@@ -95,10 +95,22 @@ test.describe("permission request, compact panel, night", () => {
   test("at the panel's minimum height the answers stay reachable and keep their focus ring", async ({ visual }) => {
     const page = await visual.openPanel(pendingApproval(), { workArea: COMPACT_DISPLAY, cat: COMPACT_CAT });
     expect(visual.info().requested).toEqual({ width: 380, height: 420 });
+    const card = page.getByRole("group", { name: "Run a command?" });
+    const chat = page.locator(".chat");
+    const heights = await card.evaluate((element) => ({
+      card: element.getBoundingClientRect().height,
+      viewport: element.closest(".chat")!.clientHeight,
+    }));
+    expect(heights.card, "approval is taller than the compact chat viewport").toBeGreaterThan(heights.viewport);
+    await expect.poll(() => card.evaluate((element) => {
+      const heading = element.querySelector("h3")!;
+      const cardViewport = element.closest(".chat")!.getBoundingClientRect();
+      const rect = heading.getBoundingClientRect();
+      return rect.top >= cardViewport.top - 1 && rect.bottom <= cardViewport.bottom + 1;
+    }), { message: "an oversized approval initially reveals the command heading, not its bottom" }).toBe(true);
     await expectApprovalCard(page, visual);
 
     // The keyboard reaches both answers from the composer (Shift+Tab); neither is pressed.
-    const card = page.getByRole("group", { name: "Run a command?" });
     const allow = card.getByRole("button", { name: "Allow once" });
     const deny = card.getByRole("button", { name: "Deny" });
     await expect(page.getByRole("textbox", { name: "Message" })).toBeFocused();

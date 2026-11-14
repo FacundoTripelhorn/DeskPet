@@ -9,6 +9,7 @@ import {
   expectNoOverlap,
   expectScrollsVertically,
   expectWithinWidth,
+  tabTo,
 } from "../support/layout";
 
 /* Scenario B: a conversation with several messages, long text, rich text and tool steps. */
@@ -119,6 +120,35 @@ test.describe("conversation", () => {
 
 test.describe("conversation, working, night", () => {
   test.use({ theme: "dark" });
+
+  test("keyboard navigation into older messages suspends automatic following", async ({ visual }) => {
+    const original = workingConversation();
+    const page = await visual.openPanel(original);
+    const chat = page.locator(".chat");
+    await expect(chat.locator(".bubble-streaming details.dp-step-trail")).toHaveAttribute("open", "");
+    const copy = chat.locator(".bubble-streaming button.copy");
+    // Shift+Tab from the focused composer navigates into the transcript; the browser may
+    // scroll an earlier Copy button into view without a wheel or pointer gesture.
+    await tabTo(page, copy, "streaming Copy", { backward: true, limit: 40 });
+    await expectFullyVisible(copy, "focused Copy");
+
+    const expanded = {
+      ...original,
+      messages: original.messages.map((message) => message.status === "streaming" && message.steps?.length
+        ? {
+            ...message,
+            steps: [...message.steps, ...Array.from({ length: 6 }, (_, i) => ({
+              ...message.steps![0], id: `extra-focused-${i}`, title: `A later step with extra details ${i}`,
+            }))],
+          }
+        : message),
+    };
+    await visual.setSnapshot(expanded);
+    await expect(chat.locator(".bubble-streaming .dp-step")).toHaveCount(10);
+    await expect(copy).toBeFocused();
+    await expectFullyVisible(copy, "focused Copy after tool growth");
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+  });
 
   test("manual scrolling up survives late tool-step updates", async ({ visual }) => {
     const original = workingConversation();
