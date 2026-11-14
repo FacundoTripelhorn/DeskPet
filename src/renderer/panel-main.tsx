@@ -55,6 +55,8 @@ function Panel() {
   const stickToBottom = useRef(true);
   /** A user gesture is scrolling; programmatic scroll events must not change follow intent. */
   const userScrollInProgress = useRef(false);
+  /** Only a *new focus gesture* may keep a transcript control visible as content changes. */
+  const preserveFocusedControl = useRef(false);
   const userScrollIdleTimer = useRef<number | null>(null);
   const navigationBusy = useRef(false);
   /**
@@ -186,7 +188,7 @@ function Panel() {
     const observer = new ResizeObserver(() => {
       if (stickToBottom.current) {
         node.scrollTop = node.scrollHeight;
-      } else if (!userScrollInProgress.current) {
+      } else if (!userScrollInProgress.current && preserveFocusedControl.current) {
         // Keyboard navigation can keep a Copy button focused while an expanding tool
         // trail pushes it out of the viewport. Preserve its visibility without
         // unconditionally dragging the reader to the bottom.
@@ -419,6 +421,9 @@ function Panel() {
   function beginUserScroll() {
     userScrollInProgress.current = true;
     stickToBottom.current = false;
+    // A user who scrolls away from an earlier focused Copy intentionally wants to read
+    // elsewhere. Never let its retained DOM focus drag the viewport back on the next resize.
+    preserveFocusedControl.current = false;
     armUserScrollIdle();
   }
 
@@ -889,7 +894,10 @@ function Panel() {
               )}
             </div>
             <div className="chat" ref={chatRef} onScroll={onChatScroll}
-              onFocusCapture={() => { stickToBottom.current = false; }}
+              onFocusCapture={() => {
+                stickToBottom.current = false;
+                preserveFocusedControl.current = true;
+              }}
               onWheelCapture={beginUserScroll}
               onTouchMoveCapture={beginUserScroll}
               onPointerDownCapture={(event) => {

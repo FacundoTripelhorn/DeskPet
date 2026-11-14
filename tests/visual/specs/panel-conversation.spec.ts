@@ -178,6 +178,33 @@ test.describe("conversation, working, night", () => {
     await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
   });
 
+  test("an explicit wheel scroll overrides a stale focused Copy button", async ({ visual }) => {
+    const original = workingConversation();
+    const page = await visual.openPanel(original);
+    const chat = page.locator(".chat");
+    const copy = chat.locator(".bubble-streaming button.copy");
+    await expect(chat.locator(".bubble-streaming details.dp-step-trail")).toHaveAttribute("open", "");
+    await copy.focus();
+    await expect(copy).toBeFocused();
+
+    // Keep keyboard focus but choose to read older messages instead.
+    await chat.hover();
+    await page.mouse.wheel(0, -1400);
+    await expect(copy).toBeFocused();
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+
+    // A later streaming resize must not scroll the old Copy button back into view.
+    const updated = {
+      ...original,
+      messages: original.messages.map((message) => message.status === "streaming" && message.steps?.length
+        ? { ...message, steps: [...message.steps, { ...message.steps[0], id: "stale-focus", title: "A new step after scrolling away" }] }
+        : message),
+    };
+    await visual.setSnapshot(updated);
+    await expect(chat.locator(".bubble-streaming .dp-step")).toHaveCount(5);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+  });
+
   test("manual scrolling up survives late tool-step updates", async ({ visual }) => {
     const original = workingConversation();
     const page = await visual.openPanel(original);
