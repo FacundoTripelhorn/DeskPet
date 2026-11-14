@@ -53,8 +53,6 @@ function Panel() {
   const sendLock = useRef(false);
   const removingQueued = useRef(new Set<string>());
   const stickToBottom = useRef(true);
-  // Ignore scroll events caused by our own bottom-scroll or browser scroll anchoring.
-  const userScrollIntent = useRef(false);
   const navigationBusy = useRef(false);
   /**
    * Conversation id whose Continue IPC is in flight. Kept in state so the button can
@@ -366,20 +364,19 @@ function Panel() {
   const contextBusy = Boolean(contextNotice);
   const shownIds = new Set(shown.messages.map((message: ChatMessage) => message.id));
 
-  function markManualScroll() {
-    userScrollIntent.current = true;
-    // Scroll events resulting from this gesture arrive before the next paint.
-    requestAnimationFrame(() => { userScrollIntent.current = false; });
+  function syncFollowFromUserScroll() {
+    const node = chatRef.current;
+    if (node) stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+  }
+
+  function afterUserScroll() {
+    // Scrollbar, wheel and keyboard motion can settle after the input event.
+    requestAnimationFrame(() => requestAnimationFrame(syncFollowFromUserScroll));
   }
 
   function onChatScroll() {
-    const node = chatRef.current;
-    if (!node) return;
-    // DOM updates and Chrome scroll anchoring also emit scroll events. They cannot
-    // revoke a reader's intention to follow the newest streaming reply.
-    if (userScrollIntent.current) {
-      stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-    }
+    // Programmatic scrolling and browser scroll anchoring also fire scroll events.
+    // They must not revoke the reader's explicit choice to follow or scroll away.
     checkSeen.current();
   }
 
@@ -841,12 +838,20 @@ function Panel() {
               )}
             </div>
             <div className="chat" ref={chatRef} onScroll={onChatScroll}
-              onWheelCapture={markManualScroll}
-              onTouchMoveCapture={markManualScroll}
-              onPointerDownCapture={(event) => { if (event.target === event.currentTarget) markManualScroll(); }}
-              onPointerMoveCapture={(event) => { if (event.buttons === 1 && event.target === event.currentTarget) markManualScroll(); }}
+              onWheelCapture={(event) => {
+                if (event.deltaY < 0) stickToBottom.current = false;
+                else afterUserScroll();
+              }}
+              onTouchMoveCapture={() => { stickToBottom.current = false; }}
+              onTouchEndCapture={afterUserScroll}
+              onPointerMoveCapture={(event) => {
+                if (event.buttons === 1 && event.target === event.currentTarget) stickToBottom.current = false;
+              }}
+              onPointerUpCapture={afterUserScroll}
               onKeyDownCapture={(event) => {
-                if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) markManualScroll();
+                if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey)) {
+                  stickToBottom.current = false;
+                } else if (["ArrowDown", "PageDown", "End", " "].includes(event.key)) afterUserScroll();
               }}
               aria-live={shown.readOnly ? undefined : "polite"}>
               {shown.messages.length === 0 && !shown.readOnly && (
