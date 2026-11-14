@@ -129,3 +129,85 @@ test.describe("permission request, compact panel, night", () => {
     expect(await visual.actions()).toEqual([]);
   });
 });
+
+test.describe("permission and streaming follow regressions (Issue #61)", () => {
+  test("a newly revealed oversized approval supersedes focus on an old Copy button", async ({ visual }) => {
+    const { workingConversation } = await import("../fixtures/snapshots");
+    const page = await visual.openPanel(workingConversation(), { workArea: COMPACT_DISPLAY, cat: COMPACT_CAT });
+    const copy = page.locator(".bubble-streaming button.copy");
+    await copy.focus();
+    await expect(copy).toBeFocused();
+
+    await visual.setSnapshot(pendingApproval());
+    const card = page.getByRole("group", { name: "Run a command?" });
+    const heading = card.getByRole("heading", { name: "Run a command?" });
+    await expect(card).toHaveCount(1);
+    await expect.poll(() => heading.evaluate((node) => {
+      const viewport = node.closest(".chat")!.getBoundingClientRect();
+      const rect = node.getBoundingClientRect();
+      return rect.top >= viewport.top - 1 && rect.bottom <= viewport.bottom + 1;
+    }), { message: "the new permission command stays in view despite previous transcript focus" }).toBe(true);
+    await settle(page);
+    await expectFullyVisible(heading, "new approval heading");
+    expect((await visual.calls()).filter((call) => call.channel === "deskpet:answer-permission")).toEqual([]);
+  });
+
+  for (const decision of ["Allow once", "Deny"] as const) {
+    test(`focusing ${decision} does not stop following when an answered approval disappears`, async ({ visual }) => {
+      const original = pendingApproval();
+      const short = {
+        ...original,
+        approvals: [{ ...original.approvals[0], command: "echo fixture", details: [] }],
+      };
+      const page = await visual.openPanel(short);
+      const chat = page.locator(".chat");
+      const card = page.getByRole("group", { name: "Run a command?" });
+      const heights = await card.evaluate((node) => ({
+        card: node.getBoundingClientRect().height,
+        viewport: node.closest(".chat")!.clientHeight,
+      }));
+      expect(heights.card, "the card fits, so it does not suspend following").toBeLessThanOrEqual(heights.viewport);
+      await card.getByRole("button", { name: decision }).focus();
+
+      const updated = {
+        ...short,
+        approvals: [],
+        needsYou: { count: 0, desktop: false },
+        messages: short.messages.map((message) => message.status === "streaming"
+          ? { ...message, steps: [...(message.steps ?? []), ...Array.from({ length: 6 }, (_, index) => ({
+            id: `late-approval-step-${index}`, title: `Streaming continues after permission ${index}`,
+            kind: "read" as const, status: "completed" as const,
+          }))] }
+          : message),
+      };
+      await visual.setSnapshot(updated);
+      await expect(card).toHaveCount(0);
+      await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop),
+        { message: "streaming still follows after the focused permission button disappears" }).toBeLessThanOrEqual(1);
+      expect((await visual.calls()).filter((call) => call.channel === "deskpet:answer-permission")).toEqual([]);
+    });
+  }
+
+  test("answering an oversized approval restores prior following unless the user scrolled away", async ({ visual }) => {
+    const original = pendingApproval();
+    const page = await visual.openPanel(original, { workArea: COMPACT_DISPLAY, cat: COMPACT_CAT });
+    const chat = page.locator(".chat");
+    const card = page.getByRole("group", { name: "Run a command?" });
+    await expect(card).toHaveCount(1);
+    const updated = {
+      ...original,
+      approvals: [],
+      needsYou: { count: 0, desktop: false },
+      messages: original.messages.map((message) => message.status === "streaming"
+        ? { ...message, steps: [...(message.steps ?? []), ...Array.from({ length: 5 }, (_, index) => ({
+          id: `late-tall-step-${index}`, title: `Continued work after approval ${index}`,
+          kind: "read" as const, status: "completed" as const,
+        }))] }
+        : message),
+    };
+    await visual.setSnapshot(updated);
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop),
+      { message: "follow resumes when the tall approval is answered without manual scrolling" }).toBeLessThanOrEqual(1);
+  });
+});

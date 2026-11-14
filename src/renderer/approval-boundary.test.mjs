@@ -121,7 +121,7 @@ test("a card is revealed once it is really on screen, and again after an overlay
   assert.match(effect, /\}, \[approvalKey, historyOpen, settingsOpen, snapshot\?\.viewing\?\.id\]\);/);
   // Marked revealed only after its card was found and scrolled to (Codex on #46).
   assert.match(effect, /if \(!chat \|\| !node\) return;[\s\S]*?const fits = node\.getBoundingClientRect\(\)\.height <= chat\.clientHeight;/);
-  assert.match(effect, /if \(!fits\) stickToBottom\.current = false;\s+node\.scrollIntoView\(\{ block: fits \? "end" : "start" \}\);\s+for \(const id of pending\) \{\s+if \(chat\.querySelector\(`\[data-request-id="\$\{id\}"\]`\)\) revealedApprovals\.current\.add\(id\);/);
+  assert.match(effect, /preserveFocusedControl\.current = false;[\s\S]*?if \(!fits\) stickToBottom\.current = false;\s+node\.scrollIntoView\(\{ block: fits \? "end" : "start" \}\);\s+for \(const id of pending\) \{\s+if \(chat\.querySelector\(`\[data-request-id="\$\{id\}"\]`\)\) revealedApprovals\.current\.add\(id\);/);
   assert.equal((effect.match(/revealedApprovals\.current\.add\(/g) ?? []).length, 1);
 });
 

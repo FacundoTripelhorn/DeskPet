@@ -57,6 +57,9 @@ function Panel() {
   const userScrollInProgress = useRef(false);
   /** Only a *new focus gesture* may keep a transcript control visible as content changes. */
   const preserveFocusedControl = useRef(false);
+  /** An oversized approval suspends automatic following, rather than cancelling the reader's intent. */
+  const approvalFollowPause = useRef<{ requestId: string; conversationId: string; gesture: number } | null>(null);
+  const userGestureVersion = useRef(0);
   const userScrollIdleTimer = useRef<number | null>(null);
   const navigationBusy = useRef(false);
   /**
@@ -304,6 +307,18 @@ function Panel() {
   const revealedApprovals = useRef(new Set<string>());
   useLayoutEffect(() => {
     const ids = approvalKey ? approvalKey.split(",") : [];
+    // When a tall card disappears, return to following only if the same conversation
+    // was following beforehand and there was no intervening user scroll or transcript focus.
+    const paused = approvalFollowPause.current;
+    if (paused && !ids.includes(paused.requestId)) {
+      approvalFollowPause.current = null;
+      if (ids.length === 0 && paused.conversationId === snapshot?.conversation.id
+        && paused.gesture === userGestureVersion.current) {
+        stickToBottom.current = true;
+        const chat = chatRef.current;
+        if (chat) chat.scrollTop = chat.scrollHeight;
+      }
+    }
     for (const id of [...revealedApprovals.current]) if (!ids.includes(id)) revealedApprovals.current.delete(id);
     const pending = ids.filter((id) => !revealedApprovals.current.has(id));
     if (pending.length === 0) return;
@@ -313,8 +328,17 @@ function Panel() {
       if (!chat || !node) return;
       // The whole card when it fits, its buttons last; otherwise its top, so the command shows first.
       const fits = node.getBoundingClientRect().height <= chat.clientHeight;
-      // An oversized approval intentionally shows the command first. Never let the streaming
-      // ResizeObserver pull it back to the actions while the reader is deciding.
+      // A newly revealed approval outranks focus left on an older Copy button.
+      preserveFocusedControl.current = false;
+      // An oversized approval intentionally shows its command first. Remember whether
+      // the reader was following so that answering it can resume the stream.
+      if (!fits && stickToBottom.current) {
+        approvalFollowPause.current = {
+          requestId: pending[pending.length - 1],
+          conversationId: snapshot?.conversation.id ?? "",
+          gesture: userGestureVersion.current,
+        };
+      }
       if (!fits) stickToBottom.current = false;
       node.scrollIntoView({ block: fits ? "end" : "start" });
       for (const id of pending) {
@@ -419,6 +443,7 @@ function Panel() {
   }
 
   function beginUserScroll() {
+    userGestureVersion.current += 1;
     userScrollInProgress.current = true;
     stickToBottom.current = false;
     // A user who scrolls away from an earlier focused Copy intentionally wants to read
@@ -894,7 +919,14 @@ function Panel() {
               )}
             </div>
             <div className="chat" ref={chatRef} onScroll={onChatScroll}
-              onFocusCapture={() => {
+              onFocusCapture={(event) => {
+                if (event.target instanceof Element && event.target.closest(".permission-card")) {
+                  // Focusing Allow once/Deny is not a request to stop following the stream.
+                  // A focused approval button must not resurrect an older transcript focus.
+                  preserveFocusedControl.current = false;
+                  return;
+                }
+                userGestureVersion.current += 1;
                 stickToBottom.current = false;
                 preserveFocusedControl.current = true;
               }}
