@@ -150,6 +150,34 @@ test.describe("conversation, working, night", () => {
     await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
   });
 
+  test("returning to bottom via wheel restores streaming follow after scrollend", async ({ visual }) => {
+    const original = workingConversation();
+    const page = await visual.openPanel(original);
+    const chat = page.locator(".chat");
+    await expect(chat.locator(".bubble-streaming details.dp-step-trail")).toHaveAttribute("open", "");
+    await chat.hover();
+    await page.mouse.wheel(0, -1400);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+
+    // A listener installed before the gesture avoids racing a fast scrollend.
+    const ended = page.evaluate(() => new Promise<void>((resolve) => {
+      document.querySelector(".chat")!.addEventListener("scrollend", () => resolve(), { once: true });
+    }));
+    await page.mouse.wheel(0, 1400);
+    await ended;
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+
+    const updated = {
+      ...original,
+      messages: original.messages.map((message) => message.status === "streaming" && message.steps?.length
+        ? { ...message, steps: [...message.steps, { ...message.steps[0], id: "follow-step", title: "A further tool step" }] }
+        : message),
+    };
+    await visual.setSnapshot(updated);
+    await expect(chat.locator(".bubble-streaming .dp-step")).toHaveCount(5);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+  });
+
   test("manual scrolling up survives late tool-step updates", async ({ visual }) => {
     const original = workingConversation();
     const page = await visual.openPanel(original);

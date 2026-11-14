@@ -53,6 +53,9 @@ function Panel() {
   const sendLock = useRef(false);
   const removingQueued = useRef(new Set<string>());
   const stickToBottom = useRef(true);
+  /** A user gesture is scrolling; programmatic scroll events must not change follow intent. */
+  const userScrollInProgress = useRef(false);
+  const userScrollIdleTimer = useRef<number | null>(null);
   const navigationBusy = useRef(false);
   /**
    * Conversation id whose Continue IPC is in flight. Kept in state so the button can
@@ -181,14 +184,37 @@ function Panel() {
     const node = chatRef.current;
     if (!node) return undefined;
     const observer = new ResizeObserver(() => {
-      if (stickToBottom.current) node.scrollTop = node.scrollHeight;
+      if (stickToBottom.current) {
+        node.scrollTop = node.scrollHeight;
+      } else if (!userScrollInProgress.current) {
+        // Keyboard navigation can keep a Copy button focused while an expanding tool
+        // trail pushes it out of the viewport. Preserve its visibility without
+        // unconditionally dragging the reader to the bottom.
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && node.contains(focused)) {
+          const viewport = node.getBoundingClientRect();
+          const box = focused.getBoundingClientRect();
+          if (box.bottom > viewport.bottom || box.top < viewport.top) {
+            focused.scrollIntoView({ block: "nearest" });
+          }
+        }
+      }
       // Layout-only changes can expose the end of an unread reply without a new snapshot.
       checkSeen.current();
     });
+    const onScrollEnd = () => {
+      if (userScrollInProgress.current) finishUserScroll();
+    };
+    node.addEventListener("scrollend", onScrollEnd);
     observer.observe(node);
     for (const child of node.children) observer.observe(child);
-    return () => observer.disconnect();
+    return () => {
+      node.removeEventListener("scrollend", onScrollEnd);
+      observer.disconnect();
+    };
   }, [historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.messages]);
+
+  useEffect(() => () => clearUserScrollTimer(), []);
 
   useEffect(() => {
     if (!api) return undefined;
@@ -368,19 +394,38 @@ function Panel() {
   const contextBusy = Boolean(contextNotice);
   const shownIds = new Set(shown.messages.map((message: ChatMessage) => message.id));
 
-  function syncFollowFromUserScroll() {
+  function clearUserScrollTimer() {
+    if (userScrollIdleTimer.current !== null) {
+      window.clearTimeout(userScrollIdleTimer.current);
+      userScrollIdleTimer.current = null;
+    }
+  }
+
+  function finishUserScroll() {
+    if (!userScrollInProgress.current) return;
+    userScrollInProgress.current = false;
+    clearUserScrollTimer();
     const node = chatRef.current;
     if (node) stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
   }
 
-  function afterUserScroll() {
-    // Scrollbar, wheel and keyboard motion can settle after the input event.
-    requestAnimationFrame(() => requestAnimationFrame(syncFollowFromUserScroll));
+  function armUserScrollIdle() {
+    // Native scrollend fires when smooth keyboard motion or touch inertia *really* stops.
+    // A bounded idle fallback covers gestures that produce no scroll event (e.g. at an edge).
+    clearUserScrollTimer();
+    userScrollIdleTimer.current = window.setTimeout(finishUserScroll, 350);
+  }
+
+  function beginUserScroll() {
+    userScrollInProgress.current = true;
+    stickToBottom.current = false;
+    armUserScrollIdle();
   }
 
   function onChatScroll() {
-    // Programmatic scrolling and browser scroll anchoring also fire scroll events.
-    // They must not revoke the reader's explicit choice to follow or scroll away.
+    // DOM updates and Chrome scroll anchoring also fire scroll events. They only affect
+    // follow intent while the user has initiated a scroll, and only once it settles.
+    if (userScrollInProgress.current) armUserScrollIdle();
     checkSeen.current();
   }
 
@@ -407,6 +452,8 @@ function Panel() {
   function onJumpToNew() {
     const node = chatRef.current;
     if (!node) return;
+    userScrollInProgress.current = false;
+    clearUserScrollTimer();
     stickToBottom.current = true;
     node.scrollTop = node.scrollHeight;
   }
@@ -843,20 +890,16 @@ function Panel() {
             </div>
             <div className="chat" ref={chatRef} onScroll={onChatScroll}
               onFocusCapture={() => { stickToBottom.current = false; }}
-              onWheelCapture={(event) => {
-                if (event.deltaY < 0) stickToBottom.current = false;
-                else afterUserScroll();
+              onWheelCapture={beginUserScroll}
+              onTouchMoveCapture={beginUserScroll}
+              onPointerDownCapture={(event) => {
+                if (event.target === event.currentTarget) beginUserScroll();
               }}
-              onTouchMoveCapture={() => { stickToBottom.current = false; }}
-              onTouchEndCapture={afterUserScroll}
               onPointerMoveCapture={(event) => {
-                if (event.buttons === 1 && event.target === event.currentTarget) stickToBottom.current = false;
+                if (event.buttons === 1 && event.target === event.currentTarget) beginUserScroll();
               }}
-              onPointerUpCapture={afterUserScroll}
               onKeyDownCapture={(event) => {
-                if (["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey)) {
-                  stickToBottom.current = false;
-                } else if (["ArrowDown", "PageDown", "End", " "].includes(event.key)) afterUserScroll();
+                if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) beginUserScroll();
               }}
               aria-live={shown.readOnly ? undefined : "polite"}>
               {shown.messages.length === 0 && !shown.readOnly && (

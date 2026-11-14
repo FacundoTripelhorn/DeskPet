@@ -120,7 +120,8 @@ test("a card is revealed once it is really on screen, and again after an overlay
   // Retried when Settings, History or a saved conversation stops covering the conversation.
   assert.match(effect, /\}, \[approvalKey, historyOpen, settingsOpen, snapshot\?\.viewing\?\.id\]\);/);
   // Marked revealed only after its card was found and scrolled to (Codex on #46).
-  assert.match(effect, /if \(!chat \|\| !node\) return;\s+\/\/[^\n]*\n\s+node\.scrollIntoView\([\s\S]*?\);\s+for \(const id of pending\) \{\s+if \(chat\.querySelector\(`\[data-request-id="\$\{id\}"\]`\)\) revealedApprovals\.current\.add\(id\);/);
+  assert.match(effect, /if \(!chat \|\| !node\) return;[\s\S]*?const fits = node\.getBoundingClientRect\(\)\.height <= chat\.clientHeight;/);
+  assert.match(effect, /if \(!fits\) stickToBottom\.current = false;\s+node\.scrollIntoView\(\{ block: fits \? "end" : "start" \}\);\s+for \(const id of pending\) \{\s+if \(chat\.querySelector\(`\[data-request-id="\$\{id\}"\]`\)\) revealedApprovals\.current\.add\(id\);/);
   assert.equal((effect.match(/revealedApprovals\.current\.add\(/g) ?? []).length, 1);
 });
 
