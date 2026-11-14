@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { pendingApproval } from "../fixtures/snapshots";
+import { pendingApproval, workingConversation } from "../fixtures/snapshots";
 import { COMPACT_CAT, COMPACT_DISPLAY, expect, settle, test, type VisualApp } from "../support/app";
 import {
   expectFocusRing,
@@ -131,8 +131,60 @@ test.describe("permission request, compact panel, night", () => {
 });
 
 test.describe("permission and streaming follow regressions (Issue #61)", () => {
+  test("a compact approval stays visible above a long queued follow-up", async ({ visual }) => {
+    const before = workingConversation();
+    const base = pendingApproval();
+    const queued = before.messages.find((message) => message.status === "queued");
+    if (!queued) throw new Error("working fixture needs a queued message");
+
+    // A permission request belongs immediately after the streaming reply, while a
+    // long queued user message renders below it and could hide it at scroll-bottom.
+    const waiting = {
+      ...base,
+      approvals: [{ ...base.approvals[0], command: "echo fixture", details: [] }],
+      messages: [...base.messages, { ...queued, content: queued.content.repeat(35) }],
+      queued: 1,
+      queueNote: "Waiting to send. Mid-turn steering is not available.",
+    };
+    const page = await visual.openPanel(before);
+    const chat = page.locator(".chat");
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop),
+      { message: "the reader follows before permission is requested" }).toBeLessThanOrEqual(1);
+
+    await visual.setSnapshot(waiting);
+    const card = page.getByRole("group", { name: "Run a command?" });
+    await expect(card).toHaveCount(1);
+    const heights = await card.evaluate((node) => ({
+      card: node.getBoundingClientRect().height,
+      viewport: node.closest(".chat")!.clientHeight,
+    }));
+    expect(heights.card, "the approval fits in the viewport").toBeLessThanOrEqual(heights.viewport);
+    await settle(page);
+    await expectFullyVisible(card, "compact approval ahead of a queued message");
+
+    const atBottom = await card.evaluate((node) => {
+      const viewport = node.closest(".chat")!;
+      const remaining = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+      return {
+        remaining,
+        cardTopIfFollowing: node.getBoundingClientRect().top - remaining,
+        viewportTop: viewport.getBoundingClientRect().top,
+      };
+    });
+    expect(atBottom.remaining, "the queued message extends below the approval").toBeGreaterThan(48);
+    expect(atBottom.cardTopIfFollowing, "bottom-following would hide the approval")
+      .toBeLessThan(atBottom.viewportTop);
+
+    // Answering/removing the request without any manual scrolling resumes the prior
+    // follow intent; no command is executed by this fixture-only interaction.
+    await visual.setSnapshot({ ...waiting, approvals: [], needsYou: { count: 0, desktop: false } });
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop),
+      { message: "following resumes after the compact approval disappears" }).toBeLessThanOrEqual(1);
+    expect((await visual.calls()).filter((call) => call.channel === "deskpet:answer-permission")).toEqual([]);
+  });
+
   test("a newly revealed oversized approval supersedes focus on an old Copy button", async ({ visual }) => {
-    const { workingConversation } = await import("../fixtures/snapshots");
     const page = await visual.openPanel(workingConversation(), { workArea: COMPACT_DISPLAY, cat: COMPACT_CAT });
     const copy = page.locator(".bubble-streaming button.copy");
     await copy.focus();
