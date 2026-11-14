@@ -57,7 +57,7 @@ function Panel() {
   const userScrollInProgress = useRef(false);
   /** Only a *new focus gesture* may keep a transcript control visible as content changes. */
   const preserveFocusedControl = useRef(false);
-  /** An oversized approval suspends automatic following, rather than cancelling the reader's intent. */
+  /** Showing an approval can suspend bottom-following without losing the reader's intent. */
   const approvalFollowPause = useRef<{ requestId: string; conversationId: string; gesture: number } | null>(null);
   const userGestureVersion = useRef(0);
   const userScrollIdleTimer = useRef<number | null>(null);
@@ -307,7 +307,7 @@ function Panel() {
   const revealedApprovals = useRef(new Set<string>());
   useLayoutEffect(() => {
     const ids = approvalKey ? approvalKey.split(",") : [];
-    // When a tall card disappears, return to following only if the same conversation
+    // When a revealed card disappears, restore following only if the same conversation
     // was following beforehand and there was no intervening user scroll or transcript focus.
     const paused = approvalFollowPause.current;
     if (paused && !ids.includes(paused.requestId)) {
@@ -330,16 +330,21 @@ function Panel() {
       const fits = node.getBoundingClientRect().height <= chat.clientHeight;
       // A newly revealed approval outranks focus left on an older Copy button.
       preserveFocusedControl.current = false;
-      // An oversized approval intentionally shows its command first. Remember whether
-      // the reader was following so that answering it can resume the stream.
-      if (!fits && stickToBottom.current) {
+      // Following to the bottom must not hide this approval behind a queued message
+      // rendered after it. Determine where the card would land after bottom-scrolling.
+      const remainingScroll = Math.max(0, chat.scrollHeight - chat.clientHeight - chat.scrollTop);
+      const hiddenAtBottom = node.getBoundingClientRect().top - remainingScroll < chat.getBoundingClientRect().top;
+      const pauseFollowing = !fits || hiddenAtBottom;
+      // Preserve the prior follow intent until the card disappears, provided the
+      // reader does not deliberately scroll or focus elsewhere in the meantime.
+      if (pauseFollowing && stickToBottom.current) {
         approvalFollowPause.current = {
           requestId: pending[pending.length - 1],
           conversationId: snapshot?.conversation.id ?? "",
           gesture: userGestureVersion.current,
         };
       }
-      if (!fits) stickToBottom.current = false;
+      if (pauseFollowing) stickToBottom.current = false;
       node.scrollIntoView({ block: fits ? "end" : "start" });
       for (const id of pending) {
         if (chat.querySelector(`[data-request-id="${id}"]`)) revealedApprovals.current.add(id);
