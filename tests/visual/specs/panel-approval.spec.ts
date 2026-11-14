@@ -96,7 +96,6 @@ test.describe("permission request, compact panel, night", () => {
     const page = await visual.openPanel(pendingApproval(), { workArea: COMPACT_DISPLAY, cat: COMPACT_CAT });
     expect(visual.info().requested).toEqual({ width: 380, height: 420 });
     const card = page.getByRole("group", { name: "Run a command?" });
-    const chat = page.locator(".chat");
     const heights = await card.evaluate((element) => ({
       card: element.getBoundingClientRect().height,
       viewport: element.closest(".chat")!.clientHeight,
