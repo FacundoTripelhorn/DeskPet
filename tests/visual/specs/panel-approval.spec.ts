@@ -167,7 +167,14 @@ test.describe("permission and streaming follow regressions (Issue #61)", () => {
         viewport: node.closest(".chat")!.clientHeight,
       }));
       expect(heights.card, "the card fits, so it does not suspend following").toBeLessThanOrEqual(heights.viewport);
-      await card.getByRole("button", { name: decision }).focus();
+      const button = card.getByRole("button", { name: decision });
+      await button.focus();
+      if (decision === "Allow once") await expect(button).toHaveAttribute("aria-disabled", "false");
+      // Actual keyboard activation. With this button focused, Space must not be treated
+      // as a manual scroll gesture and must not invalidate follow-to-bottom.
+      await page.keyboard.press("Space");
+      await expect.poll(async () => (await visual.calls()).filter((call) => call.channel === "deskpet:answer-permission").length)
+        .toBe(1);
 
       const updated = {
         ...short,
@@ -184,7 +191,9 @@ test.describe("permission and streaming follow regressions (Issue #61)", () => {
       await expect(card).toHaveCount(0);
       await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop),
         { message: "streaming still follows after the focused permission button disappears" }).toBeLessThanOrEqual(1);
-      expect((await visual.calls()).filter((call) => call.channel === "deskpet:answer-permission")).toEqual([]);
+      const permissionCalls = (await visual.calls()).filter((call) => call.channel === "deskpet:answer-permission");
+      expect(permissionCalls).toHaveLength(1);
+      expect(permissionCalls[0].payload).toMatchObject({ decision: decision === "Deny" ? "deny" : "allow" });
     });
   }
 
@@ -194,6 +203,11 @@ test.describe("permission and streaming follow regressions (Issue #61)", () => {
     const chat = page.locator(".chat");
     const card = page.getByRole("group", { name: "Run a command?" });
     await expect(card).toHaveCount(1);
+    const deny = card.getByRole("button", { name: "Deny" });
+    await deny.focus();
+    await page.keyboard.press("Space");
+    await expect.poll(async () => (await visual.calls()).filter((call) => call.channel === "deskpet:answer-permission").length)
+      .toBe(1);
     const updated = {
       ...original,
       approvals: [],

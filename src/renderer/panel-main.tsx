@@ -939,6 +939,10 @@ function Panel() {
                 if (event.buttons === 1 && event.target === event.currentTarget) beginUserScroll();
               }}
               onKeyDownCapture={(event) => {
+                // Space activates a focused button/summary; it is not a scroll gesture.
+                // In particular, allowing or denying an approval must not clear follow intent.
+                if (event.key === " " && event.target instanceof HTMLElement
+                  && event.target.closest("button, summary, input, textarea, select, [role='button']")) return;
                 if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) beginUserScroll();
               }}
               aria-live={shown.readOnly ? undefined : "polite"}>
