@@ -63,22 +63,6 @@ jobs:
       - name: Build and run visual tests
         run: npm run test:visual
 
-      # Temporary review transport for #61: candidate PNGs contain fictional visual fixtures only.
-      # Print their base64 to the private workflow log so the reviewer can inspect and commit
-      # exactly the Windows-rendered images; remove this step before the PR is ready to merge.
-      - name: Export visual baseline candidates for review
-        if: failure()
-        shell: pwsh
-        run: |
-          Get-ChildItem 'tests/visual/test-results' -Recurse -File -Filter '*-actual.png' | ForEach-Object {
-            Write-Host "DPIMAGEBEGIN:$($_.Name)"
-            $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
-            for ($offset = 0; $offset -lt $encoded.Length; $offset += 2000) {
-              Write-Host $encoded.Substring($offset, [Math]::Min(2000, $encoded.Length - $offset))
-            }
-            Write-Host "DPIMAGEEND:$($_.Name)"
-          }
-
       - name: Upload screenshots, diffs and traces
         if: failure()
         uses: actions/upload-artifact@v4
