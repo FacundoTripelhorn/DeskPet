@@ -148,8 +148,10 @@ test("the Quick Bubble shows a waiting reply as a banner before the thread (appr
 
 test("the panel re-checks visible replies whenever the chat list resizes", () => {
   const observer = panelMain.slice(panelMain.indexOf("new ResizeObserver(() => {"), panelMain.indexOf("observer.observe(node);"));
-  assert.match(observer, /if \(stickToBottom\.current\) node\.scrollTop = node\.scrollHeight;[\s\S]*checkSeen\.current\(\);/,
+  assert.match(observer, /if \(stickToBottom\.current\) \{\s+node\.scrollTop = node\.scrollHeight;\s+\}[\s\S]*checkSeen\.current\(\);/,
     "after keeping the reader's place, a resize that reveals a reply's end reads it");
+  assert.match(panelMain, /observer\.observe\(node\);\s+for \(const child of node\.children\) observer\.observe\(child\);/,
+    "streaming tool-step growth is observed even if the chat scroller itself stays the same size");
 });
 
 test("the Quick Bubble re-checks visible replies whenever its thread resizes", () => {

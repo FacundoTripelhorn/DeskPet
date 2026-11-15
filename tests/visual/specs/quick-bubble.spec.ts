@@ -151,21 +151,20 @@ test.describe("Quick Bubble, working, night", () => {
   });
 });
 
-/*
- * Defects this suite found in the shipped UI. They are reported with Issue #58 and deliberately
- * not fixed here (the suite adds tests, not design changes), and the baselines above show the UI
- * as it is today. Each test states what should be true and is marked as expected to fail: when
- * the defect is fixed the test passes, Playwright reports that as an error, and the marker (and
- * the affected baseline) is then removed.
- */
-test.describe("known defects", () => {
+/* Issue #61: these previously expected failures now guard the actual UI fixes. */
+test.describe("Quick Bubble regressions", () => {
   test("the message box does not scroll its own placeholder while a reply runs", async ({ visual }) => {
     const page = await visual.openPet(quickBubbleWorking());
     const input = page.getByRole("textbox", { name: "Message Dinosaurio" });
     await expect(input).toHaveValue("");
-    await expect(input).toHaveAttribute("placeholder", "Add another message…");
-    test.fail(true, "With Stop showing, the box is 125 px wide: \"Add another message…\" wraps to two lines in a one-line box, which then shows a vertical scrollbar.");
+    await expect(input).toHaveAttribute("placeholder", "Message…");
     await expectNoScrollbars(input, "empty message box");
+    // An actual queued draft still auto-grows up to the input's 66 px cap.
+    await input.fill("A longer message for the next turn. ".repeat(8));
+    await expect.poll(() => input.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThan(22);
+    await expect.poll(() => input.evaluate((node) => node.getBoundingClientRect().height)).toBeLessThanOrEqual(66);
+    await input.fill("");
+    await expectNoScrollbars(input, "empty message box after clearing");
   });
 
   test("the message box shows the focus ring", async ({ visual }) => {
@@ -173,7 +172,6 @@ test.describe("known defects", () => {
     const input = page.getByRole("textbox", { name: "Message Dinosaurio" });
     await input.focus();
     await expect(input).toBeFocused();
-    test.fail(true, "styles.css sets `.qb-entry textarea:focus-visible { outline: none }`; docs/DESIGN.md section 10 asks for the 2 px ring on every interactive element.");
     await expectFocusRing(input, "message box");
   });
 });

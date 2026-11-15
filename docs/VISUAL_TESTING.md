@@ -146,9 +146,9 @@ Layout assertions (`support/layout.ts`), used alongside every screenshot:
 
 Specs select by role and accessible name where the UI has one, and by the component's own class otherwise.
 
-## Findings
+## Findings from the initial suite (follow-up #61)
 
-The suite found these in the current UI. They are reported here and in the pull request and were not changed, because Issue #58 adds tests only.
+These five defects were discovered by PR #60's Playwright harness and were intentionally not changed in the test-infrastructure PR. **Issue #61 / PR #62** contains the focused production fixes and regression tests; the descriptions below are retained as the historical reproductions.
 
 1. **Quick Bubble message box while a reply runs.** With Stop and Queue showing, the box is 125 px wide. The placeholder "Add another message…" wraps to two lines in a one-line box, which then shows a vertical scrollbar. Visible in `quick-bubble-working-night.png`. Pinned by an expected-failure test in `quick-bubble.spec.ts`.
 2. **Quick Bubble message box has no focus ring.** `styles.css` sets `.qb-entry textarea:focus-visible { outline: none }`. `docs/DESIGN.md` section 10 asks for the ring on every interactive element. This may be intended. Pinned by an expected-failure test.
@@ -156,7 +156,7 @@ The suite found these in the current UI. They are reported here and in the pull 
 4. **Chat can open above the newest text.** When the panel shows a running reply that has tool steps (on open, or on return from History or Settings), the step list expands after the chat has scrolled to the bottom. The chat ends up 112 px above the bottom and stops following the reply. Seen in the harness through production code; not yet reproduced in the running app. The working-conversation spec scrolls to the bottom itself before it measures.
 5. **Stream caret beside the Copy button.** While a reply with steps streams, the caret is drawn after the step list and touches the Copy button. Visible in `panel-conversation-working-night.png`.
 
-The two expected-failure tests state what should be true. When a defect is fixed, its test passes, Playwright reports that as an error, and the marker and the affected baseline are then updated.
+The Quick Bubble placeholder and focus-ring tests are now ordinary assertions, not expected failures. The chat-following, caret spacing and table width have explicit regression checks. PR #62 updates the three affected golden screenshots from Windows CI after visual review; visual CI continues to reject unapproved image changes.
 
 ## Not covered yet
 

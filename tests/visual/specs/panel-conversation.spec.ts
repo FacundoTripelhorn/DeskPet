@@ -9,6 +9,7 @@ import {
   expectNoOverlap,
   expectScrollsVertically,
   expectWithinWidth,
+  tabTo,
 } from "../support/layout";
 
 /* Scenario B: a conversation with several messages, long text, rich text and tool steps. */
@@ -33,13 +34,7 @@ async function expectConversationLayout(page: Page): Promise<void> {
   await expectScrollsVertically(chat, "conversation");
   await expectNoHorizontalOverflow(page, [
     ".panel-card", ".panel-scroll", ".chat", ".bubble-user", "form.composer",
-    {
-      selector: ".bubble-assistant",
-      allow: 1,
-      reason: "Known defect, reported with Issue #58 and left as it is: a Markdown table's scroll region is "
-        + "width: 100% plus its own 1 px borders, so it ends 2 px to the right of the paragraphs and code "
-        + "blocks around it and 1 px outside the reply. Nothing is cut off (the list has 2 px of padding there).",
-    },
+    ".bubble-assistant",
   ]);
 
   // No message sticks out of the list sideways, however long its words are.
@@ -126,6 +121,114 @@ test.describe("conversation", () => {
 test.describe("conversation, working, night", () => {
   test.use({ theme: "dark" });
 
+  test("keyboard navigation into older messages suspends automatic following", async ({ visual }) => {
+    const original = workingConversation();
+    const page = await visual.openPanel(original);
+    const chat = page.locator(".chat");
+    await expect(chat.locator(".bubble-streaming details.dp-step-trail")).toHaveAttribute("open", "");
+    const copy = chat.locator(".bubble-streaming button.copy");
+    // Shift+Tab from the focused composer navigates into the transcript; the browser may
+    // scroll an earlier Copy button into view without a wheel or pointer gesture.
+    await tabTo(page, copy, "streaming Copy", { backward: true, limit: 40 });
+    await expectFullyVisible(copy, "focused Copy");
+
+    const expanded = {
+      ...original,
+      messages: original.messages.map((message) => message.status === "streaming" && message.steps?.length
+        ? {
+            ...message,
+            steps: [...message.steps, ...Array.from({ length: 6 }, (_, i) => ({
+              ...message.steps![0], id: `extra-focused-${i}`, title: `A later step with extra details ${i}`,
+            }))],
+          }
+        : message),
+    };
+    await visual.setSnapshot(expanded);
+    await expect(chat.locator(".bubble-streaming .dp-step")).toHaveCount(10);
+    await expect(copy).toBeFocused();
+    await expectFullyVisible(copy, "focused Copy after tool growth");
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+  });
+
+  test("returning to bottom via wheel restores streaming follow after scrollend", async ({ visual }) => {
+    const original = workingConversation();
+    const page = await visual.openPanel(original);
+    const chat = page.locator(".chat");
+    await expect(chat.locator(".bubble-streaming details.dp-step-trail")).toHaveAttribute("open", "");
+    await chat.hover();
+    await page.mouse.wheel(0, -1400);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+
+    // A listener installed before the gesture avoids racing a fast scrollend.
+    const ended = page.evaluate(() => new Promise<void>((resolve) => {
+      document.querySelector(".chat")!.addEventListener("scrollend", () => resolve(), { once: true });
+    }));
+    await page.mouse.wheel(0, 1400);
+    await ended;
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+
+    const updated = {
+      ...original,
+      messages: original.messages.map((message) => message.status === "streaming" && message.steps?.length
+        ? { ...message, steps: [...message.steps, { ...message.steps[0], id: "follow-step", title: "A further tool step" }] }
+        : message),
+    };
+    await visual.setSnapshot(updated);
+    await expect(chat.locator(".bubble-streaming .dp-step")).toHaveCount(5);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+  });
+
+  test("an explicit wheel scroll overrides a stale focused Copy button", async ({ visual }) => {
+    const original = workingConversation();
+    const page = await visual.openPanel(original);
+    const chat = page.locator(".chat");
+    const copy = chat.locator(".bubble-streaming button.copy");
+    await expect(chat.locator(".bubble-streaming details.dp-step-trail")).toHaveAttribute("open", "");
+    await copy.focus();
+    await expect(copy).toBeFocused();
+
+    // Keep keyboard focus but choose to read older messages instead.
+    await chat.hover();
+    await page.mouse.wheel(0, -1400);
+    await expect(copy).toBeFocused();
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+
+    // A later streaming resize must not scroll the old Copy button back into view.
+    const updated = {
+      ...original,
+      messages: original.messages.map((message) => message.status === "streaming" && message.steps?.length
+        ? { ...message, steps: [...message.steps, { ...message.steps[0], id: "stale-focus", title: "A new step after scrolling away" }] }
+        : message),
+    };
+    await visual.setSnapshot(updated);
+    await expect(chat.locator(".bubble-streaming .dp-step")).toHaveCount(5);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+  });
+
+  test("manual scrolling up survives late tool-step updates", async ({ visual }) => {
+    const original = workingConversation();
+    const page = await visual.openPanel(original);
+    const chat = page.locator(".chat");
+    await expect(page.locator(".bubble-streaming details.dp-step-trail")).toHaveAttribute("open", "");
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+
+    // Exercise real user intent, not just an injected scrollTop assignment.
+    await chat.hover();
+    await page.mouse.wheel(0, -1200);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+
+    const updated = {
+      ...original,
+      messages: original.messages.map((message) => message.status === "streaming" && message.steps?.length
+        ? { ...message, steps: [...message.steps, { ...message.steps[0], id: "late-step", title: "Read another lengthy file during the stream" }] }
+        : message),
+    };
+    await visual.setSnapshot(updated);
+    await expect(chat.locator(".bubble-streaming .dp-step")).toHaveCount(5);
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(48);
+    expect(await visual.actions()).toEqual([]);
+  });
+
   test("a streaming reply shows its steps, Stop and the queued message without crowding the composer", async ({ visual }) => {
     const page = await visual.openPanel(workingConversation());
     const chat = page.locator(".chat");
@@ -134,13 +237,16 @@ test.describe("conversation, working, night", () => {
     const context = page.getByRole("button", { name: "Choose conversation context" });
 
     await expect(page.locator(".panel-header").getByRole("status")).toContainText("harbor-notes");
-    // The reader scrolls to the newest text. (Where a panel that opens on a running reply first
-    // lands is not asserted here: see "Findings" in docs/VISUAL_TESTING.md.)
+    // StepTrail expands after the initial bottom-scroll. The panel must follow it without
+    // Playwright manually scrolling the page into the passing position.
+    const trail = chat.locator(".bubble-streaming details.dp-step-trail");
+    await expect(trail).toHaveAttribute("open", "");
+    await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop),
+      { message: "the panel follows expanded streaming steps" }).toBeLessThanOrEqual(1);
     await scrollTo(page, chat, "bottom");
     await expectConversationLayout(page);
 
     // The running reply's steps are open, each on its own row inside the list.
-    const trail = chat.locator(".bubble-streaming details.dp-step-trail");
     await expect(trail).toHaveAttribute("open", "");
     await expect(trail.locator("summary")).toHaveText("4 steps · 2 done · 1 denied");
     await expect(trail.locator(".dp-step")).toHaveCount(4);
@@ -159,6 +265,12 @@ test.describe("conversation, working, night", () => {
       { name: "Stop", locator: stop },
       { name: "Queue", locator: queue },
     ]);
+
+    const caret = chat.locator(".bubble-streaming .dp-stream-caret");
+    const copy = chat.locator(".bubble-streaming button.copy");
+    const caretBox = await box(caret);
+    const copyBox = await box(copy);
+    expect(copyBox.top - caretBox.bottom, "the streaming caret has space above Copy").toBeGreaterThanOrEqual(8);
 
     await expect(page).toHaveScreenshot("panel-conversation-working-night.png");
     // Nothing was cancelled, queued or removed by looking.
