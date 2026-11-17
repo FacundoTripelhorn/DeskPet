@@ -1,0 +1,19 @@
+# gitleaks configuration, read by the standards job (agent-standards).
+# The default rules apply; this file only lists reviewed false positives.
+
+[extend]
+useDefault = true
+
+# Made-up values that the unit tests use on purpose: redaction tests feed
+# token-shaped strings, and the process tests use a fixed guard token. Each
+# is allowed only in test files, so the same value anywhere else still fails.
+[[allowlists]]
+description = "Fake secrets in unit tests"
+condition = "AND"
+paths = ['''\.test\.mjs$''']
+regexes = [
+  '''^0123456789abcdef0123456789abcdef$''',
+  '''^abcdef123456$''',
+  '''^AKIAABCDEFGHIJKLMNOP$''',
+  '''secret-custom-token''',
+]
