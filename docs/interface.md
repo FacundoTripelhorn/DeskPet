@@ -1,12 +1,12 @@
-# DeskPet — Interface Design (Hearth Balloon)
+# DeskPet — Interface (Hearth Balloon)
 
-**Status: living design reference (D-016).** Hearth Balloon is the agreed visual direction for the panel, the Quick Bubble, the desktop bubbles, and how they connect to Dinosaurio. It can be refined during implementation. Feature issues (#12–#23) own acceptance criteria. Significant deviations should be documented and reviewed. Future functionality must not be presented as implemented. Final behavior must respect existing security and ACP architecture (D-004, D-006, D-011, D-012). This replaces the visual design of the first desktop slice. It does not change the provider boundary, the IPC security rules, or the agent states in `docs/PROJECT_BRIEF.md` and `docs/DECISIONS.md`.
+**Status: living design reference.** Hearth Balloon is the agreed visual direction for the panel, the Quick Bubble, the desktop bubbles, and how they connect to Dinosaurio. It can be refined during implementation; significant deviations are reviewed in their PR. Future functionality must not be presented as implemented. It does not change the provider boundary, the IPC security rules or the approval rules, which are in `AGENTS.md` (Architecture) and `docs/design.md`.
 
 - **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, and a disconnect.
 - **Screens:** `docs/design/screens/`, every state in `day-*` and `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13).
 - **Character art:** the prototype and screens use a design-reference Dinosaurio sheet (section 7). It is not an irrevocable approval of the current cuts or smoothing. Production quality is Issue #22. The app still ships the earlier sprites until that work lands.
 
-When this document and the prototype disagree, this document wins. When this document and a decision record disagree, the decision record wins and this document needs fixing.
+When this document and the prototype disagree, this document wins. When this document and `docs/design.md` disagree on behaviour, `docs/design.md` wins and this document needs fixing.
 
 ---
 
@@ -24,7 +24,7 @@ When this document and the prototype disagree, this document wins. When this doc
 
 | Surface | Window | Size (DIP) | Notes |
 |---|---|---|---|
-| Dinosaurio | pet window (existing) | frame 208×109 | Unchanged drag, passthrough and recovery (D-013). |
+| Dinosaurio | pet window (existing) | frame 208×109 | Unchanged drag, passthrough and recovery. |
 | Quick Bubble | pet window | 340 wide, height to content, max 260 | Lives above the cat; flips below him when there is no room above. Replaces today's 220 px speech preview area. |
 | Desktop bubbles | pet window | 340 wide, height to content, max 120 | Reply ready, needs you, problem, hello. One at a time. |
 | Panel | panel window (existing) | 380×560 | Height clamps to the work area as `panelBounds` does today, minimum 420. |
@@ -35,7 +35,7 @@ When this document and the prototype disagree, this document wins. When this doc
 - The panel opens to the right of the cat, or to his left when it does not fit, as `panelBounds` decides today. Its top aligns with the cat's head minus 64 px, clamped to the work area.
 - The tail (14×24) sits on the panel's edge facing the cat, at the height of the cat's head, clamped 24 px from the panel's top and 60 px from its bottom. When the panel flips sides, the tail flips. There is no tail when docked.
 - The Quick Bubble and desktop bubbles centre on the cat's body. Their pointer (a 16 px rotated square) points at the cat's head. Near a screen edge the bubble shifts sideways and the pointer stays over the cat, exactly as the speech bubble does today.
-- The cat never moves when a bubble or the panel opens (D-013 rule: the window is laid out around the cat).
+- The cat never moves when a bubble or the panel opens (the window is laid out around the cat).
 
 ### Keyboard focus in the pet window
 
@@ -194,7 +194,7 @@ Shown inside the reply when Cursor asks to run a command or make another change 
 - **Header:** a terminal icon (or a warning icon when risky), the question ("Run a command?", "Install a package?", "Change a file outside the project?"), and the context label on the right.
 - **Command:** the exact command or target in mono on `--dp-code-bg`, wrapped, never truncated.
 - **Explanation:** one sentence on what it can touch, built from the request kind and the conversation's folder, for example "Runs the test script from package.json in ~\code\deskpet. It can read and change files in that folder." It must not claim the folder confines the agent.
-- **Actions:** **Allow once** (`--dp-state` filled) and **Deny** (outlined). There is never an "always allow" (D-011).
+- **Actions:** **Allow once** (`--dp-state` filled) and **Deny** (outlined). There is never an "always allow".
 - **Risky requests** (install, network, delete, or a write outside the conversation's folder) use the danger colour for the border and icon, and **Allow once** becomes outlined in danger instead of filled.
 - **Hint:** "Typing below won't answer this." Neither button takes focus by itself, and Enter in the composer never answers the card. Tab reaches both buttons.
 - **After a decision** the card disappears and the step trail records it: "Ran npm test · 42 passed" or "Didn't run npm test · you said no". Stop while a card is waiting denies it and records "· stopped".
@@ -225,21 +225,21 @@ Opens above the chip. Rows: **General** ("No project. Good for quick questions."
 Choosing a different context:
 
 - Before the first message: changes the context (existing `pickDirectory` / `useGeneralChat`).
-- After the conversation has a session: starts a new conversation in that context, because a session's context is fixed (D-014). The previous conversation stays in local history (D-015). The action is refused while a reply, a queued message or session setup is pending, exactly as **New conversation** is today.
+- After the conversation has a session: starts a new conversation in that context, because a session's context is fixed. The previous conversation stays in local history. The action is refused while a reply, a queued message or session setup is pending, exactly as **New conversation** is today.
 
 ### 6.7 History (Ctrl+K in the panel; Ctrl+Alt+Shift+H globally)
 
 A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open. With several agents, history also lists every conversation's agent and an **Active now** group (13.4).
 
-Local DeskPet history is persisted (D-015). Opening an old conversation shows those locally stored messages. That is not by itself provider session restoration: **Continue in Cursor** calls `session/load` only when the agent advertises `loadSession` and the saved conversation has a provider session id and usable folder (Issue #7 phase 3). Otherwise the conversation stays read-only with a clear note. Never say a conversation is saved or resumable in Cursor unless that capability exists. Provider `session/list` is not a second History.
+Local DeskPet history is persisted. Opening an old conversation shows those locally stored messages. That is not by itself provider session restoration: **Continue in Cursor** calls `session/load` only when the agent advertises `loadSession` and the saved conversation has a provider session id and usable folder (Issue #7 phase 3). Otherwise the conversation stays read-only with a clear note. Never say a conversation is saved or resumable in Cursor unless that capability exists. Provider `session/list` is not a second History.
 
 ### 6.8 Disconnected banner
 
-A full-width strip under the header: plug icon, "Cursor stopped unexpectedly. DeskPet kept this conversation locally. Reconnect starts a new Cursor session.", and a **Reconnect** button. Day: `--dp-warn-text` background with `--dp-bg` text. Night: `--dp-warn-bg` background, `--dp-warn-text` text, `--dp-warn-line` bottom border. Name the layer that actually exists: the conversation stays readable in memory, DeskPet keeps a local transcript (D-015), and a dead ACP process is not Continuity — **Continue in Cursor** / reconnect starts a new provider session rather than pretending the old one is still live. Never say the conversation is saved or resumable in a way that implies Cursor will continue it without a successful `session/load`.
+A full-width strip under the header: plug icon, "Cursor stopped unexpectedly. DeskPet kept this conversation locally. Reconnect starts a new Cursor session.", and a **Reconnect** button. Day: `--dp-warn-text` background with `--dp-bg` text. Night: `--dp-warn-bg` background, `--dp-warn-text` text, `--dp-warn-line` bottom border. Name the layer that actually exists: the conversation stays readable in memory, DeskPet keeps a local transcript, and a dead ACP process is not Continuity — **Continue in Cursor** / reconnect starts a new provider session rather than pretending the old one is still live. Never say the conversation is saved or resumable in a way that implies Cursor will continue it without a successful `session/load`.
 
 ### 6.9 First run
 
-Instant chat (D-014, Issue #16). There is no mandatory setup wizard. The user opens Dinosaurio and types immediately. The composer and hint line stay visible.
+Instant chat. There is no mandatory setup wizard. The user opens Dinosaurio and types immediately. The composer and hint line stay visible.
 
 CLI and login problems are contextual notes, never a gate:
 
@@ -350,7 +350,7 @@ The page measures what is on screen and reports reply ids; the main process acce
 
 Only the desktop badge shows a count; it never names a conversation. Forced colors draw the dots in `Highlight` with a `CanvasText` outline.
 
-**Kept locally.** Unread reply ids are stored with each conversation in DeskPet's local history (`docs/CONVERSATION_STORAGE.md`) and survive restarts, History navigation and closing the panel. Reading them never starts Cursor and never implies the Cursor session continues (D-015, Issue #7 phase 3).
+**Kept locally.** Unread reply ids are stored with each conversation in DeskPet's local history (`docs/design.md`, "Conversation storage") and survive restarts, History navigation and closing the panel. Reading them never starts Cursor and never implies the Cursor session continues.
 
 **Not here.** Richer desktop notifications (#18), searchable History (#20), concurrent sessions (#30). An unread reply above the visible part of the list (several unread replies in one long conversation) has no "above" pointer; History's **Mark as read** covers it.
 
@@ -472,24 +472,24 @@ Each stage ships on its own and keeps the app working.
 | 5 | Optional first-run help and connection diagnostics (Issue #16): contextual CLI/auth notes, hello bubble, composer always usable | Renderer; external link via the main process | 2 |
 | 6 | Quick Bubble and desktop bubbles in the pet window | New interaction logic; geometry constants; pet preload bridge calls; focus and passthrough handling | 3, 4 |
 | 7 | Permission card, needs-you states, tray face | Provider and architecture: interactive approval in `CursorAdapter`, request ids, IPC answer, `awaiting_approval` phase | 3, 6 |
-| 8 | History palette | Local history exists (D-015). Continue in Cursor (`session/load`) is Issue #7 phase 3 | 4 |
+| 8 | History palette | Local history exists. Continue in Cursor (`session/load`) is Issue #7 phase 3 | 4 |
 | 9 | Docked panel | Main window bounds and geometry | 2 |
 | 10 | Production Dinosaurio art (Issue #22): frames, portraits, tray icon, clip changes | Assets and the sprite script; identity locked as in 7.1; cuts and smoothing are not pre-approved here | — |
-| 11 | Several agents: agent chip and menu, marks, history by agent and Active now, attention strip, per-agent setup, folder rule | Provider and architecture: a second adapter, several sessions in main, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter (D-007) |
+| 11 | Several agents: agent chip and menu, marks, history by agent and Active now, attention strip, per-agent setup, folder rule | Provider and architecture: a second adapter, several sessions in main, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter |
 
-Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps D-006 and D-011: nothing is approved automatically, and there is no "always allow".
+Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps the approval rules: nothing is approved automatically, and there is no "always allow".
 
 ## 13. Several agents
 
-Cursor is the only agent today, and adding another is not in the current milestone (D-007, project rules). This section fixes how the interface grows when one is added, so stages 1–10 do not paint it into a corner. **With one agent set up, nothing in this section shows**, and screens 01–19 are exactly what ships.
+Cursor is the only agent today, and adding another is not in the current milestone (`AGENTS.md`, Project rules). This section fixes how the interface grows when one is added, so stages 1–10 do not paint it into a corner. **With one agent set up, nothing in this section shows**, and screens 01–19 are exactly what ships.
 
 ### 13.1 Model
 
 - **One Dinosaurio.** He is the companion for every agent. Agents are the tools he works through, so they get a name and a small mark, never a character, colour scheme or mascot of their own. His name stays in the header.
-- **A conversation is one agent, one context and one session.** Both the agent and the context are fixed once the conversation has a session (extends D-014). Before the first message, either can change freely.
+- **A conversation is one agent, one context and one session.** Both the agent and the context are fixed once the conversation has a session . Before the first message, either can change freely.
 - **Several conversations can run at once,** each in its own session. The panel shows one of them at a time, the active one; switching changes which session you see and does not stop the others.
-- **One writer per folder (D-009).** At most one conversation that can change files runs in a given project folder at a time, whatever its agent. General chat never blocks: each agent's General chat gets its own folder, `<userData>/general-chat/<agent-id>` (accepted 2026-10-17; Cursor keeps today's `<userData>/general-chat` until a second agent arrives, then moves to `general-chat/cursor`).
-- **Everything comes from normalized events and capabilities (D-004).** The renderer never reads a provider's own event format. When a capability is unknown, it is treated as unsupported.
+- **One writer per folder.** At most one conversation that can change files runs in a given project folder at a time, whatever its agent. General chat never blocks: each agent's General chat gets its own folder, `<userData>/general-chat/<agent-id>` (accepted 2026-10-17; Cursor keeps today's `<userData>/general-chat` until a second agent arrives, then moves to `general-chat/cursor`).
+- **Everything comes from normalized events and capabilities.** The renderer never reads a provider's own event format. When a capability is unknown, it is treated as unsupported.
 
 ### 13.2 Agent marks
 
@@ -507,7 +507,7 @@ The agent chip sits before the context chip in the composer (6.4). It opens a me
 - **Not set up:** the row reads "{Name} **Set up…**" and "Not set up on this computer." Choosing it shows that agent's contextual CLI/auth notes (13.7) and leaves the composer usable.
 - **Footer:** "Each conversation stays with one agent." before the first message; "Switching starts a new conversation with that agent." after it.
 
-Choosing another agent before the first message changes the draft conversation's agent. After it, it starts a new conversation with that agent in the same context and keeps your unsent text. The previous conversation stays in local history (D-015). The same refusals apply as **New conversation**.
+Choosing another agent before the first message changes the draft conversation's agent. After it, it starts a new conversation with that agent in the same context and keeps your unsent text. The previous conversation stays in local history. The same refusals apply as **New conversation**.
 
 ### 13.4 History with several agents
 
@@ -533,7 +533,7 @@ The interface follows each session's reported capabilities and never fakes one.
 
 | Capability | Supported | Not supported |
 |---|---|---|
-| Send mid-reply | While working, the send button reads **Send now**, the hint "Enter sends now · {Agent} takes it mid-reply", and the message shows "Sent mid-reply" under it | Queued message with "Sends after this reply" (6.3), as Cursor today (D-011) |
+| Send mid-reply | While working, the send button reads **Send now**, the hint "Enter sends now · {Agent} takes it mid-reply", and the message shows "Sent mid-reply" under it | Queued message with "Sends after this reply" (6.3), as Cursor today |
 | Continue an old conversation | History opens it and you can keep going | Read-only with "This conversation can't continue. Start a new one to keep going." (6.7) |
 | Cancel | **Stop** and Esc stop the reply | No Stop button; Esc only closes |
 | Interactive approval | Permission card (6.5) | Step "Didn't run {command} · DeskPet doesn't approve {Agent} commands yet" |
@@ -549,11 +549,11 @@ Sending in a project folder where another conversation is already working or wai
 
 ### 13.9 What the build needs
 
-- A second adapter that emits the same normalized events (D-004, D-007). Do not build a general provider layer before it exists.
-- Main process: several sessions at once, one adapter instance each, and the per-folder writer slot checked across all of them (D-009, D-011 reservations).
+- A second adapter that emits the same normalized events. Do not build a general provider layer before it exists.
+- Main process: several sessions at once, one adapter instance each, and the per-folder writer slot checked across all of them.
 - Snapshot: `agents` (id, name, mark letters, set up or not, capabilities) and `conversations` (id, agent id, context, title, state). The active conversation's full snapshot stays as it is.
-- IPC: switch the active conversation, start a conversation with a given agent and context, and answer a permission by conversation id. Same validation rules as today's calls (D-012).
-- Local history already exists (D-015). Continue in Cursor (`session/load`, Issue #7 phase 3) is how an old conversation regains provider context when advertised.
+- IPC: switch the active conversation, start a conversation with a given agent and context, and answer a permission by conversation id. Same validation rules as today's calls.
+- Local history already exists. Continue in Cursor (`session/load`, Issue #7 phase 3) is how an old conversation regains provider context when advertised.
 
 In the prototype, Codex and Claude Code are only example names and their capabilities are illustrative. It also runs one reply at a time; the app runs each session on its own.
 

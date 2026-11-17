@@ -614,7 +614,7 @@ export async function runConcurrentProbe(options = {}) {
   const lifecycle = classifyLifecycle(Object.values(results.lifecycle));
   results.q[5] = lifecycle;
   if (measured) results.q[7] = { status: "Measured", note: "observation-only-no-thresholds" };
-  results.q[6] = { status: "Inconclusive", note: "manual PID procedure only; see TECHNICAL_SPIKE" };
+  results.q[6] = { status: "Inconclusive", note: "manual PID procedure only; see docs/design.md, Agent processes" };
   if (results.interrupted) {
     for (const id of [1, 2, 3, 4]) {
       if (results.q[id].status === "Inconclusive" && results.q[id].note === "not-run") results.q[id].note = "interrupted";

@@ -1,0 +1,72 @@
+# CI: the same jobs as every repository that follows agent-standards, each
+# running a just recipe, so local and CI results match.
+# Rules: docs/agent/rules/ci.md. The Windows-only jobs (the tests on Windows
+# and the visual regression suite) are in windows.yml.
+# Both FacundoTripelhorn/agent-standards pins (the standards job and
+# setup-just) use the same commit; Dependabot updates them together.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]  # release tags: the standards job checks them against package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  standards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # the checks compare against the base commit
+      - uses: FacundoTripelhorn/agent-standards@18286187ac1a26df973ada1a1f0dccd00daf6f5f  # v0.9.0
+        with:
+          mode: warn  # fail, once the warnings are understood
+
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: FacundoTripelhorn/agent-standards/setup-just@18286187ac1a26df973ada1a1f0dccd00daf6f5f  # v0.9.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+      - run: npm ci
+      - run: just check
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: FacundoTripelhorn/agent-standards/setup-just@18286187ac1a26df973ada1a1f0dccd00daf6f5f  # v0.9.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+      - run: npm ci
+      - run: just test
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: FacundoTripelhorn/agent-standards/setup-just@18286187ac1a26df973ada1a1f0dccd00daf6f5f  # v0.9.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+      - run: npm ci
+      - run: just build

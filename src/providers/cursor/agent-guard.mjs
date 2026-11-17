@@ -21,7 +21,7 @@
  * - the control channel disconnects (DeskPet exited, crashed, or was killed: the OS closes a dead
  *   process's pipe handles);
  * - stdin reaches EOF and the agent has not exited within the grace period (the real agent ignores
- *   stdin EOF, TECHNICAL_SPIKE.md Q5);
+ *   stdin EOF; docs/design.md, "What Cursor's ACP does");
  * - DeskPet's PID is no longer running (a backstop; a reused PID can hide a dead parent, so the
  *   pipes are the primary signal);
  * - `open` does not arrive within the open timeout;

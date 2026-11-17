@@ -1,0 +1,76 @@
+# Repository map
+
+Where things live, by the kind of task. Read this before searching the code.
+How the pieces work together is in `docs/design.md`.
+
+## Layout
+
+| Path | What lives there |
+|---|---|
+| `src/main/` | Electron entry point: windows, IPC wiring, tray, app lifecycle |
+| `src/app/` | Main-process logic: controller, session manager, conversation runtimes, conversation store, IPC routes and validation |
+| `src/providers/cursor/` | The Cursor provider: adapter, ACP connection, permissions and approvals, agent guard |
+| `src/session/` | The turn queue (one instruction at a time per session) |
+| `src/desktop/` | Pet window geometry, position file, presence (show, hide, summon), global shortcuts, renderer URL trust |
+| `src/pet/` | Dinosaurio's sprite catalog, player and frames (`src/pet/sprites/dinosaurio/`) |
+| `src/preload/` | The sandboxed preloads: the fixed IPC surface of each window |
+| `src/renderer/` | React pages: pet window, Quick Bubble, panel; styles and `--dp-*` tokens |
+| `scripts/` | Build and dev scripts, real-CLI probes, the frame-jump checker, sprite rendering |
+| `tests/visual/` | Visual regression suite: Playwright specs, test-only Electron harness, fixtures, Windows baselines |
+| `spikes/cursor-acp/` | The original Cursor ACP spike client |
+| `docs/` | `design.md`, `interface.md` and its `design/` reference, the sprite guide, the visual testing guide |
+| `.github/workflows/` | `ci.yml` (shared jobs, Linux) and `windows.yml` (Windows test and visual jobs) |
+
+Unit tests sit next to the code they test as `*.test.mjs`.
+
+## Start here by task type
+
+### Talking to Cursor (ACP)
+
+| What | Where |
+|---|---|
+| Adapter: sessions, prompts, cancel, load, list, normalized events | `src/providers/cursor/adapter.mjs`, `events.mjs` |
+| JSON-RPC over stdio, timeouts, process end | `src/providers/cursor/connection.mjs` |
+| Finding and launching `agent` | `src/providers/cursor/launch.mjs` |
+| Permission policy and one-time approvals | `src/providers/cursor/permissions.mjs`, `approvals.mjs` |
+| Agent guard and the process it wraps | `src/providers/cursor/agent-guard.mjs`, `guarded-process.mjs`, `process-identity.mjs` |
+| Test doubles | `src/app/fake-cursor-agent.mjs`, `src/providers/cursor/test-fixtures/` |
+
+### Sessions and conversations
+
+| What | Where |
+|---|---|
+| Controller: focus, panel and bubble state, snapshot | `src/app/controller.mjs` |
+| Session limit, workspace locks, process registry | `src/app/session-manager.mjs`, `workspace-locks.mjs` |
+| One live conversation: queue, messages, approvals | `src/app/conversation-runtime.mjs`, `src/session/turn-queue.mjs` |
+| Saved conversations (format, migration, recovery) | `src/app/conversation-store.mjs`, `conversation-record.mjs` |
+| Process ledger and startup sweep | `src/app/process-ownership.mjs` |
+| General chat folder | `src/app/general-chat.mjs` |
+| Redaction and hidden characters | `src/app/text.mjs`, `hidden-characters.mjs` |
+
+### IPC and security
+
+| What | Where |
+|---|---|
+| Routes, sender checks, payload validation | `src/app/ipc.mjs`, `validate.mjs` |
+| Preloads | `src/preload/pet.ts`, `panel.ts` |
+| Which renderer URLs are trusted | `src/desktop/renderer-trust.mjs` |
+| CSP and `webPreferences` | `src/main/index.ts` |
+
+### Desktop presence
+
+| What | Where |
+|---|---|
+| Window and bubble geometry, placement on screens | `src/desktop/geometry.mjs` |
+| Show, hide, summon, remembered position | `src/desktop/presence.mjs`, `position-store.mjs` |
+| Global shortcuts | `src/desktop/shortcut.mjs`, `quick-bubble-shortcut.mjs` |
+| Tray | `src/main/tray.ts` |
+
+### Interface
+
+| What | Where |
+|---|---|
+| Colour, type and spacing tokens | `src/renderer/tokens.css`, `styles.css` |
+| Panel, Quick Bubble, History, settings, approval card | `src/renderer/panel-main.tsx`, `QuickBubble.tsx`, `HistoryPanel.tsx`, `PanelSettings.tsx`, `PermissionCard.tsx` |
+| Pet page and Dinosaurio | `src/renderer/pet-main.tsx`, `Dinosaurio.tsx`, `src/pet/` |
+| Visual tests and baselines | `tests/visual/specs/`, `tests/visual/__screenshots__/win32/` |

@@ -198,8 +198,8 @@ export function shouldPassThrough({ insideBubble, overCat, dragging }) {
 /**
  * What a click on Dinosaurio (a press that did not become a drag) does, in order:
  * nothing open: open the bubble, and focus the composer because the person just clicked;
- * bubble open: go to the panel on the same conversation (docs/DESIGN.md 6.10);
- * panel open: close the panel (docs/DESIGN.md 8). Closing never stops running work.
+ * bubble open: go to the panel on the same conversation (docs/interface.md 6.10);
+ * panel open: close the panel (docs/interface.md 8). Closing never stops running work.
  */
 export function catClickAction(open, panelOpen = false) {
   if (panelOpen) return { action: "close-panel", focusComposer: false };

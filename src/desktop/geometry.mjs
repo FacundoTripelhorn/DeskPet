@@ -34,7 +34,7 @@ export const DEFAULT_INSET = 36;
 export const CAT_BODY = { x: 60, y: 18, width: 104, height: 87 };
 
 /**
- * Quick Bubble (Issue #17, docs/DESIGN.md 2 and 6.10), all in DIP.
+ * Quick Bubble (Issue #17, docs/interface.md 2 and 6.10), all in DIP.
  * The width and maximum height are the design's. The bubble is laid out around
  * `CAT_BODY`, the cat's real footprint, not the 208x109 frame, so its pointer
  * lands on him and not on the transparent margin above his head.

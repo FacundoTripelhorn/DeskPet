@@ -365,7 +365,7 @@ function agentInfo(snapshot, entry, agent) {
  * exists, Continue stays refused, across any number of restarts. It is resolved (renamed to
  * `<ledger>.resolved-corrupt-…`, still kept) only when the machine has restarted since it was
  * detected (a different boot id: no process of the earlier boot can still run), or by the owner by
- * hand after checking that no DeskPet process is left (docs/AGENT_LIFETIME.md). A bare
+ * hand after checking that no DeskPet process is left (docs/design.md, "Agent processes"). A bare
  * `<ledger>.corrupt` (from an earlier build) has an unknown boot and needs the manual step.
  */
 const EVIDENCE = /^\.corrupt(?:-(\d+)-([A-Za-z0-9-]{1,80}))?$/;
