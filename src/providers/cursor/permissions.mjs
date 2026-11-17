@@ -74,7 +74,7 @@ export function decidePermission(params, policy = {}) {
 
   const options = Array.isArray(params?.options) ? params.options : [];
   const allowOption = permissionOption(options, "allow_once");
-  // Only one-time options are ever selected (D-021): reject_always would change Cursor's own
+  // Only one-time options are ever selected (docs/design.md, Approvals): reject_always would change Cursor's own
   // policy for later requests. Without reject_once the request is cancelled instead.
   const rejectOption = permissionOption(options, "reject_once");
 

@@ -244,7 +244,7 @@ export async function restPointer(page: Page): Promise<void> {
 }
 
 /**
- * The focused element shows DeskPet's focus ring (docs/DESIGN.md, section 10): a solid 2 px
+ * The focused element shows DeskPet's focus ring (docs/interface.md, section 10): a solid 2 px
  * outline in the `--dp-state` colour, and no ancestor cuts any of the ring off.
  */
 export async function expectFocusRing(locator: Locator, name: string): Promise<void> {

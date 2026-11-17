@@ -1,5 +1,5 @@
 /*
- * Hearth Balloon tokens (docs/DESIGN.md sections 3–5). One palette.
+ * Hearth Balloon tokens (docs/interface.md sections 3–5). One palette.
  * Day is the default. Night replaces it only inside prefers-color-scheme: dark,
  * so the first painted frame matches the system and a live change needs no reload.
  * There is no theme attribute, selector, or saved preference.

@@ -794,7 +794,7 @@ test("Finding B: evidence from an unknown boot is never resolved automatically; 
     await next.recover();
     assert.equal(next.blockedReason(), RECOVERY_UNCONFIRMED);
   }
-  // The owner checked that no DeskPet process is left (docs/AGENT_LIFETIME.md) and renamed it.
+  // The owner checked that no DeskPet process is left (docs/design.md, "Agent processes") and renamed it.
   renameSync(join(dir, evidence), join(dir, evidence.replace(".corrupt-", ".resolved-corrupt-")));
   const resolved = launch(file, table, "win-b");
   await resolved.recover();

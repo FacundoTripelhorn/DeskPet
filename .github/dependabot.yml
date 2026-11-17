@@ -1,0 +1,23 @@
+# Dependency upgrades: weekly, minor and patch grouped into one PR per
+# ecosystem. Rules: docs/agent/rules/dependencies.md.
+version: 2
+updates:
+  # GitHub Actions (updates the pinned SHA and its version comment).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns: ["*"]
+        # Majors stay out of the group: each is its own PR (dependencies.md).
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      minor-patch:
+        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 5

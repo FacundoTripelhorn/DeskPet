@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
  * Interactive approval (Issue #19): which `session/request_permission` requests a person may
  * answer, and what they are shown.
  *
- * Verified contract (ACP spec, Cursor docs, and the 2026-10-14 run in docs/TECHNICAL_SPIKE.md):
+ * Verified contract (ACP spec, Cursor docs, and a real Windows run; docs/design.md, "What Cursor's ACP does"):
  * - The agent sends a JSON-RPC *request* `session/request_permission` with an `id`, and blocks
  *   until the client answers that id once: `{ outcome: { outcome: "selected", optionId } }` or
  *   `{ outcome: { outcome: "cancelled" } }`. ACP has no timeout; the client sets one.

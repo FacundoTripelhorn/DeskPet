@@ -6,15 +6,15 @@ The pet lives in a draggable transparent desktop window. Click him, type, and se
 
 **First provider integration:** Cursor Agent CLI via **ACP** (`agent acp`). Cursor is also the development environment, but these are separate roles.
 
-**Current milestone:** a first desktop companion. Electron hosts the existing `src/providers/cursor/` adapter in the main process. React renders Dinosaurio and a compact panel. There is still no database, no second provider, and no interactive tool approval.
+**Current milestone:** a first desktop companion. Electron hosts the existing `src/providers/cursor/` adapter in the main process. React renders Dinosaurio and a compact panel. There is still no database and no second provider.
 
 ## Project context
 
-- [Product scope and constraints](docs/PROJECT_BRIEF.md)
+- [Rules for working on DeskPet](AGENTS.md)
+- [How DeskPet works, and why](docs/design.md): scope, sessions, approvals, conversation storage, agent processes, what Cursor's ACP does
+- [Interface design (Hearth Balloon)](docs/interface.md)
 - [First character: Dinosaurio](docs/DINOSAURIO.md)
-- [Architecture decisions](docs/DECISIONS.md)
-- [Local conversation storage](docs/CONVERSATION_STORAGE.md)
-- [Cursor ACP spike record](docs/TECHNICAL_SPIKE.md)
+- [Visual regression tests](docs/VISUAL_TESTING.md)
 
 ## Principles
 
@@ -76,7 +76,7 @@ Hiding him puts away Dinosaurio, his speech bubble, and the conversation panel. 
 
 DeskPet remembers where you leave him, and whether he is hidden, in `pet-position.json` under Electron's `userData` folder (`%APPDATA%\deskpet` on Windows). It is written once a drag settles, not on every frame. If that file is missing, unreadable, or invalid, or its spot is not on any current screen, he starts in a visible place instead. Dragging cannot push his body off the usable screen area. When a monitor is unplugged he moves to a remaining one, and he goes back when it returns.
 
-Conversations are saved automatically under `%APPDATA%\deskpet\conversations\`, separate from the general-chat folder and from Dinosaurio's position file. There is no save button. **History** in the panel header lists recent conversations (title, last updated, General chat vs project). Open one to read it, rename it, or remove DeskPet's local copy after a confirmation. Removing it does not delete the Cursor session or your project folder. A conversation appears in History after its first message reaches Cursor. Transcripts on disk can contain sensitive text: DeskPet redacts some known secret patterns, but it cannot catch everything. See [the storage notes](docs/CONVERSATION_STORAGE.md) for the file format, limits, and what is redacted.
+Conversations are saved automatically under `%APPDATA%\deskpet\conversations\`, separate from the general-chat folder and from Dinosaurio's position file. There is no save button. **History** in the panel header lists recent conversations (title, last updated, General chat vs project). Open one to read it, rename it, or remove DeskPet's local copy after a confirmation. Removing it does not delete the Cursor session or your project folder. A conversation appears in History after its first message reaches Cursor. Transcripts on disk can contain sensitive text: DeskPet redacts some known secret patterns, but it cannot catch everything. See [Conversation storage](docs/design.md#conversation-storage) for the file format, limits, and what is redacted.
 
 To diagnose always-on-top on Windows, start with `$env:DESKPET_DEBUG_ZORDER="1"`. DeskPet then logs focus, blur, show, hide, and always-on-top changes for both windows. `$env:DESKPET_TOPMOST_LEVEL="floating"` restores the previous level for a side-by-side comparison. Without the debug flag, DeskPet still logs when Windows drops a window's always-on-top style.
 
@@ -102,11 +102,11 @@ To diagnose always-on-top on Windows, start with `$env:DESKPET_DEBUG_ZORDER="1"`
 - Check Cursor can see an external `agent login` only while no Cursor session is open. A second `authenticate` on the same `agent acp` process was not verified, so DeskPet does not stop a running turn to re-read login. Before a session exists, Check Cursor or a retried first message starts a new handshake in the conversation's folder.
 - `session/set_mode` (for example an ask-only mode for General chat) is not used; it was not tested.
 - A Cursor turn is not cut off after 3 minutes while session events are still arriving. Cancel is how you stop it. If nothing new arrives, the panel says the turn stalled and the session stays open.
-- When Cursor asks to run a command it described exactly, the panel shows it in full with **Allow once** and **Deny** (Issue #19, D-021). Nothing is approved automatically, an unanswered request is denied after 10 minutes, and `allow-always` is never selected. File changes and every other permission are still rejected automatically. Reads and searches, and anything Cursor's own settings allow, can run without asking.
+- When Cursor asks to run a command it described exactly, the panel shows it in full with **Allow once** and **Deny** (`docs/design.md`, Approvals). Nothing is approved automatically, an unanswered request is denied after 10 minutes, and `allow-always` is never selected. File changes and every other permission are still rejected automatically. Reads and searches, and anything Cursor's own settings allow, can run without asking.
 - The selected folder, or the general-chat folder, is the session working directory. It is not a confinement boundary.
 - Codex, Claude, and Grok are not connected. There is no database, cloud service, or auto-update.
 - The Linux/macOS `agent` launch path from the spike was not re-tested here.
-- Each Cursor process runs under a small guard process that ends it if DeskPet crashes or is ended from Task Manager (Issue #52, [docs/AGENT_LIFETIME.md](docs/AGENT_LIFETIME.md)). DeskPet records these processes in `cursor-processes.json` under `userData`. At the next start it ends any recorded process that survived, after checking that it really is that process. Continue in Cursor waits until that check has finished, and is refused while a recorded process cannot be confirmed stopped. Commands the agent started are not covered. This has **not** been checked on a real Windows desktop yet. `DESKPET_AGENT_GUARD=off` starts Cursor without the guard.
+- Each Cursor process runs under a small guard process that ends it if DeskPet crashes or is ended from Task Manager ([Agent processes](docs/design.md#agent-processes)). DeskPet records these processes in `cursor-processes.json` under `userData`. At the next start it ends any recorded process that survived, after checking that it really is that process. Continue in Cursor waits until that check has finished, and is refused while a recorded process cannot be confirmed stopped. Commands the agent started are not covered. This has **not** been checked on a real Windows desktop yet. `DESKPET_AGENT_GUARD=off` starts Cursor without the guard.
 - Always-on-top is not guaranteed. Other always-on-top windows, the Start menu, fullscreen games, UAC, and the lock screen can still cover Dinosaurio. Use the tray icon or the shortcut to bring him back. The Windows always-on-top change in this version has not been confirmed on a real Windows desktop yet.
 - Windows virtual desktops are not handled, and DeskPet has not been tested with them.
 - The Quick Bubble (Issue #17) is covered by unit and integration tests, a headless-browser check of the built page, and a headless Electron start-up check. It has **not** been run on a real Windows desktop. Please check these by hand:
@@ -136,4 +136,4 @@ To diagnose always-on-top on Windows, start with `$env:DESKPET_DEBUG_ZORDER="1"`
 
 ## Status
 
-Cursor ACP was verified on Windows on 2026-10-14. See [the spike report](docs/TECHNICAL_SPIKE.md). The desktop shell reuses `CursorAdapter` and does not speak ACP itself. Steering is not available, so a second instruction waits in `TurnQueue`. Cancelling or failing the current turn does not start that waiting instruction. Shell permissions are rejected automatically. Interactive manual approval is still a later milestone.
+Cursor ACP was verified on Windows; what works and what is not verified is in [What Cursor's ACP does](docs/design.md#what-cursors-acp-does). The desktop shell reuses `CursorAdapter` and does not speak ACP itself. Steering is not available, so a second instruction waits in `TurnQueue`. Cancelling or failing the current turn does not start that waiting instruction. A command Cursor describes exactly can be allowed once from the panel; every other permission is rejected automatically.

@@ -1,28 +1,22 @@
 ---
-description: DeskPet project architecture, scope, agent safety and desktop companion
+description: DeskPet project context — delegate to the shared agent docs
 alwaysApply: true
 ---
 
-# DeskPet — Project Rules
+# DeskPet — project rules
 
-Read `docs/PROJECT_BRIEF.md` and `docs/DECISIONS.md` before making design or implementation decisions.
-Read `docs/DINOSAURIO.md` only for character/visual tasks.
-Read `docs/DESIGN.md` for any panel, bubble, tray or visual UI work.
+**Authoritative contract:** [`AGENTS.md`](AGENTS.md). This Cursor rule is a pointer, not a second source of truth.
 
-- DeskPet is a personal, local-first desktop pet for **real coding-agent sessions**.
-- The **first provider integration is Cursor Agent CLI using ACP (`agent acp`)**.
-- Using Cursor Agent to write DeskPet and integrating Cursor as a provider are distinct things.
-- Current milestone: **first desktop companion**. Electron and React host the existing Cursor adapter. Do not add another provider, a database, or interactive tool approval until that work is requested.
-- The Cursor adapter stays in the Electron main process. The renderer uses narrow IPC. Do not add a monorepo, backend service, or paid API integration.
-- Prefer official documented interfaces, existing provider authentication and as few dependencies as possible.
-- Never request, extract, copy, log or commit authentication tokens, SSH keys or secrets.
-- Do not automatically approve arbitrary shell commands, filesystem writes, network operations, or access outside the workspace.
-- Respect user-approved workspace boundaries and avoid destructive Git commands, push or PR creation without authorization.
-- When an integration capability is uncertain, consult official documentation and **verify by execution**; distinguish documented, tested, unverified and unsupported.
-- Desktop pet UI must never depend directly on Cursor/Claude/Codex/Grok event formats.
-- Agent adapters should emit normalized session events; the UI must consume the normalized state.
-- Separate the provider implementation from the local runtime; keep cloud runtime a future extension, not an MVP service.
-- Do not fake unsupported steering, resume, cancellation or approvals. Queue instructions if mid-run steering is unavailable.
-- Do not run multiple write-capable sessions against the same working directory in the initial MVP.
-- Animations must reflect real session state; never call an LLM solely to animate the pet.
-- Keep changes scoped and reviewable. Run relevant checks and report exactly which files changed.
+Before searching the code, read:
+
+1. [`docs/agent/repo-map.md`](docs/agent/repo-map.md) — where code lives by task type
+2. [`docs/agent/verification-matrix.md`](docs/agent/verification-matrix.md) — which checks to run, and which only the owner can run on Windows
+3. [`docs/agent/known-non-bugs.md`](docs/agent/known-non-bugs.md) — intended behaviour that looks like a bug
+
+Then, by task:
+
+- Sessions, Cursor ACP, approvals, storage or processes: [`docs/design.md`](docs/design.md).
+- Panel, Quick Bubble, tray or any visual work: [`docs/interface.md`](docs/interface.md).
+- Dinosaurio's sprites: [`docs/DINOSAURIO.md`](docs/DINOSAURIO.md).
+
+Using Cursor Agent to write DeskPet and integrating Cursor as DeskPet's provider are distinct things.

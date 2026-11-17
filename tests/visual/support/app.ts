@@ -31,7 +31,7 @@ export interface Rect { x: number; y: number; width: number; height: number }
  */
 export const DISPLAY: Rect = { x: 0, y: 0, width: 1920, height: 1040 };
 export const CAT = { x: 1668, y: 895 };
-/** A work area so short that the panel takes its minimum height, 420 (docs/DESIGN.md, section 2). */
+/** A work area so short that the panel takes its minimum height, 420 (docs/interface.md, section 2). */
 export const COMPACT_DISPLAY: Rect = { x: 0, y: 0, width: 1920, height: 436 };
 export const COMPACT_CAT = { x: 1668, y: 300 };
 
@@ -45,7 +45,7 @@ export const COMPACT_CAT = { x: 1668, y: 300 };
  * Reduced motion is not a switch here: Electron ignores `--force-prefers-reduced-motion`, so each
  * page is given the preference before it loads (see `open` below). With it Dinosaurio holds his
  * first frame and CSS animations end at once, so every capture is a static state
- * (docs/DESIGN.md, section 9).
+ * (docs/interface.md, section 9).
  */
 const CHROMIUM_SWITCHES = [
   "--force-device-scale-factor=1",

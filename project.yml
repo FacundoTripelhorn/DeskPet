@@ -1,0 +1,9 @@
+# Read by agents (AGENTS.md), the shared CI check and the portfolio review.
+# Reference: project.example.yml in agent-standards.
+key: DPET
+language: en
+tracker: github
+status: active
+package_manager: npm
+version_file: package.json
+release: package

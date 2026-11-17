@@ -1,6 +1,6 @@
 /**
  * Test fixture (Issue #52): a real OS process that speaks just enough line-delimited JSON-RPC to
- * stand in for `agent acp`, and, like the real Cursor CLI on Windows (TECHNICAL_SPIKE.md Q5),
+ * stand in for `agent acp`, and, like the real Cursor CLI on Windows (docs/design.md, "What Cursor's ACP does"),
  * does NOT exit when stdin reaches EOF. With STUBBORN_IGNORE_TERM=1 it also ignores SIGTERM
  * (POSIX only; nothing can ignore TerminateProcess or SIGKILL). Its last argv entry is "acp" so
  * its command line matches the agent pattern. It never starts another process.

@@ -2,7 +2,7 @@
 
 Cliente Node sin dependencias que controla Cursor Agent por `agent acp` (JSON-RPC 2.0, un mensaje por línea, stdin/stdout).
 
-Los resultados medidos están en [`docs/TECHNICAL_SPIKE.md`](../../docs/TECHNICAL_SPIKE.md). Este directorio es el arnés del spike. El adaptador que usa DeskPet está en `src/providers/cursor/`.
+Lo que sigue vigente de esos resultados está en [`docs/design.md`](../../docs/design.md), sección "What Cursor's ACP does". Este directorio es el arnés del spike. El adaptador que usa DeskPet está en `src/providers/cursor/`.
 
 ## Requisitos
 

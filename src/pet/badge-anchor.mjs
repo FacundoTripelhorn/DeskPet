@@ -17,7 +17,7 @@
  *   turned head gets the same gap as an upright one.
  *
  * Coordinates are frame pixels from the frame's top-left. `y` may be negative: the pet window
- * reserves room above the frame (docs/DESIGN.md "Pet window geometry").
+ * reserves room above the frame (docs/interface.md "Pet window geometry").
  */
 
 /** The badge's height in frame pixels (and its minimum width). The stylesheet uses the same. */

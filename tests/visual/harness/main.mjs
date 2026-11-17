@@ -261,7 +261,7 @@ function open(options) {
   if (windows.has(surface)) throw new Error(`The ${surface} window is already open.`);
 
   snapshot = options.snapshot;
-  // The same switch a later theme setting would use (docs/DESIGN.md, section 3).
+  // The same switch a later theme setting would use (docs/interface.md, section 3).
   nativeTheme.themeSource = theme;
 
   /** @type {{ width: number; height: number }} */
