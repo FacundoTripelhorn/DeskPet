@@ -86,6 +86,7 @@ yet, so `just fix` does nothing.
 | `docs/DINOSAURIO.md` | How Dinosaurio's sprites are made, played and added to. |
 | `docs/VISUAL_TESTING.md` | How to run, read and update the visual regression suite on Windows. |
 | `spikes/cursor-acp/README.md` | The original Cursor ACP spike client and how to run it. |
+| `docs/CONCURRENT_SESSIONS_ARCHITECTURE.md` | The design and plan for concurrent sessions while they are being built. When the work is finished, fold what is true into `docs/design.md` and remove it. |
 
 <!-- agent-standards:base v0.9 — synced from agent-standards. Edit it there, not here. -->
 ## Shared rules
