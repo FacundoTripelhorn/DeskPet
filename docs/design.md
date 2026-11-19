@@ -50,6 +50,10 @@ opens a small chat.
 
 ### Sessions
 
+The design and plan for the concurrent-sessions work still in progress are in
+`docs/CONCURRENT_SESSIONS_ARCHITECTURE.md`; this section describes what is
+implemented.
+
 - **One process per conversation.** Each live conversation has its own
   runtime, adapter and `agent acp` process. An adapter has exactly one owner
   for its whole life, a runtime or the manager's status probe, and is never
