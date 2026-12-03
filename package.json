@@ -29,7 +29,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^38.2.0",
     "esbuild": "^0.28.2",
-    "typescript": "^5.9.0",
+    "typescript": "^7.0.2",
     "vite": "^8.4.0"
   }
 }
