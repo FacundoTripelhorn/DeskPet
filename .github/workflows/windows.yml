@@ -30,6 +30,11 @@ jobs:
       - name: Install
         run: npm ci
 
+      # Electron 42+ downloads its binary on first use, not at install. Fetch it here, checked against
+      # the checksums in the locked package, so a failed download fails this step, not a test.
+      - name: Download Electron
+        run: npx --no install-electron
+
       - name: Test
         run: npm test
 
@@ -59,6 +64,11 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      # Electron 42+ downloads its binary on first use, not at install. Fetch it here, checked against
+      # the checksums in the locked package, so a failed download fails this step, not a test.
+      - name: Download Electron
+        run: npx --no install-electron
 
       # Builds the app, starts the harness for each test and compares with the baselines in
       # tests/visual/__screenshots__. Baselines are never written here: a missing or different

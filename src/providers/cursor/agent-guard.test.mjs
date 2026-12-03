@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ProcessOwnership, readLedger } from "../../app/process-ownership.mjs";
 import { pidExists } from "./process-identity.mjs";
+import { electronForTest } from "./test-fixtures/electron-runtime.mjs";
 
 /**
  * Issue #52: the guard, as real OS processes. Only processes these tests start are ever signalled,
@@ -20,15 +20,6 @@ const GUARD = fileURLToPath(new URL("./agent-guard.mjs", import.meta.url));
 const AGENT = fileURLToPath(new URL("./test-fixtures/stubborn-agent.mjs", import.meta.url));
 const FAKE_DESKPET = fileURLToPath(new URL("./test-fixtures/fake-deskpet.mjs", import.meta.url));
 const LIMIT = { timeout: 30_000 };
-
-function electronBinary() {
-  try {
-    const path = createRequire(import.meta.url)("electron");
-    return typeof path === "string" && existsSync(path) ? path : null;
-  } catch {
-    return null;
-  }
-}
 
 function sleep(ms) {
   return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
@@ -261,11 +252,8 @@ test("when DeskPet's process is killed, its guard ends the agent; the record sur
 });
 
 test("the same holds with Electron's own executable as the guard runtime (ELECTRON_RUN_AS_NODE)", LIMIT, async (t) => {
-  const electron = electronBinary();
-  if (!electron) {
-    t.skip("Electron binary not installed");
-    return;
-  }
+  const electron = electronForTest(t);
+  if (!electron) return;
   const result = await crashScenario(electron, true);
   t.diagnostic(`electron guard: agent spawned ${result.ms} ms after spawn, guard rss ${Math.round((result.guardRss ?? 0) / 1e6)} MB, agent gone ${result.exitMs} ms after the crash`);
 });
