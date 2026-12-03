@@ -4,9 +4,14 @@ import { CI_ENV, electronBinary, electronForTest } from "./electron-runtime.mjs"
 
 const BINARY = process.execPath;
 
+/**
+ * The part of a node:test context that electronForTest uses, recording each skip.
+ * @returns {{ skipped: string[], skip: (reason: string) => void }}
+ */
 function fakeTest() {
+  /** @type {string[]} */
   const skipped = [];
-  return { skipped, skip: (reason) => skipped.push(reason) };
+  return { skipped, skip: (reason) => { skipped.push(reason); } };
 }
 
 test("a missing Electron binary skips the test outside CI", () => {
