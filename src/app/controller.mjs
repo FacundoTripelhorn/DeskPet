@@ -358,11 +358,12 @@ export class DeskPetController {
    * @returns {ConversationRuntime | null}
    */
   focusTarget(id) {
-    const live = this.manager.runtimes.get(id) ?? this.disconnectedRuntimes.find((runtime) => runtime.conversation.id === id);
-    if (live) return live;
+    // A failed start has no recorded folder: restore its own even while its process is still
+    // stopping (it is then also in `runtimes`), so a retry never runs in another project.
     const failed = this.failedStarts.get(id);
     if (failed) this.projectDirectory = failed.directory;
-    return failed?.runtime ?? null;
+    const live = this.manager.runtimes.get(id) ?? this.disconnectedRuntimes.find((runtime) => runtime.conversation.id === id);
+    return live ?? failed?.runtime ?? null;
   }
 
   /** Move focus to the empty draft. Presentation only: no adapter, queue, or cancel. */

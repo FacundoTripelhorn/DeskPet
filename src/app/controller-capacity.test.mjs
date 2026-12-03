@@ -222,3 +222,47 @@ test("a failed background start stays reachable when its retry fails too", async
     await controller.shutdown();
   }
 });
+
+test("a failed start opened while its process is still stopping shows and retries in its own folder", async () => {
+  const agent = createFakeAgent();
+  const controller = shippedController(agent);
+  try {
+    const folderA = directory("failed-stopping-a");
+    await controller.switchContext(folderA);
+    controller.setPanelOpen(true);
+    const idA = controller.snapshot().conversation.id;
+    const sending = dispatchIpc(controller, "send-prompt", { conversationId: idA, text: "Start A" });
+    await waitFor(() => agent.spawnCount === 1, "spawn A");
+    await dispatchIpc(controller, "new-conversation");
+    await controller.switchContext(directory("failed-stopping-b"));
+    const child = agent.children[0];
+    // A's process does not exit until the test lets it, so its cleanup is still running.
+    child.stdin.removeAllListeners("finish");
+    child.kill = () => { child.killed = true; };
+    await handshake(child);
+    await waitFor(() => child.count("session/new") > 0, "session/new");
+    child.fail(child.last("session/new").id, { code: -32603, message: "session/new failed" });
+    await assert.rejects(sending, (error) => error.unsent === true);
+    assert.equal(controller.manager.runtimes.has(idA), true, "A's process is still being stopped");
+
+    const shown = await dispatchIpc(controller, "select-conversation", { id: idA });
+    assert.equal(shown.conversation.id, idA);
+    assert.equal(shown.context.label, basename(folderA));
+    child.exit(0, null);
+    await waitFor(() => controller.manager.used === 0, "cleanup finished");
+    assert.equal(controller.snapshot().context.label, basename(folderA));
+
+    const retry = dispatchIpc(controller, "send-prompt", { conversationId: idA, text: "Start A again" });
+    await waitFor(() => agent.spawnCount === 2, "a fresh process for A");
+    const next = agent.children[1];
+    assert.equal(next.cwd, child.cwd, "the retry runs in A's folder");
+    await handshake(next);
+    await waitFor(() => next.count("session/new") > 0, "session/new again");
+    next.reply(next.last("session/new").id, { sessionId: "sess-a" });
+    await waitFor(() => next.count("session/prompt") > 0, "A's message reaches Cursor");
+    finish(next);
+    await retry;
+  } finally {
+    await controller.shutdown();
+  }
+});
