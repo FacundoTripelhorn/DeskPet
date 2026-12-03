@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DeskPetController } from "./controller.mjs";
 import { ConversationStore } from "./conversation-store.mjs";
 import { INIT_RESULT, waitFor } from "./fake-cursor-agent.mjs";
+import { SHIPPED_MAX_LIVE_SESSIONS } from "./session-limits.mjs";
 
 /*
  * Shared by the concurrent-session controller tests: several real runtimes driven by fake ACP
@@ -47,6 +48,25 @@ export function controllerFor(agent, overrides = {}) {
     previewMs: 0,
     ...overrides,
   });
+}
+
+/**
+ * A controller with the limit the app ships.
+ * @param {FakeAgent} agent
+ */
+export function shippedController(agent) {
+  return controllerFor(agent, { maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS });
+}
+
+/**
+ * The snapshot's Active now row for a conversation.
+ * @template {{ conversationId: string }} Row
+ * @param {{ live: Row[] }} snapshot
+ * @param {string} id
+ * @returns {Row | undefined}
+ */
+export function liveRow(snapshot, id) {
+  return snapshot.live.find((row) => row.conversationId === id);
 }
 
 /**

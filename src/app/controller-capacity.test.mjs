@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import test from "node:test";
-import { beginTurn, controllerFor, directory, finish, handshake } from "./concurrent-fixture.mjs";
+import { beginTurn, directory, finish, handshake, liveRow, shippedController } from "./concurrent-fixture.mjs";
 import { NOT_ON_SCREEN } from "./controller.mjs";
-import { SHIPPED_MAX_LIVE_SESSIONS } from "./session-limits.mjs";
 import { createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 
@@ -12,14 +11,6 @@ import { dispatchIpc } from "./ipc.mjs";
  * Capacity with two live sessions: a refused start at the limit, the focus-first End session that
  * frees a slot, and a failed start that must not keep one.
  */
-
-/** A controller with the limit the app ships. */
-function shippedController(agent) {
-  return controllerFor(agent, { maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS });
-}
-
-/** The snapshot's Active now row for a conversation. */
-const liveRow = (snapshot, id) => snapshot.live.find((row) => row.conversationId === id);
 
 test("at 2 of 2 a draft is refused unsent; focus-first End session frees exactly that slot", async () => {
   const agent = createFakeAgent();

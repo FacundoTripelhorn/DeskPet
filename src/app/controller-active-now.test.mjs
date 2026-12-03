@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { beginTurn, controllerFor, directory, finish, handshake, stream, texts, tool } from "./concurrent-fixture.mjs";
+import { beginTurn, directory, finish, handshake, liveRow, shippedController, stream, texts, tool } from "./concurrent-fixture.mjs";
 import { basename } from "node:path";
 import { NOT_ON_SCREEN } from "./controller.mjs";
-import { SHIPPED_MAX_LIVE_SESSIONS } from "./session-limits.mjs";
 import { createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 
@@ -11,14 +10,6 @@ import { dispatchIpc } from "./ipc.mjs";
  * The panel's own actions with two live sessions: switching what is shown, opening drafts and
  * the setup line. Everything goes through `dispatchIpc` with the payloads the panel sends.
  */
-
-/** A controller with the limit the app ships. */
-function shippedController(agent) {
-  return controllerFor(agent, { maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS });
-}
-
-/** The snapshot's Active now row for a conversation. */
-const liveRow = (snapshot, id) => snapshot.live.find((row) => row.conversationId === id);
 
 test("Active now switching A → B → A shows each conversation's own state and never interrupts A", async () => {
   const agent = createFakeAgent();
