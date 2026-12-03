@@ -266,3 +266,34 @@ test("a failed start opened while its process is still stopping shows and retrie
     await controller.shutdown();
   }
 });
+
+test("a start that fails after focus went back to it stays reachable once focus leaves again", async () => {
+  const agent = createFakeAgent();
+  const controller = shippedController(agent);
+  try {
+    const folderA = directory("failed-back-a");
+    await controller.switchContext(folderA);
+    controller.setPanelOpen(true);
+    const idA = controller.snapshot().conversation.id;
+    const sending = dispatchIpc(controller, "send-prompt", { conversationId: idA, text: "Start A" });
+    await waitFor(() => agent.spawnCount === 1, "spawn A");
+    const idB = (await dispatchIpc(controller, "new-conversation")).conversation.id;
+    await controller.switchContext(directory("failed-back-b"));
+    // Back on A before its start fails: A is on screen, but B is now the draft.
+    assert.equal((await dispatchIpc(controller, "select-conversation", { id: idA })).conversation.id, idA);
+    const child = agent.children[0];
+    await handshake(child);
+    await waitFor(() => child.count("session/new") > 0, "session/new");
+    child.fail(child.last("session/new").id, { code: -32603, message: "session/new failed" });
+    await assert.rejects(sending, (error) => error.unsent === true);
+    await waitFor(() => controller.manager.used === 0, "slot freed");
+
+    assert.equal((await dispatchIpc(controller, "new-conversation")).conversation.id, idB);
+    assert.equal(liveRow(controller.snapshot(), idA)?.status, "start-failed");
+    const shown = await dispatchIpc(controller, "select-conversation", { id: idA });
+    assert.equal(shown.conversation.id, idA);
+    assert.equal(shown.context.label, basename(folderA));
+  } finally {
+    await controller.shutdown();
+  }
+});

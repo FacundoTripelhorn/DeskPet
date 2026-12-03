@@ -1,3 +1,5 @@
+import { ContextKind } from "./context-kind.mjs";
+
 /**
  * Conversations whose first start failed after focus had moved to another one. Their process,
  * slot and writer lock are already released (architecture §5.1); this only keeps them reachable
@@ -25,7 +27,7 @@ export class FailedStarts {
    * @param {StartContext} context where the start was made
    */
   add(runtime, context) {
-    const directory = context.kind === "project" ? context.cwd : null;
+    const directory = context.kind === ContextKind.PROJECT ? context.cwd : null;
     this.byId.set(runtime.conversation.id, { runtime, context, directory });
   }
 

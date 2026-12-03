@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ContextKind, contextLabel, ensureGeneralChatDirectory, generalChatDirectory, startContext } from "./general-chat.mjs";
+import { ContextKind } from "./context-kind.mjs";
+import { contextLabel, ensureGeneralChatDirectory, generalChatDirectory, startContext } from "./general-chat.mjs";
 
 test("the general-chat folder lives under userData", () => {
   const userData = mkdtempSync(join(tmpdir(), "deskpet-user-data-"));

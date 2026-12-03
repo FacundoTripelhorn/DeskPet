@@ -1,11 +1,9 @@
 import { accessSync, constants, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
+import { ContextKind } from "./context-kind.mjs";
 
 export const GENERAL_CHAT_FOLDER = "general-chat";
 export const GENERAL_CHAT_LABEL = "General chat";
-
-/** The two kinds of conversation context: a project folder, or DeskPet's General chat. */
-export const ContextKind = Object.freeze({ PROJECT: "project", GENERAL: "general" });
 
 /** @typedef {{ kind: string, cwd: string, label: string }} StartContext */
 

@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { ContextKind } from "./context-kind.mjs";
 import { DEFAULT_TITLE } from "./conversation-record.mjs";
 import { GENERAL_CHAT_LABEL } from "./general-chat.mjs";
 import { LiveStatus, runtimeRowStatus } from "./live-status.mjs";
@@ -42,12 +43,12 @@ export function liveRows(runtimes, focused, failed = []) {
     seen.add(runtime);
     const { conversation } = runtime;
     const context = conversation.context;
-    const project = context?.kind === "project";
+    const project = context?.kind === ContextKind.PROJECT;
     rows.push({
       conversationId: conversation.id,
       title: conversation.title ?? DEFAULT_TITLE,
       context: {
-        kind: project ? "project" : "general",
+        kind: project ? ContextKind.PROJECT : ContextKind.GENERAL,
         label: context?.label || (project ? basename(context?.cwd || "") : GENERAL_CHAT_LABEL),
       },
       status: runtimeRowStatus(runtime),
@@ -63,7 +64,7 @@ export function liveRows(runtimes, focused, failed = []) {
     rows.push({
       conversationId: runtime.conversation.id,
       title: runtime.conversation.title ?? DEFAULT_TITLE,
-      context: { kind: context.kind === "project" ? "project" : "general", label: context.label },
+      context: { kind: context.kind === ContextKind.PROJECT ? ContextKind.PROJECT : ContextKind.GENERAL, label: context.label },
       status: LiveStatus.START_FAILED,
       focused: runtime === focused,
       unread: 0,

@@ -46,7 +46,7 @@ Unit tests sit next to the code they test as `*.test.mjs`.
 | One live conversation: queue, messages, approvals | `src/app/conversation-runtime.mjs`, `src/session/turn-queue.mjs` |
 | Saved conversations (format, migration, recovery) | `src/app/conversation-store.mjs`, `conversation-record.mjs` |
 | Process ledger and startup sweep | `src/app/process-ownership.mjs` |
-| General chat folder | `src/app/general-chat.mjs` |
+| General chat folder, a session's start context, and the context kinds both sides share | `src/app/general-chat.mjs`, `context-kind.mjs` |
 | Redaction and hidden characters | `src/app/text.mjs`, `hidden-characters.mjs` |
 
 ### IPC and security

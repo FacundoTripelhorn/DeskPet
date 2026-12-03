@@ -1,4 +1,5 @@
 // @ts-check
+import { ContextKind } from "../app/context-kind.mjs";
 import { allowsSeveral } from "../app/session-limits.mjs";
 
 /**
@@ -43,7 +44,7 @@ export function relativeTime(ms, now = Date.now()) {
  */
 export function shortContextLabel(context) {
   if (!context) return "";
-  return context.kind === "general" ? "General" : (context.label ?? "");
+  return context.kind === ContextKind.GENERAL ? "General" : (context.label ?? "");
 }
 
 /**

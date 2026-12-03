@@ -81,8 +81,8 @@ implemented.
   open two sessions. If setup fails, the message goes back to the composer
   and no session is recorded. With more than one allowed session, the failed
   start's process is stopped and its slot and lock freed; a retry starts a
-  fresh one. If focus had already moved to another conversation, the failed
-  one stays in Active now as "Couldn't start" (`failed-starts.mjs`), holding
+  fresh one. Unless the failed one is the draft that New conversation leads
+  to, it stays in Active now as "Couldn't start" (`failed-starts.mjs`), holding
   nothing, so its unsent text can be opened and sent again in its folder.
   It stays there through retries that fail as well, until one gets a session.
 - **Focus.** The panel and the Quick Bubble show one focused conversation.

@@ -1137,8 +1137,9 @@ export class DeskPetController {
     // With several sessions a failed start keeps no process: its slot and writer lock would stay
     // taken once focus moves on (architecture §5.1). A retry starts a fresh one. Never rejects.
     if (allowsSeveral(this.manager.maxLiveSessions) && !runtime.activeSession()) {
-      // Focus already moved on: keep it reachable from Active now, or its unsent text is lost.
-      if (runtime !== this.runtime && runtime !== this.draft) this.failedStarts.add(runtime, context);
+      // Not the reusable draft (even if it is on screen again): keep it reachable from Active
+      // now, or its unsent text is lost once focus moves on. The draft stays where New chat leads.
+      if (runtime !== this.draft) this.failedStarts.add(runtime, context);
       void this.manager.release(runtime).then(() => this.publish());
     }
     this.publish();
