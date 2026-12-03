@@ -9,8 +9,9 @@ while working and what CI cannot prove.
 | Step | Command | When |
 |---|---|---|
 | Install | `npm ci` | After a clone or a `package-lock.json` change |
+| Electron binary | `npx --no install-electron` | After `npm ci` in CI. Locally optional: the first run of Electron downloads it |
 | Types | `just check` (the type check; there is no linter or formatter yet) | Every change |
-| Tests | `just test` (`node --test`, no Electron, no Cursor) | Every change |
+| Tests | `just test` (`node --test`, no Cursor; the agent-guard test also runs Electron's binary as Node, and fails in CI without it) | Every change |
 | Build | `just build` | Changes to `scripts/build.mjs`, `scripts/bundle.mjs`, `vite.config.ts`, `src/main/`, `src/preload/` |
 
 The same unit tests also run on Windows in `windows.yml`. Tests that depend on

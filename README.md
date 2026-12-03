@@ -39,7 +39,7 @@ npm test
 npm run dev
 ```
 
-`npm run dev` starts the Vite renderer and Electron. Dinosaurio appears as a small frameless window. Drag him by the cat. Click him to open the panel, type a message, and send it. The first message starts one Cursor session; later messages stay in it. Cancel stops the running turn. Close hides the panel and leaves the session in memory. **Quit DeskPet** stops the Cursor process and exits.
+`npm install` does not download Electron's binary: the first `npm run dev` does, or run `npx --no install-electron` to fetch it up front. `npm run dev` starts the Vite renderer and Electron. Dinosaurio appears as a small frameless window. Drag him by the cat. Click him to open the panel, type a message, and send it. The first message starts one Cursor session; later messages stay in it. Cancel stops the running turn. Close hides the panel and leaves the session in memory. **Quit DeskPet** stops the Cursor process and exits.
 
 ## General chat and project conversations
 
