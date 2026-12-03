@@ -3,18 +3,10 @@ import { basename, resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { unsentError } from "./conversation-runtime.mjs";
 import { RECOVERY_PENDING } from "./process-ownership.mjs";
+import { MAX_LIVE_SESSIONS, capacityMessage } from "./session-limits.mjs";
 import { WorkspaceLocks } from "./workspace-locks.mjs";
 
-/** The shipped limit until the concurrent-sessions UI exists (Issue #30, PR 5). */
-export const MAX_LIVE_SESSIONS = 1;
-
-export const CAPACITY_REACHED = "One Cursor session is already open.";
-
-/** Refusal when `maxLiveSessions` is already full. Limit 1 keeps the original sentence. */
-export function capacityMessage(limit) {
-  if (limit <= 1) return CAPACITY_REACHED;
-  return `${limit} of ${limit} Cursor sessions are running. End one to start another.`;
-}
+export { CAPACITY_REACHED, MAX_LIVE_SESSIONS, SHIPPED_MAX_LIVE_SESSIONS, capacityMessage } from "./session-limits.mjs";
 
 /** A slot is still held by a process DeskPet is stopping, or could not confirm stopped. */
 export const PREVIOUS_STOPPING = "DeskPet is still stopping the previous Cursor process. Try again in a moment.";

@@ -230,7 +230,7 @@ test("the bubble is interactive but the stage stays click-through, and the bubbl
 });
 
 test("the bubble draft lives outside the bubble so closing it keeps the text", () => {
-  assert.match(petMain, /const \[draft, setDraft\] = useState\(""\)/);
+  assert.match(petMain, /const \{ text: draft, setText: setDraft, putBackUnsent, shows \} = useConversationDraft\(/);
   assert.doesNotMatch(bubble, /useState\(draft|useState<string>/);
 });
 

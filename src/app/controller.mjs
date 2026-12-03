@@ -1,6 +1,6 @@
 // @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { accessSync, constants, existsSync, statSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { DEFAULT_TITLE } from "./conversation-record.mjs";
@@ -9,10 +9,12 @@ import {
   DIAGNOSTIC,
   draftConversation,
   fromProvider,
-  runtimeRowStatus,
   unsentError,
 } from "./conversation-runtime.mjs";
+import { mapAuth } from "./auth-status.mjs";
+import { FailedStarts } from "./failed-starts.mjs";
 import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
+import { liveRows as projectLiveRows } from "./live-rows.mjs";
 import { speechPreviewText } from "./messages.mjs";
 import { dominantPet } from "./pet-state.mjs";
 import { RECOVERY_PENDING, RECOVERY_UNCONFIRMED } from "./process-ownership.mjs";
@@ -21,6 +23,7 @@ import { sanitizeUserText } from "./text.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
 
 export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./conversation-runtime.mjs";
+import { allowsSeveral } from "./session-limits.mjs";
 
 /**
  * Allow once counts only after the card has existed, and the panel has been focused, this long
@@ -28,16 +31,6 @@ export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } f
  * appeared or a panel that was just brought forward. Deny is never delayed.
  */
 export const APPROVAL_ARM_MS = 1_000;
-
-function mapAuth(auth) {
-  const method = auth?.method === "cursor_login" ? "cursor_login" : null;
-  if (auth?.authenticated === true) {
-    return { checked: true, authenticated: true, method, reasonCode: null, reason: null };
-  }
-  const reasonCode = auth?.reason === "terminal-login-required" ? "terminal-login-required" : "not-authenticated";
-  const reason = reasonCode === "terminal-login-required" ? DIAGNOSTIC.terminalLogin : DIAGNOSTIC.notLoggedIn;
-  return { checked: true, authenticated: false, method, reasonCode, reason };
-}
 
 export const CONVERSATION_ENDED =
   "This conversation's Cursor session has ended. Start a new conversation to keep talking.";
@@ -107,7 +100,7 @@ const HISTORY_UNREADABLE = "DeskPet could not read its saved conversations.";
 const STORE_CLOSE_MS = 3_000;
 
 /**
- * One write-capable Cursor session for the desktop app (Issue #30 PR 3: still a limit of one).
+ * Cursor sessions for the desktop app: up to `maxLiveSessions` live at once, one of them focused.
  *
  * The controller is the façade the IPC layer talks to. It owns presentation and orchestration:
  * CLI and login status, first-run help, the panel, the Quick Bubble and Dinosaurio, desktop
@@ -116,14 +109,16 @@ const STORE_CLOSE_MS = 3_000;
  * Conversation work belongs to `runtime`, the current conversation (a `ConversationRuntime`):
  * its messages, streaming reply, tools, approvals, queue, unread replies, run errors, and the
  * Cursor adapter it uses. Every adapter is created and disposed by `manager` (a
- * `SessionManager`), which also enforces the one-session capacity and serializes session start,
+ * `SessionManager`), which also enforces the session capacity and serializes session start,
  * restore and ending. A "Check again" uses the manager's transient probe, never a runtime adapter.
  *
- * Three states stay separate: `runtime` is the active conversation (the only one that can talk
- * to Cursor), `viewing` is a saved conversation shown read-only, and the store holds the
+ * Three states stay separate: `runtime` is the focused conversation (the only one the panel can
+ * act on), `viewing` is a saved conversation shown read-only, and the store holds the
  * persisted records. The session is created lazily by the first message of a conversation.
  */
 export class DeskPetController {
+  /** Starts that failed after focus moved on, kept reachable for a retry (`failed-starts.mjs`). */
+  failedStarts = new FailedStarts();
   constructor(options = {}) {
     this.resolveLaunch = options.resolveLaunch ?? resolveAgentLaunch;
     this.spawnImpl = options.spawnImpl;
@@ -212,7 +207,7 @@ export class DeskPetController {
      * and sweeps survivors of an earlier run before anything can spawn, check or restore.
      */
     this.processOwnership = options.processOwnership ?? null;
-    // Shipped limit stays 1. Tests inject 2. Production never reads an env flag for this.
+    // Default 1 (compatibility mode); the app passes SHIPPED_MAX_LIVE_SESSIONS. Never an env flag.
     const maxLiveSessions = options.maxLiveSessions ?? undefined;
     this.manager = new SessionManager({
       createAdapter: (cwd) => this.createAdapter(cwd),
@@ -348,6 +343,24 @@ export class DeskPetController {
     this.presentedAt.clear();
   }
 
+  /**
+   * The setup stage the panel shows. With one live session it is the controller's own field. With
+   * more, each runtime keeps its own, so one still starting in the background never marks another.
+   */
+  shownSetup() {
+    if (!allowsSeveral(this.manager.maxLiveSessions)) return this.setup;
+    return this.runtime?.setup ?? null;
+  }
+
+  /** What `select-conversation` can focus: live, disconnected, or a failed start (retried in its own folder). */
+  focusTarget(id) {
+    const live = this.manager.runtimes.get(id) ?? this.disconnectedRuntimes.find((runtime) => runtime.conversation.id === id);
+    if (live) return live;
+    const failed = this.failedStarts.get(id);
+    if (failed) this.projectDirectory = failed.directory;
+    return failed?.runtime ?? null;
+  }
+
   /** Move focus to the empty draft. Presentation only: no adapter, queue, or cancel. */
   focusDraft() {
     const draft = this.draft;
@@ -370,32 +383,7 @@ export class DeskPetController {
     return this.contextDirectory();
   }
 
-  liveRows() {
-    const rows = [];
-    const seen = new Set();
-    const add = (runtime) => {
-      if (!runtime || seen.has(runtime) || runtime.lifecycle === "draft" || runtime.lifecycle === "released") return;
-      if (!runtime.conversationStarted() && runtime.lifecycle !== "connecting" && runtime.lifecycle !== "restoring" && runtime.lifecycle !== "disconnected") return;
-      seen.add(runtime);
-      const context = runtime.conversation.context;
-      rows.push({
-        conversationId: runtime.conversation.id,
-        title: runtime.conversation.title ?? DEFAULT_TITLE,
-        context: {
-          kind: context?.kind === "project" ? "project" : "general",
-          label: context?.label || (context?.kind === "project" ? basename(context.cwd || "") : "General chat"),
-        },
-        status: runtimeRowStatus(runtime),
-        focused: runtime === this.runtime,
-        unread: runtime.unread.size,
-        queued: runtime.queued,
-        since: runtime.conversation.updatedAt ?? runtime.conversation.createdAt ?? 0,
-      });
-    };
-    for (const runtime of this.manager.runtimes.values()) add(runtime);
-    for (const runtime of this.disconnectedRuntimes) add(runtime);
-    return rows;
-  }
+  liveRows() { return projectLiveRows([...this.manager.runtimes.values(), ...this.disconnectedRuntimes], this.runtime, this.failedStarts.entries()); }
 
   subscribe(listener) {
     this.listeners.add(listener);
@@ -472,7 +460,7 @@ export class DeskPetController {
       auth: { ...this.auth },
       projectDirectory: shown.projectDirectory,
       context: shown.context,
-      setup: this.setup,
+      setup: this.shownSetup(),
       sessions: runtime.sessions.map((session) => ({ ...session })),
       activeSessionId: active?.deskpetSessionId ?? null,
       phase: runtime.phase,
@@ -1132,20 +1120,32 @@ export class DeskPetController {
       this.publish();
       return session;
     } catch (error) {
-      runtime.setup = null;
-      if (runtime === this.runtime) this.setup = null;
-      // Status errors already carry one of DeskPet's fixed messages.
-      const status = error?.statusError === true;
-      // Capacity refusals carry one of the manager's fixed DeskPet messages.
-      const message = status || error?.capacity === true ? error.message : DIAGNOSTIC.sessionStart;
-      if (status) runtime.noteStatusError(message);
-      else {
-        this.noteFailure("session start", error);
-        runtime.noteRunError(message);
-      }
-      this.publish();
-      throw unsentError(message);
+      throw this.failedStart(runtime, error, context);
     }
+  }
+
+  /** Record why a start failed and return the unsent error for the caller. */
+  failedStart(runtime, error, context) {
+    runtime.setup = null;
+    if (runtime === this.runtime) this.setup = null;
+    // Status errors already carry one of DeskPet's fixed messages.
+    const status = error?.statusError === true;
+    // Capacity refusals carry one of the manager's fixed DeskPet messages.
+    const message = status || error?.capacity === true ? error.message : DIAGNOSTIC.sessionStart;
+    if (status) runtime.noteStatusError(message);
+    else {
+      this.noteFailure("session start", error);
+      runtime.noteRunError(message);
+    }
+    // With several sessions a failed start keeps no process: its slot and writer lock would stay
+    // taken once focus moves on (architecture §5.1). A retry starts a fresh one. Never rejects.
+    if (allowsSeveral(this.manager.maxLiveSessions) && !runtime.activeSession()) {
+      // Focus already moved on: keep it reachable from Active now, or its unsent text is lost.
+      if (runtime !== this.runtime && runtime !== this.draft) this.failedStarts.add(runtime, context);
+      void this.manager.release(runtime).then(() => this.publish());
+    }
+    this.publish();
+    return unsentError(message);
   }
 
   /**
@@ -1268,7 +1268,7 @@ export class DeskPetController {
       && this.runtime.messages.length === 0
       && this.runtime.sessions.length === 0
       && !this.sessionInit
-      && !this.setup;
+      && !this.shownSetup();
   }
 
   /**
@@ -1280,7 +1280,7 @@ export class DeskPetController {
   async selectConversation(id) {
     if (this.closed) throw new Error("DeskPet is shutting down.");
     if (this.manager.maxLiveSessions > 1 && id && id !== this.runtime.conversation.id) {
-      const live = this.manager.runtimes.get(id) ?? this.disconnectedRuntimes.find((runtime) => runtime.conversation.id === id) ?? null;
+      const live = this.focusTarget(id);
       if (live) {
         // Presentation only (I11). Opening a disconnected row drops it from Active now.
         this.viewToken += 1;

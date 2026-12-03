@@ -116,10 +116,12 @@ test("the panel and bubble read only what they show, while attended, and never o
   assert.ok(bubbleSeen.length > 0);
   assert.doesNotMatch(tracking + bubbleSeen, /setTimeout|setInterval|requestAnimationFrame/);
   // Explicit fallbacks exist where people look for them.
-  assert.match(panelMain, />Mark as read</);
-  assert.match(panelMain, />Mark all as read</);
+  const strips = read("src", "renderer", "AttentionStrips.tsx");
+  assert.match(strips, />Mark as read</);
+  assert.match(strips, />Mark all as read</);
   assert.match(read("src", "renderer", "HistoryPanel.tsx"), /onMarkRead\(item\.id\)/);
-  assert.match(panelMain, /<div className="unread-live" role="status">/);
+  assert.match(strips, /<div className="unread-live" role="status">/);
+  assert.match(panelMain, /<UnreadStrip snapshot=\{snapshot\} shownId=\{shown\.id\}/);
 });
 
 test("the tray is the route to an unread reply while Dinosaurio is hidden", () => {

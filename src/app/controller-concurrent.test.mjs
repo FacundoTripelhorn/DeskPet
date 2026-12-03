@@ -6,7 +6,11 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import {
+  OPTIONS, beginTurn, controllerFor, describeCommand, directory, finish, handshake, stream, texts, tool, withStore,
+} from "./concurrent-fixture.mjs";
 import { APPROVAL_ARM_MS, DeskPetController, NOT_ON_SCREEN } from "./controller.mjs";
+import { SHIPPED_MAX_LIVE_SESSIONS } from "./session-limits.mjs";
 import { ConversationStore } from "./conversation-store.mjs";
 import { INIT_RESULT, acceptLoad, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
@@ -16,101 +20,26 @@ import { dispatchIpc } from "./ipc.mjs";
  * The shipped controller still defaults to one live session.
  */
 
-const OPTIONS = [
-  { optionId: "allow-once", kind: "allow_once" },
-  { optionId: "reject-once", kind: "reject_once" },
-];
-
-function directory(name) {
-  return mkdtempSync(join(tmpdir(), `deskpet-concurrent-${name}-`));
-}
-
-function controllerFor(agent, overrides = {}) {
-  return new DeskPetController({
-    timeoutMs: 1500,
-    resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
-    spawnImpl: (cwd) => agent.spawn(cwd),
-    generalChatDirectory: join(directory("general"), "general-chat"),
-    maxLiveSessions: 2,
-    previewMs: 0,
-    ...overrides,
-  });
-}
-
-function withStore(agent, overrides = {}) {
-  const root = directory("store");
-  const store = new ConversationStore({ directory: join(root, "conversations"), delayMs: 0 });
-  const controller = controllerFor(agent, { conversationStore: store, ...overrides });
-  return { controller, store, root };
-}
-
-async function handshake(child) {
-  await waitFor(() => child.count("initialize") > 0, "initialize");
-  child.reply(child.last("initialize").id, INIT_RESULT);
-  await waitFor(() => child.count("authenticate") > 0, "authenticate");
-  child.reply(child.last("authenticate").id, {});
-}
-
-/** Start a project turn and leave `session/prompt` unanswered. */
-async function beginTurn(controller, agent, folder, prompt, sessionId) {
-  await controller.switchContext(folder);
-  const before = agent.spawnCount;
-  const pending = controller.sendPrompt(prompt);
-  await waitFor(() => agent.spawnCount > before, "spawn");
-  const child = agent.children[before];
-  await handshake(child);
-  await waitFor(() => child.count("session/new") > 0, "session/new");
-  child.reply(child.last("session/new").id, { sessionId });
-  await waitFor(() => child.count("session/prompt") > 0, "session/prompt");
-  const id = controller.snapshot().conversation.id;
-  // Shutdown may reject a turn that is still open. A handler here keeps that expected.
-  pending.catch(() => {});
-  return { pending, child, id, sessionId, folder };
-}
-
-function stream(child, sessionId, text) {
-  child.notify("session/update", {
-    sessionId,
-    update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
-  });
-}
-
-function tool(child, sessionId, toolCallId, title) {
-  child.notify("session/update", {
-    sessionId,
-    update: { sessionUpdate: "tool_call", toolCallId, kind: "read", title, status: "pending" },
-  });
-}
-
-function finish(child) {
-  child.reply(child.last("session/prompt").id, { stopReason: "end_turn" });
-}
-
-function describeCommand(child, sessionId, toolCallId, command) {
-  child.notify("session/update", {
-    sessionId,
-    update: {
-      sessionUpdate: "tool_call",
-      toolCallId,
-      kind: "execute",
-      title: `\`${command}\``,
-      status: "pending",
-      rawInput: { command },
-    },
-  });
-}
-
-const texts = (snapshot) => snapshot.messages.map((message) => message.content).join("\n");
-
-test("production does not raise the live-session limit", () => {
+test("the app ships two live sessions; the default stays the single-session compatibility mode", () => {
   const main = readFileSync(fileURLToPath(new URL("../main/index.ts", import.meta.url)), "utf8");
-  assert.equal(main.includes("maxLiveSessions"), false);
+  // The only limit production passes is the named constant, never an env flag.
+  assert.match(main, /maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS,/);
+  assert.equal(main.match(/maxLiveSessions/g).length, 1);
+  assert.doesNotMatch(main, /process\.env\.[A-Z_]*(LIVE|SESSION)/);
+  assert.equal(SHIPPED_MAX_LIVE_SESSIONS, 2);
   const shipped = new DeskPetController({
     resolveLaunch: () => ({ command: "agent", args: ["acp"] }),
     spawnImpl: () => { throw new Error("no spawn"); },
     generalChatDirectory: directory("shipped"),
+    maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS,
   });
-  assert.equal(shipped.manager.maxLiveSessions, 1);
+  assert.equal(shipped.manager.maxLiveSessions, 2);
+  const legacy = new DeskPetController({
+    resolveLaunch: () => ({ command: "agent", args: ["acp"] }),
+    spawnImpl: () => { throw new Error("no spawn"); },
+    generalChatDirectory: directory("legacy"),
+  });
+  assert.equal(legacy.manager.maxLiveSessions, 1);
 });
 
 test("T1 two projects run at once and both records are kept", async () => {

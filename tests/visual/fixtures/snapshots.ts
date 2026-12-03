@@ -30,7 +30,7 @@ function uuid(group: number, index: number): string {
 
 export const conversationId = (index: number) => uuid(0xc0de0000, index);
 export const messageId = (index: number) => uuid(0x5eed0000, index);
-const sessionId = (index: number) => uuid(0x5e550000, index);
+export const sessionId = (index: number) => uuid(0x5e550000, index);
 const requestId = (index: number) => uuid(0xa5c00000, index);
 
 export const GENERAL: ConversationContext = { kind: "general", label: "General chat" };
@@ -340,7 +340,7 @@ export function settingsDiagnostics(): Snapshot {
 }
 
 /** Where the pet sits on the synthetic display in the Quick Bubble scenarios. */
-const QUICK = { panelOpen: false, quickBubbleOpen: true } as const;
+export const QUICK = { panelOpen: false, quickBubbleOpen: true } as const;
 
 /** Scenario E: the Quick Bubble with a short finished exchange and a reply waiting elsewhere. */
 export function quickBubbleChat(): Snapshot {

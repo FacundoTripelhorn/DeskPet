@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { canRemove, contextText, historyBadge, historyEmptyText, relativeTime } from "./history.mjs";
-import type { HistoryItem, Snapshot } from "./types";
+import { ActiveNowGroup } from "./ActiveNow";
+import { canRemove, contextText, historyBadge, historyEmptyText, relativeTime, removeTitle } from "./history.mjs";
+import type { HistoryItem, LiveConversation, Snapshot } from "./types";
 
 interface HistoryProps {
   snapshot: Snapshot;
@@ -12,37 +13,19 @@ interface HistoryProps {
   onNew(): void;
   onClose(): void;
   newControl: ReactNode;
+  /** Show a live conversation. Presentation only: nothing is cancelled or ended. */
+  onOpenLive(row: LiveConversation): void;
+  /** Focus-first End session: shows the conversation, then its confirmation (architecture §5.5). */
+  onEndSession(row: LiveConversation): void;
 }
 
 /** Recent conversations. Opening one never touches the active Cursor session. */
-export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNew, onClose, newControl }: HistoryProps) {
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNew, onClose, newControl, onOpenLive, onEndSession }: HistoryProps) {
+  const rename = useRename(onRename);
+  const { renaming, draft } = rename;
   const [removing, setRemoving] = useState<string | null>(null);
   const items = snapshot.history.items;
   const now = Date.now();
-
-  function startRename(item: HistoryItem) {
-    setRemoving(null);
-    setRenaming(item.id);
-    setDraft(item.title);
-  }
-
-  async function saveRename(id: string) {
-    if (!draft.trim()) return;
-    if (await onRename(id, draft)) setRenaming(null);
-  }
-
-  function onRenameKey(event: KeyboardEvent<HTMLInputElement>, id: string) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      void saveRename(id);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      setRenaming(null);
-    }
-  }
 
   return (
     <section id="history" className="history" aria-label="Conversation history">
@@ -52,6 +35,7 @@ export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNe
         <button type="button" className="small quiet" onClick={onClose}>Back</button>
       </div>
       {newControl}
+      <ActiveNowGroup snapshot={snapshot} onOpenLive={onOpenLive} onEndSession={onEndSession} />
       {items.length === 0 ? (
         <p className="muted history-empty">{historyEmptyText(snapshot.history)}</p>
       ) : (
@@ -70,13 +54,13 @@ export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNe
                       maxLength={80}
                       aria-label="Conversation name"
                       autoFocus
-                      onChange={(event) => setDraft(event.target.value)}
-                      onKeyDown={(event) => onRenameKey(event, item.id)}
+                      onChange={(event) => rename.setDraft(event.target.value)}
+                      onKeyDown={(event) => rename.onKey(event, item.id)}
                     />
-                    <button type="button" className="small primary" onClick={() => void saveRename(item.id)} disabled={!draft.trim()}>
+                    <button type="button" className="small primary" onClick={() => void rename.save(item.id)} disabled={!draft.trim()}>
                       Save
                     </button>
-                    <button type="button" className="small" onClick={() => setRenaming(null)}>Cancel</button>
+                    <button type="button" className="small" onClick={() => rename.setRenaming(null)}>Cancel</button>
                   </div>
                 ) : (
                   <button
@@ -122,16 +106,16 @@ export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNe
                         Mark as read
                       </button>
                     )}
-                    <button type="button" className="small quiet" onClick={() => startRename(item)}>Rename</button>
+                    <button type="button" className="small quiet" onClick={() => { setRemoving(null); rename.start(item); }}>Rename</button>
                     <button
                       type="button"
                       className="small quiet"
                       onClick={() => {
-                        setRenaming(null);
+                        rename.setRenaming(null);
                         setRemoving(item.id);
                       }}
                       disabled={!canRemove(item)}
-                      title={canRemove(item) ? "Remove DeskPet's saved copy" : "Start a new conversation first, then remove this one."}
+                      title={removeTitle(item)}
                     >
                       Remove
                     </button>
@@ -148,4 +132,33 @@ export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNe
       </p>
     </section>
   );
+}
+
+/** The one row being renamed and its draft title. */
+function useRename(onRename: HistoryProps["onRename"]) {
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+
+  async function save(id: string) {
+    if (!draft.trim()) return;
+    if (await onRename(id, draft)) setRenaming(null);
+  }
+
+  function onKey(event: KeyboardEvent<HTMLInputElement>, id: string) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void save(id);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      setRenaming(null);
+    }
+  }
+
+  function start(item: HistoryItem) {
+    setRenaming(item.id);
+    setDraft(item.title);
+  }
+
+  return { renaming, setRenaming, draft, setDraft, save, onKey, start };
 }

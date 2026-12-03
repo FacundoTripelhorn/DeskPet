@@ -34,14 +34,15 @@ Unit tests sit next to the code they test as `*.test.mjs`.
 | Finding and launching `agent` | `src/providers/cursor/launch.mjs` |
 | Permission policy and one-time approvals | `src/providers/cursor/permissions.mjs`, `approvals.mjs` |
 | Agent guard and the process it wraps | `src/providers/cursor/agent-guard.mjs`, `guarded-process.mjs`, `process-identity.mjs` |
-| Test doubles | `src/app/fake-cursor-agent.mjs`, `src/providers/cursor/test-fixtures/` |
+| Test doubles | `src/app/fake-cursor-agent.mjs`, `concurrent-fixture.mjs`, `src/providers/cursor/test-fixtures/` |
 
 ### Sessions and conversations
 
 | What | Where |
 |---|---|
 | Controller: focus, panel and bubble state, snapshot | `src/app/controller.mjs` |
-| Session limit, workspace locks, process registry | `src/app/session-manager.mjs`, `workspace-locks.mjs` |
+| Session limit, workspace locks, process registry | `src/app/session-manager.mjs`, `session-limits.mjs`, `workspace-locks.mjs` |
+| Live conversation rows and their status names, failed starts kept for a retry | `src/app/live-rows.mjs`, `live-status.mjs`, `failed-starts.mjs` |
 | One live conversation: queue, messages, approvals | `src/app/conversation-runtime.mjs`, `src/session/turn-queue.mjs` |
 | Saved conversations (format, migration, recovery) | `src/app/conversation-store.mjs`, `conversation-record.mjs` |
 | Process ledger and startup sweep | `src/app/process-ownership.mjs` |
@@ -73,5 +74,6 @@ Unit tests sit next to the code they test as `*.test.mjs`.
 |---|---|
 | Colour, type and spacing tokens | `src/renderer/tokens.css`, `styles.css` |
 | Panel, Quick Bubble, History, settings, approval card | `src/renderer/panel-main.tsx`, `QuickBubble.tsx`, `HistoryPanel.tsx`, `PanelSettings.tsx`, `PermissionCard.tsx` |
-| Pet page and Dinosaurio | `src/renderer/pet-main.tsx`, `Dinosaurio.tsx`, `src/pet/` |
+| Pet page and Dinosaurio | `src/renderer/pet-main.tsx`, `use-pet-layout.ts`, `Dinosaurio.tsx`, `src/pet/` |
+| Several live conversations: Active now, End session, per-conversation drafts, "Needs you" elsewhere | `src/renderer/ActiveNow.tsx`, `active-now.mjs`, `EndSession.tsx`, `drafts.mjs`, `use-conversation-draft.ts`, `AttentionStrips.tsx` |
 | Visual tests and baselines | `tests/visual/specs/`, `tests/visual/__screenshots__/win32/` |

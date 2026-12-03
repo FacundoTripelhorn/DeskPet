@@ -33,9 +33,13 @@ test("the notice sits above the chat and the welcome card lives inside an empty 
 });
 
 test("a failed send restores the draft through the tested rules and tolerates a thrown call", () => {
-  assert.match(panel, /sendOutcome\(await api\?\.sendPrompt\(\{ conversationId: snapshotRef\.current\?\.conversation\.id \?\? "", text: outgoing \}\)\)/);
+  // The target is the conversation on screen when Send was pressed; it may change meanwhile.
+  assert.match(panel, /const target = snapshotRef\.current\?\.conversation\.id \?\? "";/);
+  assert.match(panel, /sendOutcome\(await api\?\.sendPrompt\(\{ conversationId: target, text: outgoing \}\)\)/);
   assert.match(panel, /catch \{\s*outcome = sendOutcome\(undefined, \{ threw: true \}\)/);
-  assert.match(panel, /setText\(\(current\) => restoreDraft\(current, outgoing\)\)/);
+  // Unsent text goes back through the tested draft rules (drafts.mjs uses restoreDraft).
+  assert.match(panel, /outcome\.restore \? putBackUnsent\(target, outgoing\) : shows\(target\)/);
+  assert.match(read("src", "renderer", "drafts.mjs"), /putBackShown\(\(current\) => restoreDraft\(current, outgoing\)\)/);
   assert.match(panel, /composerRef\.current\?\.focus\(\)/);
   assert.match(panel, /finally \{\s*setChecking\(false\)/, "Check again cannot get stuck");
 });

@@ -15,11 +15,12 @@ import {
 import { statSync } from "node:fs";
 import path from "node:path";
 import { DeskPetController } from "../app/controller.mjs";
+import { SHIPPED_MAX_LIVE_SESSIONS } from "../app/session-limits.mjs";
 import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-store.mjs";
 import { generalChatDirectory } from "../app/general-chat.mjs";
 import { FIRST_RUN_FILE, FirstRunStore } from "../app/first-run-store.mjs";
 import { PROCESS_LEDGER_FILE, ProcessOwnership } from "../app/process-ownership.mjs";
-import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc } from "../app/ipc.mjs";
+import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc, publicError } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
@@ -139,6 +140,7 @@ const controller = new DeskPetController({
   conversationStore,
   firstRunStore,
   processOwnership,
+  maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS,
   log: (message: string) => console.info(`DeskPet Cursor: ${message}`),
 });
 let petWindow: BrowserWindow | null = null;
@@ -175,11 +177,6 @@ function assertSender(event: IpcMainInvokeEvent | IpcMainEvent, allowed: Array<B
       return page ? { contents: win.webContents, page } : null;
     }),
   );
-}
-
-function publicError(error: unknown): string {
-  const message = error instanceof Error ? error.message : "DeskPet could not complete that action.";
-  return message.replace(/\s+/g, " ").slice(0, 500);
 }
 
 function broadcast(snapshot: Snapshot): void {
