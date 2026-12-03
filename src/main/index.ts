@@ -12,6 +12,7 @@ import {
   type Rectangle,
   type WebContents,
 } from "electron";
+import { statSync } from "node:fs";
 import path from "node:path";
 import { DeskPetController } from "../app/controller.mjs";
 import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-store.mjs";
@@ -40,6 +41,7 @@ import {
   summonShortcutSetting,
   unregisterSummonShortcut,
 } from "../desktop/shortcut.mjs";
+import { createDirectoryPicker } from "../desktop/directory-picker.mjs";
 import type { PetLayout, Snapshot } from "../renderer/types";
 import { createDeskPetTray, type DeskPetTray } from "./tray";
 
@@ -444,22 +446,19 @@ function createPanelWindow(): BrowserWindow {
   return win;
 }
 
-async function chooseDirectory(): Promise<string | null> {
-  const options = {
-    title: "Choose a project folder",
-    properties: ["openDirectory", "dontAddToRecent"] as Array<"openDirectory" | "dontAddToRecent">,
-  };
-  const parent = panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()
-    ? panelWindow
-    : petWindow && !petWindow.isDestroyed()
-      ? petWindow
-      : null;
-  const result = parent
-    ? await dialog.showOpenDialog(parent, options)
-    : await dialog.showOpenDialog(options);
-  if (result.canceled || result.filePaths.length !== 1) return null;
-  return result.filePaths[0] ?? null;
-}
+const directoryPicker = createDirectoryPicker({
+  showOpenDialog: (options) => {
+    const parent = panelWindow && !panelWindow.isDestroyed() && panelWindow.isVisible()
+      ? panelWindow
+      : petWindow && !petWindow.isDestroyed() ? petWindow : null;
+    return parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options);
+  },
+  currentDirectory: () => controller.directoryForNewConversation(),
+  homeDirectory: () => app.getPath("home"),
+  // A folder that no longer exists is not offered as the starting point; other errors propagate.
+  isDirectory: (candidate) => statSync(candidate, { throwIfNoEntry: false })?.isDirectory() === true,
+});
+const chooseDirectory = (): Promise<string | null> => directoryPicker.choose();
 
 function installPassthrough(): void {
   ipcMain.on("deskpet:set-passthrough", (event, passthrough: unknown) => {
