@@ -4,6 +4,11 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 export const GENERAL_CHAT_FOLDER = "general-chat";
 export const GENERAL_CHAT_LABEL = "General chat";
 
+/** The two kinds of conversation context: a project folder, or DeskPet's General chat. */
+export const ContextKind = Object.freeze({ PROJECT: "project", GENERAL: "general" });
+
+/** @typedef {{ kind: string, cwd: string, label: string }} StartContext */
+
 /**
  * The working directory for a conversation without a project.
  * It lives under Electron's userData folder. It is the `cwd` ACP requires,
@@ -49,4 +54,20 @@ export function ensureGeneralChatDirectory(directory) {
 export function contextLabel(projectDirectory) {
   if (!projectDirectory) return GENERAL_CHAT_LABEL;
   return basename(projectDirectory) || projectDirectory;
+}
+
+/**
+ * The context a Cursor session starts in: the one the conversation recorded, once it has a
+ * folder, or else the project picked now (General chat when none is).
+ * @param {{ kind?: string, cwd?: string, label: string } | null | undefined} recorded
+ * @param {string} cwd the resolved working directory
+ * @param {string | null | undefined} projectDirectory
+ * @returns {StartContext}
+ */
+export function startContext(recorded, cwd, projectDirectory) {
+  if (recorded?.cwd) {
+    const kind = recorded.kind === ContextKind.PROJECT ? ContextKind.PROJECT : ContextKind.GENERAL;
+    return { kind, cwd, label: recorded.label };
+  }
+  return { kind: projectDirectory ? ContextKind.PROJECT : ContextKind.GENERAL, cwd, label: contextLabel(projectDirectory) };
 }

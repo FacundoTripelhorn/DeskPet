@@ -179,3 +179,46 @@ test("a start that fails after focus moved on stays reachable in its own folder,
     await controller.shutdown();
   }
 });
+
+test("a failed background start stays reachable when its retry fails too", async () => {
+  const agent = createFakeAgent();
+  const controller = shippedController(agent);
+  try {
+    const folderA = directory("failed-twice-a");
+    await controller.switchContext(folderA);
+    controller.setPanelOpen(true);
+    const idA = controller.snapshot().conversation.id;
+    const sending = dispatchIpc(controller, "send-prompt", { conversationId: idA, text: "Start A" });
+    await waitFor(() => agent.spawnCount === 1, "spawn A");
+    const idB = (await dispatchIpc(controller, "new-conversation")).conversation.id;
+    await controller.switchContext(directory("failed-twice-b"));
+    const child = agent.children[0];
+    await handshake(child);
+    await waitFor(() => child.count("session/new") > 0, "session/new");
+    child.fail(child.last("session/new").id, { code: -32603, message: "session/new failed" });
+    await assert.rejects(sending, (error) => error.unsent === true);
+    await waitFor(() => controller.manager.used === 0, "slot freed");
+
+    // Opened again, A's retry fails as well, this time while A is on screen.
+    await dispatchIpc(controller, "select-conversation", { id: idA });
+    const retry = dispatchIpc(controller, "send-prompt", { conversationId: idA, text: "Start A again" });
+    await waitFor(() => agent.spawnCount === 2, "a fresh process for A");
+    const next = agent.children[1];
+    await handshake(next);
+    await waitFor(() => next.count("session/new") > 0, "session/new again");
+    assert.equal(controller.snapshot().live.filter((row) => row.conversationId === idA).length, 1, "listed once while retrying");
+    next.fail(next.last("session/new").id, { code: -32603, message: "session/new failed again" });
+    await assert.rejects(retry, (error) => error.unsent === true);
+    await waitFor(() => controller.manager.used === 0, "slot freed again");
+    await waitFor(() => next.exited, "its second process stopped");
+
+    // Leaving A for the draft must not lose it: it is still listed and opens in its own folder.
+    assert.equal((await dispatchIpc(controller, "new-conversation")).conversation.id, idB);
+    assert.equal(liveRow(controller.snapshot(), idA)?.status, "start-failed");
+    const shown = await dispatchIpc(controller, "select-conversation", { id: idA });
+    assert.equal(shown.conversation.id, idA);
+    assert.equal(shown.context.label, basename(folderA));
+  } finally {
+    await controller.shutdown();
+  }
+});

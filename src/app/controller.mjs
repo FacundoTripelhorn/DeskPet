@@ -13,7 +13,7 @@ import {
 } from "./conversation-runtime.mjs";
 import { mapAuth } from "./auth-status.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
-import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
+import { contextLabel, ensureGeneralChatDirectory, startContext } from "./general-chat.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
 import { speechPreviewText } from "./messages.mjs";
 import { dominantPet } from "./pet-state.mjs";
@@ -352,7 +352,11 @@ export class DeskPetController {
     return this.runtime?.setup ?? null;
   }
 
-  /** What `select-conversation` can focus: live, disconnected, or a failed start (retried in its own folder). */
+  /**
+   * What `select-conversation` can focus: live, disconnected, or a failed start (retried in its own folder).
+   * @param {string} id
+   * @returns {ConversationRuntime | null}
+   */
   focusTarget(id) {
     const live = this.manager.runtimes.get(id) ?? this.disconnectedRuntimes.find((runtime) => runtime.conversation.id === id);
     if (live) return live;
@@ -978,18 +982,7 @@ export class DeskPetController {
     runtime.setup = "connecting";
     if (runtime === this.runtime) this.setup = "connecting";
     this.publish();
-    const recorded = runtime.conversation?.context;
-    const context = recorded?.cwd
-      ? {
-        kind: recorded.kind === "project" ? "project" : "general",
-        cwd,
-        label: recorded.label,
-      }
-      : {
-        kind: this.projectDirectory ? "project" : "general",
-        cwd,
-        label: contextLabel(this.projectDirectory),
-      };
+    const context = startContext(runtime.conversation?.context, cwd, this.projectDirectory);
     let pending;
     pending = this.manager.serialize(async () => {
       if (runtime.adapter || this.closed) return;
@@ -1044,11 +1037,7 @@ export class DeskPetController {
 
   async initSession(runtime = this.runtime, start = null) {
     const cwd = start?.cwd ?? this.contextDirectoryFor(runtime);
-    const context = start?.context ?? {
-      kind: this.projectDirectory ? "project" : "general",
-      cwd,
-      label: contextLabel(this.projectDirectory),
-    };
+    const context = start?.context ?? startContext(null, cwd, this.projectDirectory);
     runtime.setup = "connecting";
     if (runtime === this.runtime) this.setup = "connecting";
     this.publish();
@@ -1124,7 +1113,14 @@ export class DeskPetController {
     }
   }
 
-  /** Record why a start failed and return the unsent error for the caller. */
+  /**
+   * Record why a start failed and return the unsent error for the caller.
+   * @param {ConversationRuntime} runtime
+   * @param {{ message?: string, statusError?: boolean, capacity?: boolean } | null | undefined} error
+   *   what the start threw
+   * @param {import("./general-chat.mjs").StartContext} context where the start was made
+   * @returns {Error}
+   */
   failedStart(runtime, error, context) {
     runtime.setup = null;
     if (runtime === this.runtime) this.setup = null;

@@ -84,6 +84,7 @@ implemented.
   fresh one. If focus had already moved to another conversation, the failed
   one stays in Active now as "Couldn't start" (`failed-starts.mjs`), holding
   nothing, so its unsent text can be opened and sent again in its folder.
+  It stays there through retries that fail as well, until one gets a session.
 - **Focus.** The panel and the Quick Bubble show one focused conversation.
   Switching it (History's Active now, New conversation, a context change)
   is presentation only: nothing is cancelled, and other conversations keep

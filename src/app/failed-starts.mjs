@@ -2,15 +2,14 @@
  * Conversations whose first start failed after focus had moved to another one. Their process,
  * slot and writer lock are already released (architecture §5.1); this only keeps them reachable
  * from Active now, with the folder they were started in, so the unsent text can be sent again.
- * An entry goes away once its conversation has a slot again.
+ * An entry stays through retries that fail as well, and goes away once its conversation starts.
  */
 
 /**
- * @typedef {{ kind: string, cwd: string, label: string }} StartContext
+ * @typedef {import("./general-chat.mjs").StartContext} StartContext
  * @typedef {{
  *   conversation: { id: string },
- *   lifecycle?: string,
- *   conversationStarted(): boolean,
+ *   sessions: ReadonlyArray<unknown>,
  * }} StartRuntime
  * @typedef {{ runtime: StartRuntime, context: StartContext, directory: string | null }} FailedStart
  */
@@ -31,12 +30,14 @@ export class FailedStarts {
   }
 
   /**
-   * The failed starts that still have no slot. Entries whose conversation started since are dropped.
+   * The failed starts whose conversation has no Cursor session yet. A retry that is still
+   * connecting, or that failed while on screen, keeps its entry; only a session it got drops it.
+   * (`conversationStarted()` is not enough: it is already true while `session/new` is pending.)
    * @returns {FailedStart[]}
    */
   entries() {
     for (const [id, entry] of this.byId) {
-      if (entry.runtime.conversationStarted() || entry.runtime.lifecycle !== "draft") this.byId.delete(id);
+      if (entry.runtime.sessions.length > 0) this.byId.delete(id);
     }
     return [...this.byId.values()];
   }
