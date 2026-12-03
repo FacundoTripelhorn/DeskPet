@@ -11,7 +11,7 @@ How the pieces work together is in `docs/design.md`.
 | `src/app/` | Main-process logic: controller, session manager, conversation runtimes, conversation store, IPC routes and validation |
 | `src/providers/cursor/` | The Cursor provider: adapter, ACP connection, permissions and approvals, agent guard |
 | `src/session/` | The turn queue (one instruction at a time per session) |
-| `src/desktop/` | Pet window geometry, position file, presence (show, hide, summon), global shortcuts, renderer URL trust |
+| `src/desktop/` | Pet window geometry, position file, presence (show, hide, summon), global shortcuts, renderer URL trust, project folder dialog |
 | `src/pet/` | Dinosaurio's sprite catalog, player and frames (`src/pet/sprites/dinosaurio/`) |
 | `src/preload/` | The sandboxed preloads: the fixed IPC surface of each window |
 | `src/renderer/` | React pages: pet window, Quick Bubble, panel; styles and `--dp-*` tokens |
@@ -64,6 +64,7 @@ Unit tests sit next to the code they test as `*.test.mjs`.
 | Window and bubble geometry, placement on screens | `src/desktop/geometry.mjs` |
 | Show, hide, summon, remembered position | `src/desktop/presence.mjs`, `position-store.mjs` |
 | Global shortcuts | `src/desktop/shortcut.mjs`, `quick-bubble-shortcut.mjs` |
+| Project folder dialog and where it opens | `src/desktop/directory-picker.mjs` |
 | Tray | `src/main/tray.ts` |
 
 ### Interface
