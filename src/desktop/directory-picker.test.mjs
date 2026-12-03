@@ -12,8 +12,14 @@ const PROJECT = "C:\\Users\\Ada\\code\\harbor-notes";
 const OTHER = "C:\\Users\\Ada\\code\\tide-tables";
 const GONE = "C:\\Users\\Ada\\code\\deleted";
 
+/**
+ * A picker over a fake dialog that records the options it was shown and replays the given answers.
+ * @param {{ current?: string | null, existing?: string[], answers?: import("./directory-picker.mjs").PickerResult[] }} [setup]
+ */
 function fakePicker({ current = null, existing = [HOME, PROJECT, OTHER], answers = [] } = {}) {
+  /** @type {import("./directory-picker.mjs").PickerOptions[]} */
   const shown = [];
+  /** @type {{ current: string | null }} */
   const state = { current };
   const picker = createDirectoryPicker({
     showOpenDialog: async (options) => {
@@ -28,7 +34,7 @@ function fakePicker({ current = null, existing = [HOME, PROJECT, OTHER], answers
 }
 
 test("pickerDefaultPath takes the first existing folder and skips empty or missing ones", () => {
-  const isDirectory = (candidate) => candidate !== GONE;
+  const isDirectory = (/** @type {string} */ candidate) => candidate !== GONE;
   assert.equal(pickerDefaultPath([null, "", GONE, OTHER, HOME], isDirectory), OTHER);
   assert.equal(pickerDefaultPath([undefined, GONE], isDirectory), undefined);
 });
