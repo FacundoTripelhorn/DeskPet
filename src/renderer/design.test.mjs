@@ -320,7 +320,7 @@ test("production renderer build keeps both themes and local fonts", { timeout: 6
       const html = readFileSync(path.join(outDir, name), "utf8");
       assert.match(html, /rel="stylesheet"/);
       assert.match(html, /color-scheme:\s*light dark/);
-      assert.match(html, /background:\s*transparent/);
+      assert.match(html, /background:\s*(?:transparent|0 0)[;}]/); // LightningCSS minifies `transparent` to `0 0`
     }
   } finally {
     rmSync(outDir, { recursive: true, force: true });

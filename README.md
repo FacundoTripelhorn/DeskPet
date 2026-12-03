@@ -29,7 +29,7 @@ The pet lives in a draggable transparent desktop window. Click him, type, and se
 
 DeskPet targets a Windows desktop. This repository's cloud checks run on Linux and do not prove the transparent window, drag behavior, or a logged-in Cursor CLI.
 
-1. Install [Node.js 22.12 or newer](https://nodejs.org/). The locked Vite 7.3.7 and `@vitejs/plugin-react` 5.2.0 releases require `^20.19.0 || >=22.12.0`. DeskPet stays on the Node.js 22 line, so 22.12.0 is the minimum.
+1. Install [Node.js 22.12 or newer](https://nodejs.org/). The locked Vite 8.4.1 and `@vitejs/plugin-react` 6.3.0 releases require `^20.19.0 || >=22.12.0`. DeskPet stays on the Node.js 22 line, so 22.12.0 is the minimum.
 2. Install the [Cursor CLI](https://cursor.com/docs/cli/installation) and log in with `agent login`. `agent status` should show a signed-in account. DeskPet does not read or store that credential. If your first message says Cursor is not logged in, run `agent login`, then press **Send** again or click **Check Cursor**. Your message stays in the composer. That rechecks login without restarting the app or changing the conversation's folder.
 3. In PowerShell, from this repository:
 
