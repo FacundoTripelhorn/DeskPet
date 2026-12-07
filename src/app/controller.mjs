@@ -1139,7 +1139,9 @@ export class DeskPetController {
     if (allowsSeveral(this.manager.maxLiveSessions) && !runtime.activeSession()) {
       // Not the reusable draft (even if it is on screen again): keep it reachable from Active
       // now, or its unsent text is lost once focus moves on. The draft stays where New chat leads.
-      if (runtime !== this.draft) this.failedStarts.add(runtime, context);
+      const failed = runtime === this.draft ? null : this.failedStarts.add(runtime, context);
+      // Focus may have come back before it failed, after another folder was chosen: restore its own.
+      if (failed && runtime === this.runtime) this.projectDirectory = failed.directory;
       void this.manager.release(runtime).then(() => this.publish());
     }
     this.publish();

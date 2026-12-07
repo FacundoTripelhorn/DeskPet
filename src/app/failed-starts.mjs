@@ -25,10 +25,13 @@ export class FailedStarts {
   /**
    * @param {StartRuntime} runtime
    * @param {StartContext} context where the start was made
+   * @returns {FailedStart} the entry kept for it
    */
   add(runtime, context) {
     const directory = context.kind === ContextKind.PROJECT ? context.cwd : null;
-    this.byId.set(runtime.conversation.id, { runtime, context, directory });
+    const entry = { runtime, context, directory };
+    this.byId.set(runtime.conversation.id, entry);
+    return entry;
   }
 
   /**
