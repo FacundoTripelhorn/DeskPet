@@ -131,6 +131,7 @@ Nineteen tests, seventeen baselines.
 | C. Permission request | Approval card with a long command (day); the 380×420 minimum panel (night) | 3 |
 | D. History and Settings | Eight conversations with long titles, badges and the remove confirmation (day); Settings with diagnostics (night) | 5 |
 | E. Quick Bubble | Short exchange with the unread banner (day); long streaming reply (night) | 2 |
+| F. Several live conversations | Two concurrent project conversations: Active now rows, statuses and the capacity chip; switching A → B → A with each conversation's own messages and draft; 1/2 behind a draft; no group with only the shown conversation live; focus-first End session (Keep, Stop and end, closes on a state change, Escape); a background "Needs you" strip. Pet window: Quick Bubble drafts per conversation across A → B → A; a request in another conversation as a generic banner (open bubble) and desktop bubble (closed pet), each opening it through Review | — (layout measured; no new baseline yet) |
 | Canary | A 2 px shift and a changed line colour must fail the comparison; clipping, overflow and overlap must fail the layout helpers | — |
 | Isolation | The checks listed above | — |
 

@@ -69,6 +69,16 @@ test("stacked composer grows without moving the toolbar, caps at 128 DIP, and sh
   assert.doesNotThrow(() => resizeComposer(null));
 });
 
+test("the Quick Bubble's box uses the same rule with its own bounds", () => {
+  let height = 10;
+  const textarea = { style: {}, get scrollHeight() { return height; } };
+  resizeComposer(textarea, { min: 22, max: 66 });
+  assert.equal(textarea.style.height, "22px");
+  height = 200;
+  resizeComposer(textarea, { min: 22, max: 66 });
+  assert.equal(textarea.style.height, "66px");
+});
+
 test("Enter sends, Shift+Enter adds a newline, and IME composition never sends", () => {
   const key = (overrides = {}) => ({ key: "Enter", shiftKey: false, altKey: false, isComposing: false,
     nativeEvent: { isComposing: false, keyCode: 13 }, keyCode: 13, ...overrides });

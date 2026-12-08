@@ -110,23 +110,6 @@ export function unsentError(message) {
  * first message reaches Cursor. A new draft always gets a new id and never
  * carries an earlier provider session id.
  */
-/**
- * User-facing status of one runtime (architecture §5.3). Derived, never stored.
- * @param {ConversationRuntime} runtime
- */
-export function runtimeRowStatus(runtime) {
-  const life = runtime?.lifecycle;
-  if (life === "reserved" || life === "connecting" || life === "starting") return "starting";
-  if (life === "restoring") return "restoring";
-  if (life === "ending") return "ending";
-  if (life === "disconnected") return "disconnected";
-  if (typeof runtime?.waitingApprovals === "function" && runtime.waitingApprovals() > 0) return "needs-you";
-  if (runtime?.phase === "working" || runtime?.phase === "stalled" || runtime?.adapter?.busy) return "working";
-  if (runtime?.phase === "error") return "failed";
-  if ((runtime?.unread?.size ?? 0) > 0) return "completed";
-  return "ready";
-}
-
 export function draftConversation() {
   return {
     id: randomUUID(),

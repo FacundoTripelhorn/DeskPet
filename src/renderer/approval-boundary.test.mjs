@@ -181,7 +181,7 @@ test("the Quick Bubble and the desktop only point to the panel (approved Q1, D1,
   assert.equal(visibleCharacters("a\u202eb\u200bc"), "a⟨U+202E⟩b⟨U+200B⟩c");
   assert.ok(bubble.indexOf('className="qb-unread qb-needs"') < bubble.indexOf('className="qb-thread"'), "it is the first row");
   assert.match(petMain, /className="speech-bubble speech-needs"/);
-  assert.match(petMain, /void api\.reviewRequest\(\);/);
+  assert.match(petMain, /onReview=\{\(\) => void api\.reviewRequest\(\)\}/);
   assert.match(petMain, />Open to answer ›</);
   assert.match(petMain, /const needsBubble = snapshot\?\.needsYou\?\.desktop === true && !quickOpen/);
   // The badge stays decoration in the state colour; passthrough still comes only from bubbles.

@@ -1,6 +1,6 @@
 import { Fragment, StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, draftHoldsPanel, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
+import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, draftHoldsPanel, resizeComposer, shouldSendOnKey } from "./composer.mjs";
 import { copyText } from "./clipboard";
 import { ConnectionNotice, type ConnectionNoticeData } from "./ConnectionNotice";
 import { connectionNotice, panelStatus, sendOutcome, visibleError } from "./connection.mjs";
@@ -12,6 +12,10 @@ import { approvalFolder, approvalsForMessage } from "./approval-view.mjs";
 import { Welcome } from "./Welcome";
 import { welcomeVisible } from "./first-run-help.mjs";
 import { History } from "./HistoryPanel";
+import { multiSession } from "./active-now.mjs";
+import { EndSessionConfirm, useEndSession } from "./EndSession";
+import { NeedsYouStrip, UnreadStrip } from "./AttentionStrips";
+import { useConversationDraft } from "./use-conversation-draft";
 import { Icon } from "./icons";
 import {
   continueBusyAfterNavigation,
@@ -20,8 +24,8 @@ import {
   shouldApplyContinueOutcome,
 } from "./continue-action.mjs";
 import { contextText, displayed, leaveOptions, relativeTime, viewingHeaderStatus } from "./history.mjs";
-import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow, unreadElsewhere } from "./read-tracking.mjs";
-import type { ChatMessage, PanelTailLayout, PendingApproval } from "./types";
+import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow } from "./read-tracking.mjs";
+import type { ChatMessage, LiveConversation, PanelTailLayout, PendingApproval } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
@@ -30,8 +34,9 @@ const GREETING = "What can I help you with?";
 
 function Panel() {
   const snapshot = useSnapshot(api);
-  const [text, setText] = useState("");
+  const { text, setText, putBackUnsent, shows } = useConversationDraft(snapshot?.conversation.id ?? null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const endSession = useEndSession(snapshot, api, setActionError);
   const [checking, setChecking] = useState(false);
   const [navigationLabel, setNavigationLabel] = useState<string | null>(null);
   const [confirmNew, setConfirmNew] = useState(false);
@@ -285,7 +290,11 @@ function Panel() {
         return;
       }
       if (event.key !== "Escape") return;
-      if (contextOpenRef.current) {
+      if (endSession.isOpen()) {
+        event.preventDefault();
+        endSession.close();
+        composerRef.current?.focus();
+      } else if (contextOpenRef.current) {
         event.preventDefault();
         setContextMenuOpen(false);
         setContextConfirm(null);
@@ -397,6 +406,7 @@ function Panel() {
   const { hasSession, ended, running, settingUp, started, canSend, sendLabel, canStartNew } = composerState(snapshot, text);
   const shown = displayed(snapshot);
   const leave = leaveOptions(snapshot);
+  const multi = multiSession(snapshot);
   const notice = connectionNotice(snapshot) as ConnectionNoticeData | null;
   const status = panelStatus(snapshot, { checking });
   const resumeWaiting = continueInFlight({
@@ -420,8 +430,6 @@ function Panel() {
   const placeholder = ended ? "Start a new conversation to keep talking"
     : running ? "Add another message…" : "Write to Dinosaurio…";
   const contextNotice = contextSwitchNotice(snapshot, Boolean(navigationLabel));
-  // Unread replies in conversations other than the one on screen (Issue #26).
-  const elsewhere = unreadElsewhere(snapshot.unread, shown.id);
   const contextBusy = Boolean(contextNotice);
   const shownIds = new Set(shown.messages.map((message: ChatMessage) => message.id));
 
@@ -567,6 +575,7 @@ function Panel() {
   ): Promise<boolean> {
     if (navigationBusy.current) return false;
     navigationBusy.current = true;
+    endSession.forget();
     setNavigationLabel(label);
     setActionError(null);
     try {
@@ -626,11 +635,23 @@ function Panel() {
     }
   }
 
-  /** One obvious way to an empty chat. Ending a started conversation asks first. */
+  /** One obvious way to an empty chat. Ending a started conversation asks first; with several sessions nothing ends. */
   function onRequestNew() {
     setActionError(null);
     if (leave.newNeedsConfirm) setConfirmNew(true);
+    else if (multi && leave.back) void onNewConversation();
     else void onShow(null);
+  }
+
+  /** Focus-first End session from Active now: show that conversation, then ask (architecture §5.5). */
+  async function onRequestEndSession(row: LiveConversation) {
+    const shownAlready = row.focused && !snapshot?.viewing;
+    if (shownAlready || await navigate("Loading conversation…", () => api?.selectConversation(row.conversationId), "Could not open that conversation.")) {
+      if (!shownAlready) stickToBottom.current = true;
+      setHistoryOpen(false);
+      setSettingsOpen(false);
+      endSession.ask(row.conversationId);
+    }
   }
 
   async function onShow(id: string | null) {
@@ -652,7 +673,7 @@ function Panel() {
    */
   async function onContinue() {
     const id = shown.readOnly ? shown.id : null;
-    if (!continueClickAllowed({
+    if (id === null || !continueClickAllowed({
       available: Boolean(shown.resume?.available),
       resumeState: shown.resume?.state ?? null,
       continueBusyId,
@@ -723,6 +744,7 @@ function Panel() {
     const outgoing = text;
     if (sendLock.current || navigationBusy.current || contextConfirm || !canSend || !outgoing.trim()) return;
     sendLock.current = true;
+    const target = snapshotRef.current?.conversation.id ?? "";
     setText("");
     setActionError(null);
     setConfirmNew(false);
@@ -730,16 +752,15 @@ function Panel() {
     // Resolves when the whole Cursor turn ends, so nothing here may gate later sends.
     let outcome;
     try {
-      outcome = sendOutcome(await api?.sendPrompt({ conversationId: snapshotRef.current?.conversation.id ?? "", text: outgoing }));
+      outcome = sendOutcome(await api?.sendPrompt({ conversationId: target, text: outgoing }));
     } catch {
       outcome = sendOutcome(undefined, { threw: true });
     }
-    if (outcome.restore) {
-      // Text typed while the send was in flight stays, after the restored message.
-      setText((current) => restoreDraft(current, outgoing));
-      requestAnimationFrame(() => composerRef.current?.focus());
-    }
-    if (outcome.error) setActionError(outcome.error);
+    // Unsent text returns to its own conversation, after anything typed since; the person may
+    // have switched conversations meanwhile.
+    const stillShown = outcome.restore ? putBackUnsent(target, outgoing) : shows(target);
+    if (outcome.restore && stillShown) requestAnimationFrame(() => composerRef.current?.focus());
+    if (outcome.error && stillShown) setActionError(outcome.error);
   }
 
   async function onRemoveQueued(id: string) {
@@ -871,6 +892,8 @@ function Panel() {
               onNew={onRequestNew}
               onClose={() => setHistoryOpen(false)}
               newControl={confirmRow}
+              onOpenLive={(row) => void onShow(row.focused && !snapshot.viewing ? null : row.conversationId)}
+              onEndSession={(row) => void onRequestEndSession(row)}
             />
             {errorRow}
           </div>
@@ -889,40 +912,9 @@ function Panel() {
             {notice && !shown.readOnly && (
               <ConnectionNotice notice={notice} checking={checking} onCheck={() => void onCheck()} onInstallGuide={() => void onInstallGuide()} />
             )}
-            {/* Issue #19: a saved conversation is on screen while the current one waits for an answer. */}
-            <div className="needs-you-live" role="status">
-              {shown.readOnly && (snapshot.needsYou?.count ?? 0) > 0 && (
-                <div className="unread-strip needs-you-strip">
-                  <Icon name="terminal" />
-                  <span className="unread-strip-text"><strong>Needs you</strong> · Cursor is waiting for an answer in your current chat</span>
-                  <span className="unread-strip-actions">
-                    <button type="button" className="small" onClick={() => void onShow(null)}>Review</button>
-                  </span>
-                </div>
-              )}
-            </div>
-            {/* Always mounted, so a new unread reply elsewhere is announced politely. */}
-            <div className="unread-live" role="status">
-              {elsewhere && (
-                <div className="unread-strip">
-                  <span className="unread-dot" aria-hidden="true" />
-                  <span className="unread-strip-text" title={elsewhere.text}>{elsewhere.text}</span>
-                  <span className="unread-strip-actions">
-                    {elsewhere.kind === "one" ? (
-                      <>
-                        <button type="button" className="small" onClick={() => void onShow(elsewhere.current ? null : elsewhere.id)}>Open</button>
-                        <button type="button" className="small quiet" onClick={() => void onMarkRead(elsewhere.id)}>Mark as read</button>
-                      </>
-                    ) : (
-                      <>
-                        <button type="button" className="small" onClick={openHistory}>Show</button>
-                        <button type="button" className="small quiet" onClick={() => void onMarkAllRead()}>Mark all as read</button>
-                      </>
-                    )}
-                  </span>
-                </div>
-              )}
-            </div>
+            <NeedsYouStrip snapshot={snapshot} onShow={(id) => void onShow(id)} />
+            <UnreadStrip snapshot={snapshot} shownId={shown.id} onShow={(id) => void onShow(id)}
+              onMarkRead={(id) => void onMarkRead(id)} onMarkAllRead={() => void onMarkAllRead()} onShowAll={openHistory} />
             <div className="chat" ref={chatRef} onScroll={onChatScroll}
               onFocusCapture={(event) => {
                 if (event.target instanceof Element && event.target.closest(".permission-card")) {
@@ -1135,12 +1127,13 @@ function Panel() {
             <div className="composer-meta">
               <span className="composer-hint">Enter sends · Shift+Enter adds a line</span>
               {started && (
-                <button type="button" className="small quiet" onClick={() => setConfirmNew(true)} disabled={!canStartNew}>
+                <button type="button" className="small quiet" onClick={() => (multi ? void onNewConversation() : setConfirmNew(true))} disabled={!canStartNew}>
                   New chat
                 </button>
               )}
             </div>
             {confirmRow}
+            <EndSessionConfirm session={endSession} snapshot={snapshot} />
           </form>
         )}
       </section>

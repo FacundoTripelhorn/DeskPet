@@ -21,6 +21,15 @@ import {
  */
 export const CURSOR_INSTALL_GUIDE_URL = "https://cursor.com/docs/cli/installation";
 
+/**
+ * The message a failed IPC call returns to a page: one line, at most 500 characters.
+ * @param {unknown} error
+ */
+export function publicError(error) {
+  const message = error instanceof Error ? error.message : "DeskPet could not complete that action.";
+  return message.replace(/\s+/g, " ").slice(0, 500);
+}
+
 /** What the panel shows when the browser cannot be opened. The OS error text is never returned or logged. */
 export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
 

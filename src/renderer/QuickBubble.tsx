@@ -1,22 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { PET_CAT_TOP } from "../desktop/geometry.mjs";
 import { FRAME_HEIGHT } from "../pet/catalog.mjs";
-import { restoreDraft, shouldSendOnKey } from "./composer.mjs";
+import { resizeComposer, shouldSendOnKey } from "./composer.mjs";
 import { sendOutcome } from "./connection.mjs";
 import { messageNote } from "./history.mjs";
-import { shortCommand, visibleCharacters } from "./approval-view.mjs";
+import { needsYouAttention, shortCommand, visibleCharacters } from "./approval-view.mjs";
+import { QuickNeedsElsewhere } from "./AttentionStrips";
 import { Icon } from "./icons";
 import { bubbleAlerts, bubbleReadableReplies, bubbleText, cancelOutcome, quickBubbleModel } from "./quick-bubble.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadElsewhere } from "./read-tracking.mjs";
 import type { ChatMessage, PetBridge, QuickLayout, Snapshot } from "./types";
 
-const INPUT_MAX = 66;
-
-function fitInput(textarea: HTMLTextAreaElement | null) {
-  if (!textarea) return;
-  textarea.style.height = "auto";
-  textarea.style.height = `${Math.min(INPUT_MAX, Math.max(22, textarea.scrollHeight))}px`;
-}
+/** The Quick Bubble's message box grows from one line to about three, then scrolls. */
+const INPUT_SIZE = { min: 22, max: 66 };
 
 function Row({ message }: { message: ChatMessage }) {
   const note = messageNote(message);
@@ -39,22 +35,26 @@ function Row({ message }: { message: ChatMessage }) {
   );
 }
 
-/**
- * Quick Bubble (Issue #17): the small chat Dinosaurio opens beside himself. It reads the same
- * snapshot as the panel and sends through the same controller, so there is one conversation.
- * Everything it can do goes through the pet bridge's three narrow calls.
- */
-export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRequest, onFocusDone, onPanel }: {
+interface QuickBubbleProps {
   snapshot: Snapshot;
   layout: QuickLayout;
   bridge: PetBridge;
   draft: string;
   setDraft: Dispatch<SetStateAction<string>>;
+  /** Each conversation's own draft: unsent text goes back to it, never to the one now shown. */
+  unsent: { putBack(conversationId: string, outgoing: string): boolean; shows(conversationId: string): boolean };
   /** True only when the person's own click opened the bubble. Nothing else may take focus. */
   focusRequest: boolean;
   onFocusDone(): void;
   onPanel(): void;
-}) {
+}
+
+/**
+ * Quick Bubble (Issue #17): the small chat Dinosaurio opens beside himself. It reads the same
+ * snapshot as the panel and sends through the same controller, so there is one conversation.
+ * Everything it can do goes through the pet bridge's three narrow calls.
+ */
+export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, unsent, focusRequest, onFocusDone, onPanel }: QuickBubbleProps) {
   const model = quickBubbleModel(snapshot, draft);
   const { composer } = model;
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -79,7 +79,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
 
   // A send only lasts until the draft changes; the lock stops a double Enter in one tick.
   useEffect(() => { sendLock.current = false; }, [draft]);
-  useLayoutEffect(() => fitInput(inputRef.current), [draft]);
+  useLayoutEffect(() => resizeComposer(inputRef.current, INPUT_SIZE), [draft]);
   // Follow a streaming reply. Once it is done, show it from the top, as a person reads it.
   useLayoutEffect(() => {
     const node = threadRef.current;
@@ -130,27 +130,27 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
     return () => window.removeEventListener("focus", onFocus);
   }, []);
   const elsewhere = unreadElsewhere(snapshot.unread, snapshot.conversation.id);
-  const needs = snapshot.approvals?.[0] ?? null;
+  const { focused: needs, more, elsewhere: waitingElsewhere } = needsYouAttention(snapshot);
 
   async function onSend() {
     const outgoing = draft;
     if (sendLock.current || !composer.canSend || !outgoing.trim()) return;
     sendLock.current = true;
+    const target = snapshot.conversation.id;
     setDraft("");
     setActionError(null);
     stick.current = true;
     // Resolves when the whole Cursor turn ends, so it must not gate later sends.
     let outcome;
     try {
-      outcome = sendOutcome(await bridge.sendPrompt({ conversationId: snapshot.conversation.id, text: outgoing }));
+      outcome = sendOutcome(await bridge.sendPrompt({ conversationId: target, text: outgoing }));
     } catch {
       outcome = sendOutcome(undefined, { threw: true });
     }
-    if (outcome.restore) {
-      setDraft((current) => restoreDraft(current, outgoing));
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
-    if (outcome.error) setActionError(outcome.error);
+    // The panel may have focused another conversation meanwhile: unsent text goes back to its own.
+    const stillShown = outcome.restore ? unsent.putBack(target, outgoing) : unsent.shows(target);
+    if (outcome.restore && stillShown) requestAnimationFrame(() => inputRef.current?.focus());
+    if (outcome.error && stillShown) setActionError(outcome.error);
   }
 
   async function onStop() {
@@ -201,11 +201,12 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, focusRe
               bidi or invisible characters raw (Codex on #46). */}
           <span className="qb-unread-text" title={visibleCharacters(needs.command)}>
             <strong>Needs you</strong> · Run <code>{shortCommand(needs.command, 32)}</code>?
-            {snapshot.approvals.length > 1 ? ` (+${snapshot.approvals.length - 1} more)` : ""}
+            {more > 0 ? ` (+${more} more)` : ""}
           </span>
           <button type="button" className="qb-link" onClick={() => void bridge.reviewRequest()}>Review</button>
         </div>
       )}
+      {!needs && waitingElsewhere > 0 && <QuickNeedsElsewhere onReview={() => void bridge.reviewRequest()} />}
       {/* Issue #26: a reply waiting in another conversation, first, as a banner (approved design B). */}
       {elsewhere && (
         <div className="qb-unread" role="status">

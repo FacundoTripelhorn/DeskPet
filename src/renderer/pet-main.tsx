@@ -4,45 +4,16 @@ import { createRoot } from "react-dom/client";
 import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP } from "../desktop/geometry.mjs";
 import { badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
-import { needsYouDescription, shortCommand } from "./approval-view.mjs";
+import { needsYouAttention, needsYouDescription, shortCommand } from "./approval-view.mjs";
 import { Dinosaurio, type BadgeAnchor } from "./Dinosaurio";
 import { QuickBubble } from "./QuickBubble";
 import { catClickAction, createBlurGuard, shouldDismissOnKey, shouldDismissOnPointer, shouldPassThrough } from "./quick-bubble.mjs";
-import type { PetBridge, PetLayout, QuickLayout } from "./types";
+import { useConversationDraft } from "./use-conversation-draft";
+import { usePetLayout } from "./use-pet-layout";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
 const api = window.deskpetPet;
-
-function readQuick(value: unknown): QuickLayout | null {
-  const quick = value as Partial<QuickLayout> | null | undefined;
-  if (!quick || (quick.placement !== "above" && quick.placement !== "below")) return null;
-  const numbers = [quick.offsetX, quick.pointerX, quick.inset, quick.maxHeight];
-  if (!numbers.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
-  return {
-    placement: quick.placement,
-    offsetX: Math.round(quick.offsetX!),
-    pointerX: Math.round(quick.pointerX!),
-    inset: Math.round(quick.inset!),
-    maxHeight: Math.round(quick.maxHeight!),
-  };
-}
-
-function readLayout(value: unknown): PetLayout {
-  const layout = value as PetLayout | null;
-  const bubble = layout?.bubble;
-  const quick = readQuick(layout?.quick);
-  if (!bubble || (bubble.placement !== "above" && bubble.placement !== "below") || !Number.isFinite(bubble.offsetX)) {
-    return { bubble: null, quick };
-  }
-  return { bubble: { placement: bubble.placement, offsetX: Math.round(bubble.offsetX) }, quick };
-}
-
-function usePetLayout(bridge: PetBridge | undefined): PetLayout {
-  const [layout, setLayout] = useState<PetLayout>({ bubble: null, quick: null });
-  useEffect(() => bridge?.onLayout((next) => setLayout(readLayout(next))), [bridge]);
-  return layout;
-}
 
 function PetWindow() {
   const snapshot = useSnapshot(api);
@@ -50,7 +21,8 @@ function PetWindow() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const passing = useRef(true);
   // The unsent text lives here, not in the bubble, so closing and reopening it keeps the draft.
-  const [draft, setDraft] = useState("");
+  // One draft per conversation: switching conversations in the panel never carries it across.
+  const { text: draft, setText: setDraft, putBackUnsent, shows } = useConversationDraft(snapshot?.conversation.id ?? null);
   // True only between an explicit gesture (the person's click on Dinosaurio, or main's request after
   // the global Quick Bubble shortcut) and the composer taking focus.
   const [focusRequest, setFocusRequest] = useState(false);
@@ -268,7 +240,8 @@ function PetWindow() {
   const description = [needsYouDescription(needsCount), badgeDescription(unreadTotal)].filter(Boolean).join(" ") || null;
   // Issue #19 (approved D1): with the panel and the Quick Bubble closed, a "Needs you" bubble.
   // It opens the panel on the request; it cannot answer it.
-  const needsBubble = snapshot?.needsYou?.desktop === true && !quickOpen ? (snapshot.approvals[0]?.command ?? "") : null;
+  // A request in another conversation is only named as such: its command stays private to it.
+  const needsBubble = snapshot?.needsYou?.desktop === true && !quickOpen ? needsYouAttention(snapshot) : null;
   const quick = quickOpen ? layout.quick : null;
   // The window never resizes for a bubble (Issue #42): it is centered on the cat and keeps his
   // frame PET_CAT_TOP from its top. So he is pinned with constants, correct from the first frame
@@ -289,21 +262,7 @@ function PetWindow() {
       onPointerUp={onPointerUp}
     >
       {needsBubble !== null ? (
-        <button
-          type="button"
-          className="speech-bubble speech-needs"
-          style={bubbleStyle}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            void api.reviewRequest();
-          }}
-        >
-          <span className="speech-bubble-text">
-            <strong>Needs you</strong> · Run <code>{shortCommand(needsBubble, 40)}</code>?
-          </span>
-          <span className="speech-needs-open">Open to answer ›</span>
-        </button>
+        <NeedsYouBubble command={needsBubble.focused?.command ?? null} style={bubbleStyle} onReview={() => void api.reviewRequest()} />
       ) : preview && (
         <button
           type="button"
@@ -325,6 +284,7 @@ function PetWindow() {
           bridge={api}
           draft={draft}
           setDraft={setDraft}
+          unsent={{ putBack: putBackUnsent, shows }}
           focusRequest={focusRequest}
           onFocusDone={onFocusDone}
           onPanel={() => void api.openPanel()}
@@ -342,6 +302,32 @@ function PetWindow() {
         {badge && !quickOpen && <span ref={setBadge} className={needsCount > 0 ? "pet-badge pet-badge-needs" : "pet-badge"} aria-hidden="true">{badge}</span>}
       </div>
     </div>
+  );
+}
+
+/**
+ * The desktop "Needs you" bubble: it opens the panel on the request and cannot answer it. The
+ * command is shown only for the focused conversation; one elsewhere stays private to it.
+ */
+function NeedsYouBubble({ command, style, onReview }: { command: string | null; style: CSSProperties; onReview(): void }) {
+  return (
+    <button
+      type="button"
+      className="speech-bubble speech-needs"
+      style={style}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onReview();
+      }}
+    >
+      <span className="speech-bubble-text">
+        {command !== null
+          ? <><strong>Needs you</strong> · Run <code>{shortCommand(command, 40)}</code>?</>
+          : <><strong>Needs you</strong> · in another conversation</>}
+      </span>
+      <span className="speech-needs-open">Open to answer ›</span>
+    </button>
   );
 }
 

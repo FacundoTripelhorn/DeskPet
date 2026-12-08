@@ -58,7 +58,9 @@ implemented.
   runtime, adapter and `agent acp` process. An adapter has exactly one owner
   for its whole life, a runtime or the manager's status probe, and is never
   reused or handed over.
-- **Session limit.** `MAX_LIVE_SESSIONS` is 1 (`session-manager.mjs`). A
+- **Session limit.** The app runs with two live sessions
+  (`SHIPPED_MAX_LIVE_SESSIONS`, `session-limits.mjs`); the constructor
+  default of 1 is a single-session compatibility mode kept for its tests. A
   live slot counts setup, restoring, ready, working and ending, idle
   included. The manager reserves the slot, the workspace lock and the
   provider session id synchronously before its first `await`. A start over
@@ -77,7 +79,19 @@ implemented.
   then sends the original text once through the turn queue. Every caller
   during setup shares one pending start, so concurrent first messages cannot
   open two sessions. If setup fails, the message goes back to the composer
-  and no session is recorded.
+  and no session is recorded. With more than one allowed session, the failed
+  start's process is stopped and its slot and lock freed; a retry starts a
+  fresh one. Unless the failed one is the draft that New conversation leads
+  to, it stays in Active now as "Couldn't start" (`failed-starts.mjs`), holding
+  nothing, so its unsent text can be opened and sent again in its folder.
+  It stays there through retries that fail as well, until one gets a session.
+- **Focus.** The panel and the Quick Bubble show one focused conversation.
+  Switching it (History's Active now, New conversation, a context change)
+  is presentation only: nothing is cancelled, and other conversations keep
+  running. The snapshot carries the focused conversation in full and a
+  summary row (`live`, `live-rows.mjs`) for every live one, never another
+  conversation's transcript or command. Ending a session acts only on the
+  focused conversation and its exact runtime instance.
 - **New conversation** saves the current one, opens an empty one with a new
   DeskPet id and stops the idle process. It is refused while a reply, a
   queued message or a start is pending. A new session never reuses an old
@@ -262,7 +276,7 @@ Labels: **confirmed** by running it on Windows, **documented** only,
 | MCP, images | Advertised, not verified | Not used |
 | Cursor extensions (`cursor/ask_question`, `cursor/create_plan`) | Documented | Answered `skipped` and `rejected` so the turn does not hang |
 | Exit on stdin EOF | Does not exit | The guard and `dispose()` end it |
-| Several `agent acp` processes at once | Not verified on Windows | The session limit stays 1 |
+| Several `agent acp` processes at once | Confirmed by execution on Windows: two sessions in different projects stream at the same time, each in its own process; stopping or ending one leaves the other running; quitting ends both | The app allows two; the check to repeat after related changes is in `docs/agent/verification-matrix.md` |
 
 The CLI is `%LOCALAPPDATA%\cursor-agent\agent.cmd` on Windows and
 `~/.local/bin/agent` on macOS and Linux; the macOS and Linux path was not
@@ -272,9 +286,9 @@ use real Cursor usage.
 
 ## Trade-offs that still hold
 
-- **One session at a time.** The backend supports several runtimes, but two
-  concurrent `agent acp` processes are not verified on Windows, so the limit
-  stays 1. Raising it needs that check and the multi-session UI.
+- **Two sessions at a time.** Two concurrent sessions, one writer per
+  project, is enough to supervise work in parallel while keeping processes
+  and Cursor usage bounded.
 - **A pure-Node guard, not a Job Object.** It needs no native dependency and
   meets "never end an unverified process, never restore over a live one". A
   Job Object would also cover the agent's children and a guard dying with
