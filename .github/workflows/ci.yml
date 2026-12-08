@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0  # the checks compare against the base commit
-      - uses: FacundoTripelhorn/agent-standards@18286187ac1a26df973ada1a1f0dccd00daf6f5f  # v0.9.0
+      - uses: FacundoTripelhorn/agent-standards@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
         with:
           mode: warn  # fail, once the warnings are understood
 
@@ -37,8 +37,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: FacundoTripelhorn/agent-standards/setup-just@18286187ac1a26df973ada1a1f0dccd00daf6f5f  # v0.9.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: FacundoTripelhorn/agent-standards/setup-just@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22.12"
           cache: npm
@@ -50,8 +50,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: FacundoTripelhorn/agent-standards/setup-just@18286187ac1a26df973ada1a1f0dccd00daf6f5f  # v0.9.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: FacundoTripelhorn/agent-standards/setup-just@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22.12"
           cache: npm
@@ -66,8 +66,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: FacundoTripelhorn/agent-standards/setup-just@18286187ac1a26df973ada1a1f0dccd00daf6f5f  # v0.9.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: FacundoTripelhorn/agent-standards/setup-just@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22.12"
           cache: npm
