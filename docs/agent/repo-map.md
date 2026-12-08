@@ -42,7 +42,7 @@ Unit tests sit next to the code they test as `*.test.mjs`.
 |---|---|
 | Controller: focus, panel and bubble state, snapshot | `src/app/controller.mjs` |
 | Session limit, workspace locks, process registry | `src/app/session-manager.mjs`, `session-limits.mjs`, `workspace-locks.mjs` |
-| Live conversation rows and their status names, failed starts kept for a retry | `src/app/live-rows.mjs`, `live-status.mjs`, `failed-starts.mjs` |
+| Live conversation rows and their status names, failed starts kept for a retry, the folder of each start attempt | `src/app/live-rows.mjs`, `live-status.mjs`, `failed-starts.mjs`, `start-attempts.mjs` |
 | One live conversation: queue, messages, approvals | `src/app/conversation-runtime.mjs`, `src/session/turn-queue.mjs` |
 | Saved conversations (format, migration, recovery) | `src/app/conversation-store.mjs`, `conversation-record.mjs` |
 | Process ledger and startup sweep | `src/app/process-ownership.mjs` |

@@ -85,12 +85,13 @@ test("a failed start keeps no process, slot or writer lock, and a retry starts a
     child.fail(child.last("session/new").id, { code: -32603, message: "session/new failed" });
     await assert.rejects(sending, (error) => error.unsent === true);
 
-    // Nothing of the failed start is left: no slot, no lock, no stuck "Starting" row, no process.
+    // Nothing of the failed start is held: no slot, no lock, no process. It is listed as a
+    // failed start, so it stays reachable once focus moves on.
     await waitFor(() => controller.manager.used === 0, "slot freed");
     await waitFor(() => child.exited, "its process stopped");
     const shown = controller.snapshot();
     assert.deepEqual(shown.capacity, { used: 0, limit: 2 });
-    assert.equal(liveRow(shown, draftId), undefined);
+    assert.equal(liveRow(shown, draftId)?.status, "start-failed");
     assert.equal(controller.manager.processes.size, 0);
 
     // Retrying the same draft starts a fresh process in the same folder, and it works.
