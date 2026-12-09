@@ -12,11 +12,42 @@ const DEBUGGER_POLL_MS = 100;
 const LOOPBACK = "127.0.0.1";
 
 /**
+ * Where a page script threw, as `Runtime.evaluate` and `Runtime.exceptionThrown` report it.
+ * @typedef {{ text: string, exception?: { description?: string } }} ExceptionDetails
+ */
+
+/**
+ * The DevTools commands these tests send, each with the part of its result they read.
  * @typedef {{
- *   send: (method: string, params?: object, sessionId?: string) => Promise<any>,
- *   waitEvent: (method: string, sessionId?: string) => Promise<any>,
- *   onEvent: (method: string, listener: (params: any, sessionId?: string) => void) => void,
+ *   "Target.createTarget": { targetId: string },
+ *   "Target.attachToTarget": { sessionId: string },
+ *   "Page.enable": {},
+ *   "Page.navigate": {},
+ *   "Runtime.enable": {},
+ *   "Emulation.setEmulatedMedia": {},
+ *   "Runtime.evaluate": { result: { value?: unknown }, exceptionDetails?: ExceptionDetails },
+ * }} CdpResults
+ */
+
+/**
+ * The DevTools events these tests wait for or listen to, each with the params they read.
+ * @typedef {{
+ *   "Page.loadEventFired": {},
+ *   "Runtime.exceptionThrown": { exceptionDetails: ExceptionDetails },
+ * }} CdpEvents
+ */
+
+/**
+ * @typedef {{
+ *   send: <M extends keyof CdpResults>(method: M, params?: object, sessionId?: string) => Promise<CdpResults[M]>,
+ *   waitEvent: <E extends keyof CdpEvents>(method: E, sessionId?: string) => Promise<CdpEvents[E]>,
+ *   onEvent: <E extends keyof CdpEvents>(method: E, listener: (params: CdpEvents[E], sessionId?: string) => void) => void,
  * }} Cdp
+ */
+
+/**
+ * One DevTools message off the wire: a command's reply (`id`) or an event (`method`).
+ * @typedef {{ id?: number, error?: unknown, result?: unknown, method?: string, params?: unknown, sessionId?: string }} CdpMessage
  */
 
 /**
@@ -88,16 +119,16 @@ async function waitForJson(port) {
  */
 function connectCdp(ws) {
   let next = 0;
-  /** @type {Map<number, { resolve: (value: any) => void, reject: (error: Error) => void }>} */
+  /** @type {Map<number, { resolve: (value: unknown) => void, reject: (error: Error) => void }>} */
   const pending = new Map();
-  /** @type {{ method: string, sessionId?: string, resolve: (params: any) => void }[]} */
+  /** @type {{ method: string, sessionId?: string, resolve: (params: unknown) => void }[]} */
   const waits = [];
-  /** @type {{ method: string, listener: (params: any, sessionId?: string) => void }[]} */
+  /** @type {{ method: string, listener: (params: unknown, sessionId?: string) => void }[]} */
   const listeners = [];
   ws.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data);
+    const message = /** @type {CdpMessage} */ (JSON.parse(event.data));
     const item = message.id ? pending.get(message.id) : undefined;
-    if (item) {
+    if (message.id && item) {
       pending.delete(message.id);
       if (message.error) item.reject(new Error(JSON.stringify(message.error)));
       else item.resolve(message.result);
@@ -116,15 +147,18 @@ function connectCdp(ws) {
     send(method, params = {}, sessionId) {
       const id = ++next;
       return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
+        // The browser answers with the result shape of the command sent (CdpResults).
+        pending.set(id, { resolve: (value) => resolve(/** @type {CdpResults[typeof method]} */ (value)), reject });
         ws.send(JSON.stringify({ id, method, params, sessionId }));
       });
     },
     waitEvent(method, sessionId) {
-      return new Promise((resolve) => waits.push({ method, sessionId, resolve }));
+      return new Promise((resolve) => waits.push({
+        method, sessionId, resolve: (params) => resolve(/** @type {CdpEvents[typeof method]} */ (params)),
+      }));
     },
     onEvent(method, listener) {
-      listeners.push({ method, listener });
+      listeners.push({ method, listener: (params, sessionId) => listener(/** @type {CdpEvents[typeof method]} */ (params), sessionId) });
     },
   };
 }

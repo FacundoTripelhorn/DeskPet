@@ -799,12 +799,12 @@ function drawHist(){
     return `<button class="r ${c.id === S.active ? 'on' : ''}" data-conv="${c.id}"><span class="th"><img ${im('row-' + (st === 'waiting' ? 'meow' : st === 'working' ? 'work' : (c.face || 'idle')))} style="width:30px;height:27px" alt="">${S.multi ? mark(c.agent, 'on-th') : ''}</span><div><b>${esc(c.title)}</b><small>${st ? `<span class="live ${st}"></span>${st === 'waiting' ? 'Needs you' : 'Working'} · ` : ''}${esc(where)}${st ? '' : ` · ${c.messages.length} messages`}</small></div></button>`; };
   const fa = f.startsWith('agent:') ? f.slice(6) : currentAgent(), fp = f === 'all' || f.startsWith('agent:') ? currentProject() : f;
   let html = `<div class="grp">Start</div><button class="r" data-new="1"><span class="th" style="display:grid;place-items:center;color:var(--fur)">${ic.plus}</span><div><b>New conversation</b><small>${esc((S.multi ? agentOf(fa).name + ' · ' : '') + projName(fp))}</small></div></button>`;
-  const several = liveConvs();
+  const several = liveConvs(), activeNow = several.some(c => c.id !== S.active);
   const live = S.cap ? [] : list.filter(c => liveState(c));
-  if (several.some(c => c.id !== S.active)) html += activeNowHtml(several);
+  if (activeNow) html += activeNowHtml(several);
   if (live.length) html += `<div class="grp">Active now</div>` + live.map(row).join('');
-  const groups = {};
-  list.filter(c => !liveState(c) && !c.live).forEach(c => (groups[c.when] = groups[c.when] || []).push(c));
+  const groups = {}, listedAbove = /** Live and listed in a group above. With Active now hidden (only the shown one is live), History is unchanged and lists it with the rest. @param {Conversation} c @returns {boolean} */ c => (!S.cap || activeNow) && !!(liveState(c) || c.live);
+  list.filter(c => !listedAbove(c)).forEach(c => (groups[c.when] = groups[c.when] || []).push(c));
   Object.entries(groups).forEach(([g, cs]) => { html += `<div class="grp">${g}</div>` + cs.map(row).join(''); });
   if (!list.length) html += `<div style="padding:10px 12px;color:var(--mut);font-size:12.5px">${q ? `Nothing matches “${esc(S.histQuery)}”.` : 'No conversations yet.'}</div>`;
   $('#hlist').innerHTML = html;

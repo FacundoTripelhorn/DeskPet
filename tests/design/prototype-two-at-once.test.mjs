@@ -24,6 +24,7 @@ const TITLES = Object.freeze({ [Conv.WORKING]: "Fix the scroll jump", [Conv.WAIT
 const SIMULATE_BUTTONS = Object.freeze(["#simFirst", "#simAway", "#simOther", "#simDisc", "#simTwo"]);
 const SIM_TWO = "#simTwo";
 const RESET = "#reset";
+const HISTORY_BUTTON = "#bHist";
 /** The confirmation's ending choice, as the markup carries it in `data-endc`. */
 const END_CHOICE = "end";
 const PERM_PENDING = "pending";
@@ -33,9 +34,10 @@ const SETTLE_MS = 400;
 const TEST_TIMEOUT_MS = 30_000;
 
 /**
+ * @typedef {(typeof Conv)[keyof typeof Conv]} ConvId
  * @typedef {{ status: string | null, live: string | null, streaming: boolean, stopped: boolean, perm: string | null }} ConvState
  * @typedef {{ convs: Record<string, ConvState>, busy: boolean, runOwner: string | null }} PageState
- * @typedef {{ evaluate: (expression: string) => Promise<any>, errors: string[] }} Page
+ * @typedef {{ evaluate: (expression: string) => Promise<unknown>, errors: string[] }} Page
  */
 
 /** Page-side reader for the two conversations and the one running reply. */
@@ -57,6 +59,13 @@ const READ_STATE = `(() => {
 const settle = (ms) => `new Promise((resolve) => setTimeout(resolve, ${ms}))`;
 
 /**
+ * The two conversations and the running reply, read from the page.
+ * @param {Page} page
+ * @returns {Promise<PageState>}
+ */
+const readState = async (page) => /** @type {PageState} */ (await page.evaluate(READ_STATE));
+
+/**
  * Opens the prototype in a fresh tab and records every uncaught page error.
  * @param {import("../support/chromium.mjs").Cdp} cdp
  * @returns {Promise<Page>}
@@ -67,7 +76,7 @@ async function openPrototype(cdp) {
   /** @type {string[]} */
   const errors = [];
   cdp.onEvent("Runtime.exceptionThrown", (params, from) => {
-    if (from === sessionId) errors.push(params.exceptionDetails?.exception?.description ?? params.exceptionDetails?.text);
+    if (from === sessionId) errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
   });
   await cdp.send("Page.enable", {}, sessionId);
   await cdp.send("Runtime.enable", {}, sessionId);
@@ -106,17 +115,17 @@ async function withPrototype(browser, scenario) {
 /**
  * Two at once, then End session… on one row and confirm it, as a person would.
  * @param {Page} page
- * @param {string} id
+ * @param {ConvId} id
  * @returns {Promise<{ before: PageState, after: PageState }>}
  */
 async function endFromTwoAtOnce(page, id) {
   await page.evaluate(`document.querySelector(${JSON.stringify(SIM_TWO)}).click()`);
-  const before = await page.evaluate(READ_STATE);
+  const before = await readState(page);
   const row = `#hlist button.end[aria-label*=${JSON.stringify(TITLES[id])}]`;
   await page.evaluate(`document.querySelector(${JSON.stringify(row)}).click()`);
   await page.evaluate(`document.querySelector('#endc [data-endc="${END_CHOICE}"]').click()`);
   await page.evaluate(settle(SETTLE_MS));
-  return { before, after: await page.evaluate(READ_STATE) };
+  return { before, after: await readState(page) };
 }
 
 const browser = findBrowser();
@@ -151,6 +160,24 @@ test("ending the working conversation stops only its own reply", needsBrowser, a
   assert.equal(after.runOwner, null);
   assert.equal(after.convs[Conv.WAITING].status, LiveStatus.NEEDS_YOU);
   assert.equal(after.convs[Conv.WAITING].perm, PERM_PENDING);
+  assert.deepEqual(errors, []);
+});
+
+test("History keeps the remaining live conversation after the other one ends", needsBrowser, async () => {
+  const { shown, status, rows, errors } = await withPrototype(/** @type {string} */ (browser), async (page) => {
+    await endFromTwoAtOnce(page, Conv.WAITING);
+    // Back on the one still working, through History: Active now then lists only the shown one, so it hides.
+    await page.evaluate(`document.querySelector(${JSON.stringify(HISTORY_BUTTON)}).click()`);
+    await page.evaluate(`document.querySelector('#hlist [data-conv="${Conv.WORKING}"]').click()`);
+    const shown = await page.evaluate("S.active");
+    await page.evaluate(`document.querySelector(${JSON.stringify(HISTORY_BUTTON)}).click()`);
+    const { status } = (await readState(page)).convs[Conv.WORKING];
+    const rows = await page.evaluate(`document.querySelectorAll('#hlist [data-conv="${Conv.WORKING}"]').length`);
+    return { shown, status, rows, errors: page.errors };
+  });
+  assert.equal(shown, Conv.WORKING);
+  assert.equal(status, LiveStatus.WORKING);
+  assert.equal(rows, 1);
   assert.deepEqual(errors, []);
 });
 
