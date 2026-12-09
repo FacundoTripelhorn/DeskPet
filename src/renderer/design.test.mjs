@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
 import { copyFontLicenses, FONT_LICENSE_FILES } from "../../scripts/copy-font-licenses.mjs";
+import { findBrowser, openBrowser } from "../../tests/support/chromium.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const renderer = path.join(root, "src/renderer");
@@ -327,103 +326,15 @@ test("production renderer build keeps both themes and local fonts", { timeout: 6
   }
 });
 
-function findBrowser() {
-  const names = process.platform === "win32"
-    ? ["msedge", "chrome", "chromium"]
-    : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"];
-  for (const name of names) {
-    try {
-      const found = execFileSync(process.platform === "win32" ? "where" : "which", [name], { encoding: "utf8" })
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .find(Boolean);
-      if (found) return found;
-    } catch {
-      // Try the next name.
-    }
-  }
-  const absolute = [
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  ];
-  return absolute.find((candidate) => existsSync(candidate)) ?? null;
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0));
-    });
-    server.on("error", reject);
-  });
-}
-
-function connectCdp(ws) {
-  let next = 0;
-  const pending = new Map();
-  const waits = [];
-  ws.addEventListener("message", (event) => {
-    const message = JSON.parse(event.data);
-    if (message.id && pending.has(message.id)) {
-      const item = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.error) item.reject(new Error(JSON.stringify(message.error)));
-      else item.resolve(message.result);
-      return;
-    }
-    for (let index = waits.length - 1; index >= 0; index -= 1) {
-      const wait = waits[index];
-      if (wait.method === message.method && (!wait.sessionId || wait.sessionId === message.sessionId)) {
-        waits.splice(index, 1);
-        wait.resolve(message.params);
-      }
-    }
-  });
-  return {
-    send(method, params = {}, sessionId) {
-      const id = ++next;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        ws.send(JSON.stringify({ id, method, params, sessionId }));
-      });
-    },
-    waitEvent(method, sessionId) {
-      return new Promise((resolve) => waits.push({ method, sessionId, resolve }));
-    },
-  };
-}
-
 async function readScheme(browser, scheme) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "deskpet-theme-"));
   const htmlPath = path.join(dir, "panel.html");
   const stylesheet = pathToFileURL(path.join(renderer, "styles.css")).href;
   writeFileSync(htmlPath, `<!doctype html><html><head><link rel="stylesheet" href="${stylesheet}"></head><body><p class="phase">Ready</p><code>deskpet</code></body></html>`);
-  const port = await freePort();
-  const proc = spawn(browser, [
-    "--headless=new",
-    "--disable-gpu",
-    "--no-sandbox",
-    "--disable-dev-shm-usage",
-    "--no-first-run",
-    "--allow-file-access-from-files",
-    `--remote-debugging-port=${port}`,
-    "--remote-allow-origins=*",
-    `--user-data-dir=${path.join(dir, "profile")}`,
-    "about:blank",
-  ], { stdio: "ignore", detached: true });
+  let session = null;
   try {
-    const version = await waitForJson(port);
-    const ws = new WebSocket(version.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener("open", resolve, { once: true });
-      ws.addEventListener("error", reject, { once: true });
-    });
-    const cdp = connectCdp(ws);
+    session = await openBrowser(browser, dir);
+    const { cdp } = session;
     const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
     await cdp.send("Page.enable", {}, sessionId);
@@ -448,15 +359,9 @@ async function readScheme(browser, scheme) {
       awaitPromise: true,
       returnByValue: true,
     }, sessionId);
-    ws.close();
     return evaluated.result.value;
   } finally {
-    try {
-      if (process.platform === "win32") proc.kill();
-      else process.kill(-proc.pid, "SIGKILL");
-    } catch {
-      try { proc.kill(); } catch { /* already exited */ }
-    }
+    await session?.close();
     // Edge on Windows keeps the profile locked briefly. A leftover temp dir is not a theme failure.
     for (let attempt = 0; attempt < 8; attempt += 1) {
       try {
@@ -467,20 +372,6 @@ async function readScheme(browser, scheme) {
       }
     }
   }
-}
-
-async function waitForJson(port) {
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-      if (response.ok) return response.json();
-    } catch {
-      // The browser is still starting.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error("Browser debugger did not start");
 }
 
 const browser = findBrowser();
