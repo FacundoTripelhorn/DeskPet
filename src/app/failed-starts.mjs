@@ -1,9 +1,7 @@
-import { ContextKind } from "./context-kind.mjs";
-
 /**
- * Conversations whose first start failed after focus had moved to another one. Their process,
+ * Conversations whose first start failed, the draft's included. With several sessions their process,
  * slot and writer lock are already released (architecture §5.1); this only keeps them reachable
- * from Active now, with the folder they were started in, so the unsent text can be sent again.
+ * from Active now, so the unsent text can be sent again (`start-attempts.mjs` keeps their folder).
  * An entry stays through retries that fail as well, and goes away once its conversation starts.
  */
 
@@ -13,7 +11,7 @@ import { ContextKind } from "./context-kind.mjs";
  *   conversation: { id: string },
  *   sessions: ReadonlyArray<unknown>,
  * }} StartRuntime
- * @typedef {{ runtime: StartRuntime, context: StartContext, directory: string | null }} FailedStart
+ * @typedef {{ runtime: StartRuntime, context: StartContext }} FailedStart
  */
 
 export class FailedStarts {
@@ -27,8 +25,7 @@ export class FailedStarts {
    * @param {StartContext} context where the start was made
    */
   add(runtime, context) {
-    const directory = context.kind === ContextKind.PROJECT ? context.cwd : null;
-    this.byId.set(runtime.conversation.id, { runtime, context, directory });
+    this.byId.set(runtime.conversation.id, { runtime, context });
   }
 
   /**

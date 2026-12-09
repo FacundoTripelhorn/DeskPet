@@ -16,6 +16,7 @@ import { FailedStarts } from "./failed-starts.mjs";
 import { contextLabel, ensureGeneralChatDirectory, startContext } from "./general-chat.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
 import { speechPreviewText } from "./messages.mjs";
+import { StartAttempts } from "./start-attempts.mjs";
 import { dominantPet } from "./pet-state.mjs";
 import { RECOVERY_PENDING, RECOVERY_UNCONFIRMED } from "./process-ownership.mjs";
 import { CAPACITY_REACHED, SessionManager } from "./session-manager.mjs";
@@ -117,8 +118,9 @@ const STORE_CLOSE_MS = 3_000;
  * persisted records. The session is created lazily by the first message of a conversation.
  */
 export class DeskPetController {
-  /** Starts that failed after focus moved on, kept reachable for a retry (`failed-starts.mjs`). */
+  /** Failed starts, kept for a retry, and each start's folder once it took a slot (not when refused). */
   failedStarts = new FailedStarts();
+  startAttempts = new StartAttempts();
   constructor(options = {}) {
     this.resolveLaunch = options.resolveLaunch ?? resolveAgentLaunch;
     this.spawnImpl = options.spawnImpl;
@@ -353,17 +355,13 @@ export class DeskPetController {
   }
 
   /**
-   * What `select-conversation` can focus: live, disconnected, or a failed start (retried in its own folder).
+   * What `select-conversation` can focus: live, disconnected, or a failed start (shown in its own folder).
    * @param {string} id
    * @returns {ConversationRuntime | null}
    */
   focusTarget(id) {
-    // A failed start has no recorded folder: restore its own even while its process is still
-    // stopping (it is then also in `runtimes`), so a retry never runs in another project.
-    const failed = this.failedStarts.get(id);
-    if (failed) this.projectDirectory = failed.directory;
     const live = this.manager.runtimes.get(id) ?? this.disconnectedRuntimes.find((runtime) => runtime.conversation.id === id);
-    return live ?? failed?.runtime ?? null;
+    return live ?? this.failedStarts.get(id)?.runtime ?? null;
   }
 
   /** Move focus to the empty draft. Presentation only: no adapter, queue, or cancel. */
@@ -374,6 +372,7 @@ export class DeskPetController {
       && draft.messages.length === 0
       && !this.store?.has(draft.conversation.id)
       && !this.manager.runtimes.has(draft.conversation.id)
+      && !this.startAttempts.contextOf(draft)
       && (draft.lifecycle === "draft" || draft.lifecycle == null);
     if (!empty) this.draft = this.createRuntime();
     if (this.runtime !== this.draft) {
@@ -383,7 +382,7 @@ export class DeskPetController {
   }
 
   contextDirectoryFor(runtime) {
-    const recorded = runtime?.conversation?.context?.cwd;
+    const recorded = runtime?.conversation?.context?.cwd ?? this.startAttempts.contextOf(runtime)?.cwd;
     if (typeof recorded === "string" && recorded.trim()) return resolve(recorded);
     return this.contextDirectory();
   }
@@ -430,11 +429,11 @@ export class DeskPetController {
 
   /**
    * The context the panel shows for the focused conversation. A started conversation uses the
-   * folder it recorded. A draft uses the draft folder. Focusing a runtime does not copy that
-   * folder onto `projectDirectory`.
+   * folder it recorded, one that tried to start its attempt's folder, and a draft the draft
+   * folder. Focusing a runtime does not copy that folder onto `projectDirectory`.
    */
   shownContext() {
-    const owned = this.ownedContext(this.runtime);
+    const owned = this.ownedContext(this.runtime) ?? this.startAttempts.shownContextOf(this.runtime);
     if (!owned) return this.draftContextProjection();
     return {
       projectDirectory: owned.directory,
@@ -983,7 +982,7 @@ export class DeskPetController {
     runtime.setup = "connecting";
     if (runtime === this.runtime) this.setup = "connecting";
     this.publish();
-    const context = startContext(runtime.conversation?.context, cwd, this.projectDirectory);
+    const context = this.startAttempts.contextOf(runtime) ?? startContext(runtime.conversation?.context, cwd, this.projectDirectory);
     let pending;
     pending = this.manager.serialize(async () => {
       if (runtime.adapter || this.closed) return;
@@ -1005,6 +1004,7 @@ export class DeskPetController {
       } catch (error) {
         throw this.recordStartFailure(runtime, error);
       }
+      if (allowsSeveral(this.manager.maxLiveSessions)) this.startAttempts.begin(runtime, context);
     }).then(() => this.initSession(runtime, { cwd, context }), (error) => {
       if (runtime.setup === "connecting") {
         runtime.setup = null;
@@ -1137,9 +1137,9 @@ export class DeskPetController {
     // With several sessions a failed start keeps no process: its slot and writer lock would stay
     // taken once focus moves on (architecture §5.1). A retry starts a fresh one. Never rejects.
     if (allowsSeveral(this.manager.maxLiveSessions) && !runtime.activeSession()) {
-      // Not the reusable draft (even if it is on screen again): keep it reachable from Active
-      // now, or its unsent text is lost once focus moves on. The draft stays where New chat leads.
-      if (runtime !== this.draft) this.failedStarts.add(runtime, context);
+      // Keep it reachable from Active now, or its unsent text is lost once focus moves on. A draft
+      // too: New chat no longer reuses it (`focusDraft`), so it keeps its own folder.
+      this.failedStarts.add(runtime, context);
       void this.manager.release(runtime).then(() => this.publish());
     }
     this.publish();
