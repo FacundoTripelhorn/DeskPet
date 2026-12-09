@@ -1,4 +1,5 @@
 import { activeA, activeB, backgroundRequestClosedPet, withQuickBubble } from "../fixtures/concurrent";
+import { LiveStatus } from "../fixtures/live-rows";
 import { expect, settle, test } from "../support/app";
 import { expectFullyVisible, expectInside, expectNoHorizontalOverflow } from "../support/layout";
 
@@ -32,7 +33,7 @@ test.describe("Quick Bubble with two conversations", () => {
   });
 
   test("a request in another conversation shows a generic banner whose Review opens it", async ({ visual }) => {
-    const page = await visual.openPet(withQuickBubble({ ...activeA({ bStatus: "needs-you" }), needsYou: { count: 1, desktop: false } }));
+    const page = await visual.openPet(withQuickBubble({ ...activeA({ bStatus: LiveStatus.NEEDS_YOU }), needsYou: { count: 1, desktop: false } }));
     const bubble = page.getByRole("dialog", { name: "Quick chat with Dinosaurio" });
     const banner = bubble.locator(".qb-needs-elsewhere");
     await expect(banner).toHaveText(/Needs you · in another conversation/);

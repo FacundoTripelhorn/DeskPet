@@ -13,8 +13,8 @@ import type {
   MessageStep,
   PendingApproval,
   SessionRecord,
-  Snapshot,
 } from "../../../src/renderer/types";
+import { LiveStatus, type FixtureSnapshot } from "./live-rows";
 
 /** The clock every test page shows: Thursday 12 March 2026, 15:00 UTC. */
 export const FIXED_NOW = Date.UTC(2026, 2, 12, 15, 0, 0);
@@ -57,7 +57,7 @@ function liveSession(cwd: string): SessionRecord {
  * An idle DeskPet with nothing started: the state a fresh panel opens in. Login is not checked
  * until a first message, exactly as in the app.
  */
-export function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
+export function snapshot(overrides: Partial<FixtureSnapshot> = {}): FixtureSnapshot {
   const id = overrides.conversation?.id ?? conversationId(1);
   return {
     cli: { available: true, detail: "Cursor CLI is available (2026.03.04)." },
@@ -99,7 +99,7 @@ export function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
 }
 
 /** A project conversation with an open Cursor session, on top of `snapshot()`. */
-function projectConversation(title: string, messages: ChatMessage[], overrides: Partial<Snapshot> = {}): Snapshot {
+function projectConversation(title: string, messages: ChatMessage[], overrides: Partial<FixtureSnapshot> = {}): FixtureSnapshot {
   const id = conversationId(1);
   const session = liveSession(PROJECT_DIRECTORY);
   return snapshot({
@@ -111,18 +111,18 @@ function projectConversation(title: string, messages: ChatMessage[], overrides: 
     messages,
     conversation: { id, title, status: "active", live: true, saved: true, unreadMessageIds: [] },
     capacity: { used: 1, limit: 2 },
-    live: [{ conversationId: id, title, context: PROJECT, status: "idle", focused: true, unread: 0, queued: 0, since: FIXED_NOW - 20 * MINUTE }],
+    live: [{ conversationId: id, title, context: PROJECT, status: LiveStatus.READY, focused: true, unread: 0, queued: 0, since: FIXED_NOW - 20 * MINUTE }],
     ...overrides,
   });
 }
 
 /** Scenario A: an empty conversation, nothing started. */
-export function emptyPanel(): Snapshot {
+export function emptyPanel(): FixtureSnapshot {
   return snapshot();
 }
 
 /** Scenario A, first run: the optional welcome card is still showing. */
-export function firstRunPanel(): Snapshot {
+export function firstRunPanel(): FixtureSnapshot {
   return snapshot({ firstRun: { helpDismissed: false } });
 }
 
@@ -180,12 +180,12 @@ const CONVERSATION_MESSAGES: ChatMessage[] = [
 ];
 
 /** Scenario B: several finished messages, with rich text, a wide code block, a table and tool steps. */
-export function conversation(): Snapshot {
+export function conversation(): FixtureSnapshot {
   return projectConversation("Tide table cache feels slow", CONVERSATION_MESSAGES, { phase: "completed", pet: "completed" });
 }
 
 /** Scenario B, working: a long reply still streaming, tool steps running, and a queued follow-up. */
-export function workingConversation(): Snapshot {
+export function workingConversation(): FixtureSnapshot {
   const streaming = assistantMessage(6, [
     "I am adding the sorted cache now. The write goes through a temporary file and a rename, so a crash half way cannot leave a broken table behind.",
     "",
@@ -218,7 +218,7 @@ export function workingConversation(): Snapshot {
       { id: "tool-6", title: "Search \"sortTable\" in src", kind: "search", status: "completed" },
       { id: "tool-7", title: "Read src/tides/stations.ts", kind: "read", status: "in_progress" },
     ],
-    live: base.live.map((row) => ({ ...row, status: "working", queued: 1 })),
+    live: base.live.map((row) => ({ ...row, status: LiveStatus.WORKING, queued: 1 })),
   };
 }
 
@@ -226,7 +226,7 @@ const LONG_COMMAND = "npm run test -- --runInBand --reporter=verbose src/tides/c
   + " && node scripts/report-coverage.mjs --input coverage/coverage-final.json --output reports/tide-cache-coverage.html --label \"tide\u00a0cache\" --threshold 85";
 
 /** Scenario C: Cursor asked to run a long command and waits for Allow once or Deny. */
-export function pendingApproval(): Snapshot {
+export function pendingApproval(): FixtureSnapshot {
   const asking = assistantMessage(6, "The sorted cache is in place. I would like to run the tide tests to confirm nothing else changed.", {
     status: "streaming",
     steps: [
@@ -261,7 +261,7 @@ export function pendingApproval(): Snapshot {
     activity: "Waiting for permission",
     approvals: [approval],
     needsYou: { count: 1, desktop: false },
-    live: base.live.map((row) => ({ ...row, status: "needs-you" })),
+    live: base.live.map((row) => ({ ...row, status: LiveStatus.NEEDS_YOU })),
   };
 }
 
@@ -297,7 +297,7 @@ const HISTORY_ITEMS: HistoryItem[] = [
 ];
 
 /** Scenario D: a History list with long titles, every badge, unread replies and old dates. */
-export function populatedHistory(): Snapshot {
+export function populatedHistory(): FixtureSnapshot {
   return {
     ...conversation(),
     history: { loaded: true, items: HISTORY_ITEMS },
@@ -312,7 +312,7 @@ export function populatedHistory(): Snapshot {
 }
 
 /** Scenario D: Settings with every diagnostics section filled in, long values included. */
-export function settingsDiagnostics(): Snapshot {
+export function settingsDiagnostics(): FixtureSnapshot {
   return {
     ...conversation(),
     projectDirectory: "C:\\Users\\sample\\code\\clients\\north-quay-harbour-authority\\harbor-notes",
@@ -343,7 +343,7 @@ export function settingsDiagnostics(): Snapshot {
 export const QUICK = { panelOpen: false, quickBubbleOpen: true } as const;
 
 /** Scenario E: the Quick Bubble with a short finished exchange and a reply waiting elsewhere. */
-export function quickBubbleChat(): Snapshot {
+export function quickBubbleChat(): FixtureSnapshot {
   const base = conversation();
   return {
     ...base,
@@ -359,7 +359,7 @@ export function quickBubbleChat(): Snapshot {
 }
 
 /** Scenario E, working: a long streaming reply that scrolls, with Stop and a running step. */
-export function quickBubbleWorking(): Snapshot {
+export function quickBubbleWorking(): FixtureSnapshot {
   const base = conversation();
   return {
     ...base,
@@ -377,6 +377,6 @@ export function quickBubbleWorking(): Snapshot {
         "Before Friday, check that an old cache folder from last week is still read correctly, because the stored format gained a version field and",
       ].join("\n"), { status: "streaming", steps: [step(1, "Read src/tides/cache.ts", "read", "in_progress")] }),
     ],
-    live: base.live.map((row) => ({ ...row, status: "working" })),
+    live: base.live.map((row) => ({ ...row, status: LiveStatus.WORKING })),
   };
 }

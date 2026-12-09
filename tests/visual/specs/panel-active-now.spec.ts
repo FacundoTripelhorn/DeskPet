@@ -7,6 +7,7 @@ import {
   draftWhileAWorks,
   SESSION_A,
 } from "../fixtures/concurrent";
+import { LiveStatus } from "../fixtures/live-rows";
 import { expect, settle, test, type VisualApp } from "../support/app";
 import {
   expectFullyVisible,
@@ -229,7 +230,7 @@ test.describe("End session", () => {
 
 test.describe("Needs you elsewhere", () => {
   test("a background conversation waiting for an answer shows a strip that opens it, never its card", async ({ visual }) => {
-    const page = await visual.openPanel(activeA({ bStatus: "needs-you" }));
+    const page = await visual.openPanel(activeA({ bStatus: LiveStatus.NEEDS_YOU }));
     const strip = page.locator(".needs-you-strip");
     await expect(strip).toContainText("Needs you · Cursor is waiting for an answer in ferry-timetable");
     // B's approval is not A's: no card can be answered from here.
