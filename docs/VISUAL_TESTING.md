@@ -57,7 +57,7 @@ tests/visual/
   harness/main.mjs        test-only Electron entrypoint
   harness/contract.mjs    production's CSP, webPreferences and IPC routes, as data
   harness/harness-boundary.test.mjs   checks the two files above against src/ (part of npm test)
-  fixtures/snapshots.ts   typed Snapshot builders, fictional content
+  fixtures/               typed Snapshot builders, fictional content; live rows use LiveStatus
   support/app.ts          Playwright fixture: one harness process and profile per test
   support/layout.ts       layout assertions
   specs/                  the scenarios
@@ -122,18 +122,18 @@ Screenshots compare with `threshold: 0.05` and `maxDiffPixels: 0`. Playwright's 
 
 ## What is covered
 
-Nineteen tests, seventeen baselines.
+38 tests in nine spec files, 17 baselines. `npx playwright test -c tests/visual/playwright.config.ts --list` lists the tests without running them; the baselines are the PNG files in `tests/visual/__screenshots__/win32/`.
 
-| Scenario | States | Baselines |
-| --- | --- | --- |
-| A. Empty panel | Empty General chat (day), keyboard focus on header controls, first-run welcome (night) | 3 |
-| B. Conversation | Finished exchange with long text, code and a table (day, three scroll positions); streaming reply with tool steps and a queued message (night) | 4 |
-| C. Permission request | Approval card with a long command (day); the 380×420 minimum panel (night) | 3 |
-| D. History and Settings | Eight conversations with long titles, badges and the remove confirmation (day); Settings with diagnostics (night) | 5 |
-| E. Quick Bubble | Short exchange with the unread banner (day); long streaming reply (night) | 2 |
-| F. Several live conversations | Two concurrent project conversations: Active now rows, statuses and the capacity chip; switching A → B → A with each conversation's own messages and draft; 1/2 behind a draft; no group with only the shown conversation live; focus-first End session (Keep, Stop and end, closes on a state change, Escape); a background "Needs you" strip. Pet window: Quick Bubble drafts per conversation across A → B → A; a request in another conversation as a generic banner (open bubble) and desktop bubble (closed pet), each opening it through Review | — (layout measured; no new baseline yet) |
-| Canary | A 2 px shift and a changed line colour must fail the comparison; clipping, overflow and overlap must fail the layout helpers | — |
-| Isolation | The checks listed above | — |
+| Scenario | Spec | States | Tests | Baselines |
+| --- | --- | --- | --- | --- |
+| A. Empty panel | `panel-empty` | Empty General chat (day), keyboard focus on header controls, first-run welcome (night) | 3 | 3 |
+| B. Conversation | `panel-conversation` | Finished exchange with long text, code and a table (day, three scroll positions); streaming reply with tool steps and a queued message (night). Following a streaming reply: keyboard navigation into older messages, the wheel back to the bottom, a wheel scroll over a focused Copy button, a manual scroll during late tool steps | 6 | 4 |
+| C. Permission request | `panel-approval` | Approval card with a long command (day); the 380×420 minimum panel (night). A compact approval above a long queued message; a new oversized approval taking focus from Copy; following after an answered approval goes away (Allow once, Deny) and after an oversized one is answered | 7 | 3 |
+| D. History and Settings | `panel-history-settings` | Eight conversations with long titles, badges and the remove confirmation (day); Settings with diagnostics (night) | 2 | 5 |
+| E. Quick Bubble | `quick-bubble` | Short exchange with the unread banner (day); long streaming reply (night). The message box neither scrolls its placeholder while a reply runs nor loses its focus ring | 4 | 2 |
+| F. Several live conversations | `panel-active-now`, `pet-active-now` | Two concurrent project conversations: Active now rows, statuses and the capacity chip; switching A → B → A with each conversation's own messages and draft; 1/2 behind a draft; no group with only the shown conversation live; focus-first End session (Keep, Stop and end, closes on a state change, Escape); a background "Needs you" strip. Pet window: Quick Bubble drafts per conversation across A → B → A; a request in another conversation as a generic banner (open bubble) and desktop bubble (closed pet), each opening it through Review | 7 + 3 | — (layout measured) |
+| Canary | `regression-canary` | A 2 px shift and a changed line colour must fail the comparison (against `panel-empty-day.png`); clipping, overflow and overlap must fail the layout helpers | 3 | — |
+| Isolation | `harness-isolation` | The checks listed above | 3 | — |
 
 Layout assertions (`support/layout.ts`), used alongside every screenshot:
 
@@ -162,7 +162,7 @@ The Quick Bubble placeholder and focus-ring tests are now ordinary assertions, n
 ## Not covered yet
 
 - Display scales of 125 % and 150 %, and Windows high-contrast mode.
-- The desktop speech and "needs you" bubbles and the pet's badge.
+- The desktop speech bubble and the pet's badge. The desktop "needs you" bubble is measured only for a request in another conversation (scenario F), with no baseline.
 - The History rename field, context menus, connection and error notices, and a saved conversation opened read-only.
 - Hover states. The pointer is kept away so they cannot leak into a capture.
 - Always-on-top, click-through, dragging and real-display placement. The harness uses ordinary windows; `src/desktop` unit tests cover the geometry.
