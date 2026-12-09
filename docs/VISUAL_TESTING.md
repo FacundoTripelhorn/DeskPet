@@ -42,7 +42,7 @@ A layout assertion failure names the element and its measured box, for example `
 Baselines live in `tests/visual/__screenshots__/win32/` and are committed.
 
 1. Run `npm run test:visual` and look at the diff images. Confirm that every difference is one you meant.
-2. Run `npm run test:visual:update` to rewrite the baselines that changed. Add `-- <spec>` to limit it.
+2. Run `npm run test:visual:update` to rewrite the baselines that changed. To limit it to some specs, give Playwright's update mode first: `npm run test:visual:update -- changed <spec>`. For a new screenshot that has no baseline yet, use `npm run test:visual:update -- missing <spec>`, which writes only the missing baselines. `--update-snapshots` takes an optional mode (`all`, `changed`, `missing`, `none`, `default`), so a spec name right after `--` is read as the mode and refused.
 3. Open each rewritten PNG and check it. `git status` lists them.
 4. Commit the images with the UI change. The pull request shows old and new side by side.
 

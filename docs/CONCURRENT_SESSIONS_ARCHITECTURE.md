@@ -702,7 +702,7 @@ Required before multi-session: only the publish rule in 14.2. Everything else is
 
 ---
 
-## 15. Minimal UX (for PR 5; needs approval before implementation)
+## 15. Minimal UX for concurrent sessions
 
 Uses existing Hearth Balloon components and tokens only (`--dp-state`, `--dp-ok`, `--dp-danger`, `--dp-fur`, `--dp-chip`, `--dp-line`). No new artwork. The approved screen is `docs/design/screens/day-27-active-now.png` (and `night-27-active-now.png`); the built interface is specified in `docs/interface.md` 6.15.
 
