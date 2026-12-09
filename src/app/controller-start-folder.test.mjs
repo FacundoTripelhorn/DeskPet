@@ -144,3 +144,26 @@ test("a draft whose start fails in the background is not reused, and retries in 
     await controller.shutdown();
   }
 });
+
+test("a draft refused before it takes a slot stays the draft New conversation leads to", async () => {
+  const agent = createFakeAgent();
+  const controller = shippedController(agent);
+  try {
+    const a = await beginTurn(controller, agent, directory("refused-a"), "Task A", "sess-a");
+    await beginTurn(controller, agent, directory("refused-b"), "Task B", "sess-b");
+    controller.setPanelOpen(true);
+    await controller.switchContext(directory("refused-c"));
+    const draftId = controller.snapshot().conversation.id;
+    await assert.rejects(
+      dispatchIpc(controller, "send-prompt", { conversationId: draftId, text: "Task C" }),
+      (/** @type {{ unsent?: boolean }} */ error) => error.unsent === true,
+    );
+    assert.equal(agent.spawnCount, 2, "refused before any process");
+
+    // Its unsent text stays reachable: New conversation returns to the same draft.
+    await dispatchIpc(controller, "select-conversation", { id: a.id });
+    assert.equal((await dispatchIpc(controller, "new-conversation")).conversation.id, draftId);
+  } finally {
+    await controller.shutdown();
+  }
+});

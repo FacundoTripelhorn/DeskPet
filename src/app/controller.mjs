@@ -118,7 +118,7 @@ const STORE_CLOSE_MS = 3_000;
  * persisted records. The session is created lazily by the first message of a conversation.
  */
 export class DeskPetController {
-  /** Failed starts, kept reachable for a retry, and the folder each start attempt was made in. */
+  /** Failed starts, kept for a retry, and each start's folder once it took a slot (not when refused). */
   failedStarts = new FailedStarts();
   startAttempts = new StartAttempts();
   constructor(options = {}) {
@@ -983,7 +983,6 @@ export class DeskPetController {
     if (runtime === this.runtime) this.setup = "connecting";
     this.publish();
     const context = this.startAttempts.contextOf(runtime) ?? startContext(runtime.conversation?.context, cwd, this.projectDirectory);
-    if (allowsSeveral(this.manager.maxLiveSessions)) this.startAttempts.begin(runtime, context);
     let pending;
     pending = this.manager.serialize(async () => {
       if (runtime.adapter || this.closed) return;
@@ -1005,6 +1004,7 @@ export class DeskPetController {
       } catch (error) {
         throw this.recordStartFailure(runtime, error);
       }
+      if (allowsSeveral(this.manager.maxLiveSessions)) this.startAttempts.begin(runtime, context);
     }).then(() => this.initSession(runtime, { cwd, context }), (error) => {
       if (runtime.setup === "connecting") {
         runtime.setup = null;
