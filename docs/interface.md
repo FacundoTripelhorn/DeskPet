@@ -3,7 +3,7 @@
 **Status: living design reference.** Hearth Balloon is the agreed visual direction for the panel, the Quick Bubble, the desktop bubbles, and how they connect to Dinosaurio. It can be refined during implementation; significant deviations are reviewed in their PR. Future functionality must not be presented as implemented. It does not change the provider boundary, the IPC security rules or the approval rules, which are in `AGENTS.md` (Architecture) and `docs/design.md`.
 
 - **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, a disconnect, and two Cursor sessions at once (**Two at once**, 6.15).
-- **Screens:** `docs/design/screens/`, every state in `day-*` and, except 19 and 27, `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13); 27 shows two live Cursor conversations in Active now (6.15).
+- **Screens:** `docs/design/screens/`, every state in `day-*` and, except 19, `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13); 27 shows two live Cursor conversations in Active now (6.15).
 - **Character art:** the prototype and screens use a design-reference Dinosaurio sheet (section 7). It is not an irrevocable approval of the current cuts or smoothing. Production quality is Issue #22. The app still ships the earlier sprites until that work lands.
 
 When this document and the prototype disagree, this document wins. When this document and `docs/design.md` disagree on behaviour, `docs/design.md` wins and this document needs fixing.
@@ -368,7 +368,7 @@ Up to two Cursor sessions can be live at once (`SHIPPED_MAX_LIVE_SESSIONS`). The
 **Active now.** A group at the top of History, above the saved list (headed **All conversations**, which still lists every conversation). It appears once a live conversation is not the one on screen; with only the shown one live, History is unchanged.
 
 - **Heading:** "Active now" as a group label, then the capacity chip "{used}/{limit} running" (`--dp-text` on `--dp-chip`, 1 px `--dp-line` border, `--dp-state` border when full). Its accessible name is "{used} of {limit} Cursor sessions running"; when full, its tooltip adds "End one to start another conversation."
-- **Row:** History's row card (`--dp-surface`, `--dp-line` border). The title, with the unread dot when a reply is unread. Under it: the status dot and word (`--dp-text`, 600), the project chip ("Project: {folder}", or the General chat label), "{n} queued" while messages wait, **New reply** while replies are unread, and **On screen** on the conversation the panel shows, whose card also takes the `--dp-state` selected border.
+- **Row:** History's row card (`--dp-surface`, `--dp-line` border). The title, with the unread dot when a reply is unread. Under it: the status dot and word (`--dp-text`, 600), the project chip ("Project: {folder}", or the General chat label), "{n} queued" while messages wait, **New reply** while that conversation has an unread reply (whatever its status), and **On screen** on the conversation the panel shows, whose card also takes the `--dp-state` selected border.
 - **Open:** clicking a row shows that conversation and closes History.
 - **End session…** (`button.small.quiet`, `--dp-text-subtle`) on rows that hold a Cursor session: Working, Needs you, Completed, Ready, Failed. There is no Stop in History; a reply is stopped in its own composer.
 
@@ -376,8 +376,8 @@ Up to two Cursor sessions can be live at once (`SHIPPED_MAX_LIVE_SESSIONS`). The
 |---|---|---|
 | Starting / Restoring | `--dp-state` | The session is being created, or **Continue in Cursor** is loading it |
 | Working | `--dp-fur` | A reply is running (a stall included) |
-| Needs you | `--dp-state` | A command waits for an answer |
-| Completed | `--dp-ok` | Idle, and its last reply is unread |
+| Needs you | `--dp-state` | Cursor is waiting for an approval in that conversation: a command waits for **Allow once** or **Deny** (6.5). It wins over Working |
+| Completed | `--dp-ok` | The turn finished and a reply is unread (**New reply**). Nothing waits; it only needs reading |
 | Ready | `--dp-ok` | Idle, nothing unread, and the last turn did not fail |
 | Failed | `--dp-danger` | Idle after a failed turn; the session is still open |
 | Couldn't start | `--dp-danger` | Its first start failed (below) |
@@ -385,6 +385,8 @@ Up to two Cursor sessions can be live at once (`SHIPPED_MAX_LIVE_SESSIONS`). The
 | Ending | `--dp-text-subtle` | End session is stopping it |
 
 The statuses are `live-status.mjs`'s; their words and tones are `active-now.mjs`'s, and the tones are the header's (6.1), with no halo. An unknown status reads "Active" with the ready dot.
+
+**Needs you** and **New reply** are different things. Needs you means Cursor is blocked on an approval that waits for an answer on that conversation's card (6.5); only it raises the Needs you strip, banner and desktop bubble below and the "!" head badge. New reply means a finished reply has not been read; opening the conversation is enough, and it uses 6.14's unread banners and count badge, never Needs you.
 
 **End session.** Focus-first: **End session…** on a row shows that conversation, then the confirmation opens under the composer once the panel shows it with its live session. It names the conversation from main's snapshot:
 
