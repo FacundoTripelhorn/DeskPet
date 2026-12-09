@@ -2,7 +2,8 @@
  * Deterministic fixtures for two live conversations at once, on top of `snapshots.ts`. Everything
  * here is invented, like the rest of the fixtures.
  */
-import type { ChatMessage, ConversationContext, SessionRecord, Snapshot } from "../../../src/renderer/types";
+import type { ChatMessage, ConversationContext, SessionRecord } from "../../../src/renderer/types";
+import { LiveStatus, type FixtureLiveRow, type FixtureSnapshot, type LiveStatusValue } from "./live-rows";
 import {
   FIXED_NOW,
   PROJECT,
@@ -33,8 +34,6 @@ export const SESSION_B = sessionId(11);
 const TITLE_A = "Tide table cache feels slow";
 const TITLE_B = "Draft the spring ferry release notes";
 
-export type LiveStatus = "starting" | "working" | "needs-you" | "ready" | "completed" | "failed" | "disconnected";
-
 const B_MESSAGES: ChatMessage[] = [
   userMessage(21, "Draft release notes for the spring ferry timetable. Mention the two cancelled Sunday sailings."),
   assistantMessage(22, "Here is a first draft. The **Sunday 07:40** and **Sunday 19:15** sailings are cancelled from 6 April; every other departure keeps its time.", {
@@ -42,7 +41,7 @@ const B_MESSAGES: ChatMessage[] = [
   }),
 ];
 
-function liveRowFor(which: "a" | "b", status: LiveStatus, focused: boolean, extra: { unread?: number; queued?: number } = {}) {
+function liveRowFor(which: "a" | "b", status: LiveStatusValue, focused: boolean, extra: { unread?: number; queued?: number } = {}): FixtureLiveRow {
   return {
     conversationId: which === "a" ? CONVERSATION_A : CONVERSATION_B,
     title: which === "a" ? TITLE_A : TITLE_B,
@@ -56,9 +55,9 @@ function liveRowFor(which: "a" | "b", status: LiveStatus, focused: boolean, extr
 }
 
 /** A is on screen and working; B runs in the background with the given status. */
-export function activeA(options: { bStatus?: LiveStatus; extraA?: string } = {}): Snapshot {
+export function activeA(options: { bStatus?: LiveStatusValue; extraA?: string } = {}): FixtureSnapshot {
   const base = workingConversation();
-  const bStatus = options.bStatus ?? "completed";
+  const bStatus = options.bStatus ?? LiveStatus.COMPLETED;
   const messages = options.extraA
     ? base.messages.map((message) => (message.status === "streaming" ? { ...message, content: `${message.content}\n\n${options.extraA}` } : message))
     : base.messages;
@@ -66,16 +65,16 @@ export function activeA(options: { bStatus?: LiveStatus; extraA?: string } = {})
     ...base,
     messages,
     capacity: { used: 2, limit: 2 },
-    live: [liveRowFor("a", "working", true, { queued: 1 }), liveRowFor("b", bStatus, false, { unread: bStatus === "completed" ? 1 : 0 })],
-    needsYou: { count: bStatus === "needs-you" ? 1 : 0, desktop: false },
-    unread: bStatus === "completed"
+    live: [liveRowFor("a", LiveStatus.WORKING, true, { queued: 1 }), liveRowFor("b", bStatus, false, { unread: bStatus === LiveStatus.COMPLETED ? 1 : 0 })],
+    needsYou: { count: bStatus === LiveStatus.NEEDS_YOU ? 1 : 0, desktop: false },
+    unread: bStatus === LiveStatus.COMPLETED
       ? { total: 1, conversations: [{ id: CONVERSATION_B, title: TITLE_B, count: 1, current: false }] }
       : { total: 0, conversations: [] },
   };
 }
 
 /** B is on screen (its own messages, idle); A keeps working in the background. */
-export function activeB(): Snapshot {
+export function activeB(): FixtureSnapshot {
   const session: SessionRecord = { deskpetSessionId: SESSION_B, providerSessionId: sessionId(12), cwd: SECOND_DIRECTORY, active: true };
   return snapshot({
     auth: { checked: true, authenticated: true, method: null, reasonCode: null, reason: null },
@@ -89,12 +88,12 @@ export function activeB(): Snapshot {
     conversation: { id: CONVERSATION_B, title: TITLE_B, status: "active", live: true, saved: true, unreadMessageIds: [] },
     focusedConversationId: CONVERSATION_B,
     capacity: { used: 2, limit: 2 },
-    live: [liveRowFor("a", "working", false, { queued: 1 }), liveRowFor("b", "ready", true)],
+    live: [liveRowFor("a", LiveStatus.WORKING, false, { queued: 1 }), liveRowFor("b", LiveStatus.READY, true)],
   });
 }
 
 /** An empty draft on screen while A works behind it: one of two slots in use. */
-export function draftWhileAWorks(): Snapshot {
+export function draftWhileAWorks(): FixtureSnapshot {
   const id = conversationId(3);
   return snapshot({
     auth: { checked: true, authenticated: true, method: null, reasonCode: null, reason: null },
@@ -102,12 +101,12 @@ export function draftWhileAWorks(): Snapshot {
     focusedConversationId: id,
     pet: "working",
     capacity: { used: 1, limit: 2 },
-    live: [liveRowFor("a", "working", false, { queued: 1 })],
+    live: [liveRowFor("a", LiveStatus.WORKING, false, { queued: 1 })],
   });
 }
 
 /** The same snapshot with the panel closed and the Quick Bubble open, as the pet window sees it. */
-export function withQuickBubble(base: Snapshot): Snapshot {
+export function withQuickBubble(base: FixtureSnapshot): FixtureSnapshot {
   return { ...base, ...QUICK };
 }
 
@@ -115,6 +114,6 @@ export function withQuickBubble(base: Snapshot): Snapshot {
  * B waits for an answer while A is focused. `approvals` carries only A's (none);
  * `needsYou` counts B's. With the panel and the Quick Bubble closed, the desktop bubble shows.
  */
-export function backgroundRequestClosedPet(): Snapshot {
-  return { ...activeA({ bStatus: "needs-you" }), panelOpen: false, quickBubbleOpen: false, needsYou: { count: 1, desktop: true } };
+export function backgroundRequestClosedPet(): FixtureSnapshot {
+  return { ...activeA({ bStatus: LiveStatus.NEEDS_YOU }), panelOpen: false, quickBubbleOpen: false, needsYou: { count: 1, desktop: true } };
 }
