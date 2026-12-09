@@ -2,8 +2,8 @@
 
 **Status: living design reference.** Hearth Balloon is the agreed visual direction for the panel, the Quick Bubble, the desktop bubbles, and how they connect to Dinosaurio. It can be refined during implementation; significant deviations are reviewed in their PR. Future functionality must not be presented as implemented. It does not change the provider boundary, the IPC security rules or the approval rules, which are in `AGENTS.md` (Architecture) and `docs/design.md`.
 
-- **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, and a disconnect.
-- **Screens:** `docs/design/screens/`, every state in `day-*` and `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13).
+- **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, a disconnect, and two Cursor sessions at once (**Two at once**, 6.15).
+- **Screens:** `docs/design/screens/`, every state in `day-*` and, except 19, `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13); 27 shows two live Cursor conversations in Active now (6.15).
 - **Character art:** the prototype and screens use a design-reference Dinosaurio sheet (section 7). It is not an irrevocable approval of the current cuts or smoothing. Production quality is Issue #22. The app still ships the earlier sprites until that work lands.
 
 When this document and the prototype disagree, this document wins. When this document and `docs/design.md` disagree on behaviour, `docs/design.md` wins and this document needs fixing.
@@ -18,6 +18,7 @@ When this document and the prototype disagree, this document wins. When this doc
 - **He asks before running commands.** A permission request is a card inside the reply, with **Allow once** and **Deny**. It also reaches you on the desktop when the panel is closed.
 - **Warm by day, deep navy by night.** Day is Hearth's linen palette. Night uses the navy palette. Both follow Windows dark mode by default.
 - **Quiet on the desktop.** One bubble at a time, no badges, no counters, no motion that is not driven by a real session event. The one exception is a small count badge on the pet's head while finished replies are unread (6.14, Issue #26).
+- **Two conversations at once.** Up to two Cursor sessions can be live, each in its own folder. The panel shows one at a time, and History's **Active now** lists both (6.15).
 - **Ready for more agents.** Cursor is the only agent today. When a second one exists, each conversation belongs to one agent, and the same panel switches between their sessions (section 13). With one agent, none of that shows.
 
 ## 2. Surfaces and windows
@@ -93,8 +94,14 @@ Use these names in `styles.css`. Every colour in the panel and bubbles comes fro
 | `--dp-bg` on `--dp-state` (Allow once) | 4.8 | 7.1 |
 | `--dp-danger` on `--dp-surface` | 5.4 | 6.4 |
 | `--dp-warn-text` on `--dp-warn-bg` | 8.1 | 9.6 |
+| `--dp-text` on `--dp-surface` (History rows, status words) | 12.8 | 13.7 |
+| `--dp-text` on `--dp-chip` (chips, badges, capacity chip) | 10.9 | 12.2 |
+| `--dp-text` on `--dp-surface-2` (strips, Quick Bubble banners) | 12.3 | 14.3 |
+| `--dp-text-subtle` on `--dp-surface` (quiet buttons) | 6.1 | 6.6 |
+| `--dp-state` on `--dp-surface` (desktop "Open to answer") | 5.4 | 6.5 |
+| `--dp-state` on `--dp-surface-2` (Quick Bubble **Review**) | 5.2 | 6.8 |
 
-`--dp-text-disabled` is below 4.5 by design and is never used for text someone needs to read.
+`--dp-text-disabled` is below 4.5 by design and is never used for text someone needs to read. Status dots are never the only signal: by day `--dp-fur` is 2.3 and `--dp-ok` 3.7 on `--dp-surface`, so every dot sits beside its word.
 
 ## 4. Type
 
@@ -229,7 +236,7 @@ Choosing a different context:
 
 ### 6.7 History (Ctrl+K in the panel; Ctrl+Alt+Shift+H globally)
 
-A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open. With several agents, history also lists every conversation's agent and an **Active now** group (13.4).
+A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open. While a live conversation other than the one on screen exists, an **Active now** group sits at the top (6.15). With several agents, history also lists every conversation's agent (13.4).
 
 Local DeskPet history is persisted. Opening an old conversation shows those locally stored messages. That is not by itself provider session restoration: **Continue in Cursor** calls `session/load` only when the agent advertises `loadSession` and the saved conversation has a provider session id and usable folder (Issue #7 phase 3). Otherwise the conversation stays read-only with a clear note. Never say a conversation is saved or resumable in Cursor unless that capability exists. Provider `session/list` is not a second History.
 
@@ -352,7 +359,57 @@ Only the desktop badge shows a count; it never names a conversation. Forced colo
 
 **Kept locally.** Unread reply ids are stored with each conversation in DeskPet's local history (`docs/design.md`, "Conversation storage") and survive restarts, History navigation and closing the panel. Reading them never starts Cursor and never implies the Cursor session continues.
 
-**Not here.** Richer desktop notifications (#18), searchable History (#20), concurrent sessions (#30). An unread reply above the visible part of the list (several unread replies in one long conversation) has no "above" pointer; History's **Mark as read** covers it.
+**Not here.** Richer desktop notifications (#18), searchable History (#20). An unread reply above the visible part of the list (several unread replies in one long conversation) has no "above" pointer; History's **Mark as read** covers it.
+
+### 6.15 Two conversations at once (Cursor)
+
+Up to two Cursor sessions can be live at once (`SHIPPED_MAX_LIVE_SESSIONS`). The panel and the Quick Bubble show one of them, the focused one. Showing another conversation is presentation only: it never stops, answers, queues or ends anything. Each conversation keeps its own unsent text, in the panel and in the Quick Bubble. **New conversation** and a context change only move focus to a draft, so they work during a reply from History and the context menu; the composer's own **New chat** keeps its disabled look during a reply. Screen 27 shows Active now with both sessions live. It draws them inside 6.7's History palette; the app's History is still the list of row cards, with the same group, rows and chip.
+
+**Active now.** A group at the top of History, above the saved list (headed **All conversations**, which still lists every conversation). It appears once a live conversation is not the one on screen; with only the shown one live, History is unchanged.
+
+- **Heading:** "Active now" as a group label, then the capacity chip "{used}/{limit} running" (`--dp-text` on `--dp-chip`, 1 px `--dp-line` border, `--dp-state` border when full). Its accessible name is "{used} of {limit} Cursor sessions running"; when full, its tooltip adds "End one to start another conversation."
+- **Row:** History's row card (`--dp-surface`, `--dp-line` border). The title, with the unread dot when a reply is unread. Under it: the status dot and word (`--dp-text`, 600), the project chip ("Project: {folder}", or the General chat label), "{n} queued" while messages wait, **New reply** while that conversation has an unread reply (whatever its status), and **On screen** on the conversation the panel shows, whose card also takes the `--dp-state` selected border.
+- **Open:** clicking a row shows that conversation and closes History.
+- **End session…** (`button.small.quiet`, `--dp-text-subtle`) on rows that hold a Cursor session: Working, Needs you, Completed, Ready, Failed. There is no Stop in History; a reply is stopped in its own composer.
+
+| Status | Dot | Meaning |
+|---|---|---|
+| Starting / Restoring | `--dp-state` | The session is being created, or **Continue in Cursor** is loading it |
+| Working | `--dp-fur` | A reply is running (a stall included) |
+| Needs you | `--dp-state` | Cursor is waiting for an approval in that conversation: a command waits for **Allow once** or **Deny** (6.5). It wins over Working |
+| Completed | `--dp-ok` | The turn finished and a reply is unread (**New reply**). Nothing waits; it only needs reading |
+| Ready | `--dp-ok` | Idle, nothing unread, and the last turn did not fail |
+| Failed | `--dp-danger` | Idle after a failed turn; the session is still open |
+| Couldn't start | `--dp-danger` | Its first start failed (below) |
+| Disconnected | `--dp-danger` | Its `agent acp` exited |
+| Ending | `--dp-text-subtle` | End session is stopping it |
+
+The statuses are `live-status.mjs`'s; their words and tones are `active-now.mjs`'s, and the tones are the header's (6.1), with no halo. An unknown status reads "Active" with the ready dot.
+
+**Needs you** and **New reply** are different things. Needs you means Cursor is blocked on an approval that waits for an answer on that conversation's card (6.5); only it raises the Needs you strip, banner and desktop bubble below and the "!" head badge. New reply means a finished reply has not been read; opening the conversation is enough, and it uses 6.14's unread banners and count badge, never Needs you.
+
+**End session.** Focus-first: **End session…** on a row shows that conversation, then the confirmation opens under the composer once the panel shows it with its live session. It names the conversation from main's snapshot:
+
+| Shown conversation | Text | Buttons |
+|---|---|---|
+| Idle | "End the Cursor session for {title} · {folder}? Local History is kept." | **End session** (outlined, `--dp-danger` on `--dp-surface`), **Keep** |
+| A reply running, a request waiting, or still starting | "{title} · {folder} is working. Stop the reply and end this Cursor session? Local History is kept." | **Stop and end**, **Keep** |
+
+Keyboard focus goes to **Keep**, never to the ending button. The confirmation is bound to that conversation, its runtime instance (`activeSessionId`) and whether it was running; it closes itself, sending nothing, when any of them changes. **Keep** and Esc close it and end nothing; Esc also returns focus to the composer. Main accepts the end only for the conversation the panel shows, with the same runtime instance, and only stops a reply the person confirmed stopping; anything else is refused with one generic message.
+
+**Needs you in another conversation.** A command waiting in a live conversation that is not on screen is named, never shown: its command stays in its own conversation, and none of these can answer it.
+
+| Surface | Shows | Action |
+|---|---|---|
+| Panel | A strip under the header: terminal icon (`--dp-state`), "**Needs you** · Cursor is waiting for an answer in {folder}", and **Review** (accessible name "Review “{title}”"). `--dp-text` on `--dp-surface-2`, in a polite live region. While a saved conversation is on screen and the focused one waits, it reads "… in your current chat". | Shows that conversation, where its card is |
+| Quick Bubble | First row, when the focused conversation has no request of its own: "**Needs you** · in another conversation" and **Review** (`--dp-state`). When it has one, its own banner (6.5) adds "(+{n} more)", counting its other requests and those elsewhere. | Opens the panel on the waiting request |
+| Desktop | With the panel and the Quick Bubble closed and desktop previews on (6.5): "**Needs you** · in another conversation" / "Open to answer ›". The "!" head badge covers every conversation. | Opens the panel on the waiting request |
+
+**Couldn't start.** A start that fails before its session exists releases its process, its slot and its folder. The conversation, the draft included, stays in Active now as **Couldn't start** until a retry gets a session: it holds nothing (the capacity chip does not count it), has no End session, and opening it shows it in the folder it was started in, so the unsent text can be sent again.
+
+**Refused starts.** A start over the limit, or in a folder another live conversation holds, is refused before anything runs, and the text stays in the composer. At the limit the refusal reads "2 of 2 Cursor sessions are running. End one in History (Active now) to start another."; for a held folder it names the conversation that holds it. Nothing is ended or stopped to make room.
+
+**Not built yet:** **End session…** in a header overflow menu; an at-capacity note under the header with **Show**; an attention strip for failed and disconnected background conversations (unread replies already have 6.14's strip); agent marks and names (section 13).
 
 ## 7. Dinosaurio in the interface
 
@@ -475,13 +532,13 @@ Each stage ships on its own and keeps the app working.
 | 8 | History palette | Local history exists. Continue in Cursor (`session/load`) is Issue #7 phase 3 | 4 |
 | 9 | Docked panel | Main window bounds and geometry | 2 |
 | 10 | Production Dinosaurio art (Issue #22): frames, portraits, tray icon, clip changes | Assets and the sprite script; identity locked as in 7.1; cuts and smoothing are not pre-approved here | — |
-| 11 | Several agents: agent chip and menu, marks, history by agent and Active now, attention strip, per-agent setup, folder rule | Provider and architecture: a second adapter, several sessions in main, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter |
+| 11 | Several agents: agent chip and menu, marks, history by agent, attention strip by agent, per-agent setup, folder rule. Active now and the Needs you strip for two Cursor sessions are built (6.15) | Provider and architecture: a second adapter, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter |
 
 Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps the approval rules: nothing is approved automatically, and there is no "always allow".
 
 ## 13. Several agents
 
-Cursor is the only agent today, and adding another is not in the current milestone (`AGENTS.md`, Project rules). This section fixes how the interface grows when one is added, so stages 1–10 do not paint it into a corner. **With one agent set up, nothing in this section shows**, and screens 01–19 are exactly what ships.
+Cursor is the only agent today, and adding another is not in the current milestone (`AGENTS.md`, Project rules). This section fixes how the interface grows when one is added, so stages 1–10 do not paint it into a corner. **With one agent set up, nothing in this section shows**, and screens 01–19 and 27 are what ships. Two Cursor conversations at once are built as 6.15 describes; where 6.15 and this section disagree, 6.15 is what ships.
 
 ### 13.1 Model
 
@@ -512,7 +569,7 @@ Choosing another agent before the first message changes the draft conversation's
 ### 13.4 History with several agents
 
 - **Filter chips:** All, then one per agent that is set up (mark and name), then projects and General. The row scrolls sideways when it overflows; no wrapping.
-- **Active now:** a group at the top, before Today, for conversations whose session is working or needs you. Each row's line starts with a state dot and word: "Needs you · Codex · dotfiles" or "Working · Cursor · deskpet". The thumbnail shows the matching portrait.
+- **Active now:** built for Cursor as 6.15 describes; with several agents each row also names its agent. A group at the top, before Today, for conversations whose session is working or needs you. Each row's line starts with a state dot and word: "Needs you · Codex · dotfiles" or "Working · Cursor · deskpet". The thumbnail shows the matching portrait.
 - **Other rows:** "{agent} · {context} · {n} messages", with the agent mark on the thumbnail.
 - **New conversation** shows which agent and context it will use: "Cursor · General". With an agent filter on, it uses that agent.
 

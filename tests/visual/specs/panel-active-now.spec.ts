@@ -23,8 +23,7 @@ import {
  *
  * The harness answers every call and changes nothing, so each test plays main's part: after the
  * panel asks to show a conversation, the test publishes the snapshot main would publish with that
- * conversation focused. No screenshot baseline is added here (baselines are Windows renderings
- * reviewed by the owner); layout is checked by measurement instead.
+ * conversation focused. Each screenshot is taken after its layout has been measured.
  */
 
 async function openHistory(page: Page) {
@@ -90,6 +89,7 @@ test.describe("Active now", () => {
     await expectNoHorizontalOverflow(page, [".panel-card", "#history", ".active-now", ".active-now-list", ".active-row", ".history-meta"]);
     // No Stop in History: stopping happens in that conversation's own composer.
     await expect(history.getByRole("button", { name: /Stop|Cancel current reply/ })).toHaveCount(0);
+    await expect(page).toHaveScreenshot("panel-active-now-day.png");
 
     // → B. The panel only asks main to show it.
     await rows.nth(1).getByRole("button", { name: /^Draft the spring ferry release notes/ }).click();
@@ -156,11 +156,30 @@ test.describe("Active now", () => {
   });
 });
 
+/** The running confirmation over A's streaming reply: the chat rests on its newest text, every control is whole. */
+async function expectRunningConfirmLayout(page: Page): Promise<void> {
+  const chat = page.locator(".chat");
+  await expect.poll(() => chat.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop),
+    { message: "the panel follows the running reply" }).toBeLessThanOrEqual(1);
+  await settle(page);
+  const confirm = page.getByRole("group", { name: "Confirm end session" });
+  const stopAndEnd = confirm.getByRole("button", { name: "Stop and end" });
+  const keep = confirm.getByRole("button", { name: "Keep" });
+  await expect(keep).toBeFocused();
+  for (const [name, control] of [["Stop and end", stopAndEnd], ["Keep", keep]] as const) {
+    await expectFullyVisible(control, name);
+    await expectInside(control, page.locator("form.composer"), name);
+  }
+  await expectNoOverlap([{ name: "Stop and end", locator: stopAndEnd }, { name: "Keep", locator: keep }]);
+  await expectNoHorizontalOverflow(page, [".panel-card", "form.composer", ".end-session-confirm"]);
+}
+
 test.describe("End session", () => {
   test("is focus-first, names the conversation, and Keep sends nothing", async ({ visual }) => {
     const page = await visual.openPanel(activeA());
     await openHistory(page);
     await activeNow(page).getByRole("button", { name: "End session for “Draft the spring ferry release notes”…" }).click();
+    await restPointer(page);
     // First only a request to show B; nothing is ended before the person sees it.
     expect(await visual.actions()).toEqual([{ channel: "deskpet:select-conversation", payload: { id: CONVERSATION_B } }]);
     await expect(page.getByRole("group", { name: "Confirm end session" })).toHaveCount(0);
@@ -183,6 +202,7 @@ test.describe("End session", () => {
       { name: "Send", locator: page.getByRole("button", { name: "Send", exact: true }) },
     ]);
     await expectNoHorizontalOverflow(page, [".panel-card", "form.composer", ".end-session-confirm"]);
+    await expect(page).toHaveScreenshot("panel-end-session-idle-day.png");
 
     await keep.click();
     await expect(confirm).toHaveCount(0);
@@ -193,10 +213,13 @@ test.describe("End session", () => {
     const page = await visual.openPanel(activeA());
     await openHistory(page);
     await activeNow(page).getByRole("button", { name: "End session for “Tide table cache feels slow”…" }).click();
+    await restPointer(page);
     // A is already on screen: no navigation, the confirmation opens over it.
     const confirm = page.getByRole("group", { name: "Confirm end session" });
     await expect(confirm).toContainText("Tide table cache feels slow · harbor-notes is working. Stop the reply and end this Cursor session?");
     expect(await visual.actions()).toEqual([]);
+    await expectRunningConfirmLayout(page);
+    await expect(page).toHaveScreenshot("panel-end-session-working-day.png");
 
     // The reply finishes underneath: what was confirmed no longer matches, so it closes, sending nothing.
     await visual.setSnapshot({ ...activeA(), phase: "completed", pet: "completed" });

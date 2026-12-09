@@ -249,6 +249,29 @@ body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--f-b);padding-left
 .dH .strip .go{margin-left:auto;color:var(--focus);font-weight:600} .dH .strip:hover{border-color:var(--fur)}
 .dH .steered{align-self:flex-end;font-size:11px;color:var(--mut);margin-top:-6px}
 .dH .menu .mi[aria-disabled=true] b{color:var(--mut)} .setup-tag{font-weight:600;font-size:11px;color:var(--focus)}
+/* Active now as built: Cursor only, two live sessions. Status dots use the header's tones; chips and
+   badges are History's. No new colours. */
+.dH .pal .grp.cap-row{display:flex;align-items:center;gap:8px}
+.dH .pal .cap{margin-left:auto;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:0 7px}
+.dH .pal .cap.full{border-color:var(--focus)}
+.dH .pal .ar{display:flex;align-items:center;padding-right:10px}
+.dH .pal .ar.on{background:var(--chip)}
+.dH .pal .ar .r{flex:1;min-width:0}
+.dH .pal .r .meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:3px}
+.dH .pal .lst{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--ink)}
+.dH .pal .lst i{width:7px;height:7px;border-radius:50%;background:var(--moss)}
+.dH .pal .lst.t-working i{background:var(--fur)} .dH .pal .lst.t-needs i,.dH .pal .lst.t-setup i{background:var(--focus)}
+.dH .pal .lst.t-error i,.dH .pal .lst.t-disconnected i{background:var(--bad)} .dH .pal .lst.t-saved i{background:var(--mut)}
+.dH .pal .pc,.dH .pal .bdg{font-size:11px;font-weight:600;color:var(--ink);background:var(--chip);border-radius:999px;padding:0 7px}
+.dH .pal .bdg{border:1px solid var(--line);padding:0 6px} .dH .pal .bdg.unread{border-color:var(--focus)}
+.dH .pal .ar.on .pc,.dH .pal .ar.on .bdg{background:var(--card)}
+.dH .pal .end{flex:0 0 auto;font:inherit;font-size:12px;color:var(--mut);background:transparent;border:0;border-radius:8px;padding:3px 6px;cursor:pointer}
+.dH .pal .end:hover{background:var(--card);color:var(--ink)}
+.dH .strip.nb svg{color:var(--focus)}
+.dH .endc{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 10px 8px;padding-top:6px;border-top:1px solid var(--line);font-size:12px;color:var(--ink)}
+.dH .endc span{flex:1 1 100%}
+.dH .endc .pa{font-size:12px;padding:6px 10px;background:var(--card)}
+.dH .endc .pa.stop{color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}
 /* quick bubble */
 .qb{box-sizing:border-box;position:absolute;z-index:26;width:340px;background:#FFFBF5;color:#3A2E22;border-radius:16px;box-shadow:0 14px 34px rgba(20,12,2,.35),0 0 0 1px rgba(92,64,22,.14);font:13px/1.45 Figtree,"Segoe UI",sans-serif;padding:10px;display:flex;flex-direction:column;gap:8px}
 .qb::after{content:"";position:absolute;bottom:-8px;left:var(--tx,50%);margin-left:-8px;width:16px;height:16px;background:inherit;transform:rotate(45deg);box-shadow:3px 3px 3px rgba(20,12,2,.08)}
@@ -275,10 +298,10 @@ body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--f-b);padding-left
   <div class="ctrls">
     <span><span class="lbl">Agents</span><span class="seg" id="segAgents"><button data-v="one" aria-pressed="false">One</button><button data-v="several" aria-pressed="true">Several</button></span></span>
     <span><span class="lbl">Mode</span><span class="seg" id="segMode"><button data-v="system" aria-pressed="true">System</button><button data-v="day" aria-pressed="false">Day</button><button data-v="night" aria-pressed="false">Night</button></span></span>
-    <span><span class="lbl">Simulate</span><button class="btn" id="simFirst">First run</button> <button class="btn" id="simAway">Ask while away</button> <button class="btn" id="simOther">Codex needs you</button> <button class="btn" id="simDisc">Cursor disconnects</button></span>
+    <span><span class="lbl">Simulate</span><button class="btn" id="simFirst">First run</button> <button class="btn" id="simAway">Ask while away</button> <button class="btn" id="simOther">Codex needs you</button> <button class="btn" id="simDisc">Cursor disconnects</button> <button class="btn" id="simTwo">Two at once</button></span>
     <button class="btn" id="reset">Reset</button>
   </div>
-  <div class="tries"><span><b>Try:</b> click the cat</span><span>ask "why does the panel jump while scrolling?"</span><span>pick <b>deskpet</b>, then “run the tests” (he asks first)</span><span>“install zod” (a riskier ask)</span><span>send a second message while he works</span><span>Ctrl+K for history</span><span>the agent chip</span><span>“Codex needs you”, then the strip under the header</span><span>the project chip</span><span>drag him to the left edge</span><span>the pin to dock</span><span>the tray icon</span></div>
+  <div class="tries"><span><b>Try:</b> click the cat</span><span>ask "why does the panel jump while scrolling?"</span><span>pick <b>deskpet</b>, then “run the tests” (he asks first)</span><span>“install zod” (a riskier ask)</span><span>send a second message while he works</span><span>Ctrl+K for history</span><span>the agent chip</span><span>“Codex needs you”, then the strip under the header</span><span>“Two at once”: Active now with two Cursor sessions, then End session…</span><span>the project chip</span><span>drag him to the left edge</span><span>the pin to dock</span><span>the tray icon</span></div>
 </div>
 
 <div class="stage-wrap" id="wrap"><div class="stage" id="stage"><div class="desktop" id="desk">
@@ -428,8 +451,60 @@ function fresh(){
   S = { click:'bubble', style:'hearth', mode:S?.mode || 'system', convs:seed(), active:null, draftProject:'general',
     phase:'idle', panel:false, docked:false, hidden:false, busy:false, disconnected:false,
     bubble:null, pet:{x:880, y:H - TASK - 109 - 6}, overlay:null, timers:[], workStart:0, histFilter:'all', histQuery:'', run:null, setup:null,
-    multi:S ? S.multi : true, draftAgent:'cursor', note:null, drafts:{} };
+    multi:S ? S.multi : true, draftAgent:'cursor', note:null, drafts:{},
+    cap:/** @type {number | null} Cursor's session limit, set only by Two at once */ (null), endAsk:/** @type {EndAsk | null} */ (null) };
 }
+/** Several live Cursor sessions (Simulate › Two at once). The prototype is HTML that no tsconfig checks:
+   these JSDoc types document the shapes the Two at once code reads and writes, they do not enforce them.
+   @typedef {{label:string, st:string}} Step  st is a StepState
+   @typedef {{title:string, cmd:string, result:string, state:string, since:number, why:string, textAllowed:string, textDenied:string}} Perm  state is a PermState
+   @typedef {{role:string, text:string, queued?:boolean, steps?:Step[], streaming?:boolean, folded?:boolean, stopped?:boolean, perm?:Perm}} Message
+   @typedef {{state:string}} Background  state is a Phase: the reply of a conversation that is not the live one
+   @typedef {{id:string, agent:string, title:string, project:string, when:string, face?:string, unread?:number,
+     live?:string|null, bg?:Background|null, messages:Message[]}} Conversation  live is its session's LiveStatus, null once ended
+   @typedef {{text:string, tone:string}} LiveLabel  the word of an Active now row and its status-dot tone
+   @typedef {{id:string, stop:boolean}} EndAsk  the open End session question: whose, and whether it stops a reply */
+/** The app's live statuses (LiveStatus, src/app/live-status.mjs). The prototype cannot import it over
+    file://, so a test checks the two still match. */
+const LiveStatus = Object.freeze({
+  STARTING:'starting', RESTORING:'restoring', WORKING:'working', NEEDS_YOU:'needs-you', COMPLETED:'completed', READY:'ready',
+  FAILED:'failed', START_FAILED:'start-failed', DISCONNECTED:'disconnected', ENDING:'ending',
+});
+/** Reply phases (S.phase) and background reply states (c.bg.state); older code here spells them out.
+    'working' is also a LiveStatus: a different concept that happens to share the word. */
+const Phase = Object.freeze({IDLE:'idle', WORKING:'working', WAITING:'waiting', DONE:'done', ERROR:'error'});
+/** Answers to a permission request (perm.state). */
+const PermState = Object.freeze({PENDING:'pending', ALLOWED:'allowed', DENIED:'denied'});
+/** Step states (step.st); 'denied' is also a PermState, a different concept with the same word. */
+const StepState = Object.freeze({RUN:'run', DONE:'done', DENIED:'denied'});
+/** The End session question's two answers, carried in data-endc. */
+const EndChoice = Object.freeze({END:'end', KEEP:'keep'});
+/** Words and tones are the app's (active-now.mjs); a test checks the tones. @type {Readonly<Record<string, LiveLabel>>} */
+const LIVE = Object.freeze({
+  [LiveStatus.STARTING]:{text:'Starting', tone:'setup'}, [LiveStatus.RESTORING]:{text:'Restoring', tone:'setup'},
+  [LiveStatus.WORKING]:{text:'Working', tone:'working'}, [LiveStatus.NEEDS_YOU]:{text:'Needs you', tone:'needs'},
+  [LiveStatus.COMPLETED]:{text:'Completed', tone:'ready'}, [LiveStatus.READY]:{text:'Ready', tone:'ready'},
+  [LiveStatus.FAILED]:{text:'Failed', tone:'error'}, [LiveStatus.START_FAILED]:{text:'Couldn’t start', tone:'error'},
+  [LiveStatus.DISCONNECTED]:{text:'Disconnected', tone:'disconnected'}, [LiveStatus.ENDING]:{text:'Ending', tone:'saved'},
+});
+/** An unknown status reads "Active" with the ready dot. @type {LiveLabel} */
+const LIVE_UNKNOWN = Object.freeze({text:'Active', tone:LIVE[LiveStatus.READY].tone});
+/** Rows that still hold a Cursor session End session can act on. @type {readonly string[]} */
+const ENDABLE = Object.freeze([LiveStatus.WORKING, LiveStatus.NEEDS_YOU, LiveStatus.COMPLETED, LiveStatus.READY, LiveStatus.FAILED]);
+/** Live rows that hold no slot, so the capacity chip does not count them. @type {readonly string[]} */
+const UNCOUNTED = Object.freeze([LiveStatus.START_FAILED, LiveStatus.DISCONNECTED]);
+/** The one reply the prototype runs (S.run) belongs to c. @param {Conversation} c @returns {boolean} */
+const ownsRun = c => !!(S.run && S.run.c === c && S.busy);
+/** c waits for an answer while another conversation is the live one. @param {Conversation} c @returns {boolean} */
+const waitsInBackground = c => !!(c.bg && c.bg.state === Phase.WAITING);
+/** @param {Conversation} c @returns {string | null | undefined} its LiveStatus, or none once ended */
+function liveStatus(c){
+  if (ownsRun(c)) return S.phase === Phase.WAITING ? LiveStatus.NEEDS_YOU : LiveStatus.WORKING;
+  if (waitsInBackground(c)) return LiveStatus.NEEDS_YOU;
+  return c.live;
+}
+/** @returns {Conversation[]} the conversations with a live session, once Two at once set a limit */
+const liveConvs = () => S.cap ? S.convs.filter(c => c.live) : [];
 fresh();
 const darkQ = matchMedia('(prefers-color-scheme: dark)');
 const night = () => S.mode === 'night' || (S.mode === 'system' && darkQ.matches);
@@ -552,7 +627,7 @@ function buildPanel(){
       <div class="cmp" id="cmp"><textarea class="ta" id="ta" rows="2" placeholder="Message Dinosaurio" aria-label="Message"></textarea>
         <div class="row2"><button class="chip" id="achip" aria-label="Agent"><span id="achipMark"></span><span id="achipName"></span>${ic.chev}</button><button class="chip" id="chip" aria-label="Project"><i></i><span id="chipName"></span>${ic.chev}</button>
         <button class="send" id="send" aria-label="Send">${ic.send}</button></div></div>
-      <div class="kb"><span id="kbL"></span><span>Ctrl K history</span></div>
+      <div class="kb"><span id="kbL"></span><span>Ctrl K history</span></div><div id="endc"></div>
     </div><div id="ovl"></div></div>`;
   $('#bClose').onclick = closePanel;
   $('#bHist').onclick = () => openOverlay('hist');
@@ -560,6 +635,7 @@ function buildPanel(){
   $('#chip').onclick = () => openOverlay('ctx');
   $('#achip').onclick = () => openOverlay('agent');
   $('#strip').addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) switchTo(g.dataset.goto); });
+  $('#endc').addEventListener('click', e => { const a = e.target.closest('[data-endc]'); if (a) endConfirmed(a.dataset.endc === EndChoice.END); });
   const ta = $('#ta');
   ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; refreshSend(); });
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
@@ -583,7 +659,10 @@ function refresh(){
   const pr = currentProject(); $('#chipName').textContent = projName(pr); $('#chip i').className = pr === 'general' ? 'g' : '';
   $('#achip').hidden = !S.multi; $('#achipMark').innerHTML = mark(currentAgent()); $('#achipName').textContent = agentOf(currentAgent()).name;
   const ow = othersWaiting()[0];
-  $('#strip').innerHTML = ow ? `<button class="strip" data-goto="${ow.id}"><i></i>${S.multi ? mark(ow.agent) : ''}<span><b>${esc((S.multi ? agentOf(ow.agent).name + ' · ' : '') + projName(ow.project))}</b> needs you</span><span class="go">Open</span></button>` : '';
+  $('#strip').innerHTML = !ow ? '' : S.multi
+    ? `<button class="strip" data-goto="${ow.id}"><i></i>${mark(ow.agent)}<span><b>${esc(agentOf(ow.agent).name + ' · ' + projName(ow.project))}</b> needs you</span><span class="go">Open</span></button>`
+    : `<button class="strip nb" data-goto="${ow.id}">${ic.term}<span><b>Needs you</b> · Cursor is waiting for an answer in ${esc(projName(ow.project))}</span><span class="go">Review</span></button>`;
+  drawEndConfirm();
   $('#banner').innerHTML = connNoteHtml() + (S.note ? `<div class="note" style="margin:8px 12px 0">${ic.warn}<div>${S.note}</div></div>` : '') + (S.disconnected ? `<div class="banner">${ic.plug}<span>Cursor stopped unexpectedly. DeskPet kept this conversation locally. Reconnect starts a new Cursor session.</span><button class="btn2" id="recon">Reconnect</button></div>` : '');
   if (S.disconnected) $('#recon').onclick = reconnect;
   const noteBtn = $('#banner [data-setup]');
@@ -720,16 +799,71 @@ function drawHist(){
     return `<button class="r ${c.id === S.active ? 'on' : ''}" data-conv="${c.id}"><span class="th"><img ${im('row-' + (st === 'waiting' ? 'meow' : st === 'working' ? 'work' : (c.face || 'idle')))} style="width:30px;height:27px" alt="">${S.multi ? mark(c.agent, 'on-th') : ''}</span><div><b>${esc(c.title)}</b><small>${st ? `<span class="live ${st}"></span>${st === 'waiting' ? 'Needs you' : 'Working'} · ` : ''}${esc(where)}${st ? '' : ` · ${c.messages.length} messages`}</small></div></button>`; };
   const fa = f.startsWith('agent:') ? f.slice(6) : currentAgent(), fp = f === 'all' || f.startsWith('agent:') ? currentProject() : f;
   let html = `<div class="grp">Start</div><button class="r" data-new="1"><span class="th" style="display:grid;place-items:center;color:var(--fur)">${ic.plus}</span><div><b>New conversation</b><small>${esc((S.multi ? agentOf(fa).name + ' · ' : '') + projName(fp))}</small></div></button>`;
-  const live = list.filter(c => liveState(c));
+  const several = liveConvs(), activeNow = several.some(c => c.id !== S.active);
+  const live = S.cap ? [] : list.filter(c => liveState(c));
+  if (activeNow) html += activeNowHtml(several);
   if (live.length) html += `<div class="grp">Active now</div>` + live.map(row).join('');
-  const groups = {};
-  list.filter(c => !liveState(c)).forEach(c => (groups[c.when] = groups[c.when] || []).push(c));
+  const groups = {}, listedAbove = /** Live and listed in a group above. With Active now hidden (only the shown one is live), History is unchanged and lists it with the rest. @param {Conversation} c @returns {boolean} */ c => (!S.cap || activeNow) && !!(liveState(c) || c.live);
+  list.filter(c => !listedAbove(c)).forEach(c => (groups[c.when] = groups[c.when] || []).push(c));
   Object.entries(groups).forEach(([g, cs]) => { html += `<div class="grp">${g}</div>` + cs.map(row).join(''); });
   if (!list.length) html += `<div style="padding:10px 12px;color:var(--mut);font-size:12.5px">${q ? `Nothing matches “${esc(S.histQuery)}”.` : 'No conversations yet.'}</div>`;
   $('#hlist').innerHTML = html;
 }
+/** Active now as built (docs/interface.md 6.15): the capacity chip, then one row per live session.
+   @param {Conversation[]} rows @returns {string} the group's HTML */
+function activeNowHtml(rows){
+  const used = rows.filter(c => !UNCOUNTED.includes(liveStatus(c))).length;
+  const full = used >= S.cap;
+  const cap = `<span class="cap${full ? ' full' : ''}" role="img" aria-label="${used} of ${S.cap} Cursor sessions running">${used}/${S.cap} running</span>`;
+  return `<div class="grp cap-row"><span>Active now</span>${cap}</div>` + rows.map(c => {
+    const st = liveStatus(c); const {text:word, tone} = LIVE[st] || LIVE_UNKNOWN; const shown = c.id === S.active;
+    const queued = c.messages.filter(m => m.queued).length;
+    const meta = `<span class="lst t-${tone}"><i></i>${word}</span><span class="pc">${c.project === 'general' ? 'General chat' : 'Project: ' + esc(projName(c.project))}</span>`
+      + (queued ? `<span class="bdg">${queued} queued</span>` : '') + (c.unread ? '<span class="bdg unread">New reply</span>' : '') + (shown ? '<span class="bdg">On screen</span>' : '');
+    const face = st === LiveStatus.NEEDS_YOU ? 'meow' : st === LiveStatus.WORKING ? 'work' : (c.face || 'idle');
+    return `<div class="ar${shown ? ' on' : ''}"><button class="r" data-conv="${c.id}" ${shown ? 'aria-current="true"' : ''}><span class="th"><img ${im('row-' + face)} style="width:30px;height:27px" alt=""></span><div><b>${esc(c.title)}</b><small class="meta">${meta}</small></div></button>`
+      + (ENDABLE.includes(st) ? `<button class="end" data-end="${c.id}" aria-label="End session for “${esc(c.title)}”…">End session…</button>` : '') + '</div>';
+  }).join('');
+}
+/** Focus-first End session: show the conversation, then ask under the composer. The question closes,
+   ending nothing, when the conversation on screen or its idle/running state changes. A request waiting
+   for an answer is part of a running reply.
+   @param {Conversation | null} c @returns {boolean} */
+const runningNow = c => !!c && (ownsRun(c) || waitsInBackground(c));
+/** @param {string} id the conversation whose End session… was chosen */
+function askEnd(id){ switchTo(id); const c = convById(id); S.endAsk = {id, stop:runningNow(c)}; refresh(); $(`#endc [data-endc="${EndChoice.KEEP}"]`)?.focus(); }
+/** Draws, or closes, the End session question under the composer. @returns {void} */
+function drawEndConfirm(){
+  const el = $('#endc'); if (!el) return;
+  const a = S.endAsk; const c = a && convById(a.id);
+  if (a && (!c || !c.live || S.active !== a.id || runningNow(c) !== a.stop)) S.endAsk = null;
+  if (!S.endAsk) { el.innerHTML = ''; return; }
+  const where = `${esc(c.title)} · ${esc(projName(c.project))}`;
+  el.innerHTML = `<div class="endc" role="group" aria-label="Confirm end session"><span>${a.stop ? `${where} is working. Stop the reply and end this Cursor session? Local History is kept.` : `End the Cursor session for ${where}? Local History is kept.`}</span>`
+    + `<button class="pa no stop" data-endc="${EndChoice.END}">${a.stop ? 'Stop and end' : 'End session'}</button><button class="pa no" data-endc="${EndChoice.KEEP}">Keep</button></div>`;
+}
+/** @param {boolean} end true for End session or Stop and end, false for Keep */
+function endConfirmed(end){
+  const a = S.endAsk; S.endAsk = null;
+  const c = a && convById(a.id);
+  if (end && c) endSession(c);
+  refresh(); $('#ta')?.focus();
+}
+/** Ends one conversation's session and stops only its own reply: Stop when it owns the running reply;
+   when it waits in the background, its reply is the waiting request, so that request is refused and
+   the reply running in another conversation goes on. @param {Conversation} c */
+function endSession(c){
+  if (ownsRun(c)) stop();
+  c.messages.forEach(m => {
+    if (!m.perm || m.perm.state !== PermState.PENDING) return;
+    m.perm.state = PermState.DENIED; m.steps?.push({label:`Didn’t run <code>${esc(m.perm.cmd)}</code> · stopped`, st:StepState.DENIED});
+  });
+  c.live = null; c.bg = null;
+  if (!othersWaiting().length) setImg($('#trayImg'), 'tray-idle');
+}
 function onOverlayClick(e){
   if (e.target.closest('[data-scrim]')) { S.overlay = null; drawOverlay(); return; }
+  const en = e.target.closest('[data-end]'); if (en) { askEnd(en.dataset.end); return; }
   const hf = e.target.closest('[data-hf]'); if (hf) { S.histFilter = hf.dataset.hf; drawOverlay(); return; }
   const nw = e.target.closest('[data-new]');
   if (nw) { keepDraft(null); S.active = null; S.note = null; if (S.histFilter.startsWith('agent:')) S.draftAgent = S.histFilter.slice(6); else if (S.histFilter !== 'all') S.draftProject = S.histFilter; S.overlay = null; drawOverlay(); refresh(); $('#ta').focus(); return; }
@@ -1040,6 +1174,7 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!S.panel) { hideBubble(); openPanel(); } openOverlay('hist'); return; }
   if (e.key === 'Escape') {
     if (!$('#trayMenu').hidden) { $('#trayMenu').hidden = true; return; }
+    if (S.endAsk) { S.endAsk = null; drawEndConfirm(); $('#ta')?.focus(); return; }
     if (S.overlay) { S.overlay = null; drawOverlay(); $('#ta')?.focus(); return; }
     if (S.bubble && (S.bubble.type === 'perm' || S.bubble.type === 'other')) { hideBubble(); return; }
     if (S.busy && (S.panel || S.bubble)) { stop(); return; }
@@ -1075,6 +1210,29 @@ $('#simOther').onclick = () => {
   else showBubble({type:'other', id:c.id});
 };
 seg('#segAgents', 'agentsMode', () => { S.multi = S.agentsMode === 'several'; refresh(); drawOverlay(); if (S.bubble) drawBubble(); });
+/* Two live Cursor sessions, as the app runs them: this one works on screen, the other waits for an answer. */
+$('#simTwo').onclick = () => {
+  hardReset();
+  S.multi = false; [...$('#segAgents').children].forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'one'));
+  S.cap = 2;
+  /** @type {Conversation} */
+  const a = {id:'la', agent:'cursor', title:'Fix the scroll jump', project:'deskpet', face:'work', when:'Today', live:LiveStatus.READY, messages:[
+    {role:'user', text:'Make the scroll fix and run the tests'},
+    {role:'bot', steps:[{label:'Read <code>src/renderer/panel-main.tsx</code>', st:StepState.DONE}, {label:'Editing <code>panel-main.tsx</code>', st:StepState.RUN}], text:'', streaming:true, folded:false},
+    {role:'user', text:'Then add a line to the changelog', queued:true}]};
+  /** @type {Conversation} */
+  const b = {id:'lb', agent:'cursor', title:'Link the terminal settings', project:'dotfiles', face:'done', when:'Today', live:LiveStatus.READY, bg:{state:Phase.WAITING}, messages:[
+    {role:'user', text:'Link the new terminal settings in install.ps1, then preview it.'},
+    {role:'bot', steps:[{label:'Read <code>install.ps1</code>', st:StepState.DONE}, {label:'Edited <code>install.ps1</code> <span style="color:var(--c-s)">+12</span> <span style="color:var(--bad)">−4</span>', st:StepState.DONE}], text:'', streaming:false,
+     perm:{title:'Run a command?', cmd:'pwsh ./install.ps1 -WhatIf', result:'14 files, 3 links, no errors', state:PermState.PENDING, since:Date.now(),
+       why:'Runs <code>install.ps1</code> in <b>~\\code\\dotfiles</b> in preview mode, so nothing is copied. It can read files in that folder.',
+       textAllowed:'The preview copies 14 files and links 3, with no errors.', textDenied:'Okay. Run `pwsh ./install.ps1 -WhatIf` yourself to preview it.'}}]};
+  S.convs.unshift(a, b);
+  S.active = a.id; S.busy = true; S.phase = Phase.WORKING; S.workStart = Date.now() - 12000;
+  S.run = {c:a, m:a.messages[1], text:'', queue:[]};
+  setImg($('#trayImg'), 'tray-meow');
+  openPanel(); startTicker(); openOverlay('hist');
+};
 $('#simFirst').onclick = () => { hardReset(); S.convs = []; S.setup = {cli:'missing', login:'no'}; showBubble({type:'hello'}); play(petClip()); };
 $('#simAway').onclick = () => {
   if (S.setup) S.setup = null;

@@ -42,7 +42,7 @@ A layout assertion failure names the element and its measured box, for example `
 Baselines live in `tests/visual/__screenshots__/win32/` and are committed.
 
 1. Run `npm run test:visual` and look at the diff images. Confirm that every difference is one you meant.
-2. Run `npm run test:visual:update` to rewrite the baselines that changed. Add `-- <spec>` to limit it.
+2. Run `npm run test:visual:update` to rewrite the baselines that changed. To limit it to some specs, give Playwright's update mode first: `npm run test:visual:update -- changed <spec>`. For a new screenshot that has no baseline yet, use `npm run test:visual:update -- missing <spec>`, which writes only the missing baselines. `--update-snapshots` takes an optional mode (`all`, `changed`, `missing`, `none`, `default`), so a spec name right after `--` is read as the mode and refused.
 3. Open each rewritten PNG and check it. `git status` lists them.
 4. Commit the images with the UI change. The pull request shows old and new side by side.
 
@@ -122,7 +122,7 @@ Screenshots compare with `threshold: 0.05` and `maxDiffPixels: 0`. Playwright's 
 
 ## What is covered
 
-38 tests in nine spec files, 17 baselines. `npx playwright test -c tests/visual/playwright.config.ts --list` lists the tests without running them; the baselines are the PNG files in `tests/visual/__screenshots__/win32/`.
+38 tests in nine spec files, 22 baselines. `npx playwright test -c tests/visual/playwright.config.ts --list` lists the tests without running them; the baselines are the PNG files in `tests/visual/__screenshots__/win32/`.
 
 | Scenario | Spec | States | Tests | Baselines |
 | --- | --- | --- | --- | --- |
@@ -131,7 +131,7 @@ Screenshots compare with `threshold: 0.05` and `maxDiffPixels: 0`. Playwright's 
 | C. Permission request | `panel-approval` | Approval card with a long command (day); the 380×420 minimum panel (night). A compact approval above a long queued message; a new oversized approval taking focus from Copy; following after an answered approval goes away (Allow once, Deny) and after an oversized one is answered | 7 | 3 |
 | D. History and Settings | `panel-history-settings` | Eight conversations with long titles, badges and the remove confirmation (day); Settings with diagnostics (night) | 2 | 5 |
 | E. Quick Bubble | `quick-bubble` | Short exchange with the unread banner (day); long streaming reply (night). The message box neither scrolls its placeholder while a reply runs nor loses its focus ring | 4 | 2 |
-| F. Several live conversations | `panel-active-now`, `pet-active-now` | Two concurrent project conversations: Active now rows, statuses and the capacity chip; switching A → B → A with each conversation's own messages and draft; 1/2 behind a draft; no group with only the shown conversation live; focus-first End session (Keep, Stop and end, closes on a state change, Escape); a background "Needs you" strip. Pet window: Quick Bubble drafts per conversation across A → B → A; a request in another conversation as a generic banner (open bubble) and desktop bubble (closed pet), each opening it through Review | 7 + 3 | — (layout measured) |
+| F. Several live conversations | `panel-active-now`, `pet-active-now` | Two concurrent project conversations: Active now at 2/2 with its rows, statuses and capacity chip (day); switching A → B → A with each conversation's own messages and draft; 1/2 behind a draft; no group with only the shown conversation live; focus-first End session, idle and over a running reply (day), with Keep, Stop and end, closing on a state change, and Escape; a background "Needs you" strip. Pet window: Quick Bubble drafts per conversation across A → B → A; a request in another conversation as the generic Quick Bubble banner and as the desktop bubble on a closed pet (day), each opening it through Review | 7 + 3 | 3 + 2 |
 | Canary | `regression-canary` | A 2 px shift and a changed line colour must fail the comparison (against `panel-empty-day.png`); clipping, overflow and overlap must fail the layout helpers | 3 | — |
 | Isolation | `harness-isolation` | The checks listed above | 3 | — |
 
@@ -162,7 +162,7 @@ The Quick Bubble placeholder and focus-ring tests are now ordinary assertions, n
 ## Not covered yet
 
 - Display scales of 125 % and 150 %, and Windows high-contrast mode.
-- The desktop speech bubble and the pet's badge. The desktop "needs you" bubble is measured only for a request in another conversation (scenario F), with no baseline.
+- The desktop speech bubble and the pet's badge, except the "Needs you · in another conversation" bubble and its "!" badge (scenario F).
 - The History rename field, context menus, connection and error notices, and a saved conversation opened read-only.
 - Hover states. The pointer is kept away so they cannot leak into a capture.
 - Always-on-top, click-through, dragging and real-display placement. The harness uses ordinary windows; `src/desktop` unit tests cover the geometry.

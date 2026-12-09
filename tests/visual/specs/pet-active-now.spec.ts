@@ -6,7 +6,7 @@ import { expectFullyVisible, expectInside, expectNoHorizontalOverflow } from "..
 /*
  * The pet window with two live conversations. The harness
  * plays main's part by publishing the snapshot main would publish after the panel focused
- * another conversation. No screenshot baseline is added; layout is measured.
+ * another conversation. Each screenshot is taken after its layout has been measured.
  */
 
 test.describe("Quick Bubble with two conversations", () => {
@@ -45,6 +45,7 @@ test.describe("Quick Bubble with two conversations", () => {
     await expectFullyVisible(review, "Review");
     await expectInside(banner, bubble, "banner");
     await expectNoHorizontalOverflow(page, [".quick-bubble", ".qb-needs-elsewhere"]);
+    await expect(page).toHaveScreenshot("quick-bubble-needs-elsewhere-day.png");
     await review.click();
     expect((await visual.actions()).map((call) => call.channel)).toEqual(["deskpet:review-request"]);
   });
@@ -63,6 +64,7 @@ test.describe("Closed pet with a request in another conversation", () => {
     await expect(page.locator(".pet-badge.pet-badge-needs")).toHaveText("!");
     await settle(page);
     await expectFullyVisible(needs, "Needs you bubble");
+    await expect(page).toHaveScreenshot("pet-needs-elsewhere-day.png");
     await needs.click();
     expect((await visual.actions()).map((call) => call.channel)).toEqual(["deskpet:review-request"]);
   });
