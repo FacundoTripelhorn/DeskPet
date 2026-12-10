@@ -16,9 +16,24 @@ export function continueInFlight({ conversationId, resumeState, continueBusyId, 
 }
 
 /**
+ * @typedef {object} ContinueClick
+ * @property {boolean} available main says a real `session/load` can be attempted
+ * @property {import("./types").ResumeState | null} resumeState
+ * @property {string | null} continueBusyId the conversation whose Continue IPC is in flight
+ * @property {string | null} conversationId the saved conversation on screen
+ * @property {boolean} [navigationBusy]
+ * @property {boolean} [running] the focused conversation's reply or queue is running
+ * @property {boolean} [settingUp] the focused conversation's session is starting
+ * @property {boolean} [severalSessions] several sessions may be live, so a restore takes its own
+ *   slot and never waits for the focused conversation; main still refuses it at capacity or on a
+ *   held folder, before anything starts
+ */
+
+/**
  * Whether a click may start (or share) a Continue attempt.
  * `resume.state === "resuming"` is handled by the controller (shared promise);
  * the renderer should not send a second IPC for that.
+ * @param {ContinueClick} click
  */
 export function continueClickAllowed({
   available,
@@ -28,10 +43,13 @@ export function continueClickAllowed({
   navigationBusy = false,
   running = false,
   settingUp = false,
+  severalSessions = false,
 }) {
   if (!conversationId || !available) return false;
   if (resumeState === "resuming") return false;
-  if (navigationBusy || running || settingUp) return false;
+  if (navigationBusy) return false;
+  // With one session the only slot is the focused conversation's: it must be idle first.
+  if (!severalSessions && (running || settingUp)) return false;
   if (continueBusyId === conversationId) return false;
   return true;
 }
