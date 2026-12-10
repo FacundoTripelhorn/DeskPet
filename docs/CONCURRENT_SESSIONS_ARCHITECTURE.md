@@ -230,9 +230,10 @@ This slice makes the backend reachable from the panel and the pet window. It cha
   - The **at-capacity note**: a draft refused a start because every slot is taken shows "*used* of *limit* Cursor sessions are running. End one in History to start this conversation." with **Show** (opens History on Active now). Main sets the snapshot's `capacityRefused` (14.1, `capacity-refusal.mjs`) only for that conversation, only for a refusal at the limit (not a writer lock), and only with limit 2 or more. The note shows while that conversation is on screen (not a saved view) and every slot is still taken; a new start attempt of that conversation replaces it, and a freed slot forgets it, so it does not come back when the slots fill again. The error row does not repeat the refusal beside it. Continue at capacity is not covered: it is refused on a saved view, whose error row says so.
   - The **attention strip**: background live rows that are Failed, Disconnected or Couldn't start, named by title and folder (one: "**Failed** · *title* · *folder*" with **Open**, which is `select-conversation`; several: "**N conversations** need attention" with **Show**, which opens History). The focused row counts only while a saved conversation covers it. A problem the open panel already showed on the conversation itself (History and Settings do not count) is not announced again until that conversation's status changes (renderer memory only).
   - The **Couldn't start note**: when the conversation on screen is a Couldn't start one, it says that sending again retries it, with **Dismiss** (5.1).
+- **Continue while another conversation runs** (11.3): with limit 2 main no longer answers a saved view with `RESUME_BUSY` while the focused conversation replies, waits or starts, and the panel's Continue keeps only its gate for the restore already in flight (`continue-action.mjs`). The restore's slot and folder lock are taken in `SessionManager.attach` before any process; a refusal there says what lets this conversation continue (`restoreCapacityMessage`, `heldFolderMessage`), stays as the saved view's note, and leaves the record read-only. With limit 1 the old wait stays, in main and in the panel.
 - One IPC route is added: `dismiss-failed-start` (12).
 
-Still to do: Continue while another conversation runs, removing the limit-1 branches, the Windows smoke tests S1–S14 (18.3), and the snapshot measurements with two streaming sessions (14.3). The design screen (screen 27 in `docs/design/screens/`) and the interface spec (`docs/interface.md` 6.15) exist.
+Still to do: removing the limit-1 branches, the Windows smoke tests S1–S14 (18.3), and the snapshot measurements with two streaming sessions (14.3). The design screen (screen 27 in `docs/design/screens/`) and the interface spec (`docs/interface.md` 6.15) exist.
 
 ---
 
@@ -418,7 +419,7 @@ Unchanged from D-014: opening the panel, the bubble, History, focusing or browsi
 
 ### 7.1 Policy
 
-At most one live runtime per **workspace scope**, regardless of whether it is idle or working (an idle Cursor session can still be told to write). Two scopes conflict when they are the same folder or one contains the other. A conflicting start or Continue is refused before anything starts; the message stays in the composer and the note names the other conversation (DESIGN.md 13.8 wording, adapted to one agent): "**{title}** already has a Cursor session in **{folder}**. End it, or ask in General."
+At most one live runtime per **workspace scope**, regardless of whether it is idle or working (an idle Cursor session can still be told to write). Two scopes conflict when they are the same folder or one contains the other. A conflicting start or Continue is refused before anything starts; the message stays in the composer and the note names the other conversation (DESIGN.md 13.8 wording, adapted to one agent): "**{title}** already has a Cursor session in **{folder}**. End it, or ask in General." A Continue can only `session/load` in the folder it recorded, so its refusal says what makes room instead (`heldFolderMessage`): "“{title}” already has a Cursor session in {folder}. End it in History (Active now) to continue this conversation."
 
 A second session for the same project is **not** offered in this issue. Worktrees or isolated copies need their own reviewed policy (D-009, issue #30).
 
@@ -613,7 +614,7 @@ Each runtime writes its own record through the existing `ConversationStore`. The
 5. On success, read the record fresh (waiting for in-flight History writes, as today) and promote: the runtime becomes `ready`, `viewing` closes if it showed this record, and focus moves to it **only if** the person is still viewing it (otherwise it appears in Active now and focus stays where the person went).
 6. On failure or abandon, dispose and release; the record stays read-only with the reason, as today.
 
-What disappears: ending another conversation before a restore, `replaceAdapter` on the active session, `RESUME_BUSY` ("wait for the current reply"), and `resumeOwner`. What stays: one Continue in flight at a time (`resumeInit`), abandon on navigation, the token checks, and never falling back to `session/new`.
+What disappears: ending another conversation before a restore, `replaceAdapter` on the active session, `RESUME_BUSY` ("wait for the current reply"; with limit 2 it is gone, and it stays only for the limit-1 branches), and `resumeOwner`. What stays: one Continue in flight at a time (`resumeInit`), abandon on navigation, the token checks, and never falling back to `session/new`.
 
 ---
 

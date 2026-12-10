@@ -3,8 +3,9 @@
  * here is invented, like the rest of the fixtures.
  */
 import { DIAGNOSTIC } from "../../../src/app/conversation-runtime.mjs";
+import { SAVED_READ_ONLY } from "../../../src/app/controller-messages.mjs";
 import { capacityMessage } from "../../../src/app/session-limits.mjs";
-import type { ChatMessage, ConversationContext, SessionRecord } from "../../../src/renderer/types";
+import type { ChatMessage, ConversationContext, ConversationResume, SessionRecord } from "../../../src/renderer/types";
 import { LiveStatus, type FixtureLiveRow, type FixtureSnapshot, type LiveStatusValue } from "./live-rows";
 import {
   FIXED_NOW,
@@ -187,4 +188,39 @@ export function startFailedOnScreen(): FixtureSnapshot {
     capacity: { used: 1, limit: 2 },
     live: [liveRowFor("a", LiveStatus.WORKING, false, { queued: 1 }), thirdRow(LiveStatus.START_FAILED, true)],
   });
+}
+
+export const SAVED_ID = conversationId(5);
+export const SAVED_TITLE = "Count the lighthouse log rotations";
+/** What main publishes for a saved conversation that Continue in Cursor can restore. */
+export const RESTORABLE: ConversationResume = { available: true, state: "idle", reason: null, note: SAVED_READ_ONLY };
+
+/**
+ * A saved conversation from a third folder, read-only on screen, while A works behind it. With
+ * `limit` 2 A holds one of two slots; with 1 it holds the only one. `resume` is what main says
+ * about restoring it.
+ */
+export function savedWhileAWorks(resume: ConversationResume = RESTORABLE, limit = 2): FixtureSnapshot {
+  const base = workingConversation();
+  return {
+    ...base,
+    capacity: { used: 1, limit },
+    viewing: {
+      id: SAVED_ID,
+      title: SAVED_TITLE,
+      context: THIRD_PROJECT,
+      createdAt: FIXED_NOW - 30 * MINUTE,
+      updatedAt: FIXED_NOW - 25 * MINUTE,
+      status: "ended",
+      readOnly: true,
+      note: resume.note,
+      resume,
+      messages: [
+        userMessage(31, "How often does the lighthouse log rotate?"),
+        assistantMessage(32, "Once a day, at noon UTC, and it keeps the last seven files."),
+      ],
+      unreadMessageIds: [],
+    },
+    selectedConversationId: SAVED_ID,
+  };
 }

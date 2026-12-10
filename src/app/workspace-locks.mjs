@@ -113,6 +113,18 @@ export function workspaceIdentity(dir, fs = null) {
 }
 
 /**
+ * Refusal when another live conversation holds the folder's scope. A start can go to General
+ * instead; a restore must `session/load` in the folder it recorded, so only ending the holder helps.
+ * @param {string} title the holding conversation's title
+ * @param {string} folder the held scope's folder name, never a full path
+ * @param {boolean} restoring whether the refused request is a Continue in Cursor
+ */
+export function heldFolderMessage(title, folder, restoring) {
+  if (restoring) return `“${title}” already has a Cursor session in ${folder}. End it in History (Active now) to continue this conversation.`;
+  return `**${title}** already has a Cursor session in **${folder}**. End it, or ask in General.`;
+}
+
+/**
  * One live writer per workspace scope (architecture §7). Overlapping scopes — the same folder,
  * an ancestor, or a descendant — conflict, by canonical path and by volume/file id.
  */
@@ -130,7 +142,8 @@ export class WorkspaceLocks {
    * Reserve `dir` for `owner`. Synchronous. The same owner renewing the same scope is a no-op.
    * @param {object} owner
    * @param {string} dir recorded working directory, not yet canonicalized
-   * @param {{ title?: string }} [meta]
+   * @param {{ title?: string, restoring?: boolean }} [meta] `restoring`: the request is a Continue
+   *   in Cursor, so a refusal says what lets this conversation continue in its own folder
    */
   acquire(owner, dir, meta = {}) {
     const identity = workspaceIdentity(dir, this.fs);
@@ -143,8 +156,7 @@ export class WorkspaceLocks {
     }
     for (const held of this.held.values()) {
       if (!identitiesConflict(held.identity, identity)) continue;
-      const title = held.title || "A conversation";
-      const error = new Error(`**${title}** already has a Cursor session in **${held.identity.folder}**. End it, or ask in General.`);
+      const error = new Error(heldFolderMessage(held.title || "A conversation", held.identity.folder, meta.restoring === true));
       error.workspace = true;
       throw error;
     }

@@ -679,8 +679,7 @@ function Panel() {
       continueBusyId,
       conversationId: id,
       navigationBusy: navigationBusy.current,
-      running,
-      settingUp,
+      running, settingUp, severalSessions: multi,
     })) return;
     setConfirmNew(false);
     const attempt = ++continueAttempt.current;
@@ -967,10 +966,9 @@ function Panel() {
                         continueBusyId,
                         conversationId: shown.id,
                         navigationBusy: Boolean(navigationLabel),
-                        running,
-                        settingUp,
+                        running, settingUp, severalSessions: multi,
                       })}
-                      title={running || settingUp ? "Wait for the current reply to finish before continuing in Cursor." : undefined}
+                      title={!multi && (running || settingUp) ? "Wait for the current reply to finish before continuing in Cursor." : undefined}
                     >
                       {shown.resume.state === "failed" ? "Try again" : "Continue in Cursor"}
                     </button>

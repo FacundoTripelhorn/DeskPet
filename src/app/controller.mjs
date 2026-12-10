@@ -589,11 +589,10 @@ export class DeskPetController {
       return { available: false, state: "unavailable", reason, note: reason };
     }
     const runtime = this.runtime;
-    const busy = this.conversationStarted() && runtime.conversation.id !== record.id
+    // One slot: a busy conversation must finish first. Several: the restore takes its own slot.
+    const busy = !allowsSeveral(this.manager.maxLiveSessions) && this.conversationStarted() && runtime.conversation.id !== record.id
       && (Boolean(this.sessionInit) || runtime.turnInFlight() || Boolean(runtime.adapter?.busy) || (runtime.queue?.pending.length ?? 0) > 0);
-    if (busy) {
-      return { available: false, state: "unavailable", reason: RESUME_BUSY, note: RESUME_BUSY };
-    }
+    if (busy) return { available: false, state: "unavailable", reason: RESUME_BUSY, note: RESUME_BUSY };
     return {
       available: true,
       state: "idle",
@@ -1394,8 +1393,8 @@ export class DeskPetController {
   }
 
   /**
-   * The restore runs in its own runtime with its own Cursor process. The current conversation
-   * is ended (or its handshake-only process stopped) first, so the restore takes the only slot.
+   * The restore runs in its own runtime with its own Cursor process. With one slot the current
+   * conversation is ended first; with several it takes a free slot and leaves every other one be.
    * The restored runtime replaces the current one only after `session/load` succeeded and the
    * saved record was read again; an attempt that fails or is abandoned stops its own runtime
    * before the lifecycle lock is released, so a retry always starts from a free slot.

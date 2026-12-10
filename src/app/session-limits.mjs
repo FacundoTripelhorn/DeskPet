@@ -28,7 +28,22 @@ export const CAPACITY_REACHED = "One Cursor session is already open.";
  */
 export function capacityMessage(limit) {
   if (limit <= 1) return CAPACITY_REACHED;
-  return `${limit} of ${limit} Cursor sessions are running. End one in History (Active now) to start another.`;
+  return `${allRunning(limit)} End one in History (Active now) to start another.`;
+}
+
+/**
+ * Refusal when Continue in Cursor finds every slot taken. Nothing was started or ended: the saved
+ * conversation stays read-only until a slot is free.
+ * @param {number} limit
+ */
+export function restoreCapacityMessage(limit) {
+  if (limit <= 1) return CAPACITY_REACHED;
+  return `${allRunning(limit)} End one in History (Active now) to continue this conversation.`;
+}
+
+/** @param {number} limit */
+function allRunning(limit) {
+  return `${limit} of ${limit} Cursor sessions are running.`;
 }
 
 /**

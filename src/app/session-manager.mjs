@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { unsentError } from "./conversation-runtime.mjs";
 import { RECOVERY_PENDING } from "./process-ownership.mjs";
-import { MAX_LIVE_SESSIONS, capacityMessage } from "./session-limits.mjs";
+import { MAX_LIVE_SESSIONS, capacityMessage, restoreCapacityMessage } from "./session-limits.mjs";
 import { WorkspaceLocks } from "./workspace-locks.mjs";
 
 export { CAPACITY_REACHED, MAX_LIVE_SESSIONS, SHIPPED_MAX_LIVE_SESSIONS, capacityMessage } from "./session-limits.mjs";
@@ -194,7 +194,8 @@ export class SessionManager {
     }
     if (!holder && this.runtimes.size >= this.maxLiveSessions) {
       const draining = [...this.runtimes.values()].some((held) => this.stopping(held));
-      throw refuse(draining ? PREVIOUS_STOPPING : capacityMessage(this.maxLiveSessions));
+      const full = restoring ? restoreCapacityMessage(this.maxLiveSessions) : capacityMessage(this.maxLiveSessions);
+      throw refuse(draining ? PREVIOUS_STOPPING : full);
     }
     if (providerSessionId) {
       for (const held of this.runtimes.values()) {
@@ -205,10 +206,8 @@ export class SessionManager {
     }
     // The lock is taken before the process exists, and dropped only in `dropSlot` (process gone).
     try {
-      this.locks.acquire(runtime, cwd, {
-        title: runtime.conversation.title || "A conversation",
-        folder: basename(resolve(cwd)) || "this folder",
-      });
+      const title = runtime.conversation.title || "A conversation";
+      this.locks.acquire(runtime, cwd, { title, folder: basename(resolve(cwd)) || "this folder", restoring });
     } catch (error) {
       if (error?.workspace === true) throw blocked(error.message, "workspace");
       throw error;

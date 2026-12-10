@@ -106,6 +106,10 @@ implemented.
 - **Continue in Cursor** restores a saved conversation in a fresh process
   with `session/load`, only when Cursor advertises it, and only after the
   startup sweep confirms no earlier process can still hold that session.
+  With several sessions allowed it runs beside the others, even during a
+  reply: it takes its own slot and the lock of its recorded folder, and is
+  refused before anything starts when either is taken. With one session it
+  waits for the current reply.
 - **Ownership is enforced at IPC.** Every action on a conversation names its
   DeskPet id and is accepted only for the conversation the sending window
   shows right now.
