@@ -17,6 +17,10 @@ const BARE_PROTOCOL_NAME = /["'][A-Z][A-Za-z]*\.[a-z][A-Za-z]*["']/g;
 const PROTOCOL_NAME = /^([A-Z][A-Za-z]*)\.([a-z][A-Za-z]*)$/;
 /** A key of `CdpResults` or `CdpEvents`, written `[Constants.MEMBER]`. */
 const TYPEDEF_KEY = /\[(\w+)\.(\w+)\]:/g;
+/** A line ending as a checkout may write it: LF, or CRLF on Windows, where git has no eol rule here. */
+const LINE_END = /\r?\n/g;
+/** The line ending a Windows checkout writes. */
+const CRLF = "\r\n";
 
 /**
  * The constant name a protocol name gets: `Page.loadEventFired` is `PAGE_LOAD_EVENT_FIRED`.
@@ -30,13 +34,23 @@ function constantNameOf(name) {
 
 /**
  * The `[Constants.MEMBER]` keys of one JSDoc typedef in chromium.mjs, as `Constants.MEMBER`.
+ * @param {string} source the source of chromium.mjs
  * @param {string} typedef
  */
-function typedefKeys(typedef) {
-  const end = CHROMIUM_SOURCE.indexOf(`}} ${typedef}\n`);
+function typedefKeys(source, typedef) {
+  const end = source.search(new RegExp(`\\}\\} ${typedef}${LINE_END.source}`));
   assert.ok(end > 0, `chromium.mjs declares ${typedef}`);
-  const start = CHROMIUM_SOURCE.lastIndexOf("@typedef {{", end);
-  return [...CHROMIUM_SOURCE.slice(start, end).matchAll(TYPEDEF_KEY)].map(([, owner, member]) => `${owner}.${member}`);
+  const start = source.lastIndexOf("@typedef {{", end);
+  return [...source.slice(start, end).matchAll(TYPEDEF_KEY)].map(([, owner, member]) => `${owner}.${member}`);
+}
+
+/**
+ * Checks that `CdpResults` is keyed by every `CdpMethod` and `CdpEvents` by every `CdpEvent`, and by nothing else.
+ * @param {string} source the source of chromium.mjs
+ */
+function assertTypedefsKeyedByEveryConstant(source) {
+  assert.deepEqual(typedefKeys(source, "CdpResults").sort(), Object.keys(CdpMethod).map((member) => `CdpMethod.${member}`).sort());
+  assert.deepEqual(typedefKeys(source, "CdpEvents").sort(), Object.keys(CdpEvent).map((member) => `CdpEvent.${member}`).sort());
 }
 
 for (const [label, names] of /** @type {const} */ ([["CdpMethod", CdpMethod], ["CdpEvent", CdpEvent]])) {
@@ -52,8 +66,11 @@ test("no protocol name has two constants", () => {
 });
 
 test("CdpResults and CdpEvents are keyed by every constant, and by nothing else", () => {
-  assert.deepEqual(typedefKeys("CdpResults").sort(), Object.keys(CdpMethod).map((member) => `CdpMethod.${member}`).sort());
-  assert.deepEqual(typedefKeys("CdpEvents").sort(), Object.keys(CdpEvent).map((member) => `CdpEvent.${member}`).sort());
+  assertTypedefsKeyedByEveryConstant(CHROMIUM_SOURCE);
+});
+
+test("the typedef keys are read the same from a CRLF checkout, as on Windows", () => {
+  assertTypedefsKeyedByEveryConstant(CHROMIUM_SOURCE.replace(LINE_END, CRLF));
 });
 
 test("the focus-ring browser test sends every protocol name and the blank page by name", () => {
