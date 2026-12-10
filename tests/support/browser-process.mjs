@@ -1,0 +1,178 @@
+/**
+ * The browser process behind `openBrowser`: starting it, reading its debugger address from its
+ * own output, and ending it. Every way a start can go wrong fails with a reason and the browser's
+ * last output, and a browser is only reported ended once its process has exited.
+ */
+import { spawn } from "node:child_process";
+
+/** How long a browser may take to name its debugger address. */
+export const DEBUGGER_START_MS = 10_000;
+/** How long an ended browser may take to exit. */
+export const BROWSER_EXIT_MS = 5_000;
+/** How long the output of a browser that exited may take to arrive, before its failure is reported. */
+const OUTPUT_DRAIN_MS = 1_000;
+/** How much of the browser's output is kept to explain a failure: its last characters. */
+const OUTPUT_TAIL_CHARS = 8_192;
+/** The line a Chromium browser writes to stderr once its debugger listens, on every platform. */
+const DEVTOOLS_LISTENING = /DevTools listening on (ws:\/\/\S+)/;
+/** Shown in place of the browser's output when it wrote none. */
+const NO_OUTPUT = "(none)";
+
+/** The process events these helpers listen to, as Node names them. */
+const ProcessEvent = Object.freeze({ EXIT: "exit", CLOSE: "close", ERROR: "error" });
+/** The stream event that carries the browser's output, as Node names it. */
+const DATA_EVENT = "data";
+
+/**
+ * @typedef {import("node:child_process").ChildProcess} ChildProcess
+ * @typedef {{ proc: ChildProcess, webSocketDebuggerUrl: string, output: () => string }} StartedBrowser
+ */
+
+/**
+ * The last `OUTPUT_TAIL_CHARS` characters the browser wrote to stderr, read for as long as it runs
+ * so that a full pipe never blocks it.
+ * @param {ChildProcess} proc
+ * @param {() => void} onOutput called after each piece of output
+ * @returns {() => string}
+ */
+function collectOutput(proc, onOutput) {
+  let tail = "";
+  proc.stderr?.setEncoding("utf8");
+  proc.stderr?.on(DATA_EVENT, (/** @type {string} */ chunk) => {
+    tail = (tail + chunk).slice(-OUTPUT_TAIL_CHARS);
+    onOutput();
+  });
+  return () => tail;
+}
+
+/**
+ * Whether the process has exited (`exit` was emitted).
+ * @param {ChildProcess} proc
+ */
+function hasExited(proc) {
+  return proc.exitCode !== null || proc.signalCode !== null;
+}
+
+/**
+ * Resolves `true` once the process has exited, or `false` after `ms`.
+ * @param {ChildProcess} proc
+ * @param {number} ms
+ * @returns {Promise<boolean>}
+ */
+function exitWithin(proc, ms) {
+  if (hasExited(proc)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      proc.off(ProcessEvent.EXIT, onExit);
+      resolve(false);
+    }, ms);
+    function onExit() {
+      clearTimeout(timer);
+      resolve(true);
+    }
+    proc.once(ProcessEvent.EXIT, onExit);
+  });
+}
+
+/**
+ * Ends the browser and everything it started (its own process group on POSIX).
+ * @param {ChildProcess} proc
+ */
+export function killBrowser(proc) {
+  try {
+    if (process.platform === "win32" || proc.pid === undefined) proc.kill();
+    else process.kill(-proc.pid, "SIGKILL");
+  } catch {
+    // The group is already gone; make sure the browser itself is too.
+    try { proc.kill(); } catch { /* already exited */ }
+  }
+}
+
+/**
+ * Ends the browser and resolves only once its process has exited, so its profile folder can be
+ * removed. Rejects with a reason when it has not exited within `exitMs`.
+ * @param {ChildProcess} proc
+ * @param {number} [exitMs]
+ * @returns {Promise<void>}
+ */
+export async function endBrowser(proc, exitMs = BROWSER_EXIT_MS) {
+  if (!hasExited(proc)) {
+    const exited = exitWithin(proc, exitMs);
+    killBrowser(proc);
+    if (!(await exited)) throw new Error(`The browser (pid ${proc.pid}) did not exit within ${exitMs} ms of being ended`);
+  }
+  // Its children may still hold the pipe: stop reading it, so it keeps no test process alive.
+  proc.stderr?.destroy();
+}
+
+/**
+ * Waits for the browser to name its debugger address. Settles with the address, or with the
+ * reason it never will: it could not start, it exited, or `startMs` passed.
+ * @param {ChildProcess} proc
+ * @param {number} startMs
+ * @returns {Promise<{ url: string, output: () => string } | { failure: string, cause?: Error, output: () => string }>}
+ */
+function debuggerAddress(proc, startMs) {
+  return new Promise((resolve) => {
+    /** @type {NodeJS.Timeout | undefined} */
+    let drain;
+    let settled = false;
+    const output = collectOutput(proc, () => {
+      const listening = settled ? null : DEVTOOLS_LISTENING.exec(output());
+      if (listening) settle({ url: listening[1], output });
+    });
+    const timer = setTimeout(() => settle({ failure: `did not name its debugger address within ${startMs} ms`, output }), startMs);
+    /** @param {{ url: string, output: () => string } | { failure: string, cause?: Error, output: () => string }} outcome */
+    function settle(outcome) {
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(drain);
+      proc.off(ProcessEvent.EXIT, onExit);
+      proc.off(ProcessEvent.CLOSE, onClosed);
+      proc.off(ProcessEvent.ERROR, onError);
+      resolve(outcome);
+    }
+    const exitedEarly = () => settle({ failure: `exited before its debugger started (exit code ${proc.exitCode}, signal ${proc.signalCode})`, output });
+    function onExit() {
+      // Its last output may still be in the pipe: wait for the pipe to close, for a bounded time.
+      drain = setTimeout(exitedEarly, OUTPUT_DRAIN_MS);
+    }
+    function onClosed() {
+      if (hasExited(proc)) exitedEarly();
+    }
+    /** @param {Error & { code?: string }} error */
+    function onError(error) {
+      settle({ failure: `could not be started (${error.code ?? error.message})`, cause: error, output });
+    }
+    proc.once(ProcessEvent.EXIT, onExit);
+    proc.once(ProcessEvent.CLOSE, onClosed);
+    proc.once(ProcessEvent.ERROR, onError);
+  });
+}
+
+/**
+ * Starts the browser and waits until its own output names its debugger address. A browser that
+ * cannot start or exits first fails at once; one that never names an address fails after
+ * `startMs`. Either way it is ended, and the error says why and ends with its last output.
+ * @param {string} command
+ * @param {string[]} args
+ * @param {number} [startMs]
+ * @returns {Promise<StartedBrowser>}
+ */
+export async function startBrowserProcess(command, args, startMs = DEBUGGER_START_MS) {
+  const proc = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
+  const started = await debuggerAddress(proc, startMs);
+  if ("url" in started) return { proc, webSocketDebuggerUrl: started.url, output: started.output };
+  const reason = new Error(`The browser ${started.failure}. Its last output: ${started.output().trim() || NO_OUTPUT}`, { cause: started.cause });
+  if (proc.pid === undefined) {
+    proc.stderr?.destroy();
+    throw reason;
+  }
+  // A failed start still ends the browser before the error is reported, and says so if it cannot.
+  try {
+    await endBrowser(proc);
+  } catch (endError) {
+    throw new AggregateError([reason, endError], `${reason.message}\n${/** @type {Error} */ (endError).message}`);
+  }
+  throw reason;
+}

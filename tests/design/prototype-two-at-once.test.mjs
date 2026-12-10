@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { LiveStatus } from "../../src/app/live-status.mjs";
 import { liveStatus as appLiveStatus } from "../../src/renderer/active-now.mjs";
-import { findBrowser, openBrowser } from "../support/chromium.mjs";
+import { findBrowser, withBrowser } from "../support/chromium.mjs";
 
 /*
  * The design prototype's Simulate › Two at once: two live Cursor sessions, one working on screen,
@@ -32,6 +31,7 @@ const PERM_DENIED = "denied";
 /** Long enough for any timer a click schedules (the prototype's longest is 2.6 s; replies tick at 45–250 ms). */
 const SETTLE_MS = 400;
 const TEST_TIMEOUT_MS = 30_000;
+const TEMP_PREFIX = "deskpet-prototype-";
 
 /**
  * @typedef {(typeof Conv)[keyof typeof Conv]} ConvId
@@ -101,15 +101,7 @@ async function openPrototype(cdp) {
  * @returns {Promise<T>}
  */
 async function withPrototype(browser, scenario) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "deskpet-prototype-"));
-  let session = null;
-  try {
-    session = await openBrowser(browser, dir);
-    return await scenario(await openPrototype(session.cdp));
-  } finally {
-    await session?.close();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
-  }
+  return withBrowser(browser, TEMP_PREFIX, async ({ cdp }) => scenario(await openPrototype(cdp)));
 }
 
 /**

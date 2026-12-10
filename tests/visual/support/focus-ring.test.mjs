@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { BLANK_PAGE_URL, CdpEvent, CdpMethod, findBrowser, openBrowser } from "../../support/chromium.mjs";
+import { BLANK_PAGE_URL, CdpEvent, CdpMethod, findBrowser, withBrowser } from "../../support/chromium.mjs";
 import { FOCUS_RING_PROBE, readSettledFocusRing } from "./focus-ring.mjs";
 
 /*
@@ -16,6 +15,7 @@ import { FOCUS_RING_PROBE, readSettledFocusRing } from "./focus-ring.mjs";
 
 const TOKENS_CSS = path.resolve(import.meta.dirname, "../../../src/renderer/tokens.css");
 const TARGET_ID = "target";
+const TEMP_PREFIX = "deskpet-focus-ring-";
 /** The header buttons' text colour, which an outline without its own colour takes. */
 const TARGET_STYLE = "color: var(--dp-text-subtle)";
 const RING_STYLE = "solid";
@@ -59,14 +59,10 @@ const FOCUS_AND_READ = `(async () => {
  * @returns {Promise<Readings>}
  */
 async function focusAndRead(browser, media) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "deskpet-focus-ring-"));
-  let session = null;
-  try {
+  return withBrowser(browser, TEMP_PREFIX, async ({ cdp, dir }) => {
     const page = path.join(dir, "page.html");
     writeFileSync(page, `<!doctype html><html><head><link rel="stylesheet" href="${pathToFileURL(TOKENS_CSS).href}"></head>`
       + `<body><button id="${TARGET_ID}" style="${TARGET_STYLE}">History</button></body></html>`);
-    session = await openBrowser(browser, dir);
-    const { cdp } = session;
     const { targetId } = await cdp.send(CdpMethod.TARGET_CREATE_TARGET, { url: BLANK_PAGE_URL });
     const { sessionId } = await cdp.send(CdpMethod.TARGET_ATTACH_TO_TARGET, { targetId, flatten: true });
     await cdp.send(CdpMethod.PAGE_ENABLE, {}, sessionId);
@@ -79,10 +75,7 @@ async function focusAndRead(browser, media) {
     const result = await cdp.send(CdpMethod.RUNTIME_EVALUATE, { expression: FOCUS_AND_READ, awaitPromise: true, returnByValue: true }, sessionId);
     if (result.exceptionDetails) throw new Error(`Page threw: ${result.exceptionDetails.exception?.description ?? result.exceptionDetails.text}`);
     return /** @type {Readings} */ (result.result.value);
-  } finally {
-    await session?.close();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
-  }
+  });
 }
 
 /**
