@@ -5,6 +5,8 @@ import { MenuKey, movesInMenu, nextMenuIndex, opensMenu } from "./menu-keys.mjs"
 const MENU_ID = "session-menu";
 const NOTE_ID = "session-menu-end-note";
 const ITEM_SELECTOR = '[role="menuitem"]';
+/** A press anywhere outside the open menu and its button closes the menu. */
+const OUTSIDE_POINTER_EVENT = "pointerdown" satisfies keyof DocumentEventMap;
 
 interface SessionMenuProps {
   /** The shown conversation, from `headerEndSession`. */
@@ -79,10 +81,10 @@ function useMenuButton(owner: string) {
       if (target instanceof Node && (menuRef.current?.contains(target) || triggerRef.current?.contains(target))) return;
       setOpen(false);
     };
-    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener(OUTSIDE_POINTER_EVENT, closeOutside);
     return () => {
       cancelAnimationFrame(frame);
-      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener(OUTSIDE_POINTER_EVENT, closeOutside);
     };
   }, [open]);
 

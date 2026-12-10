@@ -177,6 +177,9 @@ test("End session in the header is a menu, never next to Stop, and reuses the pa
   assert.match(menu, /role="menu"/);
   assert.match(menu, /role="menuitem"/);
   assert.match(menu, /event\.key === MenuKey\.ESCAPE\)[\s\S]*?triggerRef\.current\?\.focus\(\)/);
+  // A press outside closes it: the listener is added and removed for the same named event.
+  assert.match(menu, /const OUTSIDE_POINTER_EVENT = "pointerdown" satisfies keyof DocumentEventMap;/);
+  assert.match(menu, /addEventListener\(OUTSIDE_POINTER_EVENT, closeOutside\)[\s\S]*?removeEventListener\(OUTSIDE_POINTER_EVENT, closeOutside\)/);
   // The item sends nothing itself: it asks the panel, which opens the same confirmation as History.
   assert.doesNotMatch(menu + header, /api|endSession\(|cancel\(/);
   assert.match(panel, /endTarget=\{headerEndSession\(snapshot\)\} onEndSession=\{onHeaderEndSession\}/);
