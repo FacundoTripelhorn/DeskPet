@@ -317,12 +317,12 @@ One at a time, highest priority first:
 
 | Bubble | When | Content | Click |
 |---|---|---|---|
-| Needs you | A permission waits and the panel is closed | Surprised face, question, context (and agent mark and name with several agents), compact card, **See details**, "Waiting for you" | Buttons answer that conversation; elsewhere opens the panel on it |
+| Needs you | A command waits for approval, the panel and the Quick Bubble are closed, and desktop previews are on | "**Needs you** · Run `{command}`?" for the focused conversation's request, or "**Needs you** · in another conversation" with no command (6.15); then "Open to answer ›". No buttons | Opens the panel on the waiting request (6.5). It answers nothing |
 | Problem | Disconnected or failed while the panel is closed | Warning icon, "Cursor stopped.", "DeskPet kept this conversation locally. Click to reconnect. Cursor will not resume this session." | Reconnects and opens the panel |
 | Hello | First launch | Neutral face, "Hi, I'm Dinosaurio. Click me to talk." | Opens the Quick Bubble |
 | Reply ready | A reply finished while the panel is closed (existing preview) | Happy face, the first line of the reply (code removed), "Click to read" | Opens the panel |
 
-Esc on a Needs you bubble only hides it; it never answers. Desktop previews keep their existing off switch.
+No desktop bubble answers a request. The Needs you bubble has no Esc or close of its own: it goes when the panel or the Quick Bubble opens, desktop previews are turned off, or no request waits. Desktop previews keep their existing off switch.
 
 A Reply ready preview is a notification: it expires on its own, and clicking it opens the panel. Neither its expiry nor turning previews off says anything about whether the reply was read; that is the unread state in 6.14.
 
@@ -600,7 +600,7 @@ One cat, many sessions, so his state is a summary.
 
 - **Pet, portrait and tray** show the highest-priority state across all conversations: needs you, then problem, then working, then done, then idle. The header portrait and status line always describe the active conversation.
 - **Attention strip:** when another conversation needs you or has a problem, a one-line strip sits under the header: a state dot, its agent mark, "**Codex · dotfiles** needs you" (or "stopped"), and **Open** on the right. Clicking it switches to that conversation. When several do, it reads "**2 conversations** need you" and opens history on Active now. It is `aria-live="polite"`.
-- **Desktop:** a Needs you bubble names the agent and context after the question. Its buttons answer that conversation without changing which one the panel shows. If several wait, the oldest shows first, and the next appears after you answer.
+- **Desktop:** the Needs you bubble as 6.11 and 6.15 build it for Cursor. A request in another conversation is named, never shown: "**Needs you** · in another conversation", with no command, opens the panel on that conversation, where its card is. No desktop bubble answers a request. With several agents it would also carry the agent's mark and name (13.2); that is not built.
 - **Drafts** belong to their conversation. Switching keeps each one's unsent text.
 
 ### 13.6 What each agent can do
@@ -625,10 +625,19 @@ Sending in a project folder where another conversation is already working or wai
 
 ### 13.9 What the build needs
 
+Still needed for a second agent:
+
 - A second adapter that emits the same normalized events. Do not build a general provider layer before it exists.
-- Main process: several sessions at once, one adapter instance each, and the per-folder writer slot checked across all of them.
-- Snapshot: `agents` (id, name, mark letters, set up or not, capabilities) and `conversations` (id, agent id, context, title, state). The active conversation's full snapshot stays as it is.
-- IPC: switch the active conversation, start a conversation with a given agent and context, and answer a permission by conversation id. Same validation rules as today's calls.
+- Main process: an adapter for the conversation's agent. The session manager's adapter factory takes only a folder and builds a Cursor adapter.
+- Snapshot: `agents` (id, name, mark letters, set up or not, capabilities), and an agent id on each `live` row and History item.
+- IPC: start a conversation with a given agent. Same validation rules as today's calls.
+- Each agent's own General chat folder (13.1).
+
+Already built for Cursor (6.15):
+
+- Main process: up to `SHIPPED_MAX_LIVE_SESSIONS` sessions at once, each with its own runtime, adapter and `agent acp` process, and the writer lock checked across all of them (`docs/design.md`, "Session limit" and "Workspace locks").
+- Snapshot: `live`, a summary row for each live or Couldn't start conversation (conversation id, title, context, status, focused, unread, queued), and `capacity`. The focused conversation's full snapshot stays as it is.
+- IPC: `select-conversation` shows a live conversation without stopping the others, and **New conversation** and a context change only move focus to a draft. An answer to a permission names its conversation, and main accepts it only for the conversation the panel shows (6.5).
 - Local history already exists. Continue in Cursor (`session/load`, Issue #7 phase 3) is how an old conversation regains provider context when advertised.
 
 In the prototype, Codex and Claude Code are only example names and their capabilities are illustrative. It also runs one reply at a time; the app runs each session on its own.
