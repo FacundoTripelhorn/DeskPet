@@ -1,36 +1,21 @@
 // @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { basename, resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
+import { SHUTTING_DOWN } from "./controller-messages.mjs";
 import { unsentError } from "./conversation-runtime.mjs";
+import { processGone } from "./process-gone.mjs";
 import { RECOVERY_PENDING } from "./process-ownership.mjs";
 import { MAX_LIVE_SESSIONS, capacityMessage, restoreCapacityMessage } from "./session-limits.mjs";
 import { WorkspaceLocks } from "./workspace-locks.mjs";
 
 export { CAPACITY_REACHED, MAX_LIVE_SESSIONS, SHIPPED_MAX_LIVE_SESSIONS, capacityMessage } from "./session-limits.mjs";
+export { processGone };
 
 /** A slot is still held by a process DeskPet is stopping, or could not confirm stopped. */
 export const PREVIOUS_STOPPING = "DeskPet is still stopping the previous Cursor process. Try again in a moment.";
 
 /** Nothing may start before the startup sweep of earlier runs' processes has finished (Issue #52). */
 export { RECOVERY_PENDING };
-
-/**
- * Whether an adapter's process is known to be gone. `adapter.disposed` and a resolved
- * `dispose()` prove nothing: `CursorAdapter.dispose()` sets `disposed` before it waits, and
- * `AcpConnection.dispose()` resolves after its kill timers even if no exit was seen. Only an
- * observed exit counts, or a child that never became an OS process (no pid: the spawn failed).
- * A child the connection dropped without a confirmed exit (Issue #52: a guarded child whose agent
- * could not be confirmed stopped) keeps the adapter "not gone".
- */
-export function processGone(adapter) {
-  const connection = adapter?.connection;
-  if (!connection) return false;
-  if (connection.abandoned?.size > 0) return false;
-  const child = connection.child;
-  if (!child) return true;
-  if (child.pid == null) return true;
-  return connection.exitSettled === true || typeof child.exitCode === "number" || typeof child.signalCode === "string";
-}
 
 function refuse(message) {
   const error = unsentError(message);
@@ -177,7 +162,7 @@ export class SessionManager {
    * gets a second one.
    */
   attach(runtime, cwd, { restoring = false, providerSessionId = null } = {}) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     if (runtime.adapter) throw new Error("This conversation already has a Cursor process.");
     if (!this.recovered) throw refuse(RECOVERY_PENDING);
     // A restore may `session/load` a session an earlier run's process still holds (Issue #52).
@@ -380,7 +365,7 @@ export class SessionManager {
    * adapter's auth.
    */
   checkStatus(cwd) {
-    if (this.closed) return Promise.reject(new Error("DeskPet is shutting down."));
+    if (this.closed) return Promise.reject(new Error(SHUTTING_DOWN));
     if (this.probe) return this.probe.promise;
     const entry = { adapter: null, promise: null };
     entry.promise = (async () => {
@@ -389,7 +374,7 @@ export class SessionManager {
       for (const stale of this.ownedBy("probe")) {
         if (!(await this.disposeAdapter(stale))) throw new Error(PREVIOUS_STOPPING);
       }
-      if (this.closed) throw new Error("DeskPet is shutting down.");
+      if (this.closed) throw new Error(SHUTTING_DOWN);
       const adapter = this.construct(cwd, "probe");
       entry.adapter = adapter;
       try {

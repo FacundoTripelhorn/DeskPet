@@ -39,7 +39,7 @@ opens a small chat.
 | Workspace locks | `src/app/workspace-locks.mjs` | Canonical identity of a project folder and conflict checks |
 | Conversation runtime | `src/app/conversation-runtime.mjs` | One live conversation: its adapter, turn queue, messages, streaming reply, tools, approvals, unread replies |
 | Turn queue | `src/session/turn-queue.mjs` | Sends one instruction at a time; holds the rest |
-| Conversation store | `src/app/conversation-store.mjs`, `conversation-record.mjs`, `conversation-files.mjs` | Saved conversations on disk, the History index, migration and recovery, atomic writes |
+| Conversation store | `src/app/conversation-store.mjs`, `conversation-record.mjs`, `conversation-files.mjs`, `conversation-peek.mjs` | Saved conversations on disk, the History index, migration and recovery, atomic writes |
 | Process ownership | `src/app/process-ownership.mjs` | The process ledger and the startup sweep |
 | Cursor adapter | `src/providers/cursor/adapter.mjs`, `events.mjs` | ACP sessions, prompts, cancel, load, list; turns ACP into normalized events |
 | ACP connection | `src/providers/cursor/connection.mjs` | JSON-RPC over the child's stdio, timeouts, process end |

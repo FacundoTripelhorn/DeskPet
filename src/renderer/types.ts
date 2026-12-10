@@ -1,3 +1,5 @@
+import type { LiveStatusValue } from "../app/live-status.mjs";
+
 export type PetAnimation = "idle" | "working" | "waiting" | "completed" | "error";
 export type PanelPhase = "idle" | "working" | "completed" | "cancelled" | "disconnected" | "error" | "stalled";
 
@@ -120,7 +122,8 @@ export interface LiveConversation {
   conversationId: string;
   title: string;
   context: ConversationContext;
-  status: string;
+  /** One of `LiveStatus`'s values, the names the main process publishes. */
+  status: LiveStatusValue;
   focused: boolean;
   unread: number;
   queued: number;
@@ -223,3 +226,4 @@ export interface QuickLayout {
 
 /** The preload bridges and their results live in `bridge.ts`; they are re-exported here. */
 export type { IpcResult, PanelBridge, PetBridge } from "./bridge";
+export type { LiveStatusValue };

@@ -37,5 +37,5 @@ export const SAVE_FAILED =
 /** One refusal for a session-targeted action that does not name the conversation on screen. */
 export const NOT_ON_SCREEN = "That action does not apply to the conversation on screen.";
 
-/** Any action that arrives once DeskPet has started to quit. */
+/** Any action that arrives once DeskPet has started to quit. The session manager and the conversation store refuse with it too. */
 export const SHUTTING_DOWN = "DeskPet is shutting down.";
