@@ -27,7 +27,7 @@ import { WorkspaceLocks, heldFolderMessage } from "./workspace-locks.mjs";
 
 /**
  * Run one finished turn in `folder`, then end its session from the panel: the conversation is
- * saved in History with its provider session id, and holds no slot or lock.
+ * saved in History, on disk, with its provider session id, and holds no slot or lock.
  * @param {DeskPetController} controller
  * @param {FakeAgent} agent
  * @param {string} folder
@@ -43,6 +43,9 @@ async function savedConversation(controller, agent, folder, sessionId) {
   await dispatchIpc(controller, "end-session", { conversationId: turn.id, sessionId: instance, stopRunning: false });
   await waitFor(() => !controller.manager.runtimes.has(turn.id), "saved conversation released");
   await dispatchIpc(controller, "new-conversation");
+  // The file is written asynchronously after the record leaves memory: wait for it, or the next
+  // select or Continue can find neither.
+  await controller.store.flush();
   return turn.id;
 }
 
