@@ -13,9 +13,17 @@ const RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
 const TEMP_SUFFIX = ".tmp";
 const CORRUPT_SUFFIX = ".corrupt";
 
+/** Why the store could not read or write a conversation file, besides the file system's own codes. */
+export const StoreErrorCode = Object.freeze({
+  /** Larger than the store reads or writes. */
+  TOO_LARGE: "ETOOLARGE",
+  /** Not JSON. */
+  NOT_JSON: "EJSON",
+});
+
 /**
  * The file system calls the store makes: `node:fs` promises, or a test's stand-in.
- * @typedef {Pick<typeof import("node:fs").promises, "mkdir" | "writeFile" | "rename" | "unlink" | "stat">} StoreFs
+ * @typedef {Pick<typeof import("node:fs").promises, "mkdir" | "writeFile" | "readFile" | "rename" | "unlink" | "stat">} StoreFs
  * @typedef {{ fs: StoreFs, retryDelay: (ms: number) => Promise<void> }} WriteTarget
  */
 
@@ -75,6 +83,25 @@ export async function atomicWrite(target, file, text) {
     // Best effort: a temporary file left behind is removed at the next start.
     await fs.unlink(temp).catch(() => {});
     throw error;
+  }
+}
+
+/**
+ * Read a JSON file of at most `maxBytes`. A larger file fails with `StoreErrorCode.TOO_LARGE` and
+ * text that is not JSON with `StoreErrorCode.NOT_JSON`; any other error is the file system's own.
+ * @param {StoreFs} fs
+ * @param {string} file
+ * @param {number} maxBytes
+ * @returns {Promise<unknown>}
+ */
+export async function readJson(fs, file, maxBytes) {
+  const stat = await fs.stat(file);
+  if (stat.size > maxBytes) throw Object.assign(new Error("too large"), { code: StoreErrorCode.TOO_LARGE });
+  const text = await fs.readFile(file, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw Object.assign(new Error("not JSON"), { code: StoreErrorCode.NOT_JSON });
   }
 }
 
