@@ -14,7 +14,7 @@ import {
   summarize,
   unreadIdsIn,
 } from "./conversation-record.mjs";
-import { atomicWrite, isTempFile, modifiedTime, moveAside, wait } from "./conversation-files.mjs";
+import { StoreErrorCode, atomicWrite, isTempFile, modifiedTime, moveAside, readJson, wait } from "./conversation-files.mjs";
 
 export const CONVERSATIONS_FOLDER = "conversations";
 export const INDEX_FILE = "index.json";
@@ -117,7 +117,7 @@ export class ConversationStore {
   async peekUnread(id) {
     let parsed;
     try {
-      parsed = await this.readJson(this.fileFor(id), MAX_CONVERSATION_BYTES);
+      parsed = await readJson(this.fs, this.fileFor(id), MAX_CONVERSATION_BYTES);
     } catch {
       return null;
     }
@@ -235,7 +235,7 @@ export class ConversationStore {
   async readIndex() {
     let parsed;
     try {
-      parsed = await this.readJson(this.indexFile, MAX_INDEX_BYTES);
+      parsed = await readJson(this.fs, this.indexFile, MAX_INDEX_BYTES);
     } catch (error) {
       if (error?.code === "ENOENT") return { status: "missing", record: null };
       this.log(`Conversation index is unusable (${error?.code ?? "invalid"}); rebuilding it from the saved conversations.`);
@@ -251,43 +251,26 @@ export class ConversationStore {
     return { status: "ok", record };
   }
 
-  async readJson(file, maxBytes) {
-    const stat = await this.fs.stat(file);
-    if (stat.size > maxBytes) {
-      const error = new Error("too large");
-      error.code = "ETOOLARGE";
-      throw error;
-    }
-    const text = await this.fs.readFile(file, "utf8");
-    try {
-      return JSON.parse(text);
-    } catch {
-      const error = new Error("not JSON");
-      error.code = "EJSON";
-      throw error;
-    }
-  }
-
   /** Read one conversation file. Damaged files are moved aside, never deleted. */
   async readFile(id) {
     const file = this.fileFor(id);
     let parsed;
     try {
-      parsed = await this.readJson(file, MAX_CONVERSATION_BYTES);
+      parsed = await readJson(this.fs, file, MAX_CONVERSATION_BYTES);
     } catch (error) {
       if (error?.code === "ENOENT") {
         // Missing only because its first write has not landed yet: it stays in History.
         if (!this.pending.has(id) && !this.writing.has(id)) this.forget(id);
         return null;
       }
-      if (error?.code === "ETOOLARGE") {
+      if (error?.code === StoreErrorCode.TOO_LARGE) {
         this.log("A saved conversation is too large to open; it was left on disk and left out of History.");
         this.forget(id);
         this.skipped += 1;
         return null;
       }
       this.log(`A saved conversation is unusable (${error?.code ?? "error"}); it was left out of History.`);
-      if (error?.code === "EJSON") await moveAside(this.fs, file);
+      if (error?.code === StoreErrorCode.NOT_JSON) await moveAside(this.fs, file);
       this.forget(id);
       this.skipped += 1;
       return null;
@@ -330,6 +313,16 @@ export class ConversationStore {
   unwrittenCopy(id) {
     const copy = this.pending.get(id) ?? this.writing.get(id);
     return copy ? normalizeConversation(copy, { redact: true }) : null;
+  }
+
+  /**
+   * Put back the copy a failed write took from `pending`, to be written later. A newer copy that
+   * arrived meanwhile is kept instead, and a conversation no longer in History gets nothing back.
+   * @param {string} id
+   * @param {object | undefined} copy the copy that was waiting before the write, if any
+   */
+  keepWaiting(id, copy) {
+    if (copy && this.summaries.has(id) && !this.pending.has(id)) this.pending.set(id, copy);
   }
 
   /** The newest saved copy of one conversation, revived for display. */
@@ -405,7 +398,7 @@ export class ConversationStore {
         try {
           wrote = await this.writeConversation(waiting);
         } catch (error) {
-          if (this.summaries.has(id) && !this.pending.has(id)) this.pending.set(id, waiting);
+          this.keepWaiting(id, waiting);
           this.onWriteError(error);
           throw error;
         }
@@ -471,7 +464,7 @@ export class ConversationStore {
       } catch (error) {
         failure = error;
         // Keep the newest copy for the next attempt unless a newer one already arrived.
-        if (isConversationId(id) && this.summaries.has(id) && !this.pending.has(id)) this.pending.set(id, record);
+        this.keepWaiting(id, record);
       }
     }
     if (this.indexDirty) {
@@ -507,7 +500,7 @@ export class ConversationStore {
       const text = JSON.stringify(normalized);
       if (Buffer.byteLength(`${text}\n`, "utf8") > MAX_CONVERSATION_BYTES) {
         const error = new Error("Conversation is too large to save.");
-        error.code = "ETOOLARGE";
+        error.code = StoreErrorCode.TOO_LARGE;
         throw error;
       }
       await atomicWrite(this, this.fileFor(normalized.id), text);
@@ -530,7 +523,7 @@ export class ConversationStore {
     const file = this.fileFor(id);
     let parsed;
     try {
-      parsed = await this.readJson(file, MAX_CONVERSATION_BYTES);
+      parsed = await readJson(this.fs, file, MAX_CONVERSATION_BYTES);
     } catch (error) {
       if (error?.code === "ENOENT") return null;
       throw error;
@@ -580,11 +573,15 @@ export class ConversationStore {
         throw new Error("DeskPet could not read that saved conversation.");
       }
       const next = { ...current, title, titleSource: "user" };
+      let written = false;
       try {
         await this.writeConversation(next);
+        written = true;
         this.summaries.set(id, summarize(normalizeConversation(next)));
         await this.writeIndex();
       } catch (error) {
+        // Not written: any copy that was waiting goes back, to be written later without the name.
+        if (!written) this.keepWaiting(id, waiting);
         this.onWriteError(error);
         throw new Error("DeskPet could not save the new name.");
       }
@@ -638,7 +635,7 @@ export class ConversationStore {
         await this.writeConversation(next);
       } catch (error) {
         // Still unread on disk: keep the waiting transcript for the next attempt.
-        if (waiting && !this.pending.has(id)) this.pending.set(id, waiting);
+        this.keepWaiting(id, waiting);
         this.onWriteError(error);
         throw new Error("DeskPet could not save that the reply was read.");
       }

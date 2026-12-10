@@ -169,8 +169,10 @@ can be read again in History. It is not Cursor's session store.
   transient `EPERM`, `EACCES` and `EBUSY`; one queue, so writes never
   overlap. A streaming reply is written about once a second; a sent message,
   a finished reply, a disconnect, a rename, a read reply, New conversation
-  and quit write at once. A failed write keeps the conversation in memory
-  and shows a notice. Until a copy's file is in place (a first write has no
+  and quit write at once. A failed write, a rename's or a read reply's
+  included, keeps the newest copy of the conversation in memory for the next
+  write and shows a notice; the name or read state that failed is not
+  retried. Until a copy's file is in place (a first write has no
   file yet), opening the conversation reads that copy, and a missing file
   drops a conversation from History only when no write for it is waiting or
   in progress.
