@@ -6,11 +6,12 @@ import type { PanelBridge, Snapshot } from "./types";
 /**
  * The problems the panel has already shown, kept for the panel's life (History and Settings
  * unmount the strips), so a conversation that failed on screen is not announced again once the
- * person moves on. Presentation only; nothing is sent to main.
+ * person moves on. A problem counts as shown only while `conversationShown`: History or Settings
+ * is not covering the conversation. Presentation only; nothing is sent to main.
  */
-export function useSeenProblems(snapshot: Snapshot | null): SeenProblems {
+export function useSeenProblems(snapshot: Snapshot | null, conversationShown: boolean): SeenProblems {
   const seen = useRef<SeenProblems>(new Map());
-  rememberShownProblems(seen.current, snapshot);
+  rememberShownProblems(seen.current, snapshot, conversationShown);
   return seen.current;
 }
 

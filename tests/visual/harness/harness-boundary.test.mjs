@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { readRouteTable } from "../../support/ipc-routes.mjs";
 import {
   INVOKE_ROUTES,
   PANEL_SIZE,
@@ -94,14 +95,8 @@ test("the harness sizes the panel as main does", () => {
 });
 
 test("the harness answers exactly the production IPC routes, for the same windows", () => {
-  const start = main.indexOf("function installHandlers()");
-  const table = main.slice(start, main.indexOf("for (const route of routes)", start));
   const routes = {};
-  for (const match of table.matchAll(/channel: "(deskpet:[a-z-]+)",\s*windows: \(\) => \[([^\]]*)\]/g)) {
-    assert.equal(routes[match[1]], undefined, `${match[1]} is routed once`);
-    routes[match[1]] = match[2].split(",").map((name) => pageOf[name.trim()]);
-  }
-  assert.equal(Object.keys(routes).length, [...table.matchAll(/channel: "/g)].length, "every route was read");
+  for (const [channel, windows] of readRouteTable(main)) routes[channel] = windows.map((name) => pageOf[name]);
   assert.ok(Object.values(routes).flat().every(Boolean), "every route names known windows");
   assert.deepEqual(INVOKE_ROUTES, routes);
 

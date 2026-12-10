@@ -36,6 +36,12 @@ export function publicError(error) {
 export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
 
 /**
+ * Dismiss the Couldn't start conversation the panel shows, without retrying it. Like `end-session`
+ * it acts only on the shown conversation (architecture §5.1); it ends and cancels nothing.
+ */
+export const DISMISS_FAILED_START = "dismiss-failed-start";
+
+/**
  * Narrow action list for the Electron bridge.
  * The renderer never names a shell command, a filesystem path, or an ACP method.
  * Directory selection comes from the main-process folder dialog (`chooseDirectory`).
@@ -62,12 +68,6 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * process; without them it fails closed. The controller checks the rest. `review-request` (pet
  * window, no input) only opens the panel on the conversation whose request waits.
  */
-/**
- * Dismiss the Couldn't start conversation the panel shows, without retrying it. Like `end-session`
- * it acts only on the shown conversation (architecture §5.1); it ends and cancels nothing.
- */
-export const DISMISS_FAILED_START = "dismiss-failed-start";
-
 const ACTIONS = new Set([
   "get-snapshot",
   "refresh-status",

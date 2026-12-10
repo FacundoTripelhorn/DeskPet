@@ -425,11 +425,10 @@ export class DeskPetController {
     return this.projectDirectory;
   }
 
-  /** Dinosaurio's state across every live conversation, or the focused one's while none is live. */
+  /** Dinosaurio's state across every live conversation, or the focused one's while none is live. @returns {string} */
   summaryPet() {
-    const pets = this.liveRows()
-      .map((row) => this.trackedRuntimes().find((candidate) => candidate.conversation.id === row.conversationId)?.pet)
-      .filter(Boolean);
+    const runtimes = this.trackedRuntimes();
+    const pets = this.liveRows().map((row) => runtimes.find((candidate) => candidate.conversation.id === row.conversationId)?.pet).filter(Boolean);
     return pets.length > 0 ? dominantPet(pets) : this.runtime.pet;
   }
 
@@ -1852,9 +1851,10 @@ export class DeskPetController {
   }
 
   /**
-   * Dismiss the Couldn't start conversation the panel shows, without retrying it (architecture §5.1).
-   * Focus-first like End session (I7): never a background row. It holds nothing, so nothing is
-   * ended, cancelled or released; one whose process is still being stopped is refused.
+   * Dismiss the Couldn't start conversation the panel shows, without retrying it (architecture §5.1), focus-first like
+   * End session (I7). It holds nothing, so nothing is ended, cancelled or released; one still being stopped is refused.
+   * @param {string} conversationId the conversation the panel shows, never a background row
+   * @returns {ReturnType<DeskPetController["snapshot"]>} the snapshot after the draft takes focus
    */
   dismissFailedStart(conversationId) {
     if (this.closed) throw new Error(SHUTTING_DOWN);

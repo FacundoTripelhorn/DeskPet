@@ -24,6 +24,7 @@ import { CURSOR_INSTALL_GUIDE_URL, DISMISS_FAILED_START, dispatchIpc, publicErro
 import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
+import { IpcChannel } from "../desktop/ipc-channels.mjs";
 import { createRendererTrust, type RendererPage } from "../desktop/renderer-trust.mjs";
 import { createComposerFocusRequest, createQuickBubbleShortcut } from "../desktop/quick-bubble-shortcut.mjs";
 import {
@@ -564,7 +565,7 @@ function installHandlers(): void {
     { channel: "deskpet:cancel", windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, "cancel", payload) },
     { channel: "deskpet:remove-queued", windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, "remove-queued", payload) },
     // Dismiss the Couldn't start conversation the panel shows: one id; it ends and cancels nothing.
-    { channel: "deskpet:dismiss-failed-start", windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, DISMISS_FAILED_START, payload) },
+    { channel: IpcChannel.DISMISS_FAILED_START, windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, DISMISS_FAILED_START, payload) },
     {
       // End the conversation the panel is showing. Two ids and a boolean; no path or process handle.
       channel: "deskpet:end-session",

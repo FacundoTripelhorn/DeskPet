@@ -130,21 +130,53 @@ test("nothing from a background conversation but its title, folder and status re
 test("a problem the open panel showed is not announced again until that conversation's status changes", () => {
   const seen = none();
   // B failed while it was on screen.
-  rememberShownProblems(seen, snapshot({ conversation: { id: B }, live: [row(A), row(B, { focused: true, status: LiveStatus.FAILED })] }));
+  rememberShownProblems(seen, snapshot({ conversation: { id: B }, live: [row(A), row(B, { focused: true, status: LiveStatus.FAILED })] }), true);
   const back = snapshot({ live: [row(A, { focused: true }), row(B, { status: LiveStatus.FAILED })] });
-  rememberShownProblems(seen, back);
+  rememberShownProblems(seen, back, true);
   assert.equal(attentionElsewhere(back, seen), null);
   // Its next turn ran and failed again in the background: that one is announced.
-  rememberShownProblems(seen, snapshot({ live: [row(A, { focused: true }), row(B, { status: LiveStatus.WORKING })] }));
+  rememberShownProblems(seen, snapshot({ live: [row(A, { focused: true }), row(B, { status: LiveStatus.WORKING })] }), true);
   assert.equal(attentionElsewhere(back, seen)?.count, 1);
 
   // Only an open panel showing it, never a saved view over it or a hidden panel, counts as shown.
   const hidden = none();
-  rememberShownProblems(hidden, snapshot({ panelOpen: false, live: [row(A, { focused: true, status: LiveStatus.DISCONNECTED })] }));
-  rememberShownProblems(hidden, snapshot({ viewing: { id: C }, live: [row(A, { focused: true, status: LiveStatus.DISCONNECTED })] }));
+  rememberShownProblems(hidden, snapshot({ panelOpen: false, live: [row(A, { focused: true, status: LiveStatus.DISCONNECTED })] }), true);
+  rememberShownProblems(hidden, snapshot({ viewing: { id: C }, live: [row(A, { focused: true, status: LiveStatus.DISCONNECTED })] }), true);
   assert.equal(hidden.size, 0);
   // A conversation that leaves `live` is forgotten.
-  rememberShownProblems(seen, snapshot({ live: [row(A, { focused: true })] }));
+  rememberShownProblems(seen, snapshot({ live: [row(A, { focused: true })] }), true);
+  assert.equal(seen.size, 0);
+});
+
+test("History or Settings over the conversation does not count as showing its problem", () => {
+  for (const status of [LiveStatus.FAILED, LiveStatus.DISCONNECTED, LiveStatus.START_FAILED]) {
+    const seen = none();
+    // A failed, disconnected or could not start while History or Settings covered it.
+    rememberShownProblems(seen, snapshot({ live: [row(A, { focused: true, status }), row(B)] }), false);
+    assert.equal(seen.size, 0, `${status} is not recorded as seen`);
+    // The person picks B in History: A's problem is announced.
+    const moved = snapshot({ conversation: { id: B }, live: [row(A, { status }), row(B, { focused: true })] });
+    rememberShownProblems(seen, moved, true);
+    assert.deepEqual(attentionElsewhere(moved, seen)?.one?.conversationId, A, `${status} is announced`);
+  }
+  // A saved conversation opened from History does not hide it either.
+  const viewed = snapshot({ viewing: { id: C }, live: [row(A, { focused: true, status: LiveStatus.FAILED }), row(B)] });
+  const seen = none();
+  rememberShownProblems(seen, snapshot({ live: [row(A, { focused: true, status: LiveStatus.FAILED }), row(B)] }), false);
+  rememberShownProblems(seen, viewed, true);
+  assert.equal(attentionElsewhere(viewed, seen)?.count, 1);
+});
+
+test("a problem shown earlier is still forgotten while History or Settings covers the conversation", () => {
+  const seen = none();
+  rememberShownProblems(seen, snapshot({ live: [row(A, { focused: true, status: LiveStatus.FAILED }), row(B)] }), true);
+  assert.equal(seen.get(A), LiveStatus.FAILED);
+  // Its status changes while History is open: the entry goes.
+  rememberShownProblems(seen, snapshot({ live: [row(A, { focused: true }), row(B)] }), false);
+  assert.equal(seen.size, 0);
+  rememberShownProblems(seen, snapshot({ live: [row(A, { focused: true, status: LiveStatus.DISCONNECTED }), row(B)] }), true);
+  // It leaves `live` while Settings is open: the entry goes.
+  rememberShownProblems(seen, snapshot({ conversation: { id: B }, live: [row(B, { focused: true })] }), false);
   assert.equal(seen.size, 0);
 });
 
@@ -176,4 +208,6 @@ test("the strips are polite live regions in one order, and their actions only sh
   assert.match(panelStrips, /api\?\.dismissFailedStart\(\{ conversationId \}\)/);
   // The strips read the snapshot's summaries only, never a transcript, command or prompt.
   assert.doesNotMatch(strips + panelStrips, /\.messages|\.approvals|\.command|\.prompt|rawInput/);
+  // A problem counts as shown only while History and Settings leave the conversation on screen.
+  assert.match(read("./panel-main.tsx"), /useSeenProblems\(snapshot, !historyOpen && !settingsOpen\)/);
 });

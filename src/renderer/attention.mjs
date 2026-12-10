@@ -92,16 +92,18 @@ export function attentionElsewhere(snapshot, seen) {
 /**
  * Remember the problem of the conversation the open panel shows, so it is not announced again
  * once the person moves on; forget it when that conversation's status changes or it leaves
- * `live`. Presentation only: nothing is sent to main.
+ * `live`, whatever is on screen. Presentation only: nothing is sent to main.
  * @param {SeenProblems} seen updated in place
  * @param {SnapshotView | null | undefined} snapshot
+ * @param {boolean} conversationShown the conversation view is on screen: History or Settings is not covering it
+ * @returns {void}
  */
-export function rememberShownProblems(seen, snapshot) {
+export function rememberShownProblems(seen, snapshot, conversationShown) {
   const live = Array.isArray(snapshot?.live) ? snapshot.live : [];
   for (const [id, status] of seen) {
     if (!live.some((row) => row.conversationId === id && row.status === status)) seen.delete(id);
   }
-  if (!snapshot?.panelOpen || snapshot.viewing) return;
+  if (!conversationShown || !snapshot?.panelOpen || snapshot.viewing) return;
   const shown = live.find((row) => row.focused);
   if (shown && PROBLEMS.has(shown.status)) seen.set(shown.conversationId, shown.status);
 }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { readRouteTable } from "../../tests/support/ipc-routes.mjs";
 import { createRendererTrust, RENDERER_PAGES } from "./renderer-trust.mjs";
 
 // A Windows install and a POSIX build, checked with each platform's rules on any host OS.
@@ -299,17 +300,8 @@ for (const [mode, trust, base] of [["production", win, WIN], ["development", dev
 const here = path.dirname(fileURLToPath(import.meta.url));
 const main = readFileSync(path.join(here, "..", "main", "index.ts"), "utf8");
 
-/** Each IPC route's channel and the windows it allows, read from the route table. */
-function routeWindows() {
-  const routes = new Map();
-  for (const match of main.matchAll(/channel: "(deskpet:[a-z-]+)",\s+windows: \(\) => \[([^\]]*)\]/g)) {
-    routes.set(match[1], match[2].split(",").map((name) => name.trim()));
-  }
-  return routes;
-}
-
 test("main: get-snapshot is the only route both windows share; every other route has one window", () => {
-  const routes = routeWindows();
+  const routes = readRouteTable(main);
   assert.ok(routes.size > 20, "the route table was read");
   assert.deepEqual(routes.get("deskpet:get-snapshot"), ["petWindow", "panelWindow"]);
   for (const [channel, windows] of routes) {

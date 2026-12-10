@@ -36,7 +36,6 @@ const GREETING = "What can I help you with?";
 function Panel() {
   const snapshot = useSnapshot(api);
   const { text, setText, putBackUnsent, shows, discard } = useConversationDraft(snapshot?.conversation.id ?? null);
-  const seenProblems = useSeenProblems(snapshot);
   const [actionError, setActionError] = useState<string | null>(null);
   const endSession = useEndSession(snapshot, api, setActionError);
   const [checking, setChecking] = useState(false);
@@ -47,6 +46,7 @@ function Panel() {
   const [removingQueuedId, setRemovingQueuedId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const seenProblems = useSeenProblems(snapshot, !historyOpen && !settingsOpen);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [tail, setTail] = useState<PanelTailLayout | null>(null);
   // Set when the Quick Bubble shortcut kept the panel because of unsent text (Issue #33).
