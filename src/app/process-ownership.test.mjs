@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { pidExists, readStartKey } from "../providers/cursor/process-identity.mjs";
+import { timedProcesses } from "../providers/cursor/test-fixtures/timed-processes.mjs";
 import {
   PROCESS_LEDGER_FILE,
   ProcessOwnership,
@@ -555,11 +556,15 @@ test("real sweep: a surviving agent recorded by an earlier run is ended; a reuse
     // A PID that an unrelated process holds now: recorded long before that process existed.
     { id: "reused", run: "earlier", owner, guard, agent: { pid: bystander.pid, at: now - 3_600_000, start: process.platform === "linux" ? "1" : null } },
   ]);
-  const exited = new Promise((resolveExit) => survivor.once("exit", resolveExit));
-  const ownership = new ProcessOwnership({ file });
+  const cacheDir = join(process.env.LOCALAPPDATA ?? "", "Microsoft", "Windows", "PowerShell");
+  t.diagnostic(`DIAG before sweep: ${existsSync(cacheDir) ? readdirSync(cacheDir).map((name) => `${name} ${statSync(join(cacheDir, name)).mtime.toISOString()}`).join(", ") : "no Windows PowerShell cache folder"}`);
+  const timing = timedProcesses();
+  const ownership = new ProcessOwnership({ file, processes: timing.ops });
+  const started = Date.now();
   const status = await ownership.recover();
-  await exited;
-  assert.deepEqual(status, { unresolved: 0, unreadable: false });
+  t.diagnostic(`DIAG sweep recover ${Date.now() - started} ms, test ${Date.now() - now} ms since children ran; ${timing.summary()}`);
+  assert.deepEqual(status, { unresolved: 0, unreadable: false }, timing.summary());
+  await until(() => !pidExists(survivor.pid), "survivor exit");
   assert.equal(pidExists(survivor.pid), false, "the survivor was ended");
   assert.equal(pidExists(bystander.pid), true, "the unrelated process holding a recorded PID is untouched");
   assert.equal(pidExists(process.pid), true);

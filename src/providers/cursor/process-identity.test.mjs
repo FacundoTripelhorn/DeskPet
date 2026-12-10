@@ -212,7 +212,9 @@ test("real platform: identity of a process this test started, and of a PID that 
     assert.ok(row.createdAt >= before - IDENTITY_SLACK_MS && row.createdAt <= record.at + IDENTITY_SLACK_MS, "creation time is consistent with the wall clock");
     assert.equal(classify(record, row, { kind: "agent", platform: process.platform, parentPid: process.pid }), "ours");
     // This test runner is not a guard: its command line lacks any guard token.
+    const selfStarted = Date.now();
     const self = (await queryProcesses({ pids: [process.pid] })).processes.get(process.pid);
+    t.diagnostic(`DIAG second identity query: ${Date.now() - selfStarted} ms`);
     assert.equal(classify({ pid: process.pid, at: Date.now() }, self, { kind: "guard", token: TOKEN, platform: process.platform }), "gone");
   } finally {
     const exited = new Promise((resolveExit) => child.once("exit", resolveExit));
@@ -220,7 +222,9 @@ test("real platform: identity of a process this test started, and of a PID that 
     await exited;
   }
   assert.equal(pidExists(child.pid), false);
+  const lastStarted = Date.now();
   assert.equal((await queryProcesses({ pids: [child.pid] })).processes.has(child.pid), false);
+  t.diagnostic(`DIAG third identity query: ${Date.now() - lastStarted} ms`);
 });
 
 test("real platform: terminateVerified ends a stubborn process this test started, by its verified PID", async (t) => {
