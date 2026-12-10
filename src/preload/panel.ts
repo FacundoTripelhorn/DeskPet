@@ -75,6 +75,7 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     sessionId: payload?.sessionId,
     stopRunning: payload?.stopRunning,
   }),
+  dismissFailedStart: (payload: { conversationId?: unknown }) => ipcRenderer.invoke("deskpet:dismiss-failed-start", { conversationId: payload?.conversationId }),
   reportApprovalsPresented: (payload: { conversationId?: unknown; requestIds?: unknown }) => {
     ipcRenderer.send("deskpet:approval-presented", {
       conversationId: payload?.conversationId,

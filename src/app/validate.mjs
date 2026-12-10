@@ -43,11 +43,27 @@ export function validateQueuedMessageRef(payload) {
   return { conversationId: payload.conversationId, id: payload.id };
 }
 
-/** Stop the turn of the conversation the surface is showing. @param {any} payload */
+/**
+ * An action that names only the conversation it acts on, by its DeskPet id.
+ * @param {unknown} payload Untrusted renderer input, checked at runtime.
+ * @param {string} label
+ * @returns {string}
+ */
+function conversationTarget(payload, label) {
+  exactObject(payload, ["conversationId"], label);
+  const { conversationId } = /** @type {{ conversationId: unknown }} */ (payload);
+  if (typeof conversationId !== "string" || !isConversationId(conversationId)) throw new Error("Conversation id is invalid.");
+  return conversationId;
+}
+
+/** Stop the turn of the conversation the surface is showing. @param {unknown} payload */
 export function validateCancel(payload) {
-  exactObject(payload, ["conversationId"], "Cancel");
-  if (!isConversationId(payload.conversationId)) throw new Error("Conversation id is invalid.");
-  return payload.conversationId;
+  return conversationTarget(payload, "Cancel");
+}
+
+/** Dismiss the Couldn't start conversation the panel is showing. @param {unknown} payload */
+export function validateDismissFailedStart(payload) {
+  return conversationTarget(payload, "Dismiss");
 }
 
 /**

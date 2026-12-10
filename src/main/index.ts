@@ -20,7 +20,7 @@ import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-sto
 import { generalChatDirectory } from "../app/general-chat.mjs";
 import { FIRST_RUN_FILE, FirstRunStore } from "../app/first-run-store.mjs";
 import { PROCESS_LEDGER_FILE, ProcessOwnership } from "../app/process-ownership.mjs";
-import { CURSOR_INSTALL_GUIDE_URL, dispatchIpc, publicError } from "../app/ipc.mjs";
+import { CURSOR_INSTALL_GUIDE_URL, DISMISS_FAILED_START, dispatchIpc, publicError } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
@@ -561,16 +561,10 @@ function installHandlers(): void {
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, "send-prompt", payload),
     },
-    {
-      channel: "deskpet:cancel",
-      windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "cancel", payload),
-    },
-    {
-      channel: "deskpet:remove-queued",
-      windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "remove-queued", payload),
-    },
+    { channel: "deskpet:cancel", windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, "cancel", payload) },
+    { channel: "deskpet:remove-queued", windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, "remove-queued", payload) },
+    // Dismiss the Couldn't start conversation the panel shows: one id; it ends and cancels nothing.
+    { channel: "deskpet:dismiss-failed-start", windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, DISMISS_FAILED_START, payload) },
     {
       // End the conversation the panel is showing. Two ids and a boolean; no path or process handle.
       channel: "deskpet:end-session",

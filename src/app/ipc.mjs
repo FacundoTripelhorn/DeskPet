@@ -7,6 +7,7 @@ import {
   validateOpen,
   validatePreviews,
   validateCancel,
+  validateDismissFailedStart,
   validateEndSession,
   validatePresented,
   validateQueuedMessageRef,
@@ -14,6 +15,7 @@ import {
   validateRename,
   validateSeen,
 } from "./validate.mjs";
+import { Surface } from "./surface.mjs";
 
 /**
  * The only address the renderer can ask DeskPet to open. It is fixed here, so no
@@ -60,6 +62,12 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * process; without them it fails closed. The controller checks the rest. `review-request` (pet
  * window, no input) only opens the panel on the conversation whose request waits.
  */
+/**
+ * Dismiss the Couldn't start conversation the panel shows, without retrying it. Like `end-session`
+ * it acts only on the shown conversation (architecture §5.1); it ends and cancels nothing.
+ */
+export const DISMISS_FAILED_START = "dismiss-failed-start";
+
 const ACTIONS = new Set([
   "get-snapshot",
   "refresh-status",
@@ -93,6 +101,7 @@ const ACTIONS = new Set([
   "answer-permission",
   "review-request",
   "end-session",
+  DISMISS_FAILED_START,
   "approval-presented",
 ]);
 
@@ -162,16 +171,18 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
         error.unsent = true;
         throw error;
       }
-      return controller.sendPromptTo("panel", targeted.conversationId, targeted.text);
+      return controller.sendPromptTo(Surface.PANEL, targeted.conversationId, targeted.text);
     }
     case "cancel":
-      return controller.cancelTo("panel", validateCancel(payload));
+      return controller.cancelTo(Surface.PANEL, validateCancel(payload));
     case "remove-queued": {
       const queued = validateQueuedMessageRef(payload);
-      return controller.removeQueuedTo("panel", queued.conversationId, queued.id);
+      return controller.removeQueuedTo(Surface.PANEL, queued.conversationId, queued.id);
     }
     case "end-session":
       return controller.endSession(validateEndSession(payload));
+    case DISMISS_FAILED_START:
+      return controller.dismissFailedStart(validateDismissFailedStart(payload));
     case "approval-presented":
       controller.reportApprovalsPresented(validatePresented(payload));
       return controller.snapshot();
@@ -190,11 +201,11 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
         error.unsent = true;
         throw error;
       }
-      return controller.sendPromptTo("quick", targeted.conversationId, targeted.text);
+      return controller.sendPromptTo(Surface.QUICK, targeted.conversationId, targeted.text);
     }
     case "quick-cancel":
       controller.assertQuickBubbleOpen();
-      return controller.cancelTo("quick", validateCancel(payload));
+      return controller.cancelTo(Surface.QUICK, validateCancel(payload));
     case "set-desktop-previews":
       return controller.setDesktopPreviews(validatePreviews(payload));
     case "mark-seen":
@@ -202,7 +213,7 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       const { conversationId, messageIds } = validateSeen(payload);
       // A window in the background, minimized, or hidden has not shown anything to anyone.
       if (typeof deps.isFocused !== "function" || deps.isFocused() !== true) return controller.snapshot();
-      return controller.acknowledgeSeen(action === "mark-seen" ? "panel" : "quick", conversationId, messageIds);
+      return controller.acknowledgeSeen(action === "mark-seen" ? Surface.PANEL : Surface.QUICK, conversationId, messageIds);
     }
     case "answer-permission": {
       const answer = validateAnswer(payload);

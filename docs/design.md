@@ -84,7 +84,9 @@ implemented.
   fresh one. It stays in Active now as "Couldn't start" (`failed-starts.mjs`),
   holding nothing, so its unsent text can be opened and sent again in its
   folder. It stays there through retries that fail as well, until one gets a
-  session. A conversation whose start took a slot keeps the folder of that
+  session or the person dismisses it with its unsent text. Dismiss is offered
+  only for the conversation the panel shows, and main accepts it only then
+  (`dismiss-failed-start`); it ends or cancels nothing. A conversation whose start took a slot keeps the folder of that
   attempt (`start-attempts.mjs`) until its session exists: it is shown and
   retried there whatever focus did meanwhile, and New conversation never
   reuses it as the empty draft. A start refused before it takes a slot (at

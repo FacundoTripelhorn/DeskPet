@@ -92,7 +92,7 @@ export function snapshot(overrides: Partial<FixtureSnapshot> = {}): FixtureSnaps
     unread: { total: 0, conversations: [] },
     storageNotice: null,
     focusedConversationId: id,
-    capacity: { used: 0, limit: 2 },
+    capacity: { used: 0, limit: 2 }, capacityRefused: false,
     live: [],
     ...overrides,
   };

@@ -214,7 +214,7 @@ PR 3 moves ownership without changing what the person sees. Where it stops short
 
 ### 3.8 As implemented: the first UI slice (limit 2)
 
-This slice makes the backend reachable from the panel and the pet window. It adds no IPC route and changes no payload.
+This slice makes the backend reachable from the panel and the pet window. It changes no payload; its only new IPC route is the one Dismiss needs (below).
 
 - The app passes `SHIPPED_MAX_LIVE_SESSIONS` (2, `session-limits.mjs`) to the controller. The constructor default stays 1, so the limit-1 compatibility branches (5.4) and their tests stay until they are removed.
 - **Active now** (15.1) is a group at the top of History. It appears once a live conversation is not the one on screen, so a single live conversation keeps History as it was. Rows show the title, a status word and dot (5.3, the header's tones, names from `live-status.mjs`), the project chip, the queued count and unread replies; the group heading carries the capacity chip ("2/2 running", `aria-label="2 of 2 Cursor sessions running"`). Opening a row is `select-conversation` (presentation only).
@@ -223,10 +223,16 @@ This slice makes the backend reachable from the panel and the pet window. It add
 - **Needs you elsewhere**: the panel's strip, the Quick Bubble's banner and the desktop bubble name a request waiting in another live conversation and open it through the existing routes. Its command is never shown outside its own conversation.
 - With limit 2, New conversation and context switches no longer ask for confirmation or refuse during a reply: they only move focus to a draft. History's "New chat", the context menu and the composer's own "New chat" all work during a reply, without confirmation. With limit 1 the composer's "New chat" keeps its old rules (disabled during a reply, asks before ending the idle session).
 - The snapshot's `setup` comes from the focused runtime, so a conversation still starting in the background never marks another one as starting.
-- A start that fails before its session exists releases its process, slot and writer lock (5.1, `connecting → released`); a retry starts a fresh process. With limit 1 the process is still kept for the retry. The conversation, the draft included, stays in Active now as **Couldn't start** (`failed-starts.mjs`): it holds nothing, has no End session, and opening it shows it in the folder it was started in so the unsent text can be sent again. It stays listed through retries that fail as well, and goes away once one gets a session.
+- A start that fails before its session exists releases its process, slot and writer lock (5.1, `connecting → released`); a retry starts a fresh process. With limit 1 the process is still kept for the retry. The conversation, the draft included, stays in Active now as **Couldn't start** (`failed-starts.mjs`): it holds nothing, has no End session, and opening it shows it in the folder it was started in so the unsent text can be sent again. It stays listed through retries that fail as well, and goes away once one gets a session, or when the person dismisses it while the panel shows it (5.1).
 - A conversation whose start took a slot keeps that attempt's context (`start-attempts.mjs`, the `draft: { id, context }` of 3.5 for conversations without a session yet). The snapshot's context and the retry's working directory come from it while it connects, after it fails and when it is retried; focusing it never rewrites the draft folder. New conversation never reuses it as the empty draft, so a draft whose start failed keeps its folder and its unsent text, and New conversation opens a fresh draft. A start refused before it takes a slot (capacity, writer lock) records nothing: the draft stays reusable with its text (15.3).
 
-Still to do: the at-capacity note with **Show**, the attention strip for failed and disconnected background rows (unread already covers completed replies), Continue while another conversation runs, removing the limit-1 branches, the Windows smoke tests S1–S14 (18.3), and the snapshot measurements with two streaming sessions (14.3). The design screen (screen 27 in `docs/design/screens/`) and the interface spec (`docs/interface.md` 6.15) exist.
+- **Notes under the panel header** (15.2, `docs/interface.md` 6.15), all derived from the snapshot and presentation only, except Dismiss:
+  - The **at-capacity note**: a draft refused a start because every slot is taken shows "*used* of *limit* Cursor sessions are running. End one in History to start this conversation." with **Show** (opens History on Active now). Main sets the snapshot's `capacityRefused` (14.1, `capacity-refusal.mjs`) only for that conversation, only for a refusal at the limit (not a writer lock), and only with limit 2 or more. The note shows while that conversation is on screen (not a saved view) and every slot is still taken; a new start attempt of that conversation replaces it, and a freed slot forgets it, so it does not come back when the slots fill again. The error row does not repeat the refusal beside it. Continue at capacity is not covered: it is refused on a saved view, whose error row says so.
+  - The **attention strip**: background live rows that are Failed, Disconnected or Couldn't start, named by title and folder (one: "**Failed** · *title* · *folder*" with **Open**, which is `select-conversation`; several: "**N conversations** need attention" with **Show**, which opens History). The focused row counts only while a saved conversation covers it. A problem the open panel already showed is not announced again until that conversation's status changes (renderer memory only).
+  - The **Couldn't start note**: when the conversation on screen is a Couldn't start one, it says that sending again retries it, with **Dismiss** (5.1).
+- One IPC route is added: `dismiss-failed-start` (12).
+
+Still to do: Continue while another conversation runs, removing the limit-1 branches, the Windows smoke tests S1–S14 (18.3), and the snapshot measurements with two streaming sessions (14.3). The design screen (screen 27 in `docs/design/screens/`) and the interface spec (`docs/interface.md` 6.15) exist.
 
 ---
 
@@ -291,7 +297,9 @@ stateDiagram-v2
 
 The slot and the lock are released **only after** `adapter.dispose()` resolves (exit observed, or the existing 5 s + 3 s kill path finished). Releasing earlier would let a new writer start in a folder while the old process may still be running a command.
 
-`disconnected` frees the slot at once: `onUnexpectedExit` already means the process exited. The row stays in **Active now** so the person sees what happened; opening it (a presentation action) shows the saved, read-only conversation and removes the row. It never counts toward capacity. No separate Dismiss action exists, so no session-mutating IPC ever targets a background row.
+`disconnected` frees the slot at once: `onUnexpectedExit` already means the process exited. The row stays in **Active now** so the person sees what happened; opening it (a presentation action) shows the saved, read-only conversation and removes the row. It never counts toward capacity. A Disconnected row has no Dismiss: opening it is enough.
+
+A **Couldn't start** row (a `released` start kept in `failed-starts.mjs`, 3.8) holds no slot, lock or process either, but opening it keeps it, because its unsent text is waiting to be sent again. It can be **dismissed** without retrying, and only the way End session works (5.5), focus-first: the person opens it, and the panel offers **Dismiss** for the conversation it shows. `dismiss-failed-start` (12) is accepted only when that conversation is the panel's shown, focused one (I7, `runtimeForAction("panel", id)`), no saved conversation covers it, no retry is starting it, it is still a failed start, and it holds no adapter and no slot (a process still releasing refuses it, `PREVIOUS_STOPPING`). Main then forgets the entry and focuses a draft; the renderer drops that conversation's unsent text. It ends, cancels or releases nothing, because there is nothing to release. So no session-mutating IPC ever targets a background row, and Dismiss is not an exception to I7.
 
 ### 5.2 Transition owners
 
@@ -623,6 +631,7 @@ All payloads stay exact objects checked by `exactObject` in `validate.mjs`. Ids 
 | `answer-permission` | panel | `{ conversationId, requestId, decision, fingerprint }` (unchanged) | Shown conversation; that runtime's approvals; Allow once needs the arming rule (10.3.1), Deny does not |
 | **`approval-presented`** | panel (one-way `send`, like `deskpet:panel-draft`) | `{ conversationId, requestIds: uuid[] }` (at most 8) | Ignored unless the conversation is the panel's shown one; only ids waiting in that runtime are kept; main stamps the receipt time (10.3.1). Returns nothing |
 | **`end-session`** | panel | `{ conversationId, sessionId, stopRunning: boolean }` | The panel's shown, focused conversation; its live runtime's `deskpetSessionId` must equal `sessionId`; `stopRunning` must be `true` if that runtime is starting, restoring or working when main processes the call (5.5). There is no background variant |
+| **`dismiss-failed-start`** | panel | `{ conversationId }` | The panel's shown, focused conversation, not covered by a saved view; it must be a Couldn't start one with no start in progress, no adapter and no slot (5.1). Forgets the failed start and focuses a draft; ends, cancels and releases nothing. There is no background variant |
 | `select-conversation` | panel | `{ id \| null }` (unchanged shape) | Live id → focus runtime; saved id → read-only `viewing`; `null` → focused. Presentation only (I11); it is also the first step of History's "End session…" (5.5) |
 | `continue-conversation` | panel | `{ id }` (unchanged) | 11.3 |
 | `new-conversation` | panel | `{}` (unchanged) | Focus a draft (5.4) |
@@ -632,7 +641,7 @@ All payloads stay exact objects checked by `exactObject` in `validate.mjs`. Ids 
 | `mark-seen` / `quick-mark-seen` | panel / pet | unchanged | Shown conversation only (already) |
 | others | — | unchanged | — |
 
-Preload changes are mechanical: `sendPrompt({ conversationId, text })`, `cancel({ conversationId })`, `removeQueued({ conversationId, id })`, `endSession({ conversationId, sessionId, stopRunning })`, `reportApprovalsPresented({ conversationId, requestIds })`. The renderer takes `conversationId` and `sessionId` from the snapshot it rendered, never from user input.
+Preload changes are mechanical: `sendPrompt({ conversationId, text })`, `cancel({ conversationId })`, `removeQueued({ conversationId, id })`, `endSession({ conversationId, sessionId, stopRunning })`, `dismissFailedStart({ conversationId })`, `reportApprovalsPresented({ conversationId, requestIds })`. The renderer takes `conversationId` and `sessionId` from the snapshot it rendered, never from user input.
 
 ### 12.1 Ownership validation, step by step
 
@@ -642,7 +651,7 @@ For every session-targeted action:
 2. **Shape.** `validate.mjs` exact-object check; ids are UUIDs; `text` passes `validatePrompt`.
 3. **Surface shows it.** `controller.shownConversation(surface) === conversationId`. The panel must be open (and for send/cancel/remove/answer, not on a saved `viewing`); the Quick Bubble must be open and not hidden. A late call after the person switched conversations is refused (send: `unsent`, so the draft returns to that conversation's composer).
 4. **Exists.** The id is the draft or a live runtime (`manager.get(id)`). Unknown ids are refused with the same generic message as a mismatch, so the renderer cannot probe which ids are live.
-5. **Sub-object belongs to it.** `requestId` in `runtime.approvals`; queued `id` in `runtime.queue.pending`; for `end-session`, `sessionId === runtime.deskpetSessionId`. Never a global search.
+5. **Sub-object belongs to it.** `requestId` in `runtime.approvals`; queued `id` in `runtime.queue.pending`; for `end-session`, `sessionId === runtime.deskpetSessionId`; for `dismiss-failed-start`, an entry in `failedStarts`. Never a global search.
 6. **State still matches what was confirmed.** `end-session`: `stopRunning` is required if the runtime is starting, restoring or working now. `answer-permission` with Allow once: the arming rule (10.3.1).
 7. **Act** on that runtime only.
 
@@ -660,7 +669,7 @@ A compromised renderer can therefore only act on the one conversation it is alre
 | One conversation cannot approve, cancel or end another's operations | Runtime-scoped lookup + shown-conversation check (I7, no background exception); End session bound to the runtime instance (I15); Allow-once arming from main-owned epochs (I16) |
 | Deny-by-default unchanged | No change to `decidePermission`, `answerableRequest`, timeouts, or `allow-always` handling |
 | No automatic approval | Unchanged; locks add refusals only |
-| No new process/file/command access for renderers | No new capabilities in preloads; `end-session` takes two ids and a boolean; `approval-presented` takes ids only and can only delay Allow once |
+| No new process/file/command access for renderers | No new capabilities in preloads; `end-session` takes two ids and a boolean; `dismiss-failed-start` takes one id; `approval-presented` takes ids only and can only delay Allow once |
 | Timestamps used for authorization | Taken only by main (`now()` in the controller, window events in `index.ts`); renderers never send a time |
 | No cross-project leakage | Each runtime's messages, steps and approvals live in that runtime; the snapshot carries full content only for the focused conversation and **summaries** (title, context label, status, counts) for others |
 | Logs | Failure kinds and system codes only (D-016 amendment); runtime logs add the conversation's position (`session 1/2`) at most, never ids or paths |
@@ -676,9 +685,10 @@ The focused conversation keeps **exactly** today's top-level fields (`messages`,
 ```js
 focusedConversationId: "uuid",
 capacity: { used: 1, limit: 2 },
-live: [{                       // one row per live runtime, plus disconnected ones not yet opened
+capacityRefused: false,        // the shown draft was refused a start at the limit and every slot is still taken (3.8)
+live: [{                       // one row per live runtime, plus disconnected ones not yet opened and failed starts
   conversationId, title, context: { kind, label },
-  status: "starting" | "restoring" | "working" | "needs-you" | "ready" | "completed" | "failed" | "disconnected" | "ending",
+  status: "starting" | "restoring" | "working" | "needs-you" | "ready" | "completed" | "failed" | "start-failed" | "disconnected" | "ending",
   focused: boolean, unread: number, queued: number, since: number,
 }],
 ```
@@ -729,10 +739,16 @@ Uses existing Hearth Balloon components and tokens only (`--dp-state`, `--dp-ok`
 ### 15.2 Panel
 
 - Header status line keeps describing the focused conversation (6.1). Its context label is always visible, so the selected project is clear.
-- When another live conversation needs you, completed, failed or disconnected: the existing "New reply in …" line (6.14) is reused and extended into DESIGN.md 13.5's one-line **attention strip**: "**api-service** needs you · **Open**", `aria-live="polite"`. Opening switches focus; it answers nothing.
+- Under the header, one line each, the same strip pattern as 6.14's "New reply in …" line (`docs/interface.md` 6.15 has the copy and the order). Each fact has one line, so none repeats another:
+  - a request waiting in another conversation: the **Needs you** strip, with **Review**;
+  - another conversation that is Failed, Disconnected or Couldn't start: the **attention strip**, "**Failed** · *title* · *folder*" with **Open**, or "**N conversations** need attention" with **Show**, `aria-live="polite"`;
+  - unread replies elsewhere, completed ones included: the unread strip (6.14), unchanged.
+
+  Opening switches focus and Show opens History; none of them answers, stops or ends anything. Names are title and folder only: a background conversation's transcript, prompt or command never appears outside it.
 - **Stop** stays in the composer and stops only the focused conversation's turn.
 - **End session…** lives in the header's overflow (and, focus-first, in the History row menu), never next to Stop. Its confirmation follows 5.5: it names the conversation, its folder and whether a reply will be stopped, and it closes itself if the focused conversation or its runtime changes underneath it.
-- At capacity, sending in a draft keeps the text and shows under the header: "2 of 2 Cursor sessions are running. End one in History to start this conversation." with **Show** (opens History on Active now). No button ends anything from this note. After ending one, **New conversation** returns to the same draft with its text (15.3).
+- At capacity, sending in a draft keeps the text and shows under the header: "2 of 2 Cursor sessions are running. End one in History to start this conversation." with **Show** (opens History on Active now). The numbers come from the snapshot's `capacity`. No button ends anything from this note, and nothing is evicted or cancelled to make room. After ending one, **New conversation** returns to the same draft with its text (15.3). The note goes away when a slot frees, when the person sends again from that draft (the new attempt decides), or when another conversation is shown; coming back to the draft while every slot is still taken shows it again (3.8).
+- When the conversation on screen is a Couldn't start one, a note says sending again retries it, with **Dismiss** (5.1), which removes it from Active now with its unsent text.
 
 ### 15.3 Drafts
 
@@ -764,6 +780,8 @@ Each conversation id gets its own composer text in the panel renderer's memory (
 | End session confirmed while idle, but a turn started before main processed it | Refused (`stopRunning` now required); nothing stopped; the panel asks again (I15) |
 | End session while working with `stopRunning` | Cancel (approvals `cancelled`), bounded wait, dispose, record `ended`/`interrupted`, slot freed after exit |
 | End session for a conversation that is not shown (stale dialog, crafted call) | Refused; no runtime touched (I7) |
+| Dismiss for a Couldn't start conversation that is not shown, is retrying, or has a session or slot again | Refused; nothing forgotten, no runtime touched (5.1, I7) |
+| A background conversation fails or its process exits while another is on screen | The attention strip names it by title and folder; nothing else on screen changes |
 | End session with an old `sessionId` (A was ended and Continue restarted it while a dialog stayed open) | Refused; the new runtime keeps running (I15) |
 | Allow once right after a switch, an overlay closing, or refocus | Refused "isn't ready yet"; accepted once the card has been actionable for 1 s (10.3.1) |
 | Presentation report for a conversation no longer shown | Ignored; it cannot arm anything |

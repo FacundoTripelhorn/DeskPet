@@ -2,6 +2,8 @@
  * Deterministic fixtures for two live conversations at once, on top of `snapshots.ts`. Everything
  * here is invented, like the rest of the fixtures.
  */
+import { DIAGNOSTIC } from "../../../src/app/conversation-runtime.mjs";
+import { capacityMessage } from "../../../src/app/session-limits.mjs";
 import type { ChatMessage, ConversationContext, SessionRecord } from "../../../src/renderer/types";
 import { LiveStatus, type FixtureLiveRow, type FixtureSnapshot, type LiveStatusValue } from "./live-rows";
 import {
@@ -33,7 +35,7 @@ export const CONVERSATION_B = conversationId(2);
 export const SESSION_A = sessionId(1);
 export const SESSION_B = sessionId(11);
 const TITLE_A = "Tide table cache feels slow";
-const TITLE_B = "Draft the spring ferry release notes";
+export const TITLE_B = "Draft the spring ferry release notes";
 
 const B_MESSAGES: ChatMessage[] = [
   userMessage(21, "Draft release notes for the spring ferry timetable. Mention the two cancelled Sunday sailings."),
@@ -132,4 +134,57 @@ export function withQuickBubble(base: FixtureSnapshot): FixtureSnapshot {
  */
 export function backgroundRequestClosedPet(): FixtureSnapshot {
   return { ...activeA({ bStatus: LiveStatus.NEEDS_YOU }), panelOpen: false, quickBubbleOpen: false, needsYou: { count: 1, desktop: true } };
+}
+
+/**
+ * A draft on screen was refused a start because A and B hold both slots. Main kept the draft
+ * (it never started, so it is not in `live`) and flags the refusal for the note under the header.
+ */
+export function capacityRefusedDraft(): FixtureSnapshot {
+  const id = conversationId(3);
+  return snapshot({
+    auth: { checked: true, authenticated: true, method: null, reasonCode: null, reason: null },
+    conversation: { id, title: null, status: null, live: false, saved: false, unreadMessageIds: [] },
+    focusedConversationId: id,
+    pet: "working",
+    error: capacityMessage(2),
+    errorKind: "run",
+    capacity: { used: 2, limit: 2 },
+    capacityRefused: true,
+    live: [liveRowFor("a", LiveStatus.WORKING, false, { queued: 1 }), liveRowFor("b", LiveStatus.READY, false)],
+  });
+}
+
+export const CONVERSATION_C = conversationId(4);
+export const TITLE_C = "Sketch the harbour tide alerts";
+const THIRD_PROJECT: ConversationContext = { kind: "project", label: "harbour-alerts" };
+
+/** A conversation in a third folder with the given status; not focused unless asked. */
+function thirdRow(status: LiveStatusValue, focused = false): FixtureLiveRow {
+  return { conversationId: CONVERSATION_C, title: TITLE_C, context: THIRD_PROJECT, status, focused, unread: 0, queued: 0, since: FIXED_NOW - 5 * MINUTE };
+}
+
+/** A works on screen while B's turn failed and C's process exited: two problems behind it. */
+export function severalNeedAttention(): FixtureSnapshot {
+  const base = activeA({ bStatus: LiveStatus.FAILED });
+  return { ...base, live: [...base.live, thirdRow(LiveStatus.DISCONNECTED)] };
+}
+
+/**
+ * C is on screen and could not start (its first `session/new` failed, so it holds nothing); A
+ * keeps working behind it in the one slot in use.
+ */
+export function startFailedOnScreen(): FixtureSnapshot {
+  return snapshot({
+    auth: { checked: true, authenticated: true, method: null, reasonCode: null, reason: null },
+    projectDirectory: "C:\\Users\\sample\\code\\harbour-alerts",
+    context: THIRD_PROJECT,
+    conversation: { id: CONVERSATION_C, title: TITLE_C, status: null, live: false, saved: false, unreadMessageIds: [] },
+    focusedConversationId: CONVERSATION_C,
+    pet: "working",
+    error: DIAGNOSTIC.sessionStart,
+    errorKind: "run",
+    capacity: { used: 1, limit: 2 },
+    live: [liveRowFor("a", LiveStatus.WORKING, false, { queued: 1 }), thirdRow(LiveStatus.START_FAILED, true)],
+  });
 }

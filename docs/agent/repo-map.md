@@ -42,7 +42,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 
 | What | Where |
 |---|---|
-| Controller: focus, panel and bubble state, snapshot | `src/app/controller.mjs` |
+| Controller: focus, panel and bubble state, snapshot; its fixed messages; the at-capacity flag; the surfaces an action names | `src/app/controller.mjs`, `controller-messages.mjs`, `capacity-refusal.mjs`, `surface.mjs` |
 | Session limit, workspace locks, process registry | `src/app/session-manager.mjs`, `session-limits.mjs`, `workspace-locks.mjs` |
 | Live conversation rows and their status names, failed starts kept for a retry, the folder of each start attempt | `src/app/live-rows.mjs`, `live-status.mjs`, `failed-starts.mjs`, `start-attempts.mjs` |
 | One live conversation: queue, messages, approvals | `src/app/conversation-runtime.mjs`, `src/session/turn-queue.mjs` |
@@ -56,7 +56,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 | What | Where |
 |---|---|
 | Routes, sender checks, payload validation | `src/app/ipc.mjs`, `validate.mjs` |
-| Preloads | `src/preload/pet.ts`, `panel.ts` |
+| Preloads and the bridge types the pages see | `src/preload/pet.ts`, `panel.ts`, `src/renderer/bridge.ts` |
 | Which renderer URLs are trusted | `src/desktop/renderer-trust.mjs` |
 | CSP and `webPreferences` | `src/main/index.ts` |
 
@@ -77,5 +77,5 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 | Colour, type and spacing tokens | `src/renderer/tokens.css`, `styles.css` |
 | Panel, its header, Quick Bubble, History, settings, approval card | `src/renderer/panel-main.tsx`, `PanelHeader.tsx`, `QuickBubble.tsx`, `HistoryPanel.tsx`, `PanelSettings.tsx`, `PermissionCard.tsx` |
 | Pet page and Dinosaurio | `src/renderer/pet-main.tsx`, `use-pet-layout.ts`, `Dinosaurio.tsx`, `src/pet/` |
-| Several live conversations: Active now, End session (History row and header menu), per-conversation drafts, "Needs you" elsewhere | `src/renderer/ActiveNow.tsx`, `active-now.mjs`, `EndSession.tsx`, `SessionMenu.tsx`, `menu-keys.mjs`, `drafts.mjs`, `use-conversation-draft.ts`, `AttentionStrips.tsx` |
+| Several live conversations: Active now, End session (History row and header menu), per-conversation drafts, the notes under the panel header ("Needs you" elsewhere, attention, at capacity, Couldn't start) | `src/renderer/ActiveNow.tsx`, `active-now.mjs`, `EndSession.tsx`, `SessionMenu.tsx`, `menu-keys.mjs`, `drafts.mjs`, `use-conversation-draft.ts`, `AttentionStrips.tsx`, `PanelStrips.tsx`, `attention.mjs` |
 | Visual tests and baselines | `tests/visual/specs/`, `tests/visual/__screenshots__/win32/` |

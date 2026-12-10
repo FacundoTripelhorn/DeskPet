@@ -121,7 +121,9 @@ test("the panel and bubble read only what they show, while attended, and never o
   assert.match(strips, />Mark all as read</);
   assert.match(read("src", "renderer", "HistoryPanel.tsx"), /onMarkRead\(item\.id\)/);
   assert.match(strips, /<div className="unread-live" role="status">/);
-  assert.match(panelMain, /<UnreadStrip snapshot=\{snapshot\} shownId=\{shown\.id\}/);
+  // The strips under the header live in PanelStrips; the unread one still gets the shown conversation.
+  assert.match(panelMain, /<PanelStrips snapshot=\{snapshot\} [^>]*shownId=\{shown\.id\}/);
+  assert.match(read("src", "renderer", "PanelStrips.tsx"), /<UnreadStrip snapshot=\{snapshot\} shownId=\{shownId\}/);
 });
 
 test("the tray is the route to an unread reply while Dinosaurio is hidden", () => {

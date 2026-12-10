@@ -2236,6 +2236,30 @@ button.permission-deny[aria-disabled="true"] {
   color: var(--dp-state);
 }
 
+/* The at-capacity note, the Couldn't start note and the attention strip (docs/interface.md 6.15):
+   the unread strip's line, with their own icon colour. */
+.capacity-live,
+.attention-live {
+  flex-shrink: 0;
+}
+
+.capacity-note .dp-icon {
+  flex: 0 0 auto;
+  color: var(--dp-state);
+}
+
+.attention-strip .dp-icon,
+.start-failed-note .dp-icon {
+  flex: 0 0 auto;
+  color: var(--dp-danger);
+}
+
+/* Sentences about the conversation on screen wrap instead of being cut. */
+.capacity-note .unread-strip-text,
+.start-failed-note .unread-strip-text {
+  white-space: normal;
+}
+
 /* The Quick Bubble's banner (approved Q1): it points to the panel and answers nothing. */
 .qb-needs {
   border-color: color-mix(in srgb, var(--dp-state) 45%, var(--dp-line));
