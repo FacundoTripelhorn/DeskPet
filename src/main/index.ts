@@ -20,7 +20,7 @@ import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-sto
 import { generalChatDirectory } from "../app/general-chat.mjs";
 import { FIRST_RUN_FILE, FirstRunStore } from "../app/first-run-store.mjs";
 import { PROCESS_LEDGER_FILE, ProcessOwnership } from "../app/process-ownership.mjs";
-import { CURSOR_INSTALL_GUIDE_URL, DISMISS_FAILED_START, dispatchIpc, publicError } from "../app/ipc.mjs";
+import { CURSOR_INSTALL_GUIDE_URL, IpcAction, dispatchIpc, publicError } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/geometry.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
@@ -193,7 +193,7 @@ function broadcast(snapshot: Snapshot): void {
   for (const win of [petWindow, panelWindow]) {
     if (!win || win.isDestroyed()) continue;
     try {
-      win.webContents.send("deskpet:snapshot", snapshot);
+      win.webContents.send(IpcChannel.SNAPSHOT, snapshot);
     } catch {
       // The page can still ask for a snapshot after it loads.
     }
@@ -203,7 +203,7 @@ function broadcast(snapshot: Snapshot): void {
 function sendPetLayout(layout: PetLayout): void {
   if (!petWindow || petWindow.isDestroyed()) return;
   try {
-    petWindow.webContents.send("deskpet:pet-layout", layout);
+    petWindow.webContents.send(IpcChannel.PET_LAYOUT, layout);
   } catch {
     // The page asks for nothing; it gets the layout again on did-finish-load.
   }
@@ -228,7 +228,7 @@ function placePanel(): void {
   const layout = panelShellLayout(cat, area, { width: PANEL_WIDTH, height: PANEL_HEIGHT });
   panelWindow.setBounds(layout.bounds);
   // This is presentation-only, sent solely from main to the trusted panel.
-  panelWindow.webContents.send("deskpet:panel-layout", layout.tail);
+  panelWindow.webContents.send(IpcChannel.PANEL_LAYOUT, layout.tail);
 }
 
 function placePanelIfVisible(): void {
@@ -288,7 +288,7 @@ const composerFocus = createComposerFocusRequest({
   send: () => {
     if (!petWindow || petWindow.isDestroyed()) return;
     try {
-      petWindow.webContents.send("deskpet:focus-quick-composer");
+      petWindow.webContents.send(IpcChannel.FOCUS_QUICK_COMPOSER);
     } catch {
       // The window is focused; a click on the bubble still focuses the box.
     }
@@ -311,7 +311,7 @@ function keepPanelDraft(): void {
   showPanel();
   if (!panelWindow || panelWindow.isDestroyed()) return;
   try {
-    panelWindow.webContents.send("deskpet:keep-panel-draft");
+    panelWindow.webContents.send(IpcChannel.KEEP_PANEL_DRAFT);
   } catch {
     // The panel is shown and focused; its composer keeps the text either way.
   }
@@ -371,7 +371,7 @@ function createPetWindow(bounds: Rectangle): BrowserWindow {
   win.webContents.on("did-finish-load", () => {
     if (win.isDestroyed()) return;
     presence?.resendLayout();
-    win.webContents.send("deskpet:snapshot", controller.snapshot());
+    win.webContents.send(IpcChannel.SNAPSHOT, controller.snapshot());
     // After the snapshot, so the page already knows the bubble is open.
     composerFocus.loaded();
   });
@@ -420,7 +420,7 @@ function createPanelWindow(): BrowserWindow {
     if (!win.isDestroyed()) {
       // A (re)loaded panel starts with an empty composer.
       panelDraftPresent = false;
-      win.webContents.send("deskpet:snapshot", controller.snapshot());
+      win.webContents.send(IpcChannel.SNAPSHOT, controller.snapshot());
       placePanel();
       if (historyOpenPending) notifyOpenHistory();
     }
@@ -459,7 +459,7 @@ const directoryPicker = createDirectoryPicker({
 const chooseDirectory = (): Promise<string | null> => directoryPicker.choose();
 
 function installPassthrough(): void {
-  ipcMain.on("deskpet:set-passthrough", (event, passthrough: unknown) => {
+  ipcMain.on(IpcChannel.SET_PASSTHROUGH, (event, passthrough: unknown) => {
     try {
       assertSender(event, [petWindow]);
       if (typeof passthrough !== "boolean" || !petWindow || petWindow.isDestroyed()) return;
@@ -470,7 +470,7 @@ function installPassthrough(): void {
     }
   });
   // One boolean from the panel: does its composer hold unsent text? No text crosses this channel.
-  ipcMain.on("deskpet:panel-draft", (event, present: unknown) => {
+  ipcMain.on(IpcChannel.PANEL_DRAFT, (event, present: unknown) => {
     try {
       assertSender(event, [panelWindow]);
       if (typeof present !== "boolean") return;
@@ -480,10 +480,10 @@ function installPassthrough(): void {
     }
   });
   // Which approval cards are actually on screen. Ids only; main stamps the time (architecture §10.3).
-  ipcMain.on("deskpet:approval-presented", (event, payload: unknown) => {
+  ipcMain.on(IpcChannel.APPROVAL_PRESENTED, (event, payload: unknown) => {
     try {
       assertSender(event, [panelWindow]);
-      void dispatchIpc(controller, "approval-presented", payload).catch(() => {});
+      void dispatchIpc(controller, IpcAction.APPROVAL_PRESENTED, payload).catch(() => {});
     } catch {
       // Untrusted or malformed reports are ignored. They cannot allow anything.
     }
@@ -498,145 +498,145 @@ function installHandlers(): void {
     after?: (snapshot: Snapshot) => void;
   }> = [
     {
-      channel: "deskpet:get-snapshot",
+      channel: IpcChannel.GET_SNAPSHOT,
       windows: () => [petWindow, panelWindow],
-      run: (payload) => dispatchIpc(controller, "get-snapshot", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.GET_SNAPSHOT, payload),
     },
     {
-      channel: "deskpet:refresh-status",
+      channel: IpcChannel.REFRESH_STATUS,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "refresh-status", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.REFRESH_STATUS, payload),
     },
     {
-      channel: "deskpet:pick-directory",
+      channel: IpcChannel.PICK_DIRECTORY,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "pick-directory", payload, { chooseDirectory }),
+      run: (payload) => dispatchIpc(controller, IpcAction.PICK_DIRECTORY, payload, { chooseDirectory }),
     },
     {
-      channel: "deskpet:use-general-chat",
+      channel: IpcChannel.USE_GENERAL_CHAT,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "use-general-chat", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.USE_GENERAL_CHAT, payload),
     },
     {
-      channel: "deskpet:switch-project-context",
+      channel: IpcChannel.SWITCH_PROJECT_CONTEXT,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "switch-project-context", payload, { chooseDirectory }),
+      run: (payload) => dispatchIpc(controller, IpcAction.SWITCH_PROJECT_CONTEXT, payload, { chooseDirectory }),
     },
     {
-      channel: "deskpet:switch-general-context",
+      channel: IpcChannel.SWITCH_GENERAL_CONTEXT,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "switch-general-context", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.SWITCH_GENERAL_CONTEXT, payload),
     },
     {
-      channel: "deskpet:new-conversation",
+      channel: IpcChannel.NEW_CONVERSATION,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "new-conversation", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.NEW_CONVERSATION, payload),
     },
     {
-      channel: "deskpet:list-conversations",
+      channel: IpcChannel.LIST_CONVERSATIONS,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "list-conversations", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.LIST_CONVERSATIONS, payload),
     },
     {
-      channel: "deskpet:select-conversation",
+      channel: IpcChannel.SELECT_CONVERSATION,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "select-conversation", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.SELECT_CONVERSATION, payload),
     },
     {
-      channel: "deskpet:continue-conversation",
+      channel: IpcChannel.CONTINUE_CONVERSATION,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "continue-conversation", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.CONTINUE_CONVERSATION, payload),
     },
     {
-      channel: "deskpet:rename-conversation",
+      channel: IpcChannel.RENAME_CONVERSATION,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "rename-conversation", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.RENAME_CONVERSATION, payload),
     },
     {
-      channel: "deskpet:delete-conversation",
+      channel: IpcChannel.DELETE_CONVERSATION,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "delete-conversation", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.DELETE_CONVERSATION, payload),
     },
     {
-      channel: "deskpet:send-prompt",
+      channel: IpcChannel.SEND_PROMPT,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "send-prompt", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.SEND_PROMPT, payload),
     },
-    { channel: "deskpet:cancel", windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, "cancel", payload) },
-    { channel: "deskpet:remove-queued", windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, "remove-queued", payload) },
+    { channel: IpcChannel.CANCEL, windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, IpcAction.CANCEL, payload) },
+    { channel: IpcChannel.REMOVE_QUEUED, windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, IpcAction.REMOVE_QUEUED, payload) },
     // Dismiss the Couldn't start conversation the panel shows: one id; it ends and cancels nothing.
-    { channel: IpcChannel.DISMISS_FAILED_START, windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, DISMISS_FAILED_START, payload) },
+    { channel: IpcChannel.DISMISS_FAILED_START, windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, payload) },
     {
       // End the conversation the panel is showing. Two ids and a boolean; no path or process handle.
-      channel: "deskpet:end-session",
+      channel: IpcChannel.END_SESSION,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "end-session", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.END_SESSION, payload),
     },
     {
-      channel: "deskpet:close-panel",
+      channel: IpcChannel.CLOSE_PANEL,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "set-panel-open", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.SET_PANEL_OPEN, payload),
       after: (snapshot) => {
         if (!snapshot.panelOpen) panelWindow?.hide();
       },
     },
     {
-      channel: "deskpet:set-desktop-previews",
+      channel: IpcChannel.SET_DESKTOP_PREVIEWS,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "set-desktop-previews", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.SET_DESKTOP_PREVIEWS, payload),
     },
     {
       // Issue #26: the panel says the end of these replies is on screen. Only the panel's own
       // window, and only while main sees it visible and focused, can make that count.
-      channel: "deskpet:mark-seen",
+      channel: IpcChannel.MARK_SEEN,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "mark-seen", payload, { isFocused: () => windowShowing(panelWindow) }),
+      run: (payload) => dispatchIpc(controller, IpcAction.MARK_SEEN, payload, { isFocused: () => windowShowing(panelWindow) }),
     },
     {
       // Issue #19: only the panel can answer a waiting command request. Allow once also needs the
       // panel visible and focused now, and focused for long enough, as main sees it.
-      channel: "deskpet:answer-permission",
+      channel: IpcChannel.ANSWER_PERMISSION,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "answer-permission", payload, {
+      run: (payload) => dispatchIpc(controller, IpcAction.ANSWER_PERMISSION, payload, {
         isFocused: () => windowShowing(panelWindow),
         focusedSince: () => (windowShowing(panelWindow) ? panelFocusedAt : Number.NaN),
       }),
     },
     {
-      channel: "deskpet:mark-read",
+      channel: IpcChannel.MARK_READ,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "mark-conversation-read", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.MARK_CONVERSATION_READ, payload),
     },
     {
-      channel: "deskpet:mark-all-read",
+      channel: IpcChannel.MARK_ALL_READ,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "mark-all-read", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.MARK_ALL_READ, payload),
     },
     {
-      channel: "deskpet:dismiss-first-run-help",
+      channel: IpcChannel.DISMISS_FIRST_RUN_HELP,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "dismiss-first-run-help", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.DISMISS_FIRST_RUN_HELP, payload),
     },
     {
-      channel: "deskpet:open-install-guide",
+      channel: IpcChannel.OPEN_INSTALL_GUIDE,
       windows: () => [panelWindow],
-      run: (payload) => dispatchIpc(controller, "open-install-guide", payload, {
+      run: (payload) => dispatchIpc(controller, IpcAction.OPEN_INSTALL_GUIDE, payload, {
         // The address is a constant. Nothing from the page can choose where the browser goes.
         openInstallGuide: () => shell.openExternal(CURSOR_INSTALL_GUIDE_URL),
         log: (message: string) => console.info(`DeskPet: ${message}`),
       }),
     },
     {
-      channel: "deskpet:open-panel",
+      channel: IpcChannel.OPEN_PANEL,
       windows: () => [petWindow],
-      run: () => dispatchIpc(controller, "set-panel-open", { open: true }),
+      run: () => dispatchIpc(controller, IpcAction.SET_PANEL_OPEN, { open: true }),
       after: () => showPanel(),
     },
     {
       // A click on Dinosaurio while the panel is open closes it: the panel's own close, with no input.
-      channel: "deskpet:pet-close-panel",
+      channel: IpcChannel.PET_CLOSE_PANEL,
       windows: () => [petWindow],
-      run: () => dispatchIpc(controller, "set-panel-open", { open: false }),
+      run: () => dispatchIpc(controller, IpcAction.SET_PANEL_OPEN, { open: false }),
       after: (snapshot) => {
         if (!snapshot.panelOpen) panelWindow?.hide();
       },
@@ -644,60 +644,60 @@ function installHandlers(): void {
     {
       // Quick Bubble (Issue #17). Only the pet window may use these three, and only the
       // bubble's own visibility, send and stop are reachable. No session, path or command is.
-      channel: "deskpet:set-quick-bubble",
+      channel: IpcChannel.SET_QUICK_BUBBLE,
       windows: () => [petWindow],
-      run: (payload) => dispatchIpc(controller, "set-quick-bubble", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.SET_QUICK_BUBBLE, payload),
       after: (snapshot) => syncPetFocus(snapshot.quickBubbleOpen === true),
     },
     {
-      channel: "deskpet:quick-send",
+      channel: IpcChannel.QUICK_SEND,
       windows: () => [petWindow],
-      run: (payload) => dispatchIpc(controller, "quick-send-prompt", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.QUICK_SEND_PROMPT, payload),
     },
     {
-      channel: "deskpet:quick-cancel",
+      channel: IpcChannel.QUICK_CANCEL,
       windows: () => [petWindow],
-      run: (payload) => dispatchIpc(controller, "quick-cancel", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.QUICK_CANCEL, payload),
     },
     {
       // Issue #26: the open Quick Bubble shows these whole replies. Counts only while main sees
       // the pet window visible and focused; the bubble closes when it loses focus.
-      channel: "deskpet:quick-mark-seen",
+      channel: IpcChannel.QUICK_MARK_SEEN,
       windows: () => [petWindow],
-      run: (payload) => dispatchIpc(controller, "quick-mark-seen", payload, { isFocused: () => windowShowing(petWindow) }),
+      run: (payload) => dispatchIpc(controller, IpcAction.QUICK_MARK_SEEN, payload, { isFocused: () => windowShowing(petWindow) }),
     },
     {
       // The bubble's "Open" for an unread reply: no input; opens the panel on the newest one.
-      channel: "deskpet:open-unread",
+      channel: IpcChannel.OPEN_UNREAD,
       windows: () => [petWindow],
-      run: (payload) => dispatchIpc(controller, "open-unread", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.OPEN_UNREAD, payload),
       after: () => showPanel(),
     },
     {
       // Issue #19: the bubble's and the pet's "Review" for a waiting command request. No input;
       // it only opens the panel on the active conversation. Answering happens on the panel's card.
-      channel: "deskpet:review-request",
+      channel: IpcChannel.REVIEW_REQUEST,
       windows: () => [petWindow],
-      run: (payload) => dispatchIpc(controller, "review-request", payload),
+      run: (payload) => dispatchIpc(controller, IpcAction.REVIEW_REQUEST, payload),
       after: () => {
         notifyShowRequest();
         showPanel();
       },
     },
     {
-      channel: "deskpet:move-pet",
+      channel: IpcChannel.MOVE_PET,
       windows: () => [petWindow],
-      run: (payload) => dispatchIpc(controller, "move-pet", payload, {
+      run: (payload) => dispatchIpc(controller, IpcAction.MOVE_PET, payload, {
         placePet: (position: { x: number; y: number }) => (presence ? presence.moveTo(position) : position),
       }),
     },
     {
-      channel: "deskpet:quit",
+      channel: IpcChannel.QUIT,
       windows: () => [panelWindow],
       run: async (payload) => {
         assertQuitPayload(payload);
         void quitApp();
-        return controller.snapshot();
+        return controller.snapshot() as Snapshot; // The untyped controller infers context.kind as a string.
       },
     },
   ];
@@ -792,7 +792,7 @@ async function reviewRequest(source: string): Promise<void> {
 function notifyShowRequest(): void {
   if (!panelWindow || panelWindow.isDestroyed()) return;
   try {
-    panelWindow.webContents.send("deskpet:show-request");
+    panelWindow.webContents.send(IpcChannel.SHOW_REQUEST);
   } catch {
     // A panel that is still loading shows the conversation, and so the card, by default.
   }
@@ -813,7 +813,7 @@ function notifyOpenHistory(): void {
     return;
   }
   historyOpenPending = false;
-  panelWindow.webContents.send("deskpet:open-history");
+  panelWindow.webContents.send(IpcChannel.OPEN_HISTORY);
 }
 
 async function openHistoryFromShortcut(): Promise<void> {

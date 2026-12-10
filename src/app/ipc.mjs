@@ -36,13 +36,56 @@ export function publicError(error) {
 export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
 
 /**
- * Dismiss the Couldn't start conversation the panel shows, without retrying it. Like `end-session`
- * it acts only on the shown conversation (architecture §5.1); it ends and cancels nothing.
+ * The IPC action names `dispatchIpc` accepts, each defined once. Main's route table and its
+ * one-way handlers name each channel's action by these keys. Each key is its action's name in
+ * capitals with `_` for `-`. The comment below says what each one may do.
  */
-export const DISMISS_FAILED_START = "dismiss-failed-start";
+export const IpcAction = Object.freeze({
+  GET_SNAPSHOT: "get-snapshot",
+  REFRESH_STATUS: "refresh-status",
+  PICK_DIRECTORY: "pick-directory",
+  SWITCH_PROJECT_CONTEXT: "switch-project-context",
+  SWITCH_GENERAL_CONTEXT: "switch-general-context",
+  USE_GENERAL_CHAT: "use-general-chat",
+  NEW_CONVERSATION: "new-conversation",
+  LIST_CONVERSATIONS: "list-conversations",
+  SELECT_CONVERSATION: "select-conversation",
+  CONTINUE_CONVERSATION: "continue-conversation",
+  RENAME_CONVERSATION: "rename-conversation",
+  DELETE_CONVERSATION: "delete-conversation",
+  SEND_PROMPT: "send-prompt",
+  REMOVE_QUEUED: "remove-queued",
+  CANCEL: "cancel",
+  SET_PANEL_OPEN: "set-panel-open",
+  SET_QUICK_BUBBLE: "set-quick-bubble",
+  QUICK_SEND_PROMPT: "quick-send-prompt",
+  QUICK_CANCEL: "quick-cancel",
+  SET_DESKTOP_PREVIEWS: "set-desktop-previews",
+  MARK_SEEN: "mark-seen",
+  QUICK_MARK_SEEN: "quick-mark-seen",
+  MARK_CONVERSATION_READ: "mark-conversation-read",
+  MARK_ALL_READ: "mark-all-read",
+  OPEN_UNREAD: "open-unread",
+  DISMISS_FIRST_RUN_HELP: "dismiss-first-run-help",
+  OPEN_INSTALL_GUIDE: "open-install-guide",
+  MOVE_PET: "move-pet",
+  QUIT: "quit",
+  ANSWER_PERMISSION: "answer-permission",
+  REVIEW_REQUEST: "review-request",
+  END_SESSION: "end-session",
+  /**
+   * Dismiss the Couldn't start conversation the panel shows, without retrying it. Like
+   * `END_SESSION` it acts only on the shown conversation (architecture §5.1); it ends and
+   * cancels nothing.
+   */
+  DISMISS_FAILED_START: "dismiss-failed-start",
+  APPROVAL_PRESENTED: "approval-presented",
+});
+
+/** @typedef {typeof IpcAction[keyof typeof IpcAction]} IpcActionName */
 
 /**
- * Narrow action list for the Electron bridge.
+ * Narrow action list for the Electron bridge: exactly the `IpcAction` names.
  * The renderer never names a shell command, a filesystem path, or an ACP method.
  * Directory selection comes from the main-process folder dialog (`chooseDirectory`).
  * The Cursor session starts with the first `send-prompt`; there is no separate create action.
@@ -68,43 +111,9 @@ export const DISMISS_FAILED_START = "dismiss-failed-start";
  * process; without them it fails closed. The controller checks the rest. `review-request` (pet
  * window, no input) only opens the panel on the conversation whose request waits.
  */
-const ACTIONS = new Set([
-  "get-snapshot",
-  "refresh-status",
-  "pick-directory",
-  "switch-project-context",
-  "switch-general-context",
-  "use-general-chat",
-  "new-conversation",
-  "list-conversations",
-  "select-conversation",
-  "continue-conversation",
-  "rename-conversation",
-  "delete-conversation",
-  "send-prompt",
-  "remove-queued",
-  "cancel",
-  "set-panel-open",
-  "set-quick-bubble",
-  "quick-send-prompt",
-  "quick-cancel",
-  "set-desktop-previews",
-  "mark-seen",
-  "quick-mark-seen",
-  "mark-conversation-read",
-  "mark-all-read",
-  "open-unread",
-  "dismiss-first-run-help",
-  "open-install-guide",
-  "move-pet",
-  "quit",
-  "answer-permission",
-  "review-request",
-  "end-session",
-  DISMISS_FAILED_START,
-  "approval-presented",
-]);
+const ACTIONS = new Set(Object.values(IpcAction));
 
+/** @returns {IpcActionName[]} every action `dispatchIpc` accepts */
 export function knownIpcActions() {
   return [...ACTIONS];
 }
@@ -114,13 +123,13 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     throw new Error("Unknown IPC action.");
   }
   switch (action) {
-    case "get-snapshot":
+    case IpcAction.GET_SNAPSHOT:
       assertEmpty(payload);
       return controller.snapshot();
-    case "refresh-status":
+    case IpcAction.REFRESH_STATUS:
       assertEmpty(payload);
       return controller.refreshStatus();
-    case "pick-directory": {
+    case IpcAction.PICK_DIRECTORY: {
       assertEmpty(payload);
       if (typeof deps.chooseDirectory !== "function") {
         throw new Error("Directory selection is unavailable.");
@@ -130,10 +139,10 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       if (picked == null || picked === "") return controller.snapshot();
       return controller.setProjectDirectory(picked);
     }
-    case "use-general-chat":
+    case IpcAction.USE_GENERAL_CHAT:
       assertEmpty(payload);
       return controller.useGeneralChat();
-    case "switch-project-context": {
+    case IpcAction.SWITCH_PROJECT_CONTEXT: {
       assertEmpty(payload);
       if (typeof deps.chooseDirectory !== "function") throw new Error("Directory selection is unavailable.");
       // One live session keeps today's refusal, before the native picker opens.
@@ -144,26 +153,26 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       if (!selected) return controller.snapshot();
       return controller.switchContext(selected);
     }
-    case "switch-general-context":
+    case IpcAction.SWITCH_GENERAL_CONTEXT:
       assertEmpty(payload);
       return controller.switchContext(null);
-    case "new-conversation":
+    case IpcAction.NEW_CONVERSATION:
       assertEmpty(payload);
       return controller.newConversation();
-    case "list-conversations":
+    case IpcAction.LIST_CONVERSATIONS:
       assertEmpty(payload);
       return controller.loadHistory();
-    case "select-conversation":
+    case IpcAction.SELECT_CONVERSATION:
       return controller.selectConversation(validateConversationRef(payload, { allowNull: true }));
-    case "continue-conversation":
+    case IpcAction.CONTINUE_CONVERSATION:
       return controller.continueConversation(validateConversationRef(payload));
-    case "rename-conversation": {
+    case IpcAction.RENAME_CONVERSATION: {
       const { id, title } = validateRename(payload);
       return controller.renameConversation(id, title);
     }
-    case "delete-conversation":
+    case IpcAction.DELETE_CONVERSATION:
       return controller.deleteConversation(validateConversationRef(payload));
-    case "send-prompt": {
+    case IpcAction.SEND_PROMPT: {
       let targeted;
       try {
         targeted = validateTargetedPrompt(payload);
@@ -173,25 +182,25 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       }
       return controller.sendPromptTo(Surface.PANEL, targeted.conversationId, targeted.text);
     }
-    case "cancel":
+    case IpcAction.CANCEL:
       return controller.cancelTo(Surface.PANEL, validateCancel(payload));
-    case "remove-queued": {
+    case IpcAction.REMOVE_QUEUED: {
       const queued = validateQueuedMessageRef(payload);
       return controller.removeQueuedTo(Surface.PANEL, queued.conversationId, queued.id);
     }
-    case "end-session":
+    case IpcAction.END_SESSION:
       return controller.endSession(validateEndSession(payload));
-    case DISMISS_FAILED_START:
+    case IpcAction.DISMISS_FAILED_START:
       return controller.dismissFailedStart(validateDismissFailedStart(payload));
-    case "approval-presented":
+    case IpcAction.APPROVAL_PRESENTED:
       controller.reportApprovalsPresented(validatePresented(payload));
       return controller.snapshot();
-    case "set-panel-open":
+    case IpcAction.SET_PANEL_OPEN:
       controller.setPanelOpen(validateOpen(payload));
       return controller.snapshot();
-    case "set-quick-bubble":
+    case IpcAction.SET_QUICK_BUBBLE:
       return controller.setQuickBubbleOpen(validateOpen(payload));
-    case "quick-send-prompt": {
+    case IpcAction.QUICK_SEND_PROMPT: {
       let targeted;
       try {
         targeted = validateTargetedPrompt(payload);
@@ -203,41 +212,41 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       }
       return controller.sendPromptTo(Surface.QUICK, targeted.conversationId, targeted.text);
     }
-    case "quick-cancel":
+    case IpcAction.QUICK_CANCEL:
       controller.assertQuickBubbleOpen();
       return controller.cancelTo(Surface.QUICK, validateCancel(payload));
-    case "set-desktop-previews":
+    case IpcAction.SET_DESKTOP_PREVIEWS:
       return controller.setDesktopPreviews(validatePreviews(payload));
-    case "mark-seen":
-    case "quick-mark-seen": {
+    case IpcAction.MARK_SEEN:
+    case IpcAction.QUICK_MARK_SEEN: {
       const { conversationId, messageIds } = validateSeen(payload);
       // A window in the background, minimized, or hidden has not shown anything to anyone.
       if (typeof deps.isFocused !== "function" || deps.isFocused() !== true) return controller.snapshot();
-      return controller.acknowledgeSeen(action === "mark-seen" ? Surface.PANEL : Surface.QUICK, conversationId, messageIds);
+      return controller.acknowledgeSeen(action === IpcAction.MARK_SEEN ? Surface.PANEL : Surface.QUICK, conversationId, messageIds);
     }
-    case "answer-permission": {
+    case IpcAction.ANSWER_PERMISSION: {
       const answer = validateAnswer(payload);
       const focused = typeof deps.isFocused === "function" && deps.isFocused() === true;
       const since = typeof deps.focusedSince === "function" ? Number(deps.focusedSince()) : Number.NaN;
       return controller.answerPermission(answer, { focused, focusedSince: since });
     }
-    case "mark-conversation-read":
+    case IpcAction.MARK_CONVERSATION_READ:
       return controller.markConversationRead(validateConversationRef(payload));
-    case "mark-all-read":
+    case IpcAction.MARK_ALL_READ:
       assertEmpty(payload);
       return controller.markAllRead();
-    case "review-request":
+    case IpcAction.REVIEW_REQUEST:
       assertEmpty(payload);
       // Opens the panel on the active conversation; it cannot answer anything.
       return controller.reviewApprovals();
-    case "open-unread":
+    case IpcAction.OPEN_UNREAD:
       assertEmpty(payload);
       // Only the Quick Bubble asks for this, and it already shows the active conversation.
       return controller.openUnread({ elsewhere: true });
-    case "dismiss-first-run-help":
+    case IpcAction.DISMISS_FIRST_RUN_HELP:
       assertEmpty(payload);
       return controller.dismissFirstRunHelp();
-    case "open-install-guide":
+    case IpcAction.OPEN_INSTALL_GUIDE:
       assertEmpty(payload);
       if (typeof deps.openInstallGuide !== "function") throw new Error("Opening the install guide is unavailable.");
       try {
@@ -253,13 +262,13 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
         throw new Error(INSTALL_GUIDE_FAILED);
       }
       return controller.snapshot();
-    case "move-pet": {
+    case IpcAction.MOVE_PET: {
       const requested = validateMove(payload);
       const placed = typeof deps.placePet === "function" ? validateMove(deps.placePet(requested)) : requested;
       controller.movePet(placed);
       return controller.snapshot();
     }
-    case "quit":
+    case IpcAction.QUIT:
       assertEmpty(payload);
       return controller.shutdown();
     default:
