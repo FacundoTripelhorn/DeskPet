@@ -1,5 +1,4 @@
 // @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
-import { randomUUID } from "node:crypto";
 import { promises as fsPromises } from "node:fs";
 import { join } from "node:path";
 import {
@@ -15,6 +14,7 @@ import {
   summarize,
   unreadIdsIn,
 } from "./conversation-record.mjs";
+import { atomicWrite, isTempFile, modifiedTime, moveAside, wait } from "./conversation-files.mjs";
 
 export const CONVERSATIONS_FOLDER = "conversations";
 export const INDEX_FILE = "index.json";
@@ -22,22 +22,14 @@ export const INDEX_FILE = "index.json";
 const MAX_INDEX_BYTES = 32 * 1024 * 1024;
 const MAX_CONVERSATION_BYTES = 32 * 1024 * 1024;
 const FILE_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/i;
-// Windows indexers and antivirus can hold a file for a moment; rename is retried briefly.
-const RENAME_RETRY_MS = [40, 120, 300];
-const RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
-
-// Not unref'd: a write waiting for its retry is work in progress, and an unref'd timer would let a
-// process with nothing else pending exit mid-write (the retries are bounded: 40 + 120 + 300 ms).
-const wait = (ms) => new Promise((resolveWait) => {
-  setTimeout(resolveWait, ms);
-});
 
 /**
  * Local conversation history under `<userData>/conversations/`.
  * One JSON file per conversation plus `index.json` for the list. Every write
  * goes to a temporary file and is renamed into place. Writes run one at a
  * time. Saves are batched: a streaming reply writes at most once per
- * `delayMs`, and `flush` writes everything that is waiting.
+ * `delayMs`, and `flush` writes everything that is waiting. Until a copy's
+ * file is in place, reads return the copy itself.
  * Saves merge into the complete persisted transcript; a live window cannot
  * replace it. Conversations are never deleted automatically.
  * The store never talks to Cursor and never throws on damaged files.
@@ -88,6 +80,8 @@ export class ConversationStore {
     this.diskUnread = new Map();
     this.selectedId = null;
     this.pending = new Map();
+    /** @type {Map<string, object>} The copy each write in progress took from `pending`, until its file is in place. */
+    this.writing = new Map();
     this.indexDirty = false;
     this.timer = null;
     this.chain = Promise.resolve();
@@ -109,19 +103,10 @@ export class ConversationStore {
     this.diskUnread.set(record.id, count);
   }
 
-  async modifiedTime(file) {
-    try {
-      const stat = await this.fs.stat(file);
-      return Number.isFinite(stat?.mtimeMs) ? stat.mtimeMs : null;
-    } catch {
-      return null;
-    }
-  }
-
   /** Whether a conversation file changed at or after the index was written. Unknown is no. */
   async writtenSince(id, indexTime) {
     if (!Number.isFinite(indexTime)) return false;
-    const fileTime = await this.modifiedTime(this.fileFor(id));
+    const fileTime = await modifiedTime(this.fs, this.fileFor(id));
     return Number.isFinite(fileTime) && fileTime >= indexTime;
   }
 
@@ -181,7 +166,7 @@ export class ConversationStore {
       return { status: "unreadable", selectedId: null, conversations: [] };
     }
     for (const name of names) {
-      if (name.endsWith(".tmp")) await this.fs.unlink(join(this.directory, name)).catch(() => {});
+      if (isTempFile(name)) await this.fs.unlink(join(this.directory, name)).catch(() => {});
     }
     const fileIds = new Set();
     for (const name of names) {
@@ -196,7 +181,7 @@ export class ConversationStore {
       else if (fileIds.size > 0) status = "recovered";
     }
     const toRead = new Set();
-    const indexTime = index.status === "ok" ? await this.modifiedTime(this.indexFile) : null;
+    const indexTime = index.status === "ok" ? await modifiedTime(this.fs, this.indexFile) : null;
     for (const summary of index.record?.conversations ?? []) {
       if (!fileIds.has(summary.id)) {
         this.indexDirty = true;
@@ -254,13 +239,13 @@ export class ConversationStore {
     } catch (error) {
       if (error?.code === "ENOENT") return { status: "missing", record: null };
       this.log(`Conversation index is unusable (${error?.code ?? "invalid"}); rebuilding it from the saved conversations.`);
-      await this.moveAside(this.indexFile);
+      await moveAside(this.fs, this.indexFile);
       return { status: "corrupt", record: null };
     }
     const record = parseIndex(parsed);
     if (!record) {
       this.log("Conversation index has an unexpected shape; rebuilding it from the saved conversations.");
-      await this.moveAside(this.indexFile);
+      await moveAside(this.fs, this.indexFile);
       return { status: "invalid", record: null };
     }
     return { status: "ok", record };
@@ -291,7 +276,8 @@ export class ConversationStore {
       parsed = await this.readJson(file, MAX_CONVERSATION_BYTES);
     } catch (error) {
       if (error?.code === "ENOENT") {
-        this.forget(id);
+        // Missing only because its first write has not landed yet: it stays in History.
+        if (!this.pending.has(id) && !this.writing.has(id)) this.forget(id);
         return null;
       }
       if (error?.code === "ETOOLARGE") {
@@ -301,7 +287,7 @@ export class ConversationStore {
         return null;
       }
       this.log(`A saved conversation is unusable (${error?.code ?? "error"}); it was left out of History.`);
-      if (error?.code === "EJSON") await this.moveAside(file);
+      if (error?.code === "EJSON") await moveAside(this.fs, file);
       this.forget(id);
       this.skipped += 1;
       return null;
@@ -315,7 +301,7 @@ export class ConversationStore {
     const record = normalizeConversation(migrateConversation(parsed));
     if (!record || record.id !== id) {
       this.log("A saved conversation has an unexpected shape; it was left out of History.");
-      await this.moveAside(file);
+      await moveAside(this.fs, file);
       this.forget(id);
       this.skipped += 1;
       return null;
@@ -335,19 +321,24 @@ export class ConversationStore {
     }
   }
 
-  async moveAside(file) {
-    try {
-      await this.fs.rename(file, `${file}.corrupt`);
-    } catch {
-      // Leaving the damaged file in place is fine; it is skipped again next time.
-    }
+  /**
+   * The copy waiting to be written or being written, if any: newer than the file, which a first
+   * write has not created yet.
+   * @param {string} id
+   * @returns {object | null} the copy, normalized and redacted as it is written
+   */
+  unwrittenCopy(id) {
+    const copy = this.pending.get(id) ?? this.writing.get(id);
+    return copy ? normalizeConversation(copy, { redact: true }) : null;
   }
 
   /** The newest saved copy of one conversation, revived for display. */
   async read(id) {
     if (!isConversationId(id) || !this.summaries.has(id)) return null;
-    const waiting = this.pending.get(id);
-    const record = waiting ? normalizeConversation(waiting, { redact: true }) : await this.readFile(id);
+    // Still listed after a missing file: a write took or handed back its copy during the read.
+    const record = this.unwrittenCopy(id)
+      ?? await this.readFile(id)
+      ?? (this.summaries.has(id) ? this.unwrittenCopy(id) : null);
     if (!record) {
       this.scheduleIndex();
       return null;
@@ -467,17 +458,18 @@ export class ConversationStore {
   }
 
   async drain() {
-    const records = [...this.pending.values()];
-    this.pending.clear();
     let failure = null;
     let wrote = false;
-    for (const record of records) {
+    // Each copy leaves `pending` only as its own write starts, so a read never finds it in neither.
+    for (const id of [...this.pending.keys()]) {
+      const record = this.pending.get(id);
+      if (!record) continue;
+      this.pending.delete(id);
       try {
         await this.writeConversation(record);
         wrote = true;
       } catch (error) {
         failure = error;
-        const id = record?.id;
         // Keep the newest copy for the next attempt unless a newer one already arrived.
         if (isConversationId(id) && this.summaries.has(id) && !this.pending.has(id)) this.pending.set(id, record);
       }
@@ -505,24 +497,29 @@ export class ConversationStore {
     if (!record?.id || !this.summaries.has(record.id)) return false;
     // A later save already queued a newer copy; do not write or index this snapshot.
     if (this.pending.has(record.id)) return false;
-    const previous = this.transcripts.get(record.id) ?? await this.readForMerge(record.id);
-    const combined = mergeTranscript(previous, record);
-    const normalized = normalizeConversation(combined, { redact: true });
-    if (!normalized || !this.summaries.has(normalized.id)) return false;
-    if (this.pending.has(normalized.id)) return false;
-    const text = JSON.stringify(normalized);
-    if (Buffer.byteLength(`${text}\n`, "utf8") > MAX_CONVERSATION_BYTES) {
-      const error = new Error("Conversation is too large to save.");
-      error.code = "ETOOLARGE";
-      throw error;
+    // Read from here until the file is in place (`read`, `readFile`).
+    this.writing.set(record.id, record);
+    try {
+      const previous = this.transcripts.get(record.id) ?? await this.readForMerge(record.id);
+      const normalized = normalizeConversation(mergeTranscript(previous, record), { redact: true });
+      if (!normalized || !this.summaries.has(normalized.id)) return false;
+      if (this.pending.has(normalized.id)) return false;
+      const text = JSON.stringify(normalized);
+      if (Buffer.byteLength(`${text}\n`, "utf8") > MAX_CONVERSATION_BYTES) {
+        const error = new Error("Conversation is too large to save.");
+        error.code = "ETOOLARGE";
+        throw error;
+      }
+      await atomicWrite(this, this.fileFor(normalized.id), text);
+      this.noteDisk(normalized);
+      // Written. A newer copy that arrived meanwhile owns the list entry and is written next.
+      if (this.pending.has(normalized.id)) return true;
+      this.transcripts.set(normalized.id, normalized);
+      this.summaries.set(normalized.id, summarize(normalized));
+      return true;
+    } finally {
+      if (this.writing.get(record.id) === record) this.writing.delete(record.id);
     }
-    await this.atomicWrite(this.fileFor(normalized.id), text);
-    this.noteDisk(normalized);
-    // Written. A newer copy that arrived meanwhile owns the list entry and is written next.
-    if (this.pending.has(normalized.id)) return true;
-    this.transcripts.set(normalized.id, normalized);
-    this.summaries.set(normalized.id, summarize(normalized));
-    return true;
   }
 
   /**
@@ -567,31 +564,7 @@ export class ConversationStore {
       selectedId: this.selectedId,
       conversations,
     };
-    await this.atomicWrite(this.indexFile, JSON.stringify(record));
-  }
-
-  async atomicWrite(file, text) {
-    await this.fs.mkdir(this.directory, { recursive: true });
-    const temp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
-    try {
-      await this.fs.writeFile(temp, `${text}\n`, { encoding: "utf8", flush: true });
-      await this.renameWithRetry(temp, file);
-    } catch (error) {
-      await this.fs.unlink(temp).catch(() => {});
-      throw error;
-    }
-  }
-
-  async renameWithRetry(from, to) {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        await this.fs.rename(from, to);
-        return;
-      } catch (error) {
-        if (!RETRY_CODES.has(error?.code) || attempt >= RENAME_RETRY_MS.length) throw error;
-        await this.retryDelay(RENAME_RETRY_MS[attempt]);
-      }
-    }
+    await atomicWrite(this, this.indexFile, JSON.stringify(record));
   }
 
   /** Rename a saved conversation that is not the one DeskPet is writing to. */
