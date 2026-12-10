@@ -6,6 +6,7 @@
  * All measurements are taken in the page, in CSS pixels, from the real layout.
  */
 import { expect, type Locator, type Page } from "@playwright/test";
+import { FOCUS_RING_PROBE, readSettledFocusRing } from "./focus-ring.mjs";
 
 /** Sub-pixel layout can leave edges up to this far apart without anything being visibly wrong. */
 const EPSILON = 0.5;
@@ -249,22 +250,8 @@ export async function restPointer(page: Page): Promise<void> {
  */
 export async function expectFocusRing(locator: Locator, name: string): Promise<void> {
   await expect(locator, `${name} has the keyboard focus`).toBeFocused();
-  const ring = await locator.evaluate((node) => {
-    const style = getComputedStyle(node);
-    const probe = document.createElement("span");
-    probe.style.color = "var(--dp-state)";
-    document.body.append(probe);
-    const stateColour = getComputedStyle(probe).color;
-    probe.remove();
-    return {
-      focusVisible: node.matches(":focus-visible"),
-      style: style.outlineStyle,
-      width: Number.parseFloat(style.outlineWidth),
-      offset: Number.parseFloat(style.outlineOffset),
-      colour: style.outlineColor,
-      stateColour,
-    };
-  });
+  // Read once the outline's reduced-motion transitions have ended (see focus-ring.mjs).
+  const ring = await locator.evaluate(readSettledFocusRing, FOCUS_RING_PROBE);
   expect(ring.focusVisible, `${name} matches :focus-visible after keyboard focus`).toBe(true);
   expect({ style: ring.style, width: ring.width, colour: ring.colour }, `${name} draws the focus ring`).toEqual({
     style: "solid",

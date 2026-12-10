@@ -146,7 +146,7 @@ Layout assertions (`support/layout.ts`), used alongside every screenshot:
 - `expectNoHorizontalOverflow`: `scrollWidth` does not exceed `clientWidth`.
 - `expectNoScrollbars`, `expectScrollsVertically`: scrolling happens where it should and nowhere else.
 - `expectNoOverlap`: named controls do not intersect.
-- `tabTo`, `expectFocusRing`: keyboard focus reaches a control and shows the 2 px `--dp-state` ring, unclipped.
+- `tabTo`, `expectFocusRing`: keyboard focus reaches a control and shows the 2 px `--dp-state` ring, unclipped. The ring is read once the outline's transitions have ended: under reduced motion `tokens.css` gives every property a 0.01 ms transition, which only starts at the next frame, so a read straight after the key press can still see the unfocused outline (`support/focus-ring.mjs`).
 
 Specs select by role and accessible name where the UI has one, and by the component's own class otherwise.
 
