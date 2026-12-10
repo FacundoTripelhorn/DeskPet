@@ -21,6 +21,24 @@ export const WARM_UP_TIMEOUT_MS = 60_000;
 /** Options for the `before` hook that warms the query: past the query's own bound, so its error is what fails the hook. */
 export const WARM_UP_HOOK = Object.freeze({ timeout: WARM_UP_TIMEOUT_MS + 5_000 });
 
+/** The child-process and stream events these tests wait for or emit. */
+export const ProcessEvent = Object.freeze({
+  EXIT: "exit",
+  CLOSE: "close",
+  END: "end",
+});
+
+/** The signal that ends a test's own child process: TerminateProcess on Windows, SIGKILL on POSIX. */
+export const FORCE_SIGNAL = "SIGKILL";
+
+/**
+ * End a test's own child process, by its handle, if it is still running (cleanup after a test).
+ * @param {import("node:child_process").ChildProcess} child
+ */
+export function stopIfRunning(child) {
+  if (child.exitCode === null && child.signalCode === null) child.kill(FORCE_SIGNAL);
+}
+
 /** The timed operations, by the name they have in `systemProcesses`. */
 export const TimedOp = Object.freeze({
   QUERY: "query",

@@ -3,7 +3,15 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { QUERY_TIMEOUT_MS, queryProcesses, systemProcesses } from "../process-identity.mjs";
-import { CallOutcome, TimedOp, WARM_UP_HOOK, WARM_UP_TIMEOUT_MS, timedProcesses, warmUpProcessQuery } from "./real-process-query.mjs";
+import {
+  CallOutcome,
+  ProcessEvent,
+  TimedOp,
+  WARM_UP_HOOK,
+  WARM_UP_TIMEOUT_MS,
+  timedProcesses,
+  warmUpProcessQuery,
+} from "./real-process-query.mjs";
 
 const QUERY_PLATFORM = process.platform === "linux" || process.platform === "win32";
 const COLD_START_MS = QUERY_TIMEOUT_MS + 1;
@@ -64,10 +72,10 @@ test("the warm-up lets that cold start finish, past the product's query bound, a
   t.mock.timers.tick(COLD_START_MS);
   assert.equal(started.length, 1);
   assert.equal(started[0].killed, false, "still running past the product's own bound");
-  const ended = new Promise((resolveEnd) => started[0].stdout.once("end", resolveEnd));
+  const ended = new Promise((resolveEnd) => started[0].stdout.once(ProcessEvent.END, resolveEnd));
   started[0].stdout.end("END\r\n");
   await ended;
-  started[0].emit("close", 0);
+  started[0].emit(ProcessEvent.CLOSE, 0);
   assert.equal(await warming, COLD_START_MS);
   assert.equal(context.messages.length, 1);
   assert.match(context.messages[0], new RegExp(`warm-up .*: ${COLD_START_MS} ms$`));

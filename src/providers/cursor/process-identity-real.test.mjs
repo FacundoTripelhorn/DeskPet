@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { IDENTITY_SLACK_MS, classify, pidExists, queryProcesses, readStartKey, terminateVerified } from "./process-identity.mjs";
-import { WARM_UP_HOOK, warmUpProcessQuery } from "./test-fixtures/real-process-query.mjs";
+import { ProcessEvent, WARM_UP_HOOK, stopIfRunning, warmUpProcessQuery } from "./test-fixtures/real-process-query.mjs";
 
 /*
  * Process identity against real processes (Linux in the cloud, Windows on the Windows runner). The
@@ -40,7 +40,7 @@ test("real platform: identity of a process this test started, and of a PID that 
     const self = (await queryProcesses({ pids: [process.pid] })).processes.get(process.pid);
     assert.equal(classify({ pid: process.pid, at: Date.now() }, self, { kind: "guard", token: TOKEN, platform: process.platform }), "gone");
   } finally {
-    const exited = new Promise((resolveExit) => child.once("exit", resolveExit));
+    const exited = new Promise((resolveExit) => child.once(ProcessEvent.EXIT, resolveExit));
     child.kill();
     await exited;
   }
@@ -57,10 +57,8 @@ test("real platform: terminateVerified ends a stubborn process this test started
   child.stdout.resume();
   child.stderr.resume();
   child.stdin.end();
-  const exited = new Promise((resolveExit) => child.once("exit", resolveExit));
-  t.after(() => {
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-  });
+  const exited = new Promise((resolveExit) => child.once(ProcessEvent.EXIT, resolveExit));
+  t.after(() => stopIfRunning(child));
   const record = { pid: child.pid, at: Date.now(), start: readStartKey(child.pid) };
   // The real system operations: one verified PID, terminated forcefully.
   const outcome = await terminateVerified(record, { kind: "agent", platform: process.platform, parentPid: process.pid });

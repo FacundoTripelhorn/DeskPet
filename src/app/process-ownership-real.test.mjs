@@ -5,7 +5,14 @@ import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { pidExists, readStartKey } from "../providers/cursor/process-identity.mjs";
-import { WARM_UP_HOOK, timedProcesses, warmUpProcessQuery } from "../providers/cursor/test-fixtures/real-process-query.mjs";
+import {
+  FORCE_SIGNAL,
+  ProcessEvent,
+  WARM_UP_HOOK,
+  stopIfRunning,
+  timedProcesses,
+  warmUpProcessQuery,
+} from "../providers/cursor/test-fixtures/real-process-query.mjs";
 import { tempDir, until } from "./process-ownership-fixture.mjs";
 import { PROCESS_LEDGER_FILE, ProcessOwnership, readLedger, writeLedger } from "./process-ownership.mjs";
 
@@ -37,7 +44,7 @@ function realPlatform(t) {
 async function deadPid() {
   const short = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
   const pid = short.pid;
-  await new Promise((resolveExit) => short.once("exit", resolveExit));
+  await new Promise((resolveExit) => short.once(ProcessEvent.EXIT, resolveExit));
   await until(() => !pidExists(pid), "short process gone");
   return pid;
 }
@@ -57,9 +64,7 @@ function startStubborn(t, extraArgs = []) {
   child.stdout.resume();
   child.stderr.resume();
   child.stdin.end();
-  t.after(() => {
-    if (child.exitCode == null && child.signalCode == null) child.kill("SIGKILL");
-  });
+  t.after(() => stopIfRunning(child));
   return child;
 }
 
@@ -165,7 +170,7 @@ test("real guard failure during a working turn: the turn fails, the agent is end
   const turn = adapter.send({ sessionId, text: "hang" }).catch((error) => error);
   await until(() => events.includes("assistant_delta"), "turn working");
   // Someone ends the guard process alone (End Task on it). Through its own handle, test-only.
-  guarded.guard.kill("SIGKILL");
+  guarded.guard.kill(FORCE_SIGNAL);
   const error = await turn;
   assert.equal(error.transportError, true);
   assert.ok(events.includes("provider_disconnected"));
