@@ -226,7 +226,10 @@ DeskPet main ── stdio + IPC ──▶ guard ── stdio ──▶ agent acp
   file to `cursor-processes.json.resolved-corrupt-…`.
 - **On Windows** identity comes from one `Get-CimInstance Win32_Process`
   query (fixed script, integer filter, absolute `powershell.exe`, 8 s
-  timeout); on Linux from `/proc/<pid>/stat`.
+  timeout); on Linux from `/proc/<pid>/stat`; on macOS (not verified on a
+  Mac yet) from one `/bin/ps` call (fixed argv, absolute path, 8 s timeout)
+  whose start time has one-second resolution, and the boot id from
+  `sysctl kern.bootsessionuuid`.
 - **Gaps:** if the guard and DeskPet die together, the agent lives until the
   next launch; processes the agent started are not tracked. A Windows Job
   Object with kill-on-close would close both and needs a native dependency.
@@ -270,7 +273,7 @@ Sending a message from the panel:
 |---|---|---|---|
 | Cursor Agent CLI (`agent acp`) | Sessions, prompts, streaming, approvals, cancel, `session/load`, `session/list` | `src/providers/cursor/` | Missing CLI, no login or a failed handshake: a fixed message per case, the draft kept, a retry sends once. An unexpected exit fails the turn as disconnected and starts no replacement |
 | Files under `userData` | Conversations, the process ledger, the pet position, the first-run flag | `src/app/`, `src/desktop/` | Unreadable or damaged files are moved aside or ignored and kept, never deleted; the app starts with defaults |
-| Windows process queries | Verifying recorded PIDs | `src/providers/cursor/process-identity.mjs` | Blocked or failing queries terminate nothing and keep Continue refused |
+| Windows and macOS process queries | Verifying recorded PIDs | `src/providers/cursor/process-identity*.mjs` | Blocked or failing queries terminate nothing and keep Continue refused |
 | Tray and global shortcuts | Finding Dinosaurio again, the Quick Bubble, History | `src/main/tray.ts`, `src/desktop/shortcut.mjs` | A failed or taken shortcut is logged; the tray still works. Without both, he starts shown |
 
 ### What Cursor's ACP does
@@ -295,7 +298,8 @@ Labels: **confirmed** by running it on Windows, **documented** only,
 | Several `agent acp` processes at once | Confirmed by execution on Windows: two sessions in different projects stream at the same time, each in its own process; stopping or ending one leaves the other running; quitting ends both | The app allows two; the check to repeat after related changes is in `docs/agent/verification-matrix.md` |
 
 The CLI is `%LOCALAPPDATA%\cursor-agent\agent.cmd` on Windows and
-`~/.local/bin/agent` on macOS and Linux; the macOS and Linux path was not
+`~/.local/bin/agent` on macOS and Linux, searched after PATH because an app
+started from the Finder gets a short PATH; the macOS and Linux path was not
 re-tested. `scripts/probe-session-list.mjs` and
 `scripts/probe-concurrent-sessions.mjs` re-check these against a real CLI and
 use real Cursor usage.

@@ -1,7 +1,17 @@
 // @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
-import { spawn } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { darwinQuery, readDarwinBootId, readDarwinStartKey } from "./process-identity-darwin.mjs";
+import { readWindowsBootId, windowsQuery } from "./process-identity-windows.mjs";
+import { IdentityUnavailable, QUERY_TIMEOUT_MS, validPid } from "./process-query.mjs";
+
+export { IdentityUnavailable, QUERY_TIMEOUT_MS };
+export { parseWindowsQuery, windowsQueryScript } from "./process-identity-windows.mjs";
+
+/**
+ * @typedef {{ pid: number, ppid: number, createdAt: number | null, startKey: string | null, commandLine: string | null }} ProcessInfo
+ * @typedef {{ pids: number[], parentPids: number[] }} ProcessQuery
+ * @typedef {{ processes: Map<number, ProcessInfo>, children: Map<number, ProcessInfo[]> }} ProcessSnapshot
+ */
 
 /**
  * Process identity for DeskPet-owned processes (Issue #52, architecture §18.4).
@@ -10,8 +20,8 @@ import { join } from "node:path";
  * A recorded process `{ pid, at, start }` is DeskPet's only if the process now holding that PID
  * passes every check below. `at` is the wall-clock time DeskPet recorded the PID, while DeskPet
  * (or the guard) still held an open handle to the process, so no other process could hold that PID
- * then. `start` is an exact start token where the platform offers one cheaply (Linux
- * `/proc/<pid>/stat` start time); on Windows it is null and the creation time from CIM is compared
+ * then. `start` is a start token where the platform offers one cheaply (Linux `/proc/<pid>/stat`
+ * start time; macOS `ps` start time, to the second); on Windows it is null and the creation time from CIM is compared
  * with `at` instead.
  *
  * Results are "ours", "gone" (no process, or provably a different one), or "unverifiable"
@@ -31,22 +41,10 @@ export const WIN32_CLOCK_TOLERANCE_MS = 500;
 export function clockTolerance(platform = process.platform) {
   return platform === "win32" ? WIN32_CLOCK_TOLERANCE_MS : IDENTITY_SLACK_MS;
 }
-export const QUERY_TIMEOUT_MS = 8_000;
 /** The most PIDs plus parent PIDs one query may name (callers batch above this). */
 export const MAX_QUERY_PIDS = 64;
 /** The command line `agent acp` runs with: the Cursor CLI's index.js (Windows) or `agent` with `acp` last. */
 export const AGENT_COMMAND_LINE = /(?:^|\s)"?acp"?\s*$/;
-
-export class IdentityUnavailable extends Error {
-  constructor(message) {
-    super(message);
-    this.identityUnavailable = true;
-  }
-}
-
-function validPid(pid) {
-  return Number.isSafeInteger(pid) && pid > 0;
-}
 
 /**
  * Whether a process with this PID is running now. EPERM means one exists (not ours to signal).
@@ -69,8 +67,12 @@ export function pidExists(pid, { platform = process.platform, readFile = readFil
   }
 }
 
-/** Linux: the start time in clock ticks since boot, read synchronously. Elsewhere null. */
-export function readStartKey(pid, { platform = process.platform, readFile = readFileSync } = {}) {
+/**
+ * The start key, read synchronously. Linux: the start time in clock ticks since boot. macOS: the
+ * start time in whole seconds (process-identity-darwin.mjs). Elsewhere null.
+ */
+export function readStartKey(pid, { platform = process.platform, readFile = readFileSync, darwin = undefined } = {}) {
+  if (platform === "darwin") return readDarwinStartKey(pid, darwin);
   if (platform !== "linux" || !validPid(pid)) return null;
   try {
     const stat = parseProcStat(readFile(`/proc/${pid}/stat`, "utf8"));
@@ -135,103 +137,6 @@ function linuxQuery({ pids, parentPids }, { readFile = readFileSync, readDir = r
   return { processes, children };
 }
 
-const POWERSHELL_FIELDS = "if ($null -eq $_.CommandLine) { $c='-' } else { $c=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.CommandLine)) }; "
-  + "if ($null -eq $_.CreationDate) { $t='-' } else { $t=$_.CreationDate.ToUniversalTime().ToFileTimeUtc() }; "
-  + "'P|{0}|{1}|{2}|{3}' -f $_.ProcessId,$_.ParentProcessId,$t,$c";
-
-/** The single-line, double-quote-free PowerShell script for a WQL filter built from integers only. */
-export function windowsQueryScript({ pids, parentPids }) {
-  const clauses = [...pids.map((pid) => `ProcessId = ${pid}`), ...parentPids.map((pid) => `ParentProcessId = ${pid}`)];
-  return `$ErrorActionPreference='Stop'; Get-CimInstance -ClassName Win32_Process -Filter '${clauses.join(" OR ")}' | ForEach-Object { ${POWERSHELL_FIELDS} }; 'END'`;
-}
-
-/** FILETIME (100 ns since 1601-01-01 UTC) as Unix milliseconds. */
-function fileTimeToMs(text) {
-  if (!/^\d+$/.test(text)) return null;
-  return Number((BigInt(text) - 116444736000000000n) / 10000n);
-}
-
-export function parseWindowsQuery(output, { pids, parentPids }) {
-  const lines = String(output).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  if (lines.at(-1) !== "END") throw new IdentityUnavailable("Process query output was incomplete.");
-  const processes = new Map();
-  const children = new Map(parentPids.map((pid) => [pid, []]));
-  const wanted = new Set(pids);
-  for (const line of lines) {
-    if (!line.startsWith("P|")) continue;
-    const [, pidText, ppidText, created, command] = line.split("|");
-    const pid = Number(pidText);
-    const ppid = Number(ppidText);
-    if (!validPid(pid) || !Number.isSafeInteger(ppid)) throw new IdentityUnavailable("Process query output was malformed.");
-    const info = {
-      pid,
-      ppid,
-      createdAt: created === "-" ? null : fileTimeToMs(created),
-      startKey: null,
-      commandLine: command === "-" || command == null ? null : Buffer.from(command, "base64").toString("utf8"),
-    };
-    if (wanted.has(pid)) processes.set(pid, info);
-    if (children.has(ppid)) children.get(ppid).push(info);
-  }
-  return { processes, children };
-}
-
-function powershellPath() {
-  const root = process.env.SystemRoot || process.env.windir || "C:\\Windows";
-  return join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-}
-
-function windowsQuery(request, { spawnImpl = spawn, timeoutMs = QUERY_TIMEOUT_MS } = {}) {
-  const script = windowsQueryScript(request);
-  return new Promise((resolveQuery, rejectQuery) => {
-    let child;
-    try {
-      child = spawnImpl(powershellPath(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
-        shell: false,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "ignore"],
-      });
-    } catch {
-      rejectQuery(new IdentityUnavailable("Process query could not start."));
-      return;
-    }
-    let output = "";
-    let done = false;
-    const finish = (error, value) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      if (error) rejectQuery(error);
-      else resolveQuery(value);
-    };
-    const timer = setTimeout(() => {
-      try {
-        child.kill();
-      } catch {
-        // Our own query process; it may have exited already.
-      }
-      finish(new IdentityUnavailable("Process query timed out."));
-    }, timeoutMs);
-    child.stdout?.setEncoding("utf8");
-    child.stdout?.on("data", (text) => {
-      output += text;
-      if (output.length > 1_000_000) finish(new IdentityUnavailable("Process query output was too large."));
-    });
-    child.on("error", () => finish(new IdentityUnavailable("Process query could not start.")));
-    child.on("close", (code) => {
-      if (code !== 0) {
-        finish(new IdentityUnavailable("Process query failed."));
-        return;
-      }
-      try {
-        finish(null, parseWindowsQuery(output, request));
-      } catch (error) {
-        finish(error instanceof IdentityUnavailable ? error : new IdentityUnavailable("Process query output was malformed."));
-      }
-    });
-  });
-}
-
 /**
  * Look up specific PIDs (and, optionally, the children of specific parent PIDs) in one query.
  * Resolves to `{ processes: Map<pid, info>, children: Map<parentPid, info[]> }` where info is
@@ -248,6 +153,7 @@ export async function queryProcesses({ pids = [], parentPids = [] } = {}, option
   if (request.pids.length === 0 && request.parentPids.length === 0) return { processes: new Map(), children: new Map() };
   if (platform === "win32") return windowsQuery(request, options);
   if (platform === "linux") return linuxQuery(request, options);
+  if (platform === "darwin") return darwinQuery(request, options);
   throw new IdentityUnavailable(`Process identity is not supported on ${platform}.`);
 }
 
@@ -343,60 +249,20 @@ function sleep(ms) {
 
 /**
  * An identifier of the current boot, so evidence recorded in an earlier boot can be recognized:
- * no process of an earlier boot can still be running. Windows: the kernel's boot counter
- * (`PrefetchParameters\BootId`, read with reg.exe, fixed argv); Linux: `/proc/sys/kernel/random/boot_id`.
+ * no process of an earlier boot can still be running. Windows: the kernel's boot counter (reg.exe);
+ * Linux: `/proc/sys/kernel/random/boot_id`; macOS: `kern.bootsessionuuid` (sysctl).
  * Resolves to null when the platform cannot say. Never rejects.
  */
-export function readBootId({ platform = process.platform, spawnImpl = spawn, readFile = readFileSync, timeoutMs = 5_000 } = {}) {
-  if (platform === "linux") {
-    try {
-      const id = readFile("/proc/sys/kernel/random/boot_id", "utf8").trim();
-      return Promise.resolve(/^[0-9a-f-]{36}$/i.test(id) ? `linux-${id.toLowerCase()}` : null);
-    } catch {
-      return Promise.resolve(null);
-    }
+export function readBootId({ platform = process.platform, spawnImpl = undefined, readFile = readFileSync, timeoutMs = 5_000 } = {}) {
+  if (platform === "win32") return readWindowsBootId({ spawnImpl, timeoutMs });
+  if (platform === "darwin") return readDarwinBootId({ spawnImpl, timeoutMs });
+  if (platform !== "linux") return Promise.resolve(null);
+  try {
+    const id = readFile("/proc/sys/kernel/random/boot_id", "utf8").trim();
+    return Promise.resolve(/^[0-9a-f-]{36}$/i.test(id) ? `linux-${id.toLowerCase()}` : null);
+  } catch {
+    return Promise.resolve(null);
   }
-  if (platform !== "win32") return Promise.resolve(null);
-  return new Promise((resolveBoot) => {
-    let child;
-    try {
-      const root = process.env.SystemRoot || process.env.windir || "C:\\Windows";
-      child = spawnImpl(join(root, "System32", "reg.exe"), [
-        "query",
-        "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\PrefetchParameters",
-        "/v",
-        "BootId",
-      ], { shell: false, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
-    } catch {
-      resolveBoot(null);
-      return;
-    }
-    let output = "";
-    let done = false;
-    const finish = (value) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolveBoot(value);
-    };
-    const timer = setTimeout(() => {
-      try {
-        child.kill();
-      } catch {
-        // Our own reg.exe; it may have exited already.
-      }
-      finish(null);
-    }, timeoutMs);
-    child.stdout?.setEncoding("utf8");
-    child.stdout?.on("data", (text) => {
-      output += text;
-    });
-    child.on("error", () => finish(null));
-    child.on("close", (code) => {
-      const match = /BootId\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(output);
-      finish(code === 0 && match ? `win-${match[1].toLowerCase()}` : null);
-    });
-  });
 }
 
 /** The real platform operations; tests replace any of them. */

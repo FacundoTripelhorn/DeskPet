@@ -1,6 +1,14 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+
+/**
+ * Where the official installer puts `agent` on macOS and Linux. An app started from the Finder or
+ * the Dock gets launchd's short PATH (`/usr/bin:/bin:/usr/sbin:/sbin`), not the login shell's, so
+ * this folder is searched after PATH.
+ */
+export const POSIX_INSTALL_DIRECTORY = [".local", "bin"];
 
 /** @param {string} name */
 function versionKey(name) {
@@ -11,9 +19,12 @@ function versionKey(name) {
   return Number(year + month.padStart(2, "0") + day.padStart(2, "0"));
 }
 
-/** @param {string[]} names */
-function findOnPath(names) {
-  const entries = (process.env.PATH || "").split(delimiter).filter(Boolean);
+/**
+ * @param {string[]} names
+ * @param {string[]} [extra] folders searched after PATH
+ */
+function findOnPath(names, extra = []) {
+  const entries = [...(process.env.PATH || "").split(delimiter).filter(Boolean), ...extra];
   for (const entry of entries) {
     for (const name of names) {
       const candidate = join(entry, name);
@@ -31,7 +42,7 @@ function findOnPath(names) {
  */
 export function resolveAgentLaunch() {
   if (process.platform !== "win32") {
-    const binary = findOnPath(["agent", "cursor-agent"]);
+    const binary = findOnPath(["agent", "cursor-agent"], [join(homedir(), ...POSIX_INSTALL_DIRECTORY)]);
     if (!binary) {
       throw new Error("Cursor CLI `agent` was not found on PATH. Official install: https://cursor.com/docs/cli/installation");
     }

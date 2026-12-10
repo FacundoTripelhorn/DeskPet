@@ -125,9 +125,9 @@ test("parseProcStat survives spaces and parentheses in the command name", () => 
 });
 
 test("queryProcesses refuses unsupported platforms and huge requests instead of guessing", async () => {
-  await assert.rejects(() => queryProcesses({ pids: [1] }, { platform: "darwin" }), /not supported/);
+  await assert.rejects(() => queryProcesses({ pids: [1] }, { platform: "freebsd" }), /not supported/);
   await assert.rejects(() => queryProcesses({ pids: Array.from({ length: 65 }, (_, index) => index + 1) }, { platform: "linux" }), /Too many/);
-  assert.equal((await queryProcesses({ pids: [] }, { platform: "darwin" })).processes.size, 0);
+  assert.equal((await queryProcesses({ pids: [] }, { platform: "freebsd" })).processes.size, 0);
 });
 
 function fakeOps({ alive = true, snapshot = null, failQuery = false, survivesKill = false } = {}) {
@@ -192,7 +192,7 @@ test("terminateVerified: a process that survives termination is reported unconfi
 });
 
 test("real platform: identity of a process this test started, and of a PID that is not running", async (t) => {
-  if (process.platform !== "linux" && process.platform !== "win32") {
+  if (!["linux", "win32", "darwin"].includes(process.platform)) {
     t.skip(`no identity provider on ${process.platform}`);
     return;
   }
@@ -224,7 +224,7 @@ test("real platform: identity of a process this test started, and of a PID that 
 });
 
 test("real platform: terminateVerified ends a stubborn process this test started, by its verified PID", async (t) => {
-  if (process.platform !== "linux" && process.platform !== "win32") {
+  if (!["linux", "win32", "darwin"].includes(process.platform)) {
     t.skip(`no identity provider on ${process.platform}`);
     return;
   }
