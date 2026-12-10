@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { withIpcLiterals } from "../../tests/support/ipc-routes.mjs";
 import { APPROVAL_ARM_MS as CONTROLLER_ARM_MS } from "../app/controller.mjs";
 import {
   APPROVAL_ARM_MS,
@@ -21,9 +22,9 @@ import { panelStatus } from "./connection.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..", "..");
 const read = (...parts) => readFileSync(path.join(root, ...parts), "utf8");
-const main = read("src", "main", "index.ts");
-const petPreload = read("src", "preload", "pet.ts");
-const panelPreload = read("src", "preload", "panel.ts");
+const main = withIpcLiterals(read("src", "main", "index.ts"));
+const petPreload = withIpcLiterals(read("src", "preload", "pet.ts"));
+const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const petMain = read("src", "renderer", "pet-main.tsx");
 const panelMain = read("src", "renderer", "panel-main.tsx");
 const bubble = read("src", "renderer", "QuickBubble.tsx");

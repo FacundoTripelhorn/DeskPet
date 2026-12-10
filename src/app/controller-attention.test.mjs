@@ -3,7 +3,7 @@ import test from "node:test";
 import { beginTurn, directory, finish, handshake, liveRow, shippedController } from "./concurrent-fixture.mjs";
 import { NOT_ON_SCREEN } from "./controller.mjs";
 import { createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
-import { DISMISS_FAILED_START, dispatchIpc } from "./ipc.mjs";
+import { IpcAction, dispatchIpc } from "./ipc.mjs";
 import { LiveStatus } from "./live-status.mjs";
 import { PREVIOUS_STOPPING } from "./session-manager.mjs";
 
@@ -113,27 +113,27 @@ test("Dismiss acts only on the Couldn't start conversation on screen and never t
     const spawned = agent.spawnCount;
 
     // A background row cannot be dismissed: the panel shows the draft.
-    await assert.rejects(dispatchIpc(controller, DISMISS_FAILED_START, { conversationId: idA }), (error) => error.message === NOT_ON_SCREEN);
+    await assert.rejects(dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, { conversationId: idA }), (error) => error.message === NOT_ON_SCREEN);
     assert.equal(liveRow(controller.snapshot(), idA)?.status, LiveStatus.START_FAILED, "still listed, so its text stays reachable");
 
     // Nor a live conversation, shown or not, nor the draft.
-    await assert.rejects(dispatchIpc(controller, DISMISS_FAILED_START, { conversationId: idDraft }), (error) => error.message === NOT_ON_SCREEN);
+    await assert.rejects(dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, { conversationId: idDraft }), (error) => error.message === NOT_ON_SCREEN);
     await dispatchIpc(controller, "select-conversation", { id: b.id });
-    await assert.rejects(dispatchIpc(controller, DISMISS_FAILED_START, { conversationId: b.id }), (error) => error.message === NOT_ON_SCREEN);
+    await assert.rejects(dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, { conversationId: b.id }), (error) => error.message === NOT_ON_SCREEN);
 
     // Shown, but with the panel closed: refused too.
     await dispatchIpc(controller, "select-conversation", { id: idA });
     controller.setPanelOpen(false);
-    await assert.rejects(dispatchIpc(controller, DISMISS_FAILED_START, { conversationId: idA }), (error) => error.message === NOT_ON_SCREEN);
+    await assert.rejects(dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, { conversationId: idA }), (error) => error.message === NOT_ON_SCREEN);
     controller.setPanelOpen(true);
 
     // On screen it is dismissed: it leaves Active now and focus goes to a draft. Nothing retried.
-    const shown = await dispatchIpc(controller, DISMISS_FAILED_START, { conversationId: idA });
+    const shown = await dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, { conversationId: idA });
     assert.notEqual(shown.conversation.id, idA);
     assert.equal(liveRow(shown, idA), undefined);
     assert.equal(agent.spawnCount, spawned, "no retry, no process");
     await assert.rejects(dispatchIpc(controller, "select-conversation", { id: idA }), /no longer in History/);
-    await assert.rejects(dispatchIpc(controller, DISMISS_FAILED_START, { conversationId: idA }), (error) => error.message === NOT_ON_SCREEN);
+    await assert.rejects(dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, { conversationId: idA }), (error) => error.message === NOT_ON_SCREEN);
 
     // B kept working throughout: never cancelled, its process alive, its slot held.
     assert.equal(liveRow(controller.snapshot(), b.id)?.status, LiveStatus.WORKING);
@@ -157,7 +157,7 @@ test("Dismiss is refused while the Couldn't start conversation is being retried,
     const retry = dispatchIpc(controller, "send-prompt", { conversationId: idA, text: "Start A again" });
     await waitFor(() => agent.spawnCount === 2, "a fresh process for A");
     await assert.rejects(
-      dispatchIpc(controller, DISMISS_FAILED_START, { conversationId: idA }),
+      dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, { conversationId: idA }),
       (error) => error.message === NOT_ON_SCREEN || error.message === PREVIOUS_STOPPING,
     );
     const next = agent.children[1];
@@ -167,7 +167,7 @@ test("Dismiss is refused while the Couldn't start conversation is being retried,
     await waitFor(() => next.count("session/prompt") > 0, "the message reaches Cursor");
     assert.equal(liveRow(controller.snapshot(), idA)?.status, LiveStatus.WORKING);
     // Once it has a session it is no longer a failed start, so there is nothing to dismiss.
-    await assert.rejects(dispatchIpc(controller, DISMISS_FAILED_START, { conversationId: idA }), (error) => error.message === NOT_ON_SCREEN);
+    await assert.rejects(dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, { conversationId: idA }), (error) => error.message === NOT_ON_SCREEN);
     assert.equal(next.count("session/cancel"), 0);
     finish(next);
     await retry;
@@ -182,7 +182,7 @@ test("dismiss-failed-start accepts exactly one conversation id", async () => {
   try {
     const id = controller.snapshot().conversation.id;
     for (const payload of [null, {}, { conversationId: "not-a-uuid" }, { conversationId: id, extra: true }, { id }]) {
-      await assert.rejects(dispatchIpc(controller, DISMISS_FAILED_START, payload), Error, JSON.stringify(payload));
+      await assert.rejects(dispatchIpc(controller, IpcAction.DISMISS_FAILED_START, payload), Error, JSON.stringify(payload));
     }
     assert.equal(agent.spawnCount, 0);
   } finally {

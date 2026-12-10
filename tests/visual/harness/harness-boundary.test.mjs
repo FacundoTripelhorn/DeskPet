@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { readRouteTable } from "../../support/ipc-routes.mjs";
+import { readRouteTable, withIpcLiterals } from "../../support/ipc-routes.mjs";
 import {
   INVOKE_ROUTES,
   PANEL_SIZE,
@@ -25,7 +25,7 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..", "..", "..");
 const read = (...parts) => readFileSync(path.join(root, ...parts), "utf8");
-const main = read("src", "main", "index.ts");
+const main = withIpcLiterals(read("src", "main", "index.ts"));
 const harness = read("tests", "visual", "harness", "main.mjs");
 const contract = read("tests", "visual", "harness", "contract.mjs");
 

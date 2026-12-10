@@ -33,7 +33,7 @@ opens a small chat.
 | Component | Path | Responsibility |
 |---|---|---|
 | Electron main | `src/main/index.ts`, `tray.ts` | Windows, CSP and `webPreferences`, IPC wiring, tray, single instance, quit |
-| IPC routes | `src/app/ipc.mjs`, `validate.mjs` | The fixed route table: which window may call what, payload validation |
+| IPC routes | `src/app/ipc.mjs`, `validate.mjs` | The fixed route table: which window may call what, the action names, payload validation |
 | Controller | `src/app/controller.mjs` | Presentation: which conversation is shown, panel and bubble state, History browsing, status checks, the snapshot sent to the pages |
 | Session manager | `src/app/session-manager.mjs` | Creates and disposes every Cursor adapter; enforces the session limit and workspace locks; registry of every process it started |
 | Workspace locks | `src/app/workspace-locks.mjs` | Canonical identity of a project folder and conflict checks |
