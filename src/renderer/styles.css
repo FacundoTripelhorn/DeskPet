@@ -1523,6 +1523,32 @@ button.context-option:focus-visible {
 }
 
 .context-menu-confirm .row { margin-top: var(--dp-space); }
+
+/* The header's overflow menu: the context menu's card, dropped below the header and aligned with
+   its last button. Same tokens, so the same contrast (docs/interface.md 6.1). */
+.panel-header:has(.session-menu-wrap) {
+  position: relative;
+}
+
+.session-menu-wrap {
+  flex: 0 0 30px;
+  display: flex;
+}
+
+.context-menu.session-menu {
+  top: calc(100% + 4px);
+  bottom: auto;
+  left: auto;
+  right: var(--dp-pad-header-x);
+  width: 232px;
+}
+
+.session-menu button.context-option {
+  justify-content: flex-start;
+  font-weight: 600;
+}
+
+.session-menu button.context-option small { font-weight: 400; }
 .queued-message-actions {
   display: flex;
   flex-wrap: wrap;

@@ -2,7 +2,7 @@
 import { LiveStatus } from "../app/live-status.mjs";
 import { allowsSeveral } from "../app/session-limits.mjs";
 import { composerState } from "./composer.mjs";
-import { shortContextLabel } from "./history.mjs";
+import { historyEmptyText, shortContextLabel } from "./history.mjs";
 
 /**
  * Active now, capacity and the focus-first End session, with several live conversations.
@@ -87,6 +87,43 @@ export function activeNow(snapshot) {
     })),
     capacity: capacityText(snapshot.capacity),
   };
+}
+
+/**
+ * The conversation the panel header's **End session…** acts on, or null when there is nothing to
+ * end. Only with several sessions allowed (limit 1 keeps its single-session panel), only for the
+ * focused conversation on screen (never a saved view), and only while its live row holds a Cursor
+ * session that Active now would offer to end, bound to a runtime instance.
+ * @param {SnapshotView | null | undefined} snapshot
+ * @returns {string | null}
+ */
+export function headerEndSession(snapshot) {
+  if (!snapshot || !multiSession(snapshot) || snapshot.viewing) return null;
+  const id = snapshot.conversation?.id;
+  const live = Array.isArray(snapshot.live) ? snapshot.live : [];
+  const row = live.find((candidate) => candidate.conversationId === id && candidate.focused);
+  if (!id || !row || !ENDABLE.has(row.status)) return null;
+  return typeof snapshot.activeSessionId === "string" && snapshot.activeSessionId ? id : null;
+}
+
+/** What History's ordinary list says when every saved conversation is in Active now. */
+export const NO_OTHER_CONVERSATIONS = "No other conversations.";
+
+/**
+ * History's ordinary list. While the Active now group shows, a conversation listed there is not
+ * repeated below it (the list is headed "Other conversations"). With the group hidden, every
+ * conversation stays, so the one live conversation on screen keeps its row.
+ * @param {import("./types").Snapshot} snapshot
+ * @returns {{ items: import("./types").HistoryItem[], emptyText: string }}
+ */
+export function historyRows(snapshot) {
+  const all = snapshot.history.items;
+  const active = activeNow(snapshot);
+  if (!active.visible) return { items: all, emptyText: historyEmptyText(snapshot.history) };
+  const listed = new Set(active.rows.map((row) => row.conversationId));
+  const items = all.filter((item) => !listed.has(item.id));
+  const emptyText = items.length === 0 && all.length > 0 ? NO_OTHER_CONVERSATIONS : historyEmptyText(snapshot.history);
+  return { items, emptyText };
 }
 
 /**

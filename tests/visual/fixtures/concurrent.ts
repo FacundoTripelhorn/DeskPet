@@ -10,6 +10,7 @@ import {
   QUICK,
   assistantMessage,
   conversationId,
+  historyItem,
   sessionId,
   snapshot,
   step,
@@ -90,6 +91,21 @@ export function activeB(): FixtureSnapshot {
     capacity: { used: 2, limit: 2 },
     live: [liveRowFor("a", LiveStatus.WORKING, false, { queued: 1 }), liveRowFor("b", LiveStatus.READY, true)],
   });
+}
+
+/** `activeA` with History holding both live conversations and an older saved one. */
+export function activeAWithHistory(): FixtureSnapshot {
+  return {
+    ...activeA(),
+    history: {
+      loaded: true,
+      items: [
+        historyItem(1, TITLE_A, 2 * MINUTE, { context: PROJECT, status: "active", messageCount: 4, current: true, live: true }),
+        historyItem(2, TITLE_B, 12 * MINUTE, { context: SECOND_PROJECT, status: "active", messageCount: 2, live: true, unread: 1 }),
+        historyItem(3, "Why does the lighthouse log rotate at noon?", 180 * MINUTE, { messageCount: 9 }),
+      ],
+    },
+  };
 }
 
 /** An empty draft on screen while A works behind it: one of two slots in use. */

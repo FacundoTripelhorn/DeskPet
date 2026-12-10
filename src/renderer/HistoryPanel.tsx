@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { ActiveNowGroup } from "./ActiveNow";
-import { canRemove, contextText, historyBadge, historyEmptyText, relativeTime, removeTitle } from "./history.mjs";
+import { historyRows } from "./active-now.mjs";
+import { canRemove, contextText, historyBadge, relativeTime, removeTitle } from "./history.mjs";
 import type { HistoryItem, LiveConversation, Snapshot } from "./types";
 
 interface HistoryProps {
@@ -19,12 +20,12 @@ interface HistoryProps {
   onEndSession(row: LiveConversation): void;
 }
 
-/** Recent conversations. Opening one never touches the active Cursor session. */
+/** Recent conversations. Opening one never touches the active Cursor session; Active now's rows are not repeated. */
 export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNew, onClose, newControl, onOpenLive, onEndSession }: HistoryProps) {
   const rename = useRename(onRename);
   const { renaming, draft } = rename;
   const [removing, setRemoving] = useState<string | null>(null);
-  const items = snapshot.history.items;
+  const { items, emptyText } = historyRows(snapshot);
   const now = Date.now();
 
   return (
@@ -37,7 +38,7 @@ export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNe
       {newControl}
       <ActiveNowGroup snapshot={snapshot} onOpenLive={onOpenLive} onEndSession={onEndSession} />
       {items.length === 0 ? (
-        <p className="muted history-empty">{historyEmptyText(snapshot.history)}</p>
+        <p className="muted history-empty">{emptyText}</p>
       ) : (
         <ul className="history-list">
           {items.map((item) => {

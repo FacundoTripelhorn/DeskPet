@@ -13,6 +13,14 @@ const ICONS = {
     </>
   ),
   close: <path d="m4 4 8 8M12 4l-8 8" />,
+  /** Three dots: the header's overflow menu. */
+  more: (
+    <>
+      <circle cx="3.5" cy="8" r="0.6" />
+      <circle cx="8" cy="8" r="0.6" />
+      <circle cx="12.5" cy="8" r="0.6" />
+    </>
+  ),
   copy: (
     <>
       <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" />
