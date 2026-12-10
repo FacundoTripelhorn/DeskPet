@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { findBrowser, openBrowser } from "../../support/chromium.mjs";
+import { BLANK_PAGE_URL, CdpEvent, CdpMethod, findBrowser, openBrowser } from "../../support/chromium.mjs";
 import { FOCUS_RING_PROBE, readSettledFocusRing } from "./focus-ring.mjs";
 
 /*
@@ -23,7 +23,7 @@ const RING_WIDTH_PX = 2;
 const RING_OFFSET_PX = 2;
 const TEST_TIMEOUT_MS = 30_000;
 
-/** Media features the page is emulated with, as `Emulation.setEmulatedMedia` names them. */
+/** Media features the page is emulated with, as `CdpMethod.EMULATION_SET_EMULATED_MEDIA` names them. */
 const Media = Object.freeze({ COLOR_SCHEME: "prefers-color-scheme", REDUCED_MOTION: "prefers-reduced-motion" });
 const Scheme = Object.freeze({ LIGHT: "light", DARK: "dark" });
 const Motion = Object.freeze({ REDUCE: "reduce", NO_PREFERENCE: "no-preference" });
@@ -67,16 +67,16 @@ async function focusAndRead(browser, media) {
       + `<body><button id="${TARGET_ID}" style="${TARGET_STYLE}">History</button></body></html>`);
     session = await openBrowser(browser, dir);
     const { cdp } = session;
-    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
-    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
-    await cdp.send("Page.enable", {}, sessionId);
-    await cdp.send("Emulation.setEmulatedMedia", {
+    const { targetId } = await cdp.send(CdpMethod.TARGET_CREATE_TARGET, { url: BLANK_PAGE_URL });
+    const { sessionId } = await cdp.send(CdpMethod.TARGET_ATTACH_TO_TARGET, { targetId, flatten: true });
+    await cdp.send(CdpMethod.PAGE_ENABLE, {}, sessionId);
+    await cdp.send(CdpMethod.EMULATION_SET_EMULATED_MEDIA, {
       features: [{ name: Media.COLOR_SCHEME, value: media.scheme }, { name: Media.REDUCED_MOTION, value: media.motion }],
     }, sessionId);
-    const loaded = cdp.waitEvent("Page.loadEventFired", sessionId);
-    await cdp.send("Page.navigate", { url: pathToFileURL(page).href }, sessionId);
+    const loaded = cdp.waitEvent(CdpEvent.PAGE_LOAD_EVENT_FIRED, sessionId);
+    await cdp.send(CdpMethod.PAGE_NAVIGATE, { url: pathToFileURL(page).href }, sessionId);
     await loaded;
-    const result = await cdp.send("Runtime.evaluate", { expression: FOCUS_AND_READ, awaitPromise: true, returnByValue: true }, sessionId);
+    const result = await cdp.send(CdpMethod.RUNTIME_EVALUATE, { expression: FOCUS_AND_READ, awaitPromise: true, returnByValue: true }, sessionId);
     if (result.exceptionDetails) throw new Error(`Page threw: ${result.exceptionDetails.exception?.description ?? result.exceptionDetails.text}`);
     return /** @type {Readings} */ (result.result.value);
   } finally {

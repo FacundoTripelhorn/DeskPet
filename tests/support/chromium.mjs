@@ -16,24 +16,44 @@ const LOOPBACK = "127.0.0.1";
  * @typedef {{ text: string, exception?: { description?: string } }} ExceptionDetails
  */
 
+/** The DevTools commands these tests send, by the name the protocol gives each. */
+export const CdpMethod = Object.freeze({
+  TARGET_CREATE_TARGET: "Target.createTarget",
+  TARGET_ATTACH_TO_TARGET: "Target.attachToTarget",
+  PAGE_ENABLE: "Page.enable",
+  PAGE_NAVIGATE: "Page.navigate",
+  RUNTIME_ENABLE: "Runtime.enable",
+  EMULATION_SET_EMULATED_MEDIA: "Emulation.setEmulatedMedia",
+  RUNTIME_EVALUATE: "Runtime.evaluate",
+});
+
+/** The DevTools events these tests wait for or listen to, by the name the protocol gives each. */
+export const CdpEvent = Object.freeze({
+  PAGE_LOAD_EVENT_FIRED: "Page.loadEventFired",
+  RUNTIME_EXCEPTION_THROWN: "Runtime.exceptionThrown",
+});
+
+/** The empty page the browser starts on, and that a new target opens before it navigates. */
+export const BLANK_PAGE_URL = "about:blank";
+
 /**
- * The DevTools commands these tests send, each with the part of its result they read.
+ * Each command in `CdpMethod`, keyed by its name, with the part of its result these tests read.
  * @typedef {{
- *   "Target.createTarget": { targetId: string },
- *   "Target.attachToTarget": { sessionId: string },
- *   "Page.enable": {},
- *   "Page.navigate": {},
- *   "Runtime.enable": {},
- *   "Emulation.setEmulatedMedia": {},
- *   "Runtime.evaluate": { result: { value?: unknown }, exceptionDetails?: ExceptionDetails },
+ *   [CdpMethod.TARGET_CREATE_TARGET]: { targetId: string },
+ *   [CdpMethod.TARGET_ATTACH_TO_TARGET]: { sessionId: string },
+ *   [CdpMethod.PAGE_ENABLE]: {},
+ *   [CdpMethod.PAGE_NAVIGATE]: {},
+ *   [CdpMethod.RUNTIME_ENABLE]: {},
+ *   [CdpMethod.EMULATION_SET_EMULATED_MEDIA]: {},
+ *   [CdpMethod.RUNTIME_EVALUATE]: { result: { value?: unknown }, exceptionDetails?: ExceptionDetails },
  * }} CdpResults
  */
 
 /**
- * The DevTools events these tests wait for or listen to, each with the params they read.
+ * Each event in `CdpEvent`, keyed by its name, with the params these tests read.
  * @typedef {{
- *   "Page.loadEventFired": {},
- *   "Runtime.exceptionThrown": { exceptionDetails: ExceptionDetails },
+ *   [CdpEvent.PAGE_LOAD_EVENT_FIRED]: {},
+ *   [CdpEvent.RUNTIME_EXCEPTION_THROWN]: { exceptionDetails: ExceptionDetails },
  * }} CdpEvents
  */
 
@@ -195,7 +215,7 @@ export async function openBrowser(browser, dir) {
     `--remote-debugging-port=${port}`,
     "--remote-allow-origins=*",
     `--user-data-dir=${path.join(dir, "profile")}`,
-    "about:blank",
+    BLANK_PAGE_URL,
   ], { stdio: "ignore", detached: true });
   try {
     const version = await waitForJson(port);
