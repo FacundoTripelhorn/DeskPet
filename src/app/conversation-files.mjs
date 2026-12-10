@@ -13,6 +13,15 @@ const RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
 const TEMP_SUFFIX = ".tmp";
 const CORRUPT_SUFFIX = ".corrupt";
 
+/*
+ * The two size limits happen to be equal; they are separate limits on different files, so either
+ * can change alone.
+ */
+/** The largest History index the store reads. */
+export const MAX_INDEX_BYTES = 32 * 1024 * 1024;
+/** The largest conversation file the store reads or writes. */
+export const MAX_CONVERSATION_BYTES = 32 * 1024 * 1024;
+
 /** Why the store could not read or write a conversation file, besides the file system's own codes. */
 export const StoreErrorCode = Object.freeze({
   /** Larger than the store reads or writes. */

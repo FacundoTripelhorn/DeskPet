@@ -20,6 +20,11 @@ export const LiveStatus = Object.freeze({
 });
 
 /**
+ * One of the status words in `LiveStatus`: the type of a live row's status on both sides.
+ * @typedef {(typeof LiveStatus)[keyof typeof LiveStatus]} LiveStatusValue
+ */
+
+/**
  * @typedef {{
  *   lifecycle?: string,
  *   phase?: string,
@@ -32,7 +37,7 @@ export const LiveStatus = Object.freeze({
 /**
  * User-facing status of one runtime.
  * @param {RuntimeLike | null | undefined} runtime
- * @returns {string}
+ * @returns {LiveStatusValue}
  */
 export function runtimeRowStatus(runtime) {
   const life = runtime?.lifecycle;

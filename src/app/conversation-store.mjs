@@ -14,13 +14,15 @@ import {
   summarize,
   unreadIdsIn,
 } from "./conversation-record.mjs";
-import { StoreErrorCode, atomicWrite, isTempFile, modifiedTime, moveAside, readJson, wait } from "./conversation-files.mjs";
+import {
+  MAX_CONVERSATION_BYTES, MAX_INDEX_BYTES, StoreErrorCode, atomicWrite, isTempFile, modifiedTime, moveAside, readJson, wait,
+} from "./conversation-files.mjs";
+import { peekUnread, writtenSince } from "./conversation-peek.mjs";
+import { SHUTTING_DOWN } from "./controller-messages.mjs";
 
 export const CONVERSATIONS_FOLDER = "conversations";
 export const INDEX_FILE = "index.json";
 
-const MAX_INDEX_BYTES = 32 * 1024 * 1024;
-const MAX_CONVERSATION_BYTES = 32 * 1024 * 1024;
 const FILE_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/i;
 
 /**
@@ -103,30 +105,6 @@ export class ConversationStore {
     this.diskUnread.set(record.id, count);
   }
 
-  /** Whether a conversation file changed at or after the index was written. Unknown is no. */
-  async writtenSince(id, indexTime) {
-    if (!Number.isFinite(indexTime)) return false;
-    const fileTime = await modifiedTime(this.fs, this.fileFor(id));
-    return Number.isFinite(fileTime) && fileTime >= indexTime;
-  }
-
-  /**
-   * How many unread replies a conversation file has, or null when it cannot be used as it is.
-   * Read-only: it never moves a file aside, never forgets a conversation, never keeps a transcript.
-   */
-  async peekUnread(id) {
-    let parsed;
-    try {
-      parsed = await readJson(this.fs, this.fileFor(id), MAX_CONVERSATION_BYTES);
-    } catch {
-      return null;
-    }
-    if (parsed?.version !== CONVERSATION_VERSION) return null;
-    const record = normalizeConversation(parsed);
-    if (!record || record.id !== id) return null;
-    return unreadIdsIn(record.unreadMessageIds, record.messages).length;
-  }
-
   get indexFile() {
     return join(this.directory, INDEX_FILE);
   }
@@ -200,8 +178,8 @@ export class ConversationStore {
       // replies the index never heard of, because DeskPet stopped between the two writes. Only
       // those files are looked at, and only to count: a damaged file stays listed, untouched, and
       // is dealt with when it is opened, exactly as before.
-      if (await this.writtenSince(summary.id, indexTime)) {
-        const count = await this.peekUnread(summary.id);
+      if (await writtenSince(this.fs, this.fileFor(summary.id), indexTime)) {
+        const count = await peekUnread(this.fs, this.fileFor(summary.id), summary.id);
         if (count !== null && count > 0) {
           this.summaries.set(summary.id, { ...summary, unreadCount: count });
           this.diskUnread.set(summary.id, count);
@@ -378,7 +356,7 @@ export class ConversationStore {
    * `onWriteError`, and the copy is kept for the next attempt, as with any other save.
    */
   saveConfirmed(record) {
-    if (this.closed) return Promise.reject(new Error("DeskPet is shutting down."));
+    if (this.closed) return Promise.reject(new Error(SHUTTING_DOWN));
     const id = record?.id;
     if (!isConversationId(id)) return Promise.reject(new Error("Unknown conversation."));
     void this.save(record);
