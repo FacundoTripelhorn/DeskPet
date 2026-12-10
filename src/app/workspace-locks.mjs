@@ -14,11 +14,18 @@ function stripTrailing(directory) {
   return path;
 }
 
-/** Path key: resolved, NFC, and case-folded on Windows. Never a raw string prefix. */
-export function pathKey(directory) {
+/**
+ * Platforms whose default file system ignores case (NTFS; APFS as macOS formats it). Folding there
+ * can only make two folders that differ in case share one lock on a case-sensitive volume, which
+ * refuses a start; it never lets two sessions write one folder.
+ */
+const CASE_INSENSITIVE_PLATFORMS = new Set(["win32", "darwin"]);
+
+/** Path key: resolved, NFC, and case-folded where the file system ignores case. Never a raw string prefix. */
+export function pathKey(directory, platform = process.platform) {
   let key = stripTrailing(resolve(directory));
   key = key.normalize("NFC");
-  if (process.platform === "win32") key = key.toLowerCase();
+  if (CASE_INSENSITIVE_PLATFORMS.has(platform)) key = key.toLowerCase();
   return key;
 }
 

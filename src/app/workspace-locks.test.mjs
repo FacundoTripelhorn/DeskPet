@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { SessionManager } from "./session-manager.mjs";
-import { WORKSPACE_UNKNOWN, WorkspaceLocks } from "./workspace-locks.mjs";
+import { WORKSPACE_UNKNOWN, WorkspaceLocks, pathKey } from "./workspace-locks.mjs";
 
 /** Issue #30 Phase 4, T7: one writer per workspace scope. */
 
@@ -35,6 +35,13 @@ test("T7 Windows path keys fold case", () => {
   } else {
     assert.equal(locks.has(locks.held.keys().next().value), true);
   }
+});
+
+test("T7 path keys fold case on Windows and macOS, whose default file systems ignore case, and not on Linux", () => {
+  const folder = resolve("/Work/Project");
+  assert.equal(pathKey(folder, "darwin"), pathKey(folder.toLowerCase(), "darwin"));
+  assert.equal(pathKey(folder, "win32"), pathKey(folder.toLowerCase(), "win32"));
+  assert.notEqual(pathKey(folder, "linux"), pathKey(folder.toLowerCase(), "linux"));
 });
 
 test("T7 a junction or symlink to a locked folder conflicts", () => {
