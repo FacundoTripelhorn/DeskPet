@@ -26,5 +26,10 @@ export function useConversationDraft(focusedId: string | null) {
   );
   /** Whether this conversation's draft is the one in the composer now. */
   const shows = useCallback((conversationId: string) => store.current.owner === conversationId, []);
-  return { text, setText, putBackUnsent, shows };
+  /** A dismissed conversation's unsent text goes, whether it is still in the composer or stored. */
+  const discard = useCallback((conversationId: string) => {
+    if (store.current.owner === conversationId) setText("");
+    store.current.discard(conversationId);
+  }, []);
+  return { text, setText, putBackUnsent, shows, discard };
 }

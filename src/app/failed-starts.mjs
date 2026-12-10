@@ -2,7 +2,8 @@
  * Conversations whose first start failed, the draft's included. With several sessions their process,
  * slot and writer lock are already released (architecture §5.1); this only keeps them reachable
  * from Active now, so the unsent text can be sent again (`start-attempts.mjs` keeps their folder).
- * An entry stays through retries that fail as well, and goes away once its conversation starts.
+ * An entry stays through retries that fail as well, and goes away once its conversation starts,
+ * or when the person dismisses it while the panel shows it (`DeskPetController.dismissFailedStart`).
  */
 
 /**
@@ -44,5 +45,14 @@ export class FailedStarts {
   /** @param {string} id */
   get(id) {
     return this.entries().find((entry) => entry.runtime.conversation.id === id) ?? null;
+  }
+
+  /**
+   * Forget a failed start: it is no longer listed or reachable. It held nothing, so nothing else
+   * changes.
+   * @param {string} id
+   */
+  remove(id) {
+    this.byId.delete(id);
   }
 }

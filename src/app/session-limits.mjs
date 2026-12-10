@@ -30,3 +30,14 @@ export function capacityMessage(limit) {
   if (limit <= 1) return CAPACITY_REACHED;
   return `${limit} of ${limit} Cursor sessions are running. End one in History (Active now) to start another.`;
 }
+
+/**
+ * Whether a refused start was refused because every slot is taken by a live session, not
+ * because a previous process is still stopping, the startup sweep is pending or the session is
+ * already open: only then does ending one in History make room (the panel's at-capacity note).
+ * @param {{ capacity?: unknown, message?: unknown } | null | undefined} error what the start threw
+ * @param {number} limit the session limit the start was checked against
+ */
+export function refusedAtLimit(error, limit) {
+  return error?.capacity === true && error.message === capacityMessage(limit);
+}

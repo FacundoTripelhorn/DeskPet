@@ -14,7 +14,8 @@ import { History } from "./HistoryPanel";
 import { headerEndSession, multiSession } from "./active-now.mjs";
 import { PanelHeader } from "./PanelHeader";
 import { EndSessionConfirm, useEndSession } from "./EndSession";
-import { NeedsYouStrip, UnreadStrip } from "./AttentionStrips";
+import { PanelStrips, useSeenProblems } from "./PanelStrips";
+import { errorBesideCapacityNote } from "./attention.mjs";
 import { useConversationDraft } from "./use-conversation-draft";
 import { Icon } from "./icons";
 import {
@@ -34,7 +35,7 @@ const GREETING = "What can I help you with?";
 
 function Panel() {
   const snapshot = useSnapshot(api);
-  const { text, setText, putBackUnsent, shows } = useConversationDraft(snapshot?.conversation.id ?? null);
+  const { text, setText, putBackUnsent, shows, discard } = useConversationDraft(snapshot?.conversation.id ?? null);
   const [actionError, setActionError] = useState<string | null>(null);
   const endSession = useEndSession(snapshot, api, setActionError);
   const [checking, setChecking] = useState(false);
@@ -45,6 +46,7 @@ function Panel() {
   const [removingQueuedId, setRemovingQueuedId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const seenProblems = useSeenProblems(snapshot, !historyOpen && !settingsOpen);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [tail, setTail] = useState<PanelTailLayout | null>(null);
   // Set when the Quick Bubble shortcut kept the panel because of unsent text (Issue #33).
@@ -424,7 +426,7 @@ function Panel() {
   const statusTone = navigationLabel ? "setup" : (viewingStatus?.tone ?? status.tone);
   const contextLabel = shown.readOnly ? shown.context.label : snapshot.context.label;
   const headerContext = contextLabel === "General chat" ? "General" : contextLabel;
-  const shownError = visibleError(snapshot, actionError, notice);
+  const shownError = errorBesideCapacityNote(visibleError(snapshot, actionError, notice), snapshot);
   const statusError = snapshot.errorKind === "status" || !snapshot.cli.available || (snapshot.auth.checked && !snapshot.auth.authenticated);
   const showWelcome = welcomeVisible(snapshot, { readOnly: shown.readOnly, noticeVisible: Boolean(notice) });
   const placeholder = ended ? "Start a new conversation to keep talking"
@@ -514,16 +516,6 @@ function Panel() {
     } catch {
       setActionError("Could not mark that reply as read.");
       return false;
-    }
-  }
-
-  async function onMarkAllRead() {
-    setActionError(null);
-    try {
-      const result = await api?.markAllRead();
-      if (result && !result.ok) setActionError(result.error ?? "Could not mark every reply as read.");
-    } catch {
-      setActionError("Could not mark every reply as read.");
     }
   }
 
@@ -879,9 +871,8 @@ function Panel() {
             {notice && !shown.readOnly && (
               <ConnectionNotice notice={notice} checking={checking} onCheck={() => void onCheck()} onInstallGuide={() => void onInstallGuide()} />
             )}
-            <NeedsYouStrip snapshot={snapshot} onShow={(id) => void onShow(id)} />
-            <UnreadStrip snapshot={snapshot} shownId={shown.id} onShow={(id) => void onShow(id)}
-              onMarkRead={(id) => void onMarkRead(id)} onMarkAllRead={() => void onMarkAllRead()} onShowAll={openHistory} />
+            <PanelStrips snapshot={snapshot} seen={seenProblems} api={api} shownId={shown.id} onShow={(id) => void onShow(id)}
+              onShowAll={openHistory} onMarkRead={(id) => void onMarkRead(id)} onError={setActionError} onDismissed={discard} />
             <div className="chat" ref={chatRef} onScroll={onChatScroll}
               onFocusCapture={(event) => {
                 if (event.target instanceof Element && event.target.closest(".permission-card")) {

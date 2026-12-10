@@ -14,6 +14,8 @@ import { restoreDraft } from "./composer.mjs";
  * @property {(id: string, outgoing: string, join: JoinDraft) => void} restore put unsent text
  *   back in the stored draft of `id`
  * @property {(id: string) => string} peek the stored draft of `id`
+ * @property {(id: string) => void} discard forget the stored draft of `id` (a dismissed
+ *   conversation); the composer's own text is the caller's to clear
  */
 
 /**
@@ -49,6 +51,9 @@ export function createDraftStore() {
     },
     peek(id) {
       return drafts.get(id) ?? "";
+    },
+    discard(id) {
+      drafts.delete(id);
     },
   };
 }

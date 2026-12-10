@@ -12,6 +12,11 @@ import {
   unsentError,
 } from "./conversation-runtime.mjs";
 import { mapAuth } from "./auth-status.mjs";
+import { CapacityRefusal } from "./capacity-refusal.mjs";
+import {
+  CONVERSATION_ENDED, NOT_ON_SCREEN, RESUME_BUSY, RESUME_FAILED, RESUME_IN_PROGRESS, RESUME_MISSING_FOLDER, SHUTTING_DOWN,
+  RESUME_UNSUPPORTED, RESUME_WAITING, SAVE_FAILED, SAVED_NO_SESSION, SAVED_READ_ONLY,
+} from "./controller-messages.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
 import { contextLabel, ensureGeneralChatDirectory, startContext } from "./general-chat.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
@@ -19,11 +24,13 @@ import { speechPreviewText } from "./messages.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
 import { dominantPet } from "./pet-state.mjs";
 import { RECOVERY_PENDING, RECOVERY_UNCONFIRMED } from "./process-ownership.mjs";
-import { CAPACITY_REACHED, SessionManager } from "./session-manager.mjs";
+import { CAPACITY_REACHED, PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
+import { Surface } from "./surface.mjs";
 import { sanitizeUserText } from "./text.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
 
 export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./conversation-runtime.mjs";
+export * from "./controller-messages.mjs";
 import { allowsSeveral } from "./session-limits.mjs";
 
 /**
@@ -32,40 +39,6 @@ import { allowsSeveral } from "./session-limits.mjs";
  * appeared or a panel that was just brought forward. Deny is never delayed.
  */
 export const APPROVAL_ARM_MS = 1_000;
-
-export const CONVERSATION_ENDED =
-  "This conversation's Cursor session has ended. Start a new conversation to keep talking.";
-
-/** Local History is shown; Continue in Cursor may restore the provider session (Issue #7 phase 3). */
-export const SAVED_READ_ONLY =
-  "Saved on this computer. Continue in Cursor reconnects the same Cursor session.";
-
-export const RESUME_WAITING =
-  "Restoring the original Cursor session. Your messages stay as they are.";
-
-export const SAVED_NO_SESSION =
-  "This conversation is saved locally. DeskPet has no Cursor session id for it, so Continue in Cursor is unavailable.";
-
-export const RESUME_UNSUPPORTED =
-  "Cursor CLI on this machine does not advertise session restore (loadSession). Local history stays available; DeskPet did not start a different session.";
-
-export const RESUME_MISSING_FOLDER =
-  "The original project folder is missing or inaccessible. Local history is intact; Continue cannot restore that Cursor session.";
-
-export const RESUME_FAILED =
-  "Could not restore the original Cursor session. Local history is intact; DeskPet did not start a different session.";
-
-export const RESUME_BUSY =
-  "Wait for the current reply to finish, or cancel it, before continuing another conversation in Cursor.";
-
-export const RESUME_IN_PROGRESS =
-  "DeskPet is still restoring a Cursor session. Try again in a moment.";
-
-export const SAVE_FAILED =
-  "DeskPet couldn't save conversation history to disk. This conversation stays open here.";
-
-/** One refusal for a session-targeted action that does not name the conversation on screen. */
-export const NOT_ON_SCREEN = "That action does not apply to the conversation on screen.";
 
 /** Whether a saved conversation can attempt a real `session/load` (not just show local bubbles). */
 export function resumeAvailability(record) {
@@ -121,6 +94,7 @@ export class DeskPetController {
   /** Failed starts, kept for a retry, and each start's folder once it took a slot (not when refused). */
   failedStarts = new FailedStarts();
   startAttempts = new StartAttempts();
+  capacityRefusal = new CapacityRefusal();
   constructor(options = {}) {
     this.resolveLaunch = options.resolveLaunch ?? resolveAgentLaunch;
     this.spawnImpl = options.spawnImpl;
@@ -451,14 +425,17 @@ export class DeskPetController {
     return this.projectDirectory;
   }
 
+  /** Dinosaurio's state across every live conversation, or the focused one's while none is live. @returns {string} */
+  summaryPet() {
+    const runtimes = this.trackedRuntimes();
+    const pets = this.liveRows().map((row) => runtimes.find((candidate) => candidate.conversation.id === row.conversationId)?.pet).filter(Boolean);
+    return pets.length > 0 ? dominantPet(pets) : this.runtime.pet;
+  }
+
   snapshot() {
     const runtime = this.runtime;
     const active = runtime.activeSession();
     const shown = this.shownContext();
-    const livePets = this.liveRows().map((row) => {
-      const runtimeForRow = this.trackedRuntimes().find((candidate) => candidate.conversation.id === row.conversationId);
-      return runtimeForRow?.pet;
-    }).filter(Boolean);
     return {
       cli: { ...this.cli },
       auth: { ...this.auth },
@@ -468,7 +445,7 @@ export class DeskPetController {
       sessions: runtime.sessions.map((session) => ({ ...session })),
       activeSessionId: active?.deskpetSessionId ?? null,
       phase: runtime.phase,
-      pet: livePets.length > 0 ? dominantPet(livePets) : runtime.pet,
+      pet: this.summaryPet(),
       messages: runtime.messages.map((message) => ({ ...message, ...(message.steps ? { steps: message.steps.map((step) => ({ ...step })) } : {}) })),
       activity: runtime.activity,
       speechPreview: this.speechPreview ? { ...this.speechPreview } : null,
@@ -503,6 +480,7 @@ export class DeskPetController {
       storageNotice: this.saveNotice ?? this.historyNotice,
       focusedConversationId: runtime.conversation.id,
       capacity: { used: this.manager.used, limit: this.manager.maxLiveSessions },
+      capacityRefused: this.capacityRefusal.shown(runtime, { viewing: Boolean(this.viewing), used: this.manager.used, limit: this.manager.maxLiveSessions }),
       live: this.liveRows(),
     };
   }
@@ -699,7 +677,7 @@ export class DeskPetController {
   }
 
   setDesktopPreviews(enabled) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     this.desktopPreviews = enabled === true;
     if (!this.desktopPreviews) this.clearSpeechPreview();
     this.publish();
@@ -750,7 +728,7 @@ export class DeskPetController {
   }
 
   async setProjectDirectory(directory) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     const next = validateDirectory(directory);
     this.assertContextChangeAllowed();
     this.projectDirectory = next;
@@ -774,7 +752,7 @@ export class DeskPetController {
 
   /** Go back to General chat before the conversation has a session. */
   useGeneralChat() {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     this.assertContextChangeAllowed();
     this.projectDirectory = null;
     this.publish();
@@ -787,7 +765,7 @@ export class DeskPetController {
    * Only main-process-selected directories are accepted by the IPC boundary.
    */
   async switchContext(directory) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     const next = directory == null ? null : validateDirectory(directory);
     if (this.manager.maxLiveSessions > 1) {
       // The live runtime keeps its own folder. This only moves the draft (architecture §5.4).
@@ -856,7 +834,7 @@ export class DeskPetController {
    * conversation (architecture §6.3, the one deliberate behavior change of Issue #30 PR 3).
    */
   async refreshStatus() {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     this.cli = this.readCli();
     if (!this.cli.available) {
       this.setAuthNow(this.cliMissingAuth());
@@ -872,14 +850,14 @@ export class DeskPetController {
         const live = this.manager.liveAuth();
         next = live ? mapAuth(live) : mapAuth(await this.manager.checkStatus(this.contextDirectory()));
       }
-      if (this.closed) throw new Error("DeskPet is shutting down.");
+      if (this.closed) throw new Error(SHUTTING_DOWN);
       if (next && this.applyAuth(seq, next)) {
         // A check that still finds no login must keep saying so.
         if (next.authenticated) this.runtime.clearStatusError();
         else this.runtime.noteStatusError(next.reason);
       }
     } catch (error) {
-      if (this.closed) throw new Error("DeskPet is shutting down.");
+      if (this.closed) throw new Error(SHUTTING_DOWN);
       // Cursor could not be reached, which says nothing about whether you are signed in.
       const failed = {
         checked: true,
@@ -947,7 +925,7 @@ export class DeskPetController {
 
   /** The panel's own dismiss control. It changes only the help, never the conversation. */
   async dismissFirstRunHelp() {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     const saved = this.markHelpSeen();
     this.publish();
     await saved;
@@ -956,7 +934,7 @@ export class DeskPetController {
 
   /** Open the conversation's Cursor session without sending a message. */
   async createSession() {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     const runtime = this.runtime;
     if (runtime.activeSession() || runtime.adapter?.sessionId) {
       throw new Error(CAPACITY_REACHED);
@@ -977,6 +955,7 @@ export class DeskPetController {
    */
   startSession(runtime = this.runtime) {
     if (runtime.sessionInit) return runtime.sessionInit;
+    this.capacityRefusal.noteAttempt(runtime);
     const cwd = this.contextDirectoryFor(runtime);
     // Visible immediately, before the lifecycle lock yields. A failed reservation clears it.
     runtime.setup = "connecting";
@@ -1033,6 +1012,7 @@ export class DeskPetController {
     if (status) failure.statusError = true;
     if (error?.capacity === true) failure.capacity = true;
     if (error?.workspace === true) failure.workspace = true;
+    this.capacityRefusal.noteFailure(runtime, error, this.manager.maxLiveSessions);
     return failure;
   }
 
@@ -1082,7 +1062,7 @@ export class DeskPetController {
         failure.statusError = true;
         throw failure;
       }
-      if (this.closed) throw new Error("DeskPet is shutting down.");
+      if (this.closed) throw new Error(SHUTTING_DOWN);
       runtime.setup = "starting";
       if (runtime === this.runtime) this.setup = "starting";
       this.publish();
@@ -1152,7 +1132,7 @@ export class DeskPetController {
    * exactly once. If setup fails it is removed again and nothing was sent.
    */
   async sendPrompt(text) {
-    if (this.closed) throw unsentError("DeskPet is shutting down.");
+    if (this.closed) throw unsentError(SHUTTING_DOWN);
     if (typeof text !== "string" || !text.trim()) throw unsentError("Prompt text is empty.");
     // A saved conversation is read-only; a message must never look like it continues one.
     if (this.viewing) throw unsentError(`${SAVED_READ_ONLY} Go back to the current chat or start a new one to send a message.`);
@@ -1187,7 +1167,7 @@ export class DeskPetController {
    * kept. An empty draft is reused, so repeated clicks add no records.
    */
   async newConversation() {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     if (this.manager.maxLiveSessions > 1) {
       // Focus a draft in the context of the conversation that was on screen.
       // Nothing live is cancelled, disposed, or forgotten (architecture §5.4).
@@ -1276,7 +1256,7 @@ export class DeskPetController {
    * Selecting away from a pending Continue abandons that restore attempt.
    */
   async selectConversation(id) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     if (this.manager.maxLiveSessions > 1 && id && id !== this.runtime.conversation.id) {
       const live = this.focusTarget(id);
       if (live) {
@@ -1397,7 +1377,7 @@ export class DeskPetController {
    * Never falls back to `session/new`.
    */
   continueConversation(id) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     if (this.resumeInit && this.resume?.conversationId === id) return this.resumeInit;
     if (this.resumeInit) throw new Error(RESUME_IN_PROGRESS);
     // Refuse while another turn or setup is busy; History browsing itself stays allowed.
@@ -1679,7 +1659,7 @@ export class DeskPetController {
   }
 
   async renameConversation(id, title) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
     const live = this.trackedRuntimes().find((runtime) => runtime.conversation.id === id && (runtime === this.runtime || this.manager.runtimes.has(id)));
     if (live) {
@@ -1706,7 +1686,7 @@ export class DeskPetController {
    * conversation is refused so a later autosave cannot bring it back.
    */
   async deleteConversation(id) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     const held = this.manager.runtimes.get(id);
     // An in-flight Continue owns a runtime before it is promoted. Removing that
     // saved conversation must still cancel the restore (it is not the current chat).
@@ -1777,7 +1757,7 @@ export class DeskPetController {
    * Main stamps the receipt time. A report for any other conversation is ignored.
    */
   reportApprovalsPresented({ conversationId, requestIds }) {
-    if (this.shownConversation("panel") !== conversationId || this.viewing) return;
+    if (this.shownConversation(Surface.PANEL) !== conversationId || this.viewing) return;
     if (this.runtime.conversation.id !== conversationId) return;
     const waiting = new Set(this.runtime.approvals.map((approval) => approval.requestId));
     const shown = new Set((requestIds ?? []).filter((id) => waiting.has(id)));
@@ -1799,7 +1779,7 @@ export class DeskPetController {
 
   sendPromptTo(surface, conversationId, text) {
     const runtime = this.runtimeForAction(surface, conversationId, { unsent: true });
-    if (surface === "panel" && this.viewing) {
+    if (surface === Surface.PANEL && this.viewing) {
       throw unsentError(`${SAVED_READ_ONLY} Go back to the current chat or start a new one to send a message.`);
     }
     // `sendPrompt` reads `this.runtime`, which the check above just proved is this conversation.
@@ -1807,7 +1787,7 @@ export class DeskPetController {
   }
 
   cancelTo(surface, conversationId) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     const runtime = this.runtimeForAction(surface, conversationId);
     runtime.cancel();
     this.publish();
@@ -1815,7 +1795,7 @@ export class DeskPetController {
   }
 
   removeQueuedTo(surface, conversationId, id) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     const runtime = this.runtimeForAction(surface, conversationId);
     runtime.removeQueuedMessage(id);
     this.publish();
@@ -1827,8 +1807,8 @@ export class DeskPetController {
    * or a confirmation that did not mention a running turn never stops anything.
    */
   async endSession({ conversationId, sessionId, stopRunning }) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
-    const runtime = this.runtimeForAction("panel", conversationId);
+    if (this.closed) throw new Error(SHUTTING_DOWN);
+    const runtime = this.runtimeForAction(Surface.PANEL, conversationId);
     if ((!runtime.adapter && runtime.sessions.length === 0) || sessionId !== runtime.runtimeId) {
       throw new Error(NOT_ON_SCREEN);
     }
@@ -1871,6 +1851,23 @@ export class DeskPetController {
   }
 
   /**
+   * Dismiss the Couldn't start conversation the panel shows, without retrying it (architecture §5.1), focus-first like
+   * End session (I7). It holds nothing, so nothing is ended, cancelled or released; one still being stopped is refused.
+   * @param {string} conversationId the conversation the panel shows, never a background row
+   * @returns {ReturnType<DeskPetController["snapshot"]>} the snapshot after the draft takes focus
+   */
+  dismissFailedStart(conversationId) {
+    if (this.closed) throw new Error(SHUTTING_DOWN);
+    const runtime = this.runtimeForAction(Surface.PANEL, conversationId);
+    if (this.viewing || runtime.sessionInit || !this.failedStarts.get(conversationId)) throw new Error(NOT_ON_SCREEN);
+    if (runtime.adapter || this.manager.runtimes.has(conversationId)) throw new Error(PREVIOUS_STOPPING);
+    this.failedStarts.remove(conversationId);
+    this.focusDraft();
+    this.publish();
+    return this.snapshot();
+  }
+
+  /**
    * The person answered a card in the panel (Issue #19). The main process has already checked
    * that the panel sent it; `focused` says whether the panel is visible and focused right now and
    * `focusedSince` when it last became so. A request is answered only when it is still waiting,
@@ -1881,12 +1878,12 @@ export class DeskPetController {
    */
   answerPermission({ conversationId, requestId, decision, fingerprint }, { focused = false, focusedSince = Number.NaN } = {}) {
     const refuse = (error) => ({ ok: false, error, snapshot: this.snapshot() });
-    if (this.closed) return refuse("DeskPet is shutting down.");
+    if (this.closed) return refuse(SHUTTING_DOWN);
     const runtime = this.runtime;
     const approval = runtime.findApproval(requestId);
     if (!approval) return refuse("This request is no longer waiting.");
     if (approval.conversationId !== conversationId || approval.conversationId !== runtime.conversation.id
-      || this.shownConversation("panel") !== conversationId) {
+      || this.shownConversation(Surface.PANEL) !== conversationId) {
       return refuse("This request belongs to another conversation.");
     }
     if (decision === "allow") {
@@ -1929,8 +1926,8 @@ export class DeskPetController {
    * window is focused and visible is checked by the main process before this is asked.
    */
   shownConversation(surface) {
-    if (surface === "panel") return this.panelOpen ? (this.viewing?.id ?? this.runtime.conversation.id) : null;
-    if (surface === "quick") return this.quickBubbleOpen && !this.petHidden ? this.runtime.conversation.id : null;
+    if (surface === Surface.PANEL) return this.panelOpen ? (this.viewing?.id ?? this.runtime.conversation.id) : null;
+    if (surface === Surface.QUICK) return this.quickBubbleOpen && !this.petHidden ? this.runtime.conversation.id : null;
     return null;
   }
 
@@ -1971,7 +1968,7 @@ export class DeskPetController {
 
   /** The person's explicit "Mark as read" for one conversation. */
   async markConversationRead(id) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     if (id === this.runtime.conversation.id) {
       await this.runtime.commitActiveRead([...this.runtime.unread]);
       return this.snapshot();
@@ -1992,7 +1989,7 @@ export class DeskPetController {
 
   /** The person's explicit "Mark all as read". A conversation that fails to save stays unread. */
   async markAllRead() {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     let failed = false;
     try {
       await this.runtime.commitActiveRead([...this.runtime.unread]);
@@ -2096,7 +2093,7 @@ export class DeskPetController {
    * read once the focused panel actually shows it.
    */
   async openUnread({ elsewhere = false } = {}) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     const target = this.unreadSummary().conversations.find((row) => !elsewhere || !row.current) ?? null;
     if (target) await this.selectConversation(target.current ? null : target.id);
     return this.setPanelOpen(true);
@@ -2104,7 +2101,7 @@ export class DeskPetController {
 
   /** Remove only a pending queued message; a drained/started turn cannot be unsent. */
   removeQueuedMessage(id) {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     this.runtime.removeQueuedMessage(id);
     this.publish();
     return this.snapshot();
@@ -2137,7 +2134,7 @@ export class DeskPetController {
   }
 
   cancel() {
-    if (this.closed) throw new Error("DeskPet is shutting down.");
+    if (this.closed) throw new Error(SHUTTING_DOWN);
     this.runtime.cancel();
     this.publish();
     return this.snapshot();

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { IpcChannel } from "../desktop/ipc-channels.mjs";
 
 // Main can open the panel before React subscribes, so hold the one-shot intent.
 let openHistoryPending = false;
@@ -75,6 +76,7 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     sessionId: payload?.sessionId,
     stopRunning: payload?.stopRunning,
   }),
+  dismissFailedStart: (payload: { conversationId?: unknown }) => ipcRenderer.invoke(IpcChannel.DISMISS_FAILED_START, { conversationId: payload?.conversationId }),
   reportApprovalsPresented: (payload: { conversationId?: unknown; requestIds?: unknown }) => {
     ipcRenderer.send("deskpet:approval-presented", {
       conversationId: payload?.conversationId,

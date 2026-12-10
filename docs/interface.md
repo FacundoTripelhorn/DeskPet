@@ -99,7 +99,8 @@ Use these names in `styles.css`. Every colour in the panel and bubbles comes fro
 | `--dp-text` on `--dp-surface-2` (strips, Quick Bubble banners) | 12.3 | 14.3 |
 | `--dp-text-subtle` on `--dp-surface` (quiet buttons) | 6.1 | 6.6 |
 | `--dp-state` on `--dp-surface` (desktop "Open to answer") | 5.4 | 6.5 |
-| `--dp-state` on `--dp-surface-2` (Quick Bubble **Review**) | 5.2 | 6.8 |
+| `--dp-state` on `--dp-surface-2` (Quick Bubble **Review**, at-capacity icon) | 5.2 | 6.8 |
+| `--dp-danger` on `--dp-surface-2` (attention strip and Couldn't start icons) | 5.2 | 6.7 |
 
 `--dp-text-disabled` is below 4.5 by design and is never used for text someone needs to read. Status dots are never the only signal: by day `--dp-fur` is 2.3 and `--dp-ok` 3.7 on `--dp-surface`, so every dot sits beside its word.
 
@@ -407,11 +408,27 @@ Keyboard focus goes to **Keep**, never to the ending button. The confirmation is
 | Quick Bubble | First row, when the focused conversation has no request of its own: "**Needs you** · in another conversation" and **Review** (`--dp-state`). When it has one, its own banner (6.5) adds "(+{n} more)", counting its other requests and those elsewhere. | Opens the panel on the waiting request |
 | Desktop | With the panel and the Quick Bubble closed and desktop previews on (6.5): "**Needs you** · in another conversation" / "Open to answer ›". The "!" head badge covers every conversation. | Opens the panel on the waiting request |
 
-**Couldn't start.** A start that fails before its session exists releases its process, its slot and its folder. The conversation, the draft included, stays in Active now as **Couldn't start** until a retry gets a session: it holds nothing (the capacity chip does not count it), has no End session, and opening it shows it in the folder it was started in, so the unsent text can be sent again.
+**Couldn't start.** A start that fails before its session exists releases its process, its slot and its folder. The conversation, the draft included, stays in Active now as **Couldn't start** until a retry gets a session: it holds nothing (the capacity chip does not count it), has no End session, and opening it shows it in the folder it was started in, so the unsent text can be sent again. While it is on screen, a note under the header (below) says so and offers **Dismiss**, which removes it from Active now with its unsent text, without retrying. Until then the text stays recoverable: opening the row brings it back to the composer.
 
-**Refused starts.** A start over the limit, or in a folder another live conversation holds, is refused before anything runs, and the text stays in the composer. At the limit the refusal reads "2 of 2 Cursor sessions are running. End one in History (Active now) to start another."; for a held folder it names the conversation that holds it. Nothing is ended or stopped to make room.
+**Refused starts.** A start over the limit, or in a folder another live conversation holds, is refused before anything runs, and the text stays in the composer. At the limit the panel shows the at-capacity note (below) instead of an error line; elsewhere, and for Continue on a saved conversation, the refusal reads "2 of 2 Cursor sessions are running. End one in History (Active now) to start another." For a held folder it names the conversation that holds it. Nothing is ended or stopped to make room.
 
-**Not built yet:** an at-capacity note under the header with **Show**; an attention strip for failed and disconnected background conversations (unread replies already have 6.14's strip); agent marks and names (section 13).
+**Notes under the header.** Each is one line in 6.14's strip (`--dp-text` on `--dp-surface-2`, an icon, the text, then `button.small` actions), and each is a different fact, so none repeats another. From top to bottom:
+
+| Line | When | Text | Actions |
+|---|---|---|---|
+| At capacity | The conversation on screen is a draft whose start was just refused because every session is running, and they all still are | History icon (`--dp-state`), "{used} of {limit} Cursor sessions are running. End one in History to start this conversation." The numbers are the snapshot's. It wraps rather than truncates | **Show** (accessible name "Show Active now in History") opens History, where Active now lists them |
+| Couldn't start | The conversation on screen is a Couldn't start one | Warning icon (`--dp-danger`), "**Couldn't start** · Send again to retry, or dismiss it and its unsent text." | **Dismiss** (`button.small.quiet`, accessible name "Dismiss “{title}” and its unsent text") |
+| Needs you | A request waits in another conversation (above) | as above | **Review** |
+| Attention | Other conversations are Failed, Disconnected or Couldn't start | Warning icon (`--dp-danger`). One: "**{status}** · {title} · {folder}". Several: "**{n} conversations** need attention" | One: **Open** (accessible name "Open “{title}”") shows it. Several: **Show** opens History |
+| Unread | Replies unread elsewhere (6.14) | as 6.14 | as 6.14 |
+
+The two lines about the conversation on screen come first; the three about other conversations follow, most urgent first. A conversation that needs an answer is only in the Needs you line, and a completed reply only in the unread line; the attention line counts only problems. The at-capacity and attention lines each sit in a polite live region (`role="status"`, `aria-live="polite"`), always mounted, so a new one is announced once.
+
+- **The at-capacity note goes away** when a session slot frees (it does not come back if they fill again), when the person sends again from that draft (the new attempt decides), or while another conversation, or a saved one, is on screen. Returning to the draft while every slot is still taken shows it again. The error line under the composer does not repeat the refusal beside it.
+- **The attention line** names a conversation only by its title and folder: its transcript, prompt and commands stay in it. The focused conversation counts only while a saved conversation covers it. A problem the open panel has already shown, on the conversation itself and not under History or Settings, is not announced again when the person moves on, until that conversation's status changes.
+- **None of these ends, stops or cancels anything.** Open and Show only show a conversation or History. **Dismiss** acts only on the Couldn't start conversation on screen, which holds no session, process or folder; main refuses it for any other conversation, while a retry is starting it, and once it has a session. Nothing else is touched.
+
+**Not built yet:** agent marks and names (section 13).
 
 ## 7. Dinosaurio in the interface
 
