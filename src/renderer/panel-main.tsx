@@ -4,7 +4,6 @@ import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, dra
 import { copyText } from "./clipboard";
 import { ConnectionNotice, type ConnectionNoticeData } from "./ConnectionNotice";
 import { connectionNotice, panelStatus, sendOutcome, visibleError } from "./connection.mjs";
-import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { PanelSettings } from "./PanelSettings";
 import { RichMessage } from "./RichMessage";
 import { PermissionCard } from "./PermissionCard";
@@ -12,7 +11,8 @@ import { approvalFolder, approvalsForMessage } from "./approval-view.mjs";
 import { Welcome } from "./Welcome";
 import { welcomeVisible } from "./first-run-help.mjs";
 import { History } from "./HistoryPanel";
-import { multiSession } from "./active-now.mjs";
+import { headerEndSession, multiSession } from "./active-now.mjs";
+import { PanelHeader } from "./PanelHeader";
 import { EndSessionConfirm, useEndSession } from "./EndSession";
 import { NeedsYouStrip, UnreadStrip } from "./AttentionStrips";
 import { useConversationDraft } from "./use-conversation-draft";
@@ -643,6 +643,14 @@ function Panel() {
     else void onShow(null);
   }
 
+  /** The header's End session… is for the conversation already on screen: ask over it at once. */
+  function onHeaderEndSession(conversationId: string) {
+    setConfirmNew(false);
+    setHistoryOpen(false);
+    setSettingsOpen(false);
+    endSession.ask(conversationId);
+  }
+
   /** Focus-first End session from Active now: show that conversation, then ask (architecture §5.5). */
   async function onRequestEndSession(row: LiveConversation) {
     const shownAlready = row.focused && !snapshot?.viewing;
@@ -823,52 +831,11 @@ function Panel() {
         </span>
       )}
       <section className="panel-card">
-        <header className="panel-header">
-          <DinosaurioPortrait />
-          <div className="panel-title">
-            <h1>Dinosaurio</h1>
-            <p className={`panel-header-status header-status-${statusTone}`} role="status" title={`${statusLabel} · ${headerContext}`}>
-              <span className="header-status-dot" aria-hidden="true" />
-              <span className="header-status-text">{statusLabel} · {headerContext}</span>
-            </p>
-          </div>
-          <button
-            type="button"
-            className="header-action"
-            aria-label="History"
-            title="History: Ctrl+K here, Ctrl+Alt+Shift+H from anywhere"
-            aria-expanded={historyOpen}
-            aria-controls="history"
-            onClick={() => {
-              setConfirmNew(false);
-              setSettingsOpen(false);
-              setContextMenuOpen(false);
-              setContextConfirm(null);
-              setHistoryOpen((open) => !open);
-            }}
-          >
-            <Icon name="history" />
-          </button>
-          <button
-            type="button"
-            className="header-action"
-            aria-label="Settings and diagnostics"
-            aria-expanded={settingsOpen}
-            aria-controls="panel-settings"
-            title="Settings, Cursor diagnostics, and permission information"
-            onClick={() => {
-              setHistoryOpen(false);
-              setContextMenuOpen(false);
-              setContextConfirm(null);
-              setSettingsOpen((open) => !open);
-            }}
-          >
-            <Icon name="settings" />
-          </button>
-          <button type="button" className="header-action" aria-label="Close panel" onClick={() => void api?.closePanel()} title="Close panel (Esc). Dinosaurio stays.">
-            <Icon name="close" />
-          </button>
-        </header>
+        <PanelHeader statusLabel={statusLabel} statusTone={statusTone} context={headerContext}
+          historyOpen={historyOpen} settingsOpen={settingsOpen} endTarget={headerEndSession(snapshot)} onEndSession={onHeaderEndSession}
+          onToggleHistory={() => { setConfirmNew(false); setSettingsOpen(false); setContextMenuOpen(false); setContextConfirm(null); setHistoryOpen((open) => !open); }}
+          onToggleSettings={() => { setHistoryOpen(false); setContextMenuOpen(false); setContextConfirm(null); setSettingsOpen((open) => !open); }}
+          onClose={() => void api?.closePanel()} />
 
         {settingsOpen ? (
           <div className="panel-scroll panel-settings-scroll">

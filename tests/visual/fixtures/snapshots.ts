@@ -265,7 +265,7 @@ export function pendingApproval(): FixtureSnapshot {
   };
 }
 
-function historyItem(index: number, title: string, age: number, overrides: Partial<HistoryItem> = {}): HistoryItem {
+export function historyItem(index: number, title: string, age: number, overrides: Partial<HistoryItem> = {}): HistoryItem {
   return {
     id: conversationId(index),
     title,

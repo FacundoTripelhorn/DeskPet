@@ -122,7 +122,7 @@ Screenshots compare with `threshold: 0.05` and `maxDiffPixels: 0`. Playwright's 
 
 ## What is covered
 
-38 tests in nine spec files, 22 baselines. `npx playwright test -c tests/visual/playwright.config.ts --list` lists the tests without running them; the baselines are the PNG files in `tests/visual/__screenshots__/win32/`.
+44 tests in ten spec files, 24 baselines. `npx playwright test -c tests/visual/playwright.config.ts --list` lists the tests without running them; the baselines are the PNG files in `tests/visual/__screenshots__/win32/`.
 
 | Scenario | Spec | States | Tests | Baselines |
 | --- | --- | --- | --- | --- |
@@ -132,6 +132,7 @@ Screenshots compare with `threshold: 0.05` and `maxDiffPixels: 0`. Playwright's 
 | D. History and Settings | `panel-history-settings` | Eight conversations with long titles, badges and the remove confirmation (day); Settings with diagnostics (night) | 2 | 5 |
 | E. Quick Bubble | `quick-bubble` | Short exchange with the unread banner (day); long streaming reply (night). The message box neither scrolls its placeholder while a reply runs nor loses its focus ring | 4 | 2 |
 | F. Several live conversations | `panel-active-now`, `pet-active-now` | Two concurrent project conversations: Active now at 2/2 with its rows, statuses and capacity chip (day); switching A → B → A with each conversation's own messages and draft; 1/2 behind a draft; no group with only the shown conversation live; focus-first End session, idle and over a running reply (day), with Keep, Stop and end, closing on a state change, and Escape; a background "Needs you" strip. Pet window: Quick Bubble drafts per conversation across A → B → A; a request in another conversation as the generic Quick Bubble banner and as the desktop bubble on a closed pet (day), each opening it through Review | 7 + 3 | 3 + 2 |
+| G. The shown conversation's actions | `panel-header-end-session` | The header's Conversation actions menu over a working conversation (day): opening it, Esc back to its button, the keyboard, the same End session confirmation as Active now (closing on a state change, Stop and end, from over History); no menu for a draft, a starting conversation or limit 1. The composer's New chat during a reply (limit 2 opens a draft without asking; limit 1 disabled). History beside Active now: a live conversation is not repeated under Other conversations (day), and keeps its row when Active now is hidden | 6 | 2 |
 | Canary | `regression-canary` | A 2 px shift and a changed line colour must fail the comparison (against `panel-empty-day.png`); clipping, overflow and overlap must fail the layout helpers | 3 | — |
 | Isolation | `harness-isolation` | The checks listed above | 3 | — |
 

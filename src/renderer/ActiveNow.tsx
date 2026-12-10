@@ -38,7 +38,8 @@ export function ActiveNowGroup({ snapshot, onOpenLive, onEndSession }: ActiveNow
           ))}
         </ul>
       </section>
-      <h3 className="history-group-title">All conversations</h3>
+      {/* The ordinary list below leaves out the conversations listed here (historyRows). */}
+      <h3 className="history-group-title">Other conversations</h3>
     </>
   );
 }

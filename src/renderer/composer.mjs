@@ -3,7 +3,9 @@ import { allowsSeveral } from "../app/session-limits.mjs";
 
 /**
  * The snapshot fields the composer's gating reads.
- * @typedef {Pick<import("./types").Snapshot, "sessions" | "phase" | "setup" | "viewing" | "queued">} ComposerSnapshot
+ * The session limit is optional: without it the single-session rules apply.
+ * @typedef {Pick<import("./types").Snapshot, "sessions" | "phase" | "setup" | "viewing" | "queued">
+ *   & Partial<Pick<import("./types").Snapshot, "capacity">>} ComposerSnapshot
  * The snapshot fields the project picker's gating reads; tests pass partial ones.
  * @typedef {Partial<Pick<import("./types").Snapshot, "capacity" | "sessions" | "setup" | "phase" | "queued">>} ContextSnapshot
  * The key event fields Send reads, from React's keyboard event or a test.
@@ -38,7 +40,8 @@ export function composerState(snapshot, text) {
     viewing,
     canSend: typeof text === "string" && text.trim().length > 0 && !settingUp && !ended && !viewing,
     sendLabel: running ? "Queue" : "Send",
-    canStartNew: started && !settingUp && !running && snapshot.queued === 0,
+    // With several sessions, New chat only moves focus to a draft: the reply keeps running.
+    canStartNew: started && (allowsSeveral(snapshot.capacity?.limit) || (!settingUp && !running && snapshot.queued === 0)),
   };
 }
 

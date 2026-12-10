@@ -75,7 +75,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 | What | Where |
 |---|---|
 | Colour, type and spacing tokens | `src/renderer/tokens.css`, `styles.css` |
-| Panel, Quick Bubble, History, settings, approval card | `src/renderer/panel-main.tsx`, `QuickBubble.tsx`, `HistoryPanel.tsx`, `PanelSettings.tsx`, `PermissionCard.tsx` |
+| Panel, its header, Quick Bubble, History, settings, approval card | `src/renderer/panel-main.tsx`, `PanelHeader.tsx`, `QuickBubble.tsx`, `HistoryPanel.tsx`, `PanelSettings.tsx`, `PermissionCard.tsx` |
 | Pet page and Dinosaurio | `src/renderer/pet-main.tsx`, `use-pet-layout.ts`, `Dinosaurio.tsx`, `src/pet/` |
-| Several live conversations: Active now, End session, per-conversation drafts, "Needs you" elsewhere | `src/renderer/ActiveNow.tsx`, `active-now.mjs`, `EndSession.tsx`, `drafts.mjs`, `use-conversation-draft.ts`, `AttentionStrips.tsx` |
+| Several live conversations: Active now, End session (History row and header menu), per-conversation drafts, "Needs you" elsewhere | `src/renderer/ActiveNow.tsx`, `active-now.mjs`, `EndSession.tsx`, `SessionMenu.tsx`, `menu-keys.mjs`, `drafts.mjs`, `use-conversation-draft.ts`, `AttentionStrips.tsx` |
 | Visual tests and baselines | `tests/visual/specs/`, `tests/visual/__screenshots__/win32/` |

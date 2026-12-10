@@ -8,6 +8,7 @@ import { loginLabel } from "./panel-settings.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const panel = readFileSync(path.join(here, "panel-main.tsx"), "utf8");
 const settings = readFileSync(path.join(here, "PanelSettings.tsx"), "utf8");
+const header = readFileSync(path.join(here, "PanelHeader.tsx"), "utf8");
 const css = readFileSync(path.join(here, "styles.css"), "utf8");
 
 test("compact composer leaves diagnostics outside the permanent reading layout", () => {
@@ -19,7 +20,8 @@ test("compact composer leaves diagnostics outside the permanent reading layout",
   assert.doesNotMatch(panel, /<details className="session-details">/);
   assert.doesNotMatch(panel, /Permissions are rejected automatically/);
   assert.match(panel, /settingsOpen \? \(/);
-  assert.match(panel, /aria-label="Settings and diagnostics"/);
+  assert.match(panel, /<PanelHeader /);
+  assert.match(header, /aria-label="Settings and diagnostics"/);
   assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*min-height:\s*56px;[^}]*max-height:\s*128px/s);
   assert.match(css, /\.panel-scroll\.panel-settings-scroll\s*\{\s*overflow-y:\s*auto;/);
   assert.match(css, /\.chat\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);

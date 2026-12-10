@@ -135,6 +135,8 @@ The prototype's markup is a working reference for every component below.
 
 Portrait tile, name, status line, then icon actions. In this stage, **History** (Ctrl+K while the panel is focused; Ctrl+Alt+Shift+H globally) and **Close** (Esc) use 30×30 controls with `title` and `aria-label`. The Dock icon waits for Issue #21.
 
+**Conversation actions** (⋯, before History): a menu button (`aria-haspopup="menu"`) shown only while several sessions are allowed and the conversation on screen holds a Cursor session that Active now offers to end (6.15). Its menu drops below the header, aligned with Close: 6.6's card (`--dp-surface`, 1 px `--dp-line`, `--dp-shadow`) with one `menuitem`, **End session…** (`--dp-text`, 600) over "Asks first. Local History is kept." (`--dp-text-subtle`). Click, Enter, Space, ↓ or ↑ open it on its item; Esc closes it and returns focus to the button; Tab or a click elsewhere closes it. **Stop** is never here: it stays in the composer (6.4).
+
 The status line is a 7 px dot plus text. It updates once a second while a timer is shown.
 
 | Situation (from the snapshot) | Dot | Text | Portrait |
@@ -363,9 +365,9 @@ Only the desktop badge shows a count; it never names a conversation. Forced colo
 
 ### 6.15 Two conversations at once (Cursor)
 
-Up to two Cursor sessions can be live at once (`SHIPPED_MAX_LIVE_SESSIONS`). The panel and the Quick Bubble show one of them, the focused one. Showing another conversation is presentation only: it never stops, answers, queues or ends anything. Each conversation keeps its own unsent text, in the panel and in the Quick Bubble. **New conversation** and a context change only move focus to a draft, so they work during a reply from History and the context menu; the composer's own **New chat** keeps its disabled look during a reply. Screen 27 shows Active now with both sessions live. It draws them inside 6.7's History palette; the app's History is still the list of row cards, with the same group, rows and chip.
+Up to two Cursor sessions can be live at once (`SHIPPED_MAX_LIVE_SESSIONS`). The panel and the Quick Bubble show one of them, the focused one. Showing another conversation is presentation only: it never stops, answers, queues or ends anything. Each conversation keeps its own unsent text, in the panel and in the Quick Bubble. **New conversation** and a context change only move focus to a draft, so they work during a reply from History, the context menu and the composer's own **New chat**, with no confirmation. With one session allowed, the composer's **New chat** stays disabled during a reply and asks before ending the idle session, as before. Screen 27 shows Active now with both sessions live. It draws them inside 6.7's History palette; the app's History is still the list of row cards, with the same group, rows and chip.
 
-**Active now.** A group at the top of History, above the saved list (headed **All conversations**, which still lists every conversation). It appears once a live conversation is not the one on screen; with only the shown one live, History is unchanged.
+**Active now.** A group at the top of History, above the saved list. It appears once a live conversation is not the one on screen; with only the shown one live, History is unchanged and the live conversation keeps its ordinary row. While the group shows, the list below it is headed **Other conversations** and leaves out every conversation listed in Active now ("No other conversations." when that is all of them). A conversation in Active now therefore offers no Rename or Mark as read until it is no longer live and its ordinary row returns.
 
 - **Heading:** "Active now" as a group label, then the capacity chip "{used}/{limit} running" (`--dp-text` on `--dp-chip`, 1 px `--dp-line` border, `--dp-state` border when full). Its accessible name is "{used} of {limit} Cursor sessions running"; when full, its tooltip adds "End one to start another conversation."
 - **Row:** History's row card (`--dp-surface`, `--dp-line` border). The title, with the unread dot when a reply is unread. Under it: the status dot and word (`--dp-text`, 600), the project chip ("Project: {folder}", or the General chat label), "{n} queued" while messages wait, **New reply** while that conversation has an unread reply (whatever its status), and **On screen** on the conversation the panel shows, whose card also takes the `--dp-state` selected border.
@@ -388,7 +390,7 @@ The statuses are `live-status.mjs`'s; their words and tones are `active-now.mjs`
 
 **Needs you** and **New reply** are different things. Needs you means Cursor is blocked on an approval that waits for an answer on that conversation's card (6.5); only it raises the Needs you strip, banner and desktop bubble below and the "!" head badge. New reply means a finished reply has not been read; opening the conversation is enough, and it uses 6.14's unread banners and count badge, never Needs you.
 
-**End session.** Focus-first: **End session…** on a row shows that conversation, then the confirmation opens under the composer once the panel shows it with its live session. It names the conversation from main's snapshot:
+**End session.** From the header's **Conversation actions** menu (6.1) for the conversation on screen, or focus-first from an Active now row: **End session…** on a row shows that conversation, then the confirmation opens under the composer once the panel shows it with its live session. Both open the same confirmation, which names the conversation from main's snapshot:
 
 | Shown conversation | Text | Buttons |
 |---|---|---|
@@ -409,7 +411,7 @@ Keyboard focus goes to **Keep**, never to the ending button. The confirmation is
 
 **Refused starts.** A start over the limit, or in a folder another live conversation holds, is refused before anything runs, and the text stays in the composer. At the limit the refusal reads "2 of 2 Cursor sessions are running. End one in History (Active now) to start another."; for a held folder it names the conversation that holds it. Nothing is ended or stopped to make room.
 
-**Not built yet:** **End session…** in a header overflow menu; an at-capacity note under the header with **Show**; an attention strip for failed and disconnected background conversations (unread replies already have 6.14's strip); agent marks and names (section 13).
+**Not built yet:** an at-capacity note under the header with **Show**; an attention strip for failed and disconnected background conversations (unread replies already have 6.14's strip); agent marks and names (section 13).
 
 ## 7. Dinosaurio in the interface
 
