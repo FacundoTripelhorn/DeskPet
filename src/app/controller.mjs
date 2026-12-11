@@ -14,7 +14,7 @@ import {
 import { mapAuth } from "./auth-status.mjs";
 import { CapacityRefusal } from "./capacity-refusal.mjs";
 import {
-  CONVERSATION_ENDED, NOT_ON_SCREEN, RESUME_BUSY, RESUME_FAILED, RESUME_IN_PROGRESS, RESUME_MISSING_FOLDER, SHUTTING_DOWN,
+  CONVERSATION_ENDED, NOT_ON_SCREEN, RESUME_FAILED, RESUME_IN_PROGRESS, RESUME_MISSING_FOLDER, SHUTTING_DOWN,
   RESUME_UNSUPPORTED, RESUME_WAITING, SAVE_FAILED, SAVED_NO_SESSION, SAVED_READ_ONLY,
 } from "./controller-messages.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
@@ -31,7 +31,6 @@ import { validateDirectory, validateMove } from "./validate.mjs";
 
 export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./conversation-runtime.mjs";
 export * from "./controller-messages.mjs";
-import { allowsSeveral } from "./session-limits.mjs";
 
 /**
  * Allow once counts only after the card has existed, and the panel has been focused, this long
@@ -101,7 +100,6 @@ export class DeskPetController {
     this.timeoutMs = options.timeoutMs;
     /** Absolute path, or a function returning one, for conversations without a project. */
     this.generalChatDirectory = options.generalChatDirectory ?? null;
-    this.setup = null;
     this.closed = false;
     this.listeners = new Set();
     /**
@@ -142,7 +140,7 @@ export class DeskPetController {
     /**
      * Every handshake (status probe, session start, restore) takes the next `authSeq` when it
      * starts; its login result is applied only if it is newer than `authApplied`, so a slow
-     * probe cannot overwrite what a newer handshake reported (architecture §6.3).
+     * probe cannot overwrite what a newer handshake reported (`docs/design.md`, "Sessions").
      */
     this.authSeq = 0;
     this.authApplied = 0;
@@ -150,7 +148,7 @@ export class DeskPetController {
     this.viewing = null;
     this.viewToken = 0;
     /**
-     * Allow-once arming (architecture §10.3). Every timestamp is this clock. `panelShownAt` is when
+     * Allow-once arming (`docs/design.md`, "Approvals"). Every timestamp is this clock. `panelShownAt` is when
      * the panel began showing the current focused conversation. `presentedAt` is when main received
      * the panel's report that that specific card is on screen. The renderer never sends a time.
      */
@@ -183,19 +181,17 @@ export class DeskPetController {
      * and sweeps survivors of an earlier run before anything can spawn, check or restore.
      */
     this.processOwnership = options.processOwnership ?? null;
-    // Default 1 (compatibility mode); the app passes SHIPPED_MAX_LIVE_SESSIONS. Never an env flag.
-    const maxLiveSessions = options.maxLiveSessions ?? undefined;
+    // The session limit is `MAX_LIVE_SESSIONS`: not an option, and never an env flag.
     this.manager = new SessionManager({
       createAdapter: (cwd) => this.createAdapter(cwd),
       recovery: this.processOwnership,
-      ...(maxLiveSessions == null ? {} : { maxLiveSessions }),
     });
     this.runtime = this.createRuntime();
     /** The empty conversation New conversation returns to. No process until its first message. */
     this.draft = this.runtime;
   }
 
-  /** The focused runtime's in-flight setup, so existing single-session checks keep working. */
+  /** The focused runtime's in-flight setup. */
   get sessionInit() {
     return this.runtime?.sessionInit ?? null;
   }
@@ -246,7 +242,7 @@ export class DeskPetController {
 
   /**
    * Focused events publish as today. A background runtime publishes only when a page can see the
-   * change; streamed text is coalesced to at most one publish a second (architecture §14.2).
+   * change; streamed text is coalesced to at most one publish a second (`docs/design.md`, "Focus and the snapshot").
    */
   onRuntimeChange(runtime, info) {
     const focused = !runtime || runtime === this.runtime;
@@ -274,24 +270,6 @@ export class DeskPetController {
     if (runtime && !this.disconnectedRuntimes.includes(runtime)) this.disconnectedRuntimes.push(runtime);
   }
 
-  /**
-   * The current conversation leaves memory: it no longer receives provider events through the
-   * controller, and a new empty runtime takes its place. The caller releases its process.
-   */
-  retireRuntime() {
-    const previous = this.runtime;
-    previous.retired = true;
-    for (const session of previous.sessions) session.active = false;
-    // It was saved first (endConversation), so its unread replies stay in History. A read still
-    // being confirmed now settles through the store (ConversationRuntime.commitActiveRead).
-    previous.unread.clear();
-    previous.readPending.clear();
-    this.clearSpeechPreview();
-    this.runtime = this.createRuntime();
-    this.draft = this.runtime;
-    return previous;
-  }
-
   /** Runtimes that can still show a transcript, a request, or an unread reply. */
   trackedRuntimes() {
     const list = [];
@@ -308,7 +286,7 @@ export class DeskPetController {
     return list;
   }
 
-  /** Stamp or clear the "panel is showing this conversation" epoch (architecture §10.3, C2). */
+  /** Stamp or clear the "panel is showing this conversation" epoch (`docs/design.md`, "Approvals"). */
   notePanelShown() {
     if (!this.panelOpen || this.viewing) {
       this.panelShownAt = null;
@@ -320,21 +298,22 @@ export class DeskPetController {
   }
 
   /**
-   * The setup stage the panel shows. With one live session it is the controller's own field. With
-   * more, each runtime keeps its own, so one still starting in the background never marks another.
+   * The setup stage the panel shows: the focused runtime's own, so one still starting in the
+   * background never marks another.
    */
   shownSetup() {
-    if (!allowsSeveral(this.manager.maxLiveSessions)) return this.setup;
     return this.runtime?.setup ?? null;
   }
 
   /**
    * What `select-conversation` can focus: live, disconnected, or a failed start (shown in its own folder).
+   * A restore not yet promoted is never focused: its saved view shows the restore's progress instead.
    * @param {string} id
    * @returns {ConversationRuntime | null}
    */
   focusTarget(id) {
     const live = this.manager.runtimes.get(id) ?? this.disconnectedRuntimes.find((runtime) => runtime.conversation.id === id);
+    if (live && live === this.restoreRuntime) return null;
     return live ?? this.failedStarts.get(id)?.runtime ?? null;
   }
 
@@ -417,7 +396,7 @@ export class DeskPetController {
 
   /**
    * Folder for the next empty draft. New conversation inherits the conversation on screen
-   * (architecture §5.4). An unstarted draft keeps its own folder.
+   * (`docs/design.md`, "Focus and the snapshot"). An unstarted draft keeps its own folder.
    */
   directoryForNewConversation() {
     const owned = this.ownedContext(this.runtime);
@@ -588,11 +567,7 @@ export class DeskPetController {
       const reason = progress?.reason || base.reason;
       return { available: false, state: "unavailable", reason, note: reason };
     }
-    const runtime = this.runtime;
-    // One slot: a busy conversation must finish first. Several: the restore takes its own slot.
-    const busy = !allowsSeveral(this.manager.maxLiveSessions) && this.conversationStarted() && runtime.conversation.id !== record.id
-      && (Boolean(this.sessionInit) || runtime.turnInFlight() || Boolean(runtime.adapter?.busy) || (runtime.queue?.pending.length ?? 0) > 0);
-    if (busy) return { available: false, state: "unavailable", reason: RESUME_BUSY, note: RESUME_BUSY };
+    // The restore takes its own slot: a reply in the focused conversation never holds it back.
     return {
       available: true,
       state: "idle",
@@ -759,28 +734,20 @@ export class DeskPetController {
   }
 
   /**
-   * Explicitly confirmed context switch: old session stays intact when busy,
-   * and its transcript is saved before starting a new, empty conversation.
+   * Context switch: focus a draft in the other context. A live conversation keeps its own folder
+   * and keeps running; nothing is cancelled, ended or replaced (`docs/design.md`, "Focus and the snapshot").
    * Only main-process-selected directories are accepted by the IPC boundary.
    */
   async switchContext(directory) {
     if (this.closed) throw new Error(SHUTTING_DOWN);
     const next = directory == null ? null : validateDirectory(directory);
-    if (this.manager.maxLiveSessions > 1) {
-      // The live runtime keeps its own folder. This only moves the draft (architecture §5.4).
-      if (next === this.projectDirectory && !this.viewing && this.runtime === this.draft) return this.snapshot();
-      this.abandonResume("context switch");
-      this.projectDirectory = next;
-      this.focusDraft();
-      if (this.viewing) this.closeViewing();
-      this.publish();
-      return this.snapshot();
-    }
-    if (next === this.projectDirectory) return this.snapshot();
-    this.assertConversationIdle();
-    if (this.conversationStarted()) await this.newConversation();
-    if (next) return this.setProjectDirectory(next);
-    return this.useGeneralChat();
+    if (next === this.projectDirectory && !this.viewing && this.runtime === this.draft) return this.snapshot();
+    this.abandonResume("context switch");
+    this.projectDirectory = next;
+    this.focusDraft();
+    if (this.viewing) this.closeViewing();
+    this.publish();
+    return this.snapshot();
   }
 
   /**
@@ -830,7 +797,7 @@ export class DeskPetController {
    * "Check again". With a live session, its cached login is reported; while a session is being
    * set up or restored, that setup reads login itself. Otherwise a transient probe owned by the
    * manager runs `initialize` + `authenticate` and is disposed: it is never reused by the next
-   * conversation (architecture §6.3, the one deliberate behavior change of Issue #30 PR 3).
+   * conversation (`docs/design.md`, "Sessions").
    */
   async refreshStatus() {
     if (this.closed) throw new Error(SHUTTING_DOWN);
@@ -950,7 +917,7 @@ export class DeskPetController {
    * lock, after the startup sweep and after any process that is still
    * stopping, and before auth or session/new. Two starts therefore cannot
    * both take the last slot, and a start during the sweep waits instead of
-   * failing (architecture §6.1, Issue #52).
+   * failing (`docs/design.md`, "Sessions").
    */
   startSession(runtime = this.runtime) {
     if (runtime.sessionInit) return runtime.sessionInit;
@@ -958,7 +925,6 @@ export class DeskPetController {
     const cwd = this.contextDirectoryFor(runtime);
     // Visible immediately, before the lifecycle lock yields. A failed reservation clears it.
     runtime.setup = "connecting";
-    if (runtime === this.runtime) this.setup = "connecting";
     this.publish();
     const context = this.startAttempts.contextOf(runtime) ?? startContext(runtime.conversation?.context, cwd, this.projectDirectory);
     let pending;
@@ -982,12 +948,9 @@ export class DeskPetController {
       } catch (error) {
         throw this.recordStartFailure(runtime, error);
       }
-      if (allowsSeveral(this.manager.maxLiveSessions)) this.startAttempts.begin(runtime, context);
+      this.startAttempts.begin(runtime, context);
     }).then(() => this.initSession(runtime, { cwd, context }), (error) => {
-      if (runtime.setup === "connecting") {
-        runtime.setup = null;
-        if (this.runtime === runtime && this.setup === "connecting") this.setup = null;
-      }
+      if (runtime.setup === "connecting") runtime.setup = null;
       this.publish();
       throw error;
     }).finally(() => {
@@ -1019,7 +982,6 @@ export class DeskPetController {
     const cwd = start?.cwd ?? this.contextDirectoryFor(runtime);
     const context = start?.context ?? startContext(null, cwd, this.projectDirectory);
     runtime.setup = "connecting";
-    if (runtime === this.runtime) this.setup = "connecting";
     this.publish();
     try {
       this.cli = this.readCli();
@@ -1032,8 +994,8 @@ export class DeskPetController {
       const seq = ++this.authSeq;
       const { adapter, auth } = await this.manager.serialize(async () => {
         let opened = runtime.adapter;
-        // A process kept from a failed start is reused in its folder; one in another folder is
-        // stopped first (the context changed). A process with a session never reaches here.
+        // The process this start attached is used in its folder; one in another folder is stopped
+        // first (the context changed). A process with a session never reaches here.
         if (opened && (opened.disposed || resolve(opened.cwd) !== resolve(cwd))) {
           if (runtime.hasBoundSlot()) throw new Error("The open Cursor session is bound to a different folder.");
           await this.manager.release(runtime);
@@ -1063,7 +1025,6 @@ export class DeskPetController {
       }
       if (this.closed) throw new Error(SHUTTING_DOWN);
       runtime.setup = "starting";
-      if (runtime === this.runtime) this.setup = "starting";
       this.publish();
       let created;
       try {
@@ -1074,7 +1035,7 @@ export class DeskPetController {
         if (error?.transportError === true && !this.closed) throw this.connectionFailure(error);
         throw error;
       }
-      if (this.closed || runtime.adapter !== adapter || (this.manager.maxLiveSessions === 1 && this.runtime !== runtime)) {
+      if (this.closed || runtime.adapter !== adapter) {
         throw new Error("The Cursor session was closed before it could be used.");
       }
       const session = runtime.markSessionStarted({
@@ -1083,7 +1044,6 @@ export class DeskPetController {
         context,
       });
       runtime.setup = null;
-      if (runtime === this.runtime) this.setup = null;
       // A conversation that really started means the help did its job.
       void this.markHelpSeen();
       this.publish();
@@ -1103,7 +1063,6 @@ export class DeskPetController {
    */
   failedStart(runtime, error, context) {
     runtime.setup = null;
-    if (runtime === this.runtime) this.setup = null;
     // Status errors already carry one of DeskPet's fixed messages.
     const status = error?.statusError === true;
     // Capacity refusals carry one of the manager's fixed DeskPet messages.
@@ -1113,9 +1072,9 @@ export class DeskPetController {
       this.noteFailure("session start", error);
       runtime.noteRunError(message);
     }
-    // With several sessions a failed start keeps no process: its slot and writer lock would stay
-    // taken once focus moves on (architecture §5.1). A retry starts a fresh one. Never rejects.
-    if (allowsSeveral(this.manager.maxLiveSessions) && !runtime.activeSession()) {
+    // A failed start keeps no process: its slot and writer lock would stay taken once focus moves
+    // on (`docs/design.md`, "Sessions"). A retry starts a fresh one. Never rejects.
+    if (!runtime.activeSession()) {
       // Keep it reachable from Active now, or its unsent text is lost once focus moves on. A draft
       // too: New chat no longer reuses it (`focusDraft`), so it keeps its own folder.
       this.failedStarts.add(runtime, context);
@@ -1159,46 +1118,18 @@ export class DeskPetController {
   }
 
   /**
-   * Save the current conversation to History and open an empty one, so the
-   * next message starts a new session with a new id. Refused while a session
-   * is starting or a turn is running or queued, so it never interrupts work.
-   * The previous idle `agent acp` process is stopped. The selected context is
-   * kept. An empty draft is reused, so repeated clicks add no records.
+   * Focus a draft in the context of the conversation that was on screen, so the next message
+   * starts a new session with a new id. Presentation only: nothing live is cancelled, ended or
+   * forgotten, even during a reply (`docs/design.md`, "Focus and the snapshot"). An empty draft is reused, so
+   * repeated clicks add no records.
    */
   async newConversation() {
     if (this.closed) throw new Error(SHUTTING_DOWN);
-    if (this.manager.maxLiveSessions > 1) {
-      // Focus a draft in the context of the conversation that was on screen.
-      // Nothing live is cancelled, disposed, or forgotten (architecture §5.4).
-      this.abandonResume("new conversation");
-      const directory = this.directoryForNewConversation();
-      this.focusDraft();
-      this.projectDirectory = directory;
-      if (this.viewing) this.closeViewing();
-      this.publish();
-      return this.snapshot();
-    }
-    this.assertConversationIdle();
-    await this.manager.serialize(async () => {
-      this.assertConversationIdle();
-      this.abandonResume("new conversation");
-      const runtime = this.runtime;
-      runtime.endConversation();
-      const reuseDraft = runtime.messages.length === 0 && runtime.sessions.length === 0 && !this.store?.has(runtime.conversation.id);
-      if (reuseDraft) {
-        runtime.clearConversation();
-        this.clearSpeechPreview();
-        this.closeViewing();
-        const adapter = runtime.adapter;
-        if (adapter && !adapter.disposed && (adapter.sessionId || adapter.disconnected || adapter.connection.dead)) {
-          await this.manager.release(runtime);
-        }
-        return;
-      }
-      const previous = this.retireRuntime();
-      this.closeViewing();
-      await this.manager.release(previous);
-    });
+    this.abandonResume("new conversation");
+    const directory = this.directoryForNewConversation();
+    this.focusDraft();
+    this.projectDirectory = directory;
+    if (this.viewing) this.closeViewing();
     this.publish();
     return this.snapshot();
   }
@@ -1256,7 +1187,7 @@ export class DeskPetController {
    */
   async selectConversation(id) {
     if (this.closed) throw new Error(SHUTTING_DOWN);
-    if (this.manager.maxLiveSessions > 1 && id && id !== this.runtime.conversation.id) {
+    if (id && id !== this.runtime.conversation.id) {
       const live = this.focusTarget(id);
       if (live) {
         // Presentation only (I11). Opening a disconnected row drops it from Active now.
@@ -1328,8 +1259,6 @@ export class DeskPetController {
     }
     this.resume = null;
     this.resumeInit = null;
-    // Leaving setup set would keep the header on Connecting/Restoring after navigation.
-    this.setup = null;
     // Unblock Continue waits (e.g. stalled History writes) so the lifecycle lock is released.
     this.wakeResumeWaiters();
   }
@@ -1379,9 +1308,7 @@ export class DeskPetController {
     if (this.closed) throw new Error(SHUTTING_DOWN);
     if (this.resumeInit && this.resume?.conversationId === id) return this.resumeInit;
     if (this.resumeInit) throw new Error(RESUME_IN_PROGRESS);
-    // Refuse while another turn or setup is busy; History browsing itself stays allowed.
-    // Limit 1 refuses while the only conversation is busy. A higher limit restores into a free slot.
-    if (this.manager.maxLiveSessions === 1) this.assertConversationIdle({ allowOwnResume: true });
+    // The restore takes a free slot of its own; a reply in the focused conversation keeps running.
     // Box so runContinue can recognize *this* attempt after abandon+retry replaces resumeInit.
     const attempt = { promise: null };
     const pending = this.runContinue(id, attempt).finally(() => {
@@ -1393,24 +1320,21 @@ export class DeskPetController {
   }
 
   /**
-   * The restore runs in its own runtime with its own Cursor process. With one slot the current
-   * conversation is ended first; with several it takes a free slot and leaves every other one be.
-   * The restored runtime replaces the current one only after `session/load` succeeded and the
-   * saved record was read again; an attempt that fails or is abandoned stops its own runtime
-   * before the lifecycle lock is released, so a retry always starts from a free slot.
+   * The restore runs in its own runtime with its own Cursor process, in a free slot, and leaves
+   * every other conversation be. The restored runtime is shown only after `session/load`
+   * succeeded and the saved record was read again; an attempt that fails or is abandoned stops
+   * its own runtime before the lifecycle lock is released, so a retry always starts from a free slot.
    */
   async runContinue(id, attempt = null) {
     if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
-    if (this.manager.maxLiveSessions > 1) {
-      const existing = [...this.manager.runtimes.values()].find((runtime) => runtime.conversation.id === id && runtime.activeSession());
-      if (existing) {
-        this.runtime = existing;
-        this.viewing = null;
-        this.resume = null;
-        this.notePanelShown();
-        this.publish();
-        return this.snapshot();
-      }
+    const existing = [...this.manager.runtimes.values()].find((runtime) => runtime.conversation.id === id && runtime.activeSession());
+    if (existing) {
+      this.runtime = existing;
+      this.viewing = null;
+      this.resume = null;
+      this.notePanelShown();
+      this.publish();
+      return this.snapshot();
     }
     if (id === this.runtime.conversation.id && this.runtime.activeSession()) {
       this.closeViewing();
@@ -1418,7 +1342,6 @@ export class DeskPetController {
       this.publish();
       return this.snapshot();
     }
-    if (this.manager.maxLiveSessions === 1) this.assertConversationIdle({ allowOwnResume: true });
     const token = ++this.resumeToken;
     const viewToken = this.viewToken;
     let record = this.viewing?.id === id ? this.viewing : null;
@@ -1456,33 +1379,20 @@ export class DeskPetController {
     }
 
     this.resume = { conversationId: id, state: "resuming", reason: null };
-    if (this.manager.maxLiveSessions === 1) this.setup = "connecting";
     this.publish();
 
     try {
       await this.manager.serialize(async () => {
         let restoring = null;
         try {
-          if (this.manager.maxLiveSessions === 1) this.assertConversationIdle({ allowOwnResume: true });
           if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
-          // Issue #52: never `session/load` while a process of an earlier run may still hold the
-          // session. Checked before the current conversation is ended, so a refusal changes nothing.
+          // Never `session/load` while a process of an earlier run may still hold the session.
           await this.manager.retryRecovery();
           if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
           const blocked = this.processOwnership?.blockedReason?.() ?? null;
           if (blocked) throw new Error(blocked);
           if (this.viewToken !== viewToken && this.viewing?.id !== id) {
             throw new Error("Cursor session resume was cancelled.");
-          }
-
-          // Limit 1 keeps today's behavior: the only slot is freed before the restore.
-          // Limit 2 restores into its own runtime and never ends another conversation.
-          if (this.manager.maxLiveSessions === 1) {
-            if (this.runtime.conversation.id !== id && this.conversationStarted()) {
-              this.runtime.endConversation();
-              await this.manager.release(this.retireRuntime());
-            }
-            if (this.runtime.adapter) await this.manager.release(this.runtime);
           }
 
           this.cli = this.readCli();
@@ -1521,11 +1431,6 @@ export class DeskPetController {
             this.resume = { conversationId: id, state: "unavailable", reason: RESUME_UNSUPPORTED };
             throw new Error(RESUME_UNSUPPORTED);
           }
-
-          if (this.manager.maxLiveSessions === 1) {
-            this.setup = "starting";
-            this.publish();
-          }
           try {
             await adapter.resumeSession({ cwd, sessionId: providerSessionId });
           } catch (error) {
@@ -1559,25 +1464,14 @@ export class DeskPetController {
             // The local copy was removed while session/load ran — never revive it from memory.
             throw new Error("Cursor session resume was cancelled.");
           }
-          const source = fresh;
-          if (this.manager.maxLiveSessions === 1) {
-            const previous = this.runtime;
-            if (previous.conversation.id !== id) previous.endConversation();
-            this.retireRuntime();
-            if (previous.adapter) await this.manager.release(previous);
-            this.projectDirectory = source.context.kind === "project" ? resolve(source.context.cwd) : null;
-            restoring.promoteFromRecord(source, { providerSessionId, cwd: resolve(source.context.cwd) });
-            this.runtime = restoring;
-          } else {
-            const follow = this.viewing?.id === id || this.runtime.conversation.id === id;
-            // session/load already used the saved cwd. Focusing the restored runtime does not
-            // rewrite the draft folder, and the runtime keeps the cwd it recorded.
-            restoring.promoteFromRecord(source, { providerSessionId, cwd: resolve(source.context.cwd) });
-            if (follow) this.runtime = restoring;
-          }
+          // Focus follows only if the person is still on this conversation.
+          const follow = this.viewing?.id === id || this.runtime.conversation.id === id;
+          // session/load already used the saved cwd. Focusing the restored runtime does not
+          // rewrite the draft folder, and the runtime keeps the cwd it recorded.
+          restoring.promoteFromRecord(fresh, { providerSessionId, cwd: resolve(fresh.context.cwd) });
           this.restoreRuntime = null;
-          const followed = this.runtime === restoring;
-          if (this.manager.maxLiveSessions === 1 || followed) {
+          if (follow) {
+            this.runtime = restoring;
             this.clearSpeechPreview();
             // Invalidate in-flight History selections so a late store.read cannot reinstall a
             // read-only view of the conversation that just became the live active one.
@@ -1588,7 +1482,6 @@ export class DeskPetController {
             this.notePanelShown();
           }
           this.resume = null;
-          if (this.manager.maxLiveSessions === 1) this.setup = null;
           void this.markHelpSeen();
           restoring.persist(true);
           this.publish();
@@ -1603,17 +1496,8 @@ export class DeskPetController {
       });
       return this.snapshot();
     } catch (error) {
-      if (this.manager.maxLiveSessions === 1) this.setup = null;
       const ownAttempt = attempt?.promise ?? null;
       const stillMine = Boolean(ownAttempt) && this.resumeInit === ownAttempt;
-      // Load-time permission noise must not leave the panel stuck on a fake working turn.
-      // Only reset phase when this attempt still owns the restore — a newer A→B→A retry must keep running.
-      if (this.manager.maxLiveSessions === 1 && (stillMine || token === this.resumeToken)) {
-        this.runtime.phase = "idle";
-        this.runtime.pet = "idle";
-        this.runtime.activity = null;
-        this.runtime.pendingPermission = null;
-      }
       // Selection abandoned this attempt: never promote. Do not clear a newer retry's resume UI.
       if (token !== this.resumeToken) {
         if (stillMine && this.resume?.conversationId === id) this.resume = null;
@@ -1630,7 +1514,7 @@ export class DeskPetController {
       const status = error?.statusError === true;
       const message = status || error?.capacity === true || error?.workspace === true
         ? error.message
-        : (error?.message === RESUME_UNSUPPORTED || error?.message === RESUME_MISSING_FOLDER || error?.message === RESUME_BUSY
+        : (error?.message === RESUME_UNSUPPORTED || error?.message === RESUME_MISSING_FOLDER
           || error?.message === RECOVERY_UNCONFIRMED || error?.message === RECOVERY_PENDING)
           ? error.message
           : (fromProvider(error) || error?.transportError === true)
@@ -1739,7 +1623,7 @@ export class DeskPetController {
   reviewApprovals() {
     if (this.closed) return this.snapshot();
     const holder = this.trackedRuntimes().find((runtime) => runtime.waitingApprovals() > 0) ?? null;
-    if (holder && holder !== this.runtime && this.manager.maxLiveSessions > 1) {
+    if (holder && holder !== this.runtime) {
       this.viewing = null;
       this.runtime = holder;
       this.notePanelShown();
@@ -1752,7 +1636,7 @@ export class DeskPetController {
   }
 
   /**
-   * The panel reports which approval cards are actually on screen (architecture §10.3).
+   * The panel reports which approval cards are actually on screen (`docs/design.md`, "Approvals").
    * Main stamps the receipt time. A report for any other conversation is ignored.
    */
   reportApprovalsPresented({ conversationId, requestIds }) {
@@ -1802,7 +1686,7 @@ export class DeskPetController {
   }
 
   /**
-   * End the shown conversation's exact runtime instance (architecture §5.5). A stale session id
+   * End the shown conversation's exact runtime instance (`docs/design.md`, "Focus and the snapshot"). A stale session id
    * or a confirmation that did not mention a running turn never stops anything.
    */
   async endSession({ conversationId, sessionId, stopRunning }) {
@@ -1850,7 +1734,7 @@ export class DeskPetController {
   }
 
   /**
-   * Dismiss the Couldn't start conversation the panel shows, without retrying it (architecture §5.1), focus-first like
+   * Dismiss the Couldn't start conversation the panel shows, without retrying it (`docs/design.md`, "Sessions"), focus-first like
    * End session (I7). It holds nothing, so nothing is ended, cancelled or released; one still being stopped is refused.
    * @param {string} conversationId the conversation the panel shows, never a background row
    * @returns {ReturnType<DeskPetController["snapshot"]>} the snapshot after the draft takes focus
@@ -2074,7 +1958,7 @@ export class DeskPetController {
 
   applyStoredRead(id, messageIds) {
     // A background runtime keeps its own unread set. Clearing only the focused one would let
-    // its next save put the reply back (architecture §14).
+    // its next save put the reply back (`docs/design.md`, "Focus and the snapshot").
     for (const runtime of this.trackedRuntimes()) {
       if (!runtime.retired && runtime.conversation.id === id) runtime.applyStoredRead(messageIds);
     }
@@ -2118,18 +2002,6 @@ export class DeskPetController {
     if (!this.saveNotice) return;
     this.saveNotice = null;
     this.publish();
-  }
-
-  assertConversationIdle({ allowOwnResume = false } = {}) {
-    if (!allowOwnResume && (this.resumeInit || this.resume?.state === "resuming")) {
-      throw new Error(RESUME_IN_PROGRESS);
-    }
-    if (this.sessionInit || (!allowOwnResume && this.runtime.adapter?.sessionReservation)) {
-      throw new Error("Cursor is still starting this conversation. Try again in a moment.");
-    }
-    if (this.runtime.busy()) {
-      throw new Error("Wait for the reply to finish, or cancel it, before starting a new conversation.");
-    }
   }
 
   cancel() {

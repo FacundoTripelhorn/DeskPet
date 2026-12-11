@@ -106,26 +106,23 @@ test("returning to A without a new Continue click must not adopt the abandoned I
   }), false, "A→empty→A without a second click must not close History");
 });
 
-test("with several sessions a reply or setup elsewhere does not block Continue; the restore in flight still does", () => {
+test("a reply or setup elsewhere never blocks Continue; the restore in flight still does", () => {
   /** @type {import("./continue-action.mjs").ContinueClick} */
   const shown = { available: true, resumeState: "idle", continueBusyId: null, conversationId: "b" };
-  for (const busy of [{ running: true }, { settingUp: true }, { running: true, settingUp: true }]) {
-    assert.equal(continueClickAllowed({ ...shown, ...busy, severalSessions: true }), true);
-    // One session: the only slot is the focused conversation's, so it waits as before.
-    assert.equal(continueClickAllowed({ ...shown, ...busy, severalSessions: false }), false);
-    assert.equal(continueClickAllowed({ ...shown, ...busy }), false, "single-session is the default");
-  }
-  // The gate for this restore itself stays, whatever the limit.
-  assert.equal(continueClickAllowed({ ...shown, running: true, severalSessions: true, continueBusyId: "b" }), false);
-  assert.equal(continueClickAllowed({ ...shown, severalSessions: true, resumeState: "resuming" }), false);
-  assert.equal(continueClickAllowed({ ...shown, severalSessions: true, navigationBusy: true }), false);
-  assert.equal(continueClickAllowed({ ...shown, severalSessions: true, available: false }), false);
+  // The click carries no running or setup state of the focused conversation: nothing about it can hold the restore.
+  assert.equal(continueClickAllowed(shown), true);
+  // The gate for this restore itself stays.
+  assert.equal(continueClickAllowed({ ...shown, continueBusyId: "b" }), false);
+  assert.equal(continueClickAllowed({ ...shown, resumeState: "resuming" }), false);
+  assert.equal(continueClickAllowed({ ...shown, navigationBusy: true }), false);
+  assert.equal(continueClickAllowed({ ...shown, available: false }), false);
+  // Another conversation's Continue in flight does not hold this one.
+  assert.equal(continueClickAllowed({ ...shown, continueBusyId: "a" }), true);
 });
 
-test("the panel's Continue button and its click both pass the session limit, and only one session asks to wait", () => {
+test("the panel's Continue button and its click pass the same gate, and never ask to wait for the reply", () => {
   const panel = readFileSync(new URL("./panel-main.tsx", import.meta.url), "utf8");
   assert.equal(panel.match(/continueClickAllowed\(\{/g)?.length, 2);
-  assert.equal(panel.match(/severalSessions: multi,/g)?.length, 2);
-  assert.match(panel, /const multi = multiSession\(snapshot\);/);
-  assert.match(panel, /title=\{!multi && \(running \|\| settingUp\) \? "Wait for the current reply to finish before continuing in Cursor\." : undefined\}/);
+  assert.doesNotMatch(panel, /severalSessions|multiSession/);
+  assert.doesNotMatch(panel, /Wait for the current reply to finish before continuing in Cursor/);
 });

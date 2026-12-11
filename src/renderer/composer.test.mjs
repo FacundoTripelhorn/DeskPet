@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, draftHoldsPanel, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
+import { composerState, contextSwitchNotice, draftHoldsPanel, resizeComposer, restoreDraft, shouldSendOnKey } from "./composer.mjs";
 
 function snapshot(overrides = {}) {
   return { sessions: [], setup: null, phase: "idle", queued: 0, ...overrides };
@@ -16,12 +16,12 @@ test("a fresh conversation can send right away", () => {
   assert.equal(composerState(snapshot(), "   ").canSend, false);
 });
 
-test("only session setup blocks the composer", () => {
+test("only session setup blocks the composer; New chat still opens a draft beside it", () => {
   for (const setup of ["connecting", "starting"]) {
     const state = composerState(snapshot({ setup }), "second");
     assert.equal(state.settingUp, true);
     assert.equal(state.canSend, false);
-    assert.equal(state.canStartNew, false);
+    assert.equal(state.canStartNew, true);
   }
 });
 
@@ -31,7 +31,9 @@ test("a follow-up during the first turn can be queued once the session exists", 
   assert.equal(state.settingUp, false);
   assert.equal(state.canSend, true);
   assert.equal(state.sendLabel, "Queue");
-  assert.equal(state.canStartNew, false);
+  // New chat only moves focus to a draft: the turn keeps running.
+  assert.equal(state.canStartNew, true);
+  assert.equal(composerState(snapshot({ sessions: [open], phase: "working", queued: 2 }), "").canStartNew, true);
   assert.equal(composerState(snapshot({ sessions: [open], phase: "stalled" }), "x").sendLabel, "Queue");
   const idle = composerState(snapshot({ sessions: [open], phase: "completed" }), "Next");
   assert.equal(idle.canSend, true);
@@ -93,20 +95,17 @@ test("Enter sends, Shift+Enter adds a newline, and IME composition never sends",
   assert.equal(shouldSendOnKey(null), false);
 });
 
-test("changing the context of a started conversation requires confirmation", () => {
-  assert.equal(contextChangeNeedsConfirmation(snapshot()), false);
-  assert.equal(contextChangeNeedsConfirmation(snapshot({ sessions: [open] })), true);
-  assert.equal(contextChangeNeedsConfirmation(snapshot({ setup: "starting" })), true);
+test("changing the context of a started conversation asks nothing: the module has no confirmation rule", async () => {
+  const composer = await import("./composer.mjs");
+  assert.equal("contextChangeNeedsConfirmation" in composer, false);
+  assert.equal(composerState(snapshot({ sessions: [open] })).canStartNew, true, "New chat stays available");
 });
 
-test("project picker explains blocking states and becomes available after work completes", () => {
-  assert.equal(contextSwitchNotice(snapshot()), null);
-  assert.match(contextSwitchNotice(snapshot({ phase: "working" })).title, /Can't switch projects/);
-  assert.match(contextSwitchNotice(snapshot({ phase: "stalled" })).detail, /Stop/);
-  assert.match(contextSwitchNotice(snapshot({ setup: "connecting" })).title, /starting/);
-  assert.match(contextSwitchNotice(snapshot({ queued: 2 })).detail, /remove/);
-  assert.match(contextSwitchNotice(snapshot(), true).title, /wait/);
-  assert.equal(contextSwitchNotice(snapshot({ phase: "completed", queued: 0 })), null);
+test("the project picker is held back only while another navigation finishes", () => {
+  assert.equal(contextSwitchNotice(), null);
+  assert.equal(contextSwitchNotice(false), null);
+  assert.match(contextSwitchNotice(true)?.title ?? "", /wait/);
+  assert.match(contextSwitchNotice(true)?.detail ?? "", /Another action is finishing/);
 });
 
 test("only real, visible panel text holds the panel against the Quick Bubble shortcut", () => {

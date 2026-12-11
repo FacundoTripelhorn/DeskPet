@@ -10,7 +10,7 @@ import {
 } from "../fixtures/concurrent";
 import { LiveStatus } from "../fixtures/live-rows";
 import { workingConversation } from "../fixtures/snapshots";
-import { MAX_LIVE_SESSIONS, SHIPPED_MAX_LIVE_SESSIONS } from "../../../src/app/session-limits.mjs";
+import { MAX_LIVE_SESSIONS } from "../../../src/app/session-limits.mjs";
 import { expect, settle, test } from "../support/app";
 import { expectFullyVisible, expectInside, expectNoHorizontalOverflow, expectNoOverlap, restPointer } from "../support/layout";
 
@@ -107,16 +107,15 @@ test.describe("End session in the panel header", () => {
     expect(await visual.actions()).toEqual([]);
   });
 
-  test("there is no menu without a session to end, or with one session allowed", async ({ visual }) => {
+  test("there is no menu without a session to end, and a working conversation has one", async ({ visual }) => {
     const page = await visual.openPanel(draftWhileAWorks());
     await expect(menuButton(page)).toHaveCount(0);
     const starting = activeA();
     await visual.setSnapshot({ ...starting, live: starting.live.map((row) => (row.focused ? { ...row, status: LiveStatus.STARTING } : row)) });
     await expect(menuButton(page)).toHaveCount(0);
-    const working = workingConversation();
-    await visual.setSnapshot({ ...working, capacity: { used: 1, limit: MAX_LIVE_SESSIONS } });
+    await visual.setSnapshot(workingConversation());
     await expect(page.getByRole("button", { name: "Cancel current reply" })).toBeVisible();
-    await expect(menuButton(page)).toHaveCount(0);
+    await expect(menuButton(page)).toBeVisible();
     await visual.setSnapshot(activeA());
     await expect(menuButton(page)).toBeVisible();
     expect(await visual.actions()).toEqual([]);
@@ -124,7 +123,7 @@ test.describe("End session in the panel header", () => {
 });
 
 test.describe("New chat during a reply", () => {
-  test("with two sessions it opens a draft without asking; with one it waits for the reply", async ({ visual }) => {
+  test("it opens a draft without asking, and stays available while the only live conversation replies", async ({ visual }) => {
     const page = await visual.openPanel(activeA());
     const newChat = page.locator(".composer-meta").getByRole("button", { name: "New chat" });
     await expect(page.getByRole("button", { name: "Cancel current reply" })).toBeVisible();
@@ -133,9 +132,15 @@ test.describe("New chat during a reply", () => {
     await expect(page.locator(".confirm-row")).toHaveCount(0);
     expect(await visual.actions()).toEqual([{ channel: "deskpet:new-conversation", payload: null }]);
 
-    const working = workingConversation();
-    await visual.setSnapshot({ ...working, capacity: { used: 1, limit: MAX_LIVE_SESSIONS } });
-    await expect(newChat).toBeDisabled();
+    // The only live conversation is replying: a draft still opens beside it, with no confirmation.
+    await visual.setSnapshot(workingConversation());
+    await expect(newChat).toBeEnabled();
+    await newChat.click();
+    await expect(page.locator(".confirm-row")).toHaveCount(0);
+    expect(await visual.actions()).toEqual([
+      { channel: "deskpet:new-conversation", payload: null },
+      { channel: "deskpet:new-conversation", payload: null },
+    ]);
   });
 });
 
@@ -161,7 +166,7 @@ test.describe("History beside Active now", () => {
     const base = activeAWithHistory();
     const page = await visual.openPanel({
       ...base,
-      capacity: { used: 1, limit: SHIPPED_MAX_LIVE_SESSIONS },
+      capacity: { used: 1, limit: MAX_LIVE_SESSIONS },
       live: base.live.filter((row) => row.focused),
       history: { ...base.history, items: base.history.items.filter((entry) => entry.id !== CONVERSATION_B) },
     });

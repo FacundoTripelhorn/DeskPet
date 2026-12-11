@@ -1,6 +1,5 @@
 // @ts-check
 import { ContextKind } from "../app/context-kind.mjs";
-import { allowsSeveral } from "../app/session-limits.mjs";
 
 /**
  * History and read-only view helpers, derived only from the controller snapshot.
@@ -150,25 +149,15 @@ export function viewingHeaderStatus(snapshot, viewing = snapshot?.viewing) {
 }
 
 /**
- * What leaving a saved conversation offers. With an active conversation that
- * has started, the user can go back to it; otherwise the empty chat is one
- * click away. `confirm` means starting over ends the active session.
- * @param {Snapshot} snapshot
+ * What leaving a saved conversation offers. With a focused conversation that has started, the
+ * person can go back to it, or open a new one beside it; otherwise the empty chat is one click
+ * away. New conversation only moves focus to a draft: the conversation that was focused keeps
+ * running, so nothing needs confirming or waiting for.
+ * @param {Pick<Snapshot, "sessions" | "setup" | "messages">} snapshot
+ * @returns {{ back: boolean }}
  */
 export function leaveOptions(snapshot) {
-  const started = snapshot.sessions.length > 0 || Boolean(snapshot.setup) || snapshot.messages.length > 0;
-  // Several live sessions: New conversation only moves focus to a draft. The
-  // conversation that was shown keeps running in Active now, so nothing needs confirming.
-  if (allowsSeveral(snapshot.capacity?.limit)) {
-    return { back: started, newNeedsConfirm: false, canStartNew: true, busyReason: null };
-  }
-  const busy = Boolean(snapshot.setup) || snapshot.phase === "working" || snapshot.phase === "stalled" || snapshot.queued > 0;
-  return {
-    back: started,
-    newNeedsConfirm: started,
-    canStartNew: !busy,
-    busyReason: busy ? "Wait for the reply to finish, or cancel it, before starting a new conversation." : null,
-  };
+  return { back: snapshot.sessions.length > 0 || Boolean(snapshot.setup) || snapshot.messages.length > 0 };
 }
 
 /**

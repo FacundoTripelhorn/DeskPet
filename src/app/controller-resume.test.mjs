@@ -271,14 +271,11 @@ test("switching conversations during resume abandons the restore", async () => {
     continuing.catch(() => {});
     await handshakeNumber(agent, 1);
     await waitFor(() => countMethod(agent, "session/load") === 1, "session/load started");
-    assert.ok(["connecting", "starting"].includes(controller.snapshot().setup), "resume shows setup progress");
-    assert.equal(controller.snapshot().viewing.resume.state, "resuming");
+    assert.deepEqual([controller.snapshot().viewing.resume.state, controller.snapshot().setup], ["resuming", null], "progress on the saved view");
 
     // History navigation must work while session/load is still pending.
     await controller.selectConversation(secondId);
-    assert.equal(controller.snapshot().viewing.id, secondId);
-    assert.equal(controller.snapshot().setup, null, "abandon clears Connecting/Restoring");
-    assert.equal(controller.snapshot().viewing.resume?.state === "resuming", false);
+    assert.deepEqual([controller.snapshot().viewing.id, controller.snapshot().setup, controller.snapshot().viewing.resume?.state === "resuming"], [secondId, null, false]);
 
     agent.reply(lastMessage(agent, "session/load").id, {});
     await continuing.catch(() => {});
@@ -860,7 +857,7 @@ test("retry Continue after A→B→A while the abandoned session/load is still p
     const retry = controller.continueConversation(firstSaved.id);
     retry.catch(() => {});
     await waitFor(() => controller.snapshot().viewing?.resume?.state === "resuming", "retry marks resuming");
-    assert.equal(controller.snapshot().setup, "connecting");
+    assert.equal(controller.snapshot().setup, null, "the retry's progress is on the saved view, not the focused draft");
     assert.equal(controller.resumeInit === retry || Boolean(controller.resumeInit), true);
 
     // Settle the abandoned load without completing the retry (avoids lock/handshake races).
@@ -1267,7 +1264,7 @@ test("disconnect during the post-load transcript read does not promote a dead se
   }
 });
 
-test("New conversation during resume is refused", async () => {
+test("New conversation during resume abandons the restore, which never promotes and frees its slot", async () => {
   const root = userData();
   const saved = await savedConversation(root);
   const agent = createFakeAgent();
@@ -1278,9 +1275,12 @@ test("New conversation during resume is refused", async () => {
     continuing.catch(() => {});
     await handshakeNumber(agent, 1);
     await waitFor(() => countMethod(agent, "session/load") === 1, "session/load");
-    await assert.rejects(controller.newConversation(), /restoring|Try again/i);
+    const fresh = await controller.newConversation();
     agent.reply(lastMessage(agent, "session/load").id, {});
-    await continuing;
+    const after = await continuing.catch(() => controller.snapshot());
+    await waitFor(() => !controller.manager.runtimes.has(saved.id), "the abandoned restore frees its slot");
+    const shown = [after.viewing, after.conversation.id, after.conversation.id === saved.id, after.sessions.length, countMethod(agent, "session/new")];
+    assert.deepEqual(shown, [null, fresh.conversation.id, false, 0, 0], "focus stays on the new draft; nothing is promoted");
   } finally {
     await controller.shutdown();
   }

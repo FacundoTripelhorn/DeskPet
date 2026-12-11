@@ -7,10 +7,11 @@ import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { ConversationStore } from "./conversation-store.mjs";
 import { DeskPetController } from "./controller.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
+import { endThenNew } from "./concurrent-fixture.mjs";
 import { INIT_RESULT, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
-import { CAPACITY_REACHED, MAX_LIVE_SESSIONS, PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
+import { MAX_LIVE_SESSIONS, PREVIOUS_STOPPING, SessionManager, capacityMessage } from "./session-manager.mjs";
 
-/** Issue #30 PR 3: the SessionManager owns every Cursor adapter and the session lifecycle. */
+/** The SessionManager owns every Cursor adapter and the session lifecycle. */
 
 function workdir() {
   return mkdtempSync(join(tmpdir(), "deskpet-manager-"));
@@ -55,19 +56,19 @@ function controllerFor(agent, overrides = {}) {
 
 // ---- SessionManager ------------------------------------------------------------------------
 
-test("the shipped limit is one live session; tests may inject a higher limit", async () => {
-  assert.equal(MAX_LIVE_SESSIONS, 1);
-  assert.equal(new SessionManager().maxLiveSessions, 1);
+test("the limit is two live sessions; only a unit test of the manager may pass another", async () => {
+  assert.equal(MAX_LIVE_SESSIONS, 2);
+  assert.deepEqual([new SessionManager().maxLiveSessions, new SessionManager({ maxLiveSessions: 3 }).maxLiveSessions], [MAX_LIVE_SESSIONS, 3]);
   assert.throws(() => new SessionManager({ maxLiveSessions: 0 }), /positive integer/);
   assert.throws(() => new SessionManager({ maxLiveSessions: 1.5 }), /positive integer/);
-  const shipped = controllerFor(createFakeAgent());
-  const injected = controllerFor(createFakeAgent(), { maxLiveSessions: 2 });
+  const app = controllerFor(createFakeAgent());
+  const passed = controllerFor(createFakeAgent(), { maxLiveSessions: 1 });
   try {
-    assert.equal(shipped.manager.maxLiveSessions, 1);
-    assert.equal(injected.manager.maxLiveSessions, 2);
+    assert.equal(app.manager.maxLiveSessions, MAX_LIVE_SESSIONS);
+    assert.equal(passed.manager.maxLiveSessions, MAX_LIVE_SESSIONS, "the controller takes no limit option");
   } finally {
-    await shipped.shutdown();
-    await injected.shutdown();
+    await app.shutdown();
+    await passed.shutdown();
   }
 });
 
@@ -91,23 +92,22 @@ test("attach registers the runtime by conversation id and records the manager as
   }
 });
 
-test("a second write-capable session is refused before any process is created", async () => {
+test("a write-capable session beyond the limit is refused before any process is created", async () => {
   const { agent, manager, constructed } = harness();
-  const first = new ConversationRuntime();
-  manager.attach(first, workdir());
-  const second = new ConversationRuntime();
+  for (let slot = 0; slot < MAX_LIVE_SESSIONS; slot += 1) manager.attach(new ConversationRuntime(), workdir());
+  const extra = new ConversationRuntime();
   try {
-    assert.throws(() => manager.attach(second, workdir()), (error) => {
-      assert.equal(error.message, CAPACITY_REACHED);
+    assert.throws(() => manager.attach(extra, workdir()), (error) => {
+      assert.equal(error.message, capacityMessage(MAX_LIVE_SESSIONS));
       assert.equal(error.unsent, true, "the renderer may put the message back");
       assert.equal(error.capacity, true);
       return true;
     });
-    assert.equal(constructed.length, 1, "no adapter was constructed for the refused start");
+    assert.equal(constructed.length, MAX_LIVE_SESSIONS, "no adapter was constructed for the refused start");
     assert.equal(agent.spawnCount, 0);
-    assert.equal(second.adapter, null);
-    assert.equal(manager.used, 1);
-    assert.equal(manager.runtimes.has(second.conversation.id), false);
+    assert.equal(extra.adapter, null);
+    assert.equal(manager.used, MAX_LIVE_SESSIONS);
+    assert.equal(manager.runtimes.has(extra.conversation.id), false);
   } finally {
     await manager.disposeAll();
   }
@@ -304,7 +304,7 @@ test("lifecycle steps run one at a time, in the order they were requested", asyn
   assert.equal(await manager.serialize(async () => "after"), "after");
 });
 
-// ---- Transient status probe (architecture §6.3, T15) ------------------------------------------
+// ---- Transient status probe (`docs/design.md`, "Sessions"; T15) -------------------------------
 
 test("T15: Check again with nothing live runs a probe that only handshakes and is never reused", async () => {
   const agent = createFakeAgent();
@@ -571,9 +571,10 @@ test("A1: concurrent releases share one operation; the slot stays held until the
   await manager.disposeAll();
 });
 
-test("A2: while the only session is being released, another session is refused before any spawn", async () => {
+test("A2: while a session of a full set is being released, another session is refused before any spawn", async () => {
   const { agent, manager, constructed } = harness();
   const { runtime, child } = await liveRuntime(manager, agent);
+  manager.attach(new ConversationRuntime(), workdir());
   holdExit(child);
   const releasing = manager.release(runtime);
   const other = new ConversationRuntime();
@@ -583,13 +584,13 @@ test("A2: while the only session is being released, another session is refused b
     assert.equal(error.capacity, true);
     return true;
   });
-  assert.equal(constructed.length, 1, "no adapter was constructed for the refused start");
+  assert.equal(constructed.length, MAX_LIVE_SESSIONS, "no adapter was constructed for the refused start");
   assert.equal(other.adapter, null);
 
   child.exit(0);
   assert.equal(await releasing, true);
   manager.attach(other, workdir());
-  assert.equal(constructed.length, 2);
+  assert.equal(constructed.length, MAX_LIVE_SESSIONS + 1);
   assert.equal(manager.runtimes.get(other.conversation.id), other);
   await manager.disposeAll();
 });
@@ -643,8 +644,9 @@ test("B1: a failed stop keeps the process tracked, owned and holding its slot", 
   assert.equal(manager.ownerOf(adapter), runtime);
   assert.match(String(manager.unresolved.get(adapter)?.error?.message), /stop failed/);
   assert.equal(manager.used, 1, "the slot is not freed");
+  manager.attach(new ConversationRuntime(), workdir());
   assert.throws(() => manager.attach(new ConversationRuntime(), workdir()), (error) => error.message === PREVIOUS_STOPPING);
-  assert.equal(constructed.length, 1);
+  assert.equal(constructed.length, MAX_LIVE_SESSIONS, "the held slot still counts toward the limit");
   // Calling disposeAdapter directly retries through the connection and still does not lie.
   assert.equal(await manager.disposeAdapter(adapter), false);
   assert.ok(manager.processes.has(adapter));
@@ -728,7 +730,7 @@ test("B4b: a retry after a failed stop runs the connection's stop sequence and c
   await manager.disposeAll();
 });
 
-test("a process that could not be confirmed stopped blocks the next conversation until a retry stops it", async () => {
+test("a process that could not be confirmed stopped blocks the next conversation in its folder until a retry stops it", async () => {
   const agent = createFakeAgent();
   const controller = controllerFor(agent);
   try {
@@ -739,20 +741,17 @@ test("a process that could not be confirmed stopped blocks the next conversation
     first.reply(first.last("session/new").id, { sessionId: "sess-1" });
     await opening;
 
-    // New conversation stops the old process; its stop fails twice (then works).
+    // End session stops the process; its stop fails twice (then works).
     failConnectionDispose(controller.runtime.adapter, 2);
-    await controller.newConversation();
+    await endThenNew(controller);
     assert.equal(first.exited, false);
     assert.equal(controller.manager.used, 1);
 
-    // The next message retries the stop once; it fails again, so nothing new starts.
-    await assert.rejects(controller.sendPrompt("Too soon"), (error) => {
-      assert.equal(error.message, PREVIOUS_STOPPING);
-      assert.equal(error.unsent, true);
-      return true;
-    });
+    // The next message in its folder retries the stop, which fails again; that process keeps the lock.
+    const refused = await controller.sendPrompt("Too soon").then(() => null, (error) => error);
+    assert.deepEqual([refused?.workspace, refused?.unsent], [true, true]);
     assert.equal(agent.spawnCount, 1, "no second process while the first may be alive");
-    assert.equal(controller.snapshot().error, PREVIOUS_STOPPING);
+    assert.equal(controller.snapshot().error, refused.message);
     assert.equal(controller.snapshot().messages.length, 0, "the message was put back");
 
     // The next attempt's retry works: the old process exits, then the new session starts.

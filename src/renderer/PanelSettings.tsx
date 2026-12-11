@@ -49,7 +49,7 @@ export function PanelSettings({ snapshot, checking, onCheck, onClose, onDesktopP
           </div>
           <div>
             <dt>Session</dt>
-            <dd>{active ? "Open" : ended ? "Ended" : snapshot.setup ? "Starting" : "Starts with your first message. One Cursor session at a time."}</dd>
+            <dd>{active ? "Open" : ended ? "Ended" : snapshot.setup ? "Starting" : "Starts with your first message."}</dd>
           </div>
         </dl>
         <button type="button" className="small" onClick={onCheck} disabled={checking || Boolean(snapshot.setup)}>

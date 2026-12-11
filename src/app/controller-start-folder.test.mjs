@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { basename } from "node:path";
 import test from "node:test";
-import { beginTurn, directory, finish, handshake, liveRow, shippedController } from "./concurrent-fixture.mjs";
+import { beginTurn, controllerFor, directory, finish, handshake, liveRow } from "./concurrent-fixture.mjs";
 import { createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 
@@ -67,7 +67,7 @@ async function retryIn(controller, agent, cwd) {
 
 test("back on a conversation while it connects shows its own folder, and a failure retries there", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const folderA = directory("start-folder-a");
     await controller.switchContext(folderA);
@@ -93,7 +93,7 @@ test("back on a conversation while it connects shows its own folder, and a failu
 
 test("New conversation after visiting an unstarted conversation shows the draft's own folder", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     await controller.switchContext(directory("visit-a"));
     controller.setPanelOpen(true);
@@ -114,7 +114,7 @@ test("New conversation after visiting an unstarted conversation shows the draft'
 
 test("a draft whose start fails in the background is not reused, and retries in its own folder", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     controller.setPanelOpen(true);
     const folderB = directory("bg-draft-b");
@@ -147,7 +147,7 @@ test("a draft whose start fails in the background is not reused, and retries in 
 
 test("a draft refused before it takes a slot stays the draft New conversation leads to", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const a = await beginTurn(controller, agent, directory("refused-a"), "Task A", "sess-a");
     await beginTurn(controller, agent, directory("refused-b"), "Task B", "sess-b");

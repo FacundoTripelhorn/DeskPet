@@ -14,6 +14,7 @@ import {
   prompts,
   waitFor,
 } from "./fake-cursor-agent.mjs";
+import { endShownSession, endThenNew } from "./concurrent-fixture.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 
 function userData() {
@@ -140,7 +141,7 @@ test("New conversation keeps the old one, gets a new id, and never reuses the pr
     assert.equal(fresh.messages.length, 0);
     assert.equal(fresh.sessions.length, 0);
     assert.equal(fresh.viewing, null);
-    assert.deepEqual(fresh.history.items.map((item) => [item.id, item.status, item.current]), [[firstId, "ended", false]]);
+    assert.deepEqual(fresh.history.items.map((item) => [item.id, item.status, item.current, item.live]), [[firstId, "active", false, true]]);
     await controller.newConversation();
     const repeated = await controller.newConversation();
     assert.equal(repeated.conversation.id, draftId, "an empty draft is reused");
@@ -175,7 +176,7 @@ test("browsing History during a running turn does not interrupt it", async () =>
     await finishTurn(agent, "sess-1", "First reply.");
     await first;
     const oldId = controller.snapshot().conversation.id;
-    await controller.newConversation();
+    await endThenNew(controller);
     await controller.store.flush();
 
     const { running } = await firstMessage(controller, agent, "Second topic", "sess-2", 2);
@@ -190,7 +191,6 @@ test("browsing History during a running turn does not interrupt it", async () =>
     assert.equal(viewing.sessions[0].active, true);
     assert.deepEqual(viewing.history.items.map((item) => [item.title, item.live]), [["Second topic", true], ["First topic", false]]);
     await assert.rejects(controller.sendPrompt("Typed while browsing"), (error) => error.unsent === true);
-    await assert.rejects(controller.newConversation(), /Wait for the reply/);
     assert.equal(prompts(agent).length, 2);
 
     chunk(agent, "sess-2", " and two");
@@ -419,7 +419,7 @@ test("rename, remove, and read-only selection go through narrow, validated IPC",
     await finishTurn(agent, "sess-1", "Old reply.");
     await first;
     oldId = controller.snapshot().conversation.id;
-    await dispatchIpc(controller, "new-conversation", undefined);
+    await endShownSession(controller).then(() => dispatchIpc(controller, "new-conversation", undefined));
     const { running: second } = await firstMessage(controller, agent, "Current topic", "sess-2", 2);
     await finishTurn(agent, "sess-2", "Current reply.");
     await second;
@@ -559,7 +559,7 @@ test("a conversation longer than the live window keeps every message after resta
     assert.equal(afterSend.messages.at(-2).content, "Message 62");
     assert.equal(afterSend.messages.at(-1).content, "Reply 62");
 
-    const fresh = await controller.newConversation();
+    const fresh = await endThenNew(controller);
     await store.flush();
     assert.equal(fresh.history.items.find((item) => item.id === id).messageCount, 124);
     const viewed = await controller.selectConversation(id);
@@ -600,11 +600,11 @@ test("switching project after an idle Cursor turn saves the former conversation"
     const oldId = controller.snapshot().conversation.id;
     const changed = await dispatchIpc(controller, "switch-project-context", undefined, { chooseDirectory: async () => project });
     assert.notEqual(changed.conversation.id, oldId);
-    assert.equal(changed.context.kind, "project");
-    assert.equal(changed.sessions.length, 0);
+    const former = changed.history.items.find((item) => item.id === oldId);
+    assert.deepEqual([changed.context.kind, changed.sessions.length, former.live], ["project", 0, true], "the former one stays live");
     await store.flush();
     const previous = conversationFile(root, oldId);
-    assert.equal(previous.status, "ended");
+    assert.equal(previous.status, "active");
     assert.deepEqual(texts(previous.messages), [
       "user:First context:complete",
       "assistant:Response.:complete",

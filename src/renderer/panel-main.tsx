@@ -1,6 +1,6 @@
 import { Fragment, StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { composerState, contextChangeNeedsConfirmation, contextSwitchNotice, draftHoldsPanel, resizeComposer, shouldSendOnKey } from "./composer.mjs";
+import { composerState, contextSwitchNotice, draftHoldsPanel, resizeComposer, shouldSendOnKey } from "./composer.mjs";
 import { copyText } from "./clipboard";
 import { ConnectionNotice, type ConnectionNoticeData } from "./ConnectionNotice";
 import { connectionNotice, panelStatus, sendOutcome, visibleError } from "./connection.mjs";
@@ -11,7 +11,7 @@ import { approvalFolder, approvalsForMessage } from "./approval-view.mjs";
 import { Welcome } from "./Welcome";
 import { welcomeVisible } from "./first-run-help.mjs";
 import { History } from "./HistoryPanel";
-import { headerEndSession, multiSession } from "./active-now.mjs";
+import { headerEndSession } from "./active-now.mjs";
 import { PanelHeader } from "./PanelHeader";
 import { EndSessionConfirm, useEndSession } from "./EndSession";
 import { PanelStrips, useSeenProblems } from "./PanelStrips";
@@ -40,9 +40,7 @@ function Panel() {
   const endSession = useEndSession(snapshot, api, setActionError);
   const [checking, setChecking] = useState(false);
   const [navigationLabel, setNavigationLabel] = useState<string | null>(null);
-  const [confirmNew, setConfirmNew] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
-  const [contextConfirm, setContextConfirm] = useState<"general" | "project" | null>(null);
   const [removingQueuedId, setRemovingQueuedId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -152,7 +150,6 @@ function Panel() {
       if (target instanceof Node && contextMenuRef.current?.contains(target)) return;
       if (target instanceof Node && contextTriggerRef.current?.contains(target)) return;
       setContextMenuOpen(false);
-      setContextConfirm(null);
     };
     document.addEventListener("pointerdown", closeOutside);
     return () => {
@@ -241,21 +238,17 @@ function Panel() {
   useEffect(() => {
     if (!api) return undefined;
     return api.onShowRequest(() => {
-      setConfirmNew(false);
       setSettingsOpen(false);
       setHistoryOpen(false);
       setContextMenuOpen(false);
-      setContextConfirm(null);
     });
   }, []);
 
   useEffect(() => {
     if (!api) return undefined;
     return api.onOpenHistory(() => {
-      setConfirmNew(false);
       setSettingsOpen(false);
       setContextMenuOpen(false);
-      setContextConfirm(null);
       setHistoryOpen(true);
     });
   }, []);
@@ -265,11 +258,9 @@ function Panel() {
     // The shortcut wanted the Quick Bubble but this composer holds unsent text: show the text,
     // put the caret at its end, and say why the panel stayed.
     return api.onKeepDraft(() => {
-      setConfirmNew(false);
       setSettingsOpen(false);
       setHistoryOpen(false);
       setContextMenuOpen(false);
-      setContextConfirm(null);
       setDraftKept(true);
       requestAnimationFrame(() => {
         const box = composerRef.current;
@@ -287,7 +278,6 @@ function Panel() {
         event.preventDefault();
         setSettingsOpen(false);
         setContextMenuOpen(false);
-        setContextConfirm(null);
         setHistoryOpen(true);
         return;
       }
@@ -299,7 +289,6 @@ function Panel() {
       } else if (contextOpenRef.current) {
         event.preventDefault();
         setContextMenuOpen(false);
-        setContextConfirm(null);
         contextTriggerRef.current?.focus();
       } else if (settingsOpenRef.current) setSettingsOpen(false);
       else if (historyOpenRef.current) setHistoryOpen(false);
@@ -408,7 +397,6 @@ function Panel() {
   const { hasSession, ended, running, settingUp, started, canSend, sendLabel, canStartNew } = composerState(snapshot, text);
   const shown = displayed(snapshot);
   const leave = leaveOptions(snapshot);
-  const multi = multiSession(snapshot);
   const notice = connectionNotice(snapshot) as ConnectionNoticeData | null;
   const status = panelStatus(snapshot, { checking });
   const resumeWaiting = continueInFlight({
@@ -431,7 +419,7 @@ function Panel() {
   const showWelcome = welcomeVisible(snapshot, { readOnly: shown.readOnly, noticeVisible: Boolean(notice) });
   const placeholder = ended ? "Start a new conversation to keep talking"
     : running ? "Add another message…" : "Write to Dinosaurio…";
-  const contextNotice = contextSwitchNotice(snapshot, Boolean(navigationLabel));
+  const contextNotice = contextSwitchNotice(Boolean(navigationLabel));
   const contextBusy = Boolean(contextNotice);
   const shownIds = new Set(shown.messages.map((message: ChatMessage) => message.id));
 
@@ -520,10 +508,8 @@ function Panel() {
   }
 
   function openHistory() {
-    setConfirmNew(false);
     setSettingsOpen(false);
     setContextMenuOpen(false);
-    setContextConfirm(null);
     setHistoryOpen(true);
   }
 
@@ -589,14 +575,12 @@ function Panel() {
   async function onPick() {
     if (await navigate("Choosing project…", () => api?.switchProjectContext(), "Could not choose or switch to that folder.")) {
       setContextMenuOpen(false);
-      setContextConfirm(null);
     }
   }
 
   async function onGeneral() {
     if (await navigate("Switching to General…", () => api?.switchGeneralContext(), "Could not switch to General chat.")) {
       setContextMenuOpen(false);
-      setContextConfirm(null);
     }
   }
 
@@ -606,44 +590,33 @@ function Panel() {
       setContextMenuOpen(false);
       return;
     }
-    if (contextChangeNeedsConfirmation(snapshot)) {
-      setContextConfirm(kind);
-    } else if (kind === "project") void onPick();
+    // Only a draft in the other context is focused: nothing that runs is interrupted.
+    if (kind === "project") void onPick();
     else void onGeneral();
   }
 
-  function applyContextConfirmation() {
-    const kind = contextConfirm;
-    setContextConfirm(null);
-    if (kind === "project") void onPick();
-    else if (kind === "general") void onGeneral();
-  }
-
   async function onNewConversation() {
-    setConfirmNew(false);
     if (await navigate("Starting a new chat…", () => api?.newConversation(), "Could not start a new conversation.")) {
       setHistoryOpen(false);
       setSettingsOpen(false);
     }
   }
 
-  /** One obvious way to an empty chat. Ending a started conversation asks first; with several sessions nothing ends. */
+  /** One obvious way to an empty chat. Nothing ends: a started conversation keeps running. */
   function onRequestNew() {
     setActionError(null);
-    if (leave.newNeedsConfirm) setConfirmNew(true);
-    else if (multi && leave.back) void onNewConversation();
+    if (leave.back) void onNewConversation();
     else void onShow(null);
   }
 
   /** The header's End session… is for the conversation already on screen: ask over it at once. */
   function onHeaderEndSession(conversationId: string) {
-    setConfirmNew(false);
     setHistoryOpen(false);
     setSettingsOpen(false);
     endSession.ask(conversationId);
   }
 
-  /** Focus-first End session from Active now: show that conversation, then ask (architecture §5.5). */
+  /** Focus-first End session from Active now: show that conversation, then ask (`docs/design.md`, "Focus and the snapshot"). */
   async function onRequestEndSession(row: LiveConversation) {
     const shownAlready = row.focused && !snapshot?.viewing;
     if (shownAlready || await navigate("Loading conversation…", () => api?.selectConversation(row.conversationId), "Could not open that conversation.")) {
@@ -655,7 +628,6 @@ function Panel() {
   }
 
   async function onShow(id: string | null) {
-    setConfirmNew(false);
     const label = id === null ? "Returning to chat…" : "Loading conversation…";
     if (await navigate(label, () => api?.selectConversation(id), "Could not open that conversation.")) {
       stickToBottom.current = true;
@@ -679,9 +651,7 @@ function Panel() {
       continueBusyId,
       conversationId: id,
       navigationBusy: navigationBusy.current,
-      running, settingUp, severalSessions: multi,
     })) return;
-    setConfirmNew(false);
     const attempt = ++continueAttempt.current;
     setContinueBusyId(id);
     setActionError(null);
@@ -741,12 +711,11 @@ function Panel() {
 
   async function onSend() {
     const outgoing = text;
-    if (sendLock.current || navigationBusy.current || contextConfirm || !canSend || !outgoing.trim()) return;
+    if (sendLock.current || navigationBusy.current || !canSend || !outgoing.trim()) return;
     sendLock.current = true;
     const target = snapshotRef.current?.conversation.id ?? "";
     setText("");
     setActionError(null);
-    setConfirmNew(false);
     stickToBottom.current = true;
     // Resolves when the whole Cursor turn ends, so nothing here may gate later sends.
     let outcome;
@@ -788,16 +757,6 @@ function Panel() {
     if (await copyText(message.content)) setCopiedId(message.id);
   }
 
-  const confirmRow = confirmNew && (
-    <div className="confirm-row">
-      <span>Start a new conversation? This one stays in History, but it can't continue yet.</span>
-      <button type="button" className="small primary" onClick={() => void onNewConversation()} disabled={!leave.canStartNew}>
-        Start new
-      </button>
-      <button type="button" className="small" onClick={() => setConfirmNew(false)}>Keep</button>
-    </div>
-  );
-
   const errorRow = shownError && (
     <div className="error-row">
       <p className="error-text">
@@ -824,8 +783,8 @@ function Panel() {
       <section className="panel-card">
         <PanelHeader statusLabel={statusLabel} statusTone={statusTone} context={headerContext}
           historyOpen={historyOpen} settingsOpen={settingsOpen} endTarget={headerEndSession(snapshot)} onEndSession={onHeaderEndSession}
-          onToggleHistory={() => { setConfirmNew(false); setSettingsOpen(false); setContextMenuOpen(false); setContextConfirm(null); setHistoryOpen((open) => !open); }}
-          onToggleSettings={() => { setHistoryOpen(false); setContextMenuOpen(false); setContextConfirm(null); setSettingsOpen((open) => !open); }}
+          onToggleHistory={() => { setSettingsOpen(false); setContextMenuOpen(false); setHistoryOpen((open) => !open); }}
+          onToggleSettings={() => { setHistoryOpen(false); setContextMenuOpen(false); setSettingsOpen((open) => !open); }}
           onClose={() => void api?.closePanel()} />
 
         {settingsOpen ? (
@@ -849,7 +808,6 @@ function Panel() {
               onMarkRead={onMarkRead}
               onNew={onRequestNew}
               onClose={() => setHistoryOpen(false)}
-              newControl={confirmRow}
               onOpenLive={(row) => void onShow(row.focused && !snapshot.viewing ? null : row.conversationId)}
               onEndSession={(row) => void onRequestEndSession(row)}
             />
@@ -953,7 +911,6 @@ function Panel() {
               <>
                 <p className="note readonly-note">{shown.note}</p>
                 {(running || settingUp) && <p className="note">Your current conversation is still running. Viewing History does not interrupt it.</p>}
-                {confirmRow}
                 <div className="row">
                   {shown.resume?.available ? (
                     <button
@@ -966,9 +923,7 @@ function Panel() {
                         continueBusyId,
                         conversationId: shown.id,
                         navigationBusy: Boolean(navigationLabel),
-                        running, settingUp, severalSessions: multi,
                       })}
-                      title={!multi && (running || settingUp) ? "Wait for the current reply to finish before continuing in Cursor." : undefined}
                     >
                       {shown.resume.state === "failed" ? "Try again" : "Continue in Cursor"}
                     </button>
@@ -978,7 +933,7 @@ function Panel() {
                       <button type="button" className={shown.resume?.available ? undefined : "primary"} onClick={() => void onShow(null)}>
                         Back to current chat
                       </button>
-                      <button type="button" onClick={onRequestNew} disabled={!leave.canStartNew} title={leave.busyReason ?? undefined}>
+                      <button type="button" onClick={onRequestNew}>
                         New conversation
                       </button>
                     </>
@@ -1026,15 +981,7 @@ function Panel() {
               {contextMenuOpen && (
                 <div className="context-menu" ref={contextMenuRef} id="context-menu" role="group" aria-label="Conversation context">
                   <p className="context-menu-heading">Conversation context</p>
-                  {contextConfirm ? (
-                    <div className="context-menu-confirm" role="alertdialog" aria-label="Confirm context change">
-                      <p>Switching context starts a new conversation. Your previous conversation remains in local History.</p>
-                      <div className="row">
-                        <button type="button" className="primary small" onClick={applyContextConfirmation}>Start new chat</button>
-                        <button type="button" className="small quiet" onClick={() => setContextConfirm(null)}>Cancel</button>
-                      </div>
-                    </div>
-                  ) : contextNotice ? (
+                  {contextNotice ? (
                     <div className="context-menu-blocked" role="status" aria-label="Project switching unavailable">
                       <p className="context-menu-blocked-title">
                         <Icon name="warning" /> {contextNotice.title}
@@ -1065,7 +1012,7 @@ function Panel() {
                   aria-expanded={contextMenuOpen}
                   aria-controls="context-menu"
                   title={snapshot.context.label}
-                  onClick={() => { setContextConfirm(null); setContextMenuOpen((open) => !open); }}
+                  onClick={() => setContextMenuOpen((open) => !open)}
                 >
                   <span className="context-trigger-label">{contextText(snapshot.context)}</span>
                   <span className="context-trigger-chevron" aria-hidden="true">⌃</span>
@@ -1076,19 +1023,18 @@ function Panel() {
                       Stop
                     </button>
                   )}
-                  <button type="submit" className="primary composer-send" disabled={!canSend || Boolean(navigationLabel) || Boolean(contextConfirm)}>{sendLabel}</button>
+                  <button type="submit" className="primary composer-send" disabled={!canSend || Boolean(navigationLabel)}>{sendLabel}</button>
                 </div>
               </div>
             </div>
             <div className="composer-meta">
               <span className="composer-hint">Enter sends · Shift+Enter adds a line</span>
               {started && (
-                <button type="button" className="small quiet" onClick={() => (multi ? void onNewConversation() : setConfirmNew(true))} disabled={!canStartNew}>
+                <button type="button" className="small quiet" onClick={() => void onNewConversation()} disabled={!canStartNew}>
                   New chat
                 </button>
               )}
             </div>
-            {confirmRow}
             <EndSessionConfirm session={endSession} snapshot={snapshot} />
           </form>
         )}

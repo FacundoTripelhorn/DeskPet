@@ -1,7 +1,7 @@
 // @ts-check
 import { LiveStatus } from "../app/live-status.mjs";
 import { capacityMessage } from "../app/session-limits.mjs";
-import { liveStatus, multiSession } from "./active-now.mjs";
+import { liveStatus } from "./active-now.mjs";
 import { shortContextLabel } from "./history.mjs";
 
 /**
@@ -33,7 +33,7 @@ const PROBLEMS = new Set([LiveStatus.FAILED, LiveStatus.DISCONNECTED, LiveStatus
  * @returns {{ text: string } | null}
  */
 export function capacityNote(snapshot) {
-  if (!snapshot || snapshot.capacityRefused !== true || snapshot.viewing || !multiSession(snapshot)) return null;
+  if (!snapshot || snapshot.capacityRefused !== true || snapshot.viewing) return null;
   const used = Number(snapshot.capacity?.used) || 0;
   const limit = Number(snapshot.capacity?.limit) || 0;
   if (used < limit) return null;
@@ -59,7 +59,7 @@ export function errorBesideCapacityNote(error, snapshot) {
  * @returns {{ conversationId: string, title: string } | null}
  */
 export function shownFailedStart(snapshot) {
-  if (!snapshot || snapshot.viewing || !multiSession(snapshot)) return null;
+  if (!snapshot || snapshot.viewing) return null;
   const id = snapshot.conversation?.id;
   const live = Array.isArray(snapshot.live) ? snapshot.live : [];
   const row = live.find((candidate) => candidate.conversationId === id && candidate.focused);

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
+import { endShownSession } from "./concurrent-fixture.mjs";
 import { DeskPetController } from "./controller.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { ConversationStore } from "./conversation-store.mjs";
@@ -239,8 +240,11 @@ test("Continue is refused, before anything starts or ends, while an earlier run'
     assert.equal(resume?.state, "failed");
     assert.equal(resume?.reason, RECOVERY_UNCONFIRMED);
     assert.equal(resume?.available, true, "Continue can be tried again");
-    // Once a retry confirms the old process gone, Continue works.
+    // Once a retry confirms the old process gone, Continue works. Both conversations use General
+    // chat, and one folder has one writer, so the new one ends its session first.
     recovery.retryClears = true;
+    await controller.selectConversation(current);
+    await endShownSession(controller);
     const continuing = controller.continueConversation(saved.id);
     await acceptLoad(agent, { sessionId: saved.sessionId, handshakes: 2 });
     await continuing;

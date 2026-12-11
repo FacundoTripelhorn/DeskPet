@@ -10,6 +10,7 @@ import { ConversationStore, INDEX_FILE } from "./conversation-store.mjs";
 import { chunk, countMethod, createFakeAgent, handshakeNumber, lastMessage, prompts, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc, knownIpcActions } from "./ipc.mjs";
 import { validateSeen } from "./validate.mjs";
+import { endThenNew } from "./concurrent-fixture.mjs";
 import { MAX_REPORTS, createSeenReporter } from "../renderer/read-tracking.mjs";
 
 /*
@@ -311,8 +312,8 @@ test("a report for another conversation, or after switching, changes nothing", a
   const root = userData();
   const { agent, controller, store, id: firstId, replyId: firstReply } = await withUnreadReply(root);
   try {
-    // A second conversation with its own unread reply.
-    await controller.newConversation();
+    // A second conversation with its own unread reply (General chat has one writer: end the first).
+    await endThenNew(controller);
     const { running } = await firstMessage(controller, agent, "Second topic", "sess-2", 2);
     chunk(agent, "sess-2", "Second answer.");
     endTurn(agent);
@@ -386,7 +387,7 @@ test("Mark as read and Mark all as read are explicit, persisted fallbacks", asyn
   const root = userData();
   const { agent, controller, id: firstId } = await withUnreadReply(root);
   try {
-    await controller.newConversation();
+    await endThenNew(controller); // General chat has one writer
     const { running } = await firstMessage(controller, agent, "Another", "sess-2", 2);
     chunk(agent, "sess-2", "Answer.");
     endTurn(agent);
@@ -434,8 +435,7 @@ test("removing a conversation removes its unread replies from the marker", async
   const root = userData();
   const { controller, id } = await withUnreadReply(root);
   try {
-    await controller.newConversation();
-    assert.equal(controller.snapshot().unread.total, 1);
+    assert.equal((await endThenNew(controller)).unread.total, 1); // a live conversation cannot be removed
     await controller.deleteConversation(id);
     assert.equal(controller.snapshot().unread.total, 0);
   } finally {
@@ -755,7 +755,7 @@ test("a report that went stale after a switch does not block reading that reply 
   const root = userData();
   const { agent, controller, store, id: firstId, replyId: firstReply } = await withUnreadReply(root);
   try {
-    await controller.newConversation();
+    await endThenNew(controller); // General chat has one writer
     const { running } = await firstMessage(controller, agent, "Second", "sess-2", 2);
     chunk(agent, "sess-2", "Second answer.");
     endTurn(agent);
@@ -956,7 +956,7 @@ test("Mark as read during an in-flight read reports success only once that read 
   }
 });
 
-test("Mark as read that waits through a New conversation reports the ended conversation's real outcome", async () => {
+test("Mark as read that waits through a New conversation reports the background conversation's real outcome", async () => {
   const root = userData();
   const { controller, store, id, replyId } = await withUnreadReply(root);
   try {
@@ -966,13 +966,13 @@ test("Mark as read that waits through a New conversation reports the ended conve
     const passive = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
     await waitFor(() => hold.held, "passive read being confirmed");
     const explicit = dispatchIpc(controller, "mark-conversation-read", { id });
-    await controller.newConversation(); // the person moves on before the save fails
+    await controller.newConversation(); // the person moves on before the save fails; it keeps its session
     hold.release("fail");
     await passive;
-    await assert.rejects(explicit, /could not save that the reply was read/, "not reported as done");
+    await assert.rejects(explicit, /disk full|could not/i, "not reported as done");
     assert.deepEqual(controller.snapshot().unread.conversations.map((row) => [row.id, row.count]), [[id, 1]]);
     assert.deepEqual(file(root, id).unreadMessageIds, [replyId]);
-    // Once the disk recovers, the same action on the ended conversation works.
+    // Once the disk recovers, the same action on the background conversation works.
     hold.heal();
     const read = await dispatchIpc(controller, "mark-conversation-read", { id });
     assert.equal(read.unread.total, 0);

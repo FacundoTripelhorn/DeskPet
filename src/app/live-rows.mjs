@@ -27,7 +27,7 @@ const HIDDEN = new Set(["draft", "released"]);
 const SHOWN_BEFORE_START = new Set(["connecting", "restoring", "disconnected"]);
 
 /**
- * The snapshot's `live` rows (architecture §14.1): a summary of every conversation that has a
+ * The snapshot's `live` rows (`docs/design.md`, "Focus and the snapshot"): a summary of every conversation that has a
  * runtime, never its transcript, prompts or tool input. Each runtime appears once.
  * @param {Iterable<LiveRuntime>} runtimes
  * @param {LiveRuntime | null} focused the conversation the panel shows

@@ -77,7 +77,7 @@ list, ask. The reasons are in `docs/design.md` unless an entry says otherwise.
 |---|---|---|
 | Visual tests fail on Linux or macOS | Baselines are Windows renderings | Expected; run them on Windows |
 | A conversation file is missing from History but still on disk | It is over 32 MB, or damaged and moved aside as `.corrupt` | Expected; it is never deleted |
-| A new conversation's first message, or **Continue in Cursor**, is refused with "2 of 2 Cursor sessions are running"; for a new conversation the panel says it in the at-capacity note under the header | Two sessions are live, the limit (`SHIPPED_MAX_LIVE_SESSIONS`) | Expected; unsent text stays in the composer. End one in History (Active now); nothing is ended to make room (`docs/interface.md` 6.15) |
+| A new conversation's first message, or **Continue in Cursor**, is refused with "2 of 2 Cursor sessions are running"; for a new conversation the panel says it in the at-capacity note under the header | Two sessions are live, the limit (`MAX_LIVE_SESSIONS`) | Expected; unsent text stays in the composer. End one in History (Active now); nothing is ended to make room (`docs/interface.md` 6.15) |
 | A new conversation's first message is refused with "{title} already has a Cursor session in {folder}" | Another live conversation holds that folder, or another folder in the same Git work tree | Expected (one writer per project); unsent text stays in the composer. End that session, or ask in General |
 | Continue in Cursor is refused after a crash | A recorded Cursor process could not be confirmed stopped | Expected; restart DeskPet, or follow `docs/design.md`, "Agent processes" |
 | `agent acp` keeps running after stdin closes | Cursor does not exit on EOF | Expected; the guard and `dispose()` end it |

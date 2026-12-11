@@ -10,36 +10,28 @@ import {
   OPTIONS, beginTurn, controllerFor, describeCommand, directory, finish, handshake, stream, texts, tool, withStore,
 } from "./concurrent-fixture.mjs";
 import { APPROVAL_ARM_MS, DeskPetController, NOT_ON_SCREEN } from "./controller.mjs";
-import { SHIPPED_MAX_LIVE_SESSIONS } from "./session-limits.mjs";
+import { MAX_LIVE_SESSIONS } from "./session-limits.mjs";
 import { ConversationStore } from "./conversation-store.mjs";
 import { INIT_RESULT, acceptLoad, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 
-/**
- * Issue #30 Phase 4. Two real runtimes, fake ACP children, injected limit 2.
- * The shipped controller still defaults to one live session.
- */
+/** Two real runtimes, fake ACP children, the app's own limit of two live sessions. */
 
-test("the app ships two live sessions; the default stays the single-session compatibility mode", () => {
+test("the app runs two live sessions: the named limit, never an option or an env flag", () => {
   const main = readFileSync(fileURLToPath(new URL("../main/index.ts", import.meta.url)), "utf8");
-  // The only limit production passes is the named constant, never an env flag.
-  assert.match(main, /maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS,/);
-  assert.equal(main.match(/maxLiveSessions/g).length, 1);
+  // Production passes no limit at all: the controller always runs with `MAX_LIVE_SESSIONS`.
+  assert.doesNotMatch(main, /maxLiveSessions/);
   assert.doesNotMatch(main, /process\.env\.[A-Z_]*(LIVE|SESSION)/);
-  assert.equal(SHIPPED_MAX_LIVE_SESSIONS, 2);
-  const shipped = new DeskPetController({
+  assert.equal(MAX_LIVE_SESSIONS, 2);
+  const controller = new DeskPetController({
     resolveLaunch: () => ({ command: "agent", args: ["acp"] }),
     spawnImpl: () => { throw new Error("no spawn"); },
     generalChatDirectory: directory("shipped"),
-    maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS,
+    // An unknown option is ignored: the limit cannot be lowered from outside.
+    maxLiveSessions: 1,
   });
-  assert.equal(shipped.manager.maxLiveSessions, 2);
-  const legacy = new DeskPetController({
-    resolveLaunch: () => ({ command: "agent", args: ["acp"] }),
-    spawnImpl: () => { throw new Error("no spawn"); },
-    generalChatDirectory: directory("legacy"),
-  });
-  assert.equal(legacy.manager.maxLiveSessions, 1);
+  assert.equal(controller.manager.maxLiveSessions, MAX_LIVE_SESSIONS);
+  assert.deepEqual(controller.snapshot().capacity, { used: 0, limit: MAX_LIVE_SESSIONS });
 });
 
 test("T1 two projects run at once and both records are kept", async () => {

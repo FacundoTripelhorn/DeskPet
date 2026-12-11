@@ -8,7 +8,7 @@ import { RECOVERY_PENDING } from "./process-ownership.mjs";
 import { MAX_LIVE_SESSIONS, capacityMessage, restoreCapacityMessage } from "./session-limits.mjs";
 import { WorkspaceLocks } from "./workspace-locks.mjs";
 
-export { CAPACITY_REACHED, MAX_LIVE_SESSIONS, SHIPPED_MAX_LIVE_SESSIONS, capacityMessage } from "./session-limits.mjs";
+export { CAPACITY_REACHED, MAX_LIVE_SESSIONS, capacityMessage } from "./session-limits.mjs";
 export { processGone };
 
 /** A slot is still held by a process DeskPet is stopping, or could not confirm stopped. */
@@ -32,7 +32,7 @@ function blocked(message, flag) {
 
 /**
  * Owns every Cursor adapter DeskPet starts and the lifecycle of the conversations that use them
- * (Issue #30, architecture §3.3, §6). It is the only code that constructs or disposes a
+ * (`docs/design.md`, "Sessions"). It is the only code that constructs or disposes a
  * `CursorAdapter`.
  *
  * - `processes` holds every adapter constructed and not yet confirmed gone: runtime adapters,
@@ -51,7 +51,7 @@ export class SessionManager {
   /**
    * @param {object} options
    * @param {(cwd: string) => CursorAdapter} [options.createAdapter] adapter factory
-   * @param {number} [options.maxLiveSessions] defaults to the shipped limit of 1
+   * @param {number} [options.maxLiveSessions] defaults to `MAX_LIVE_SESSIONS`; a unit test may pass another
    * @param {object|null} [options.recovery] process ownership (Issue #52): `recover()` sweeps earlier
    *   runs' processes, `retry()` sweeps the unresolved ones again, `blockedReason()` says why a
    *   restore must wait. Every spawn path waits for `recover()`.
@@ -76,7 +76,7 @@ export class SessionManager {
     /** runtime → its release in flight. Concurrent releases of one runtime share it. */
     this.releasing = new Map();
     this.runtimes = new Map();
-    /** Writer locks keyed by canonical workspace identity (architecture §7). */
+    /** Writer locks keyed by canonical workspace identity (`docs/design.md`, "Workspace locks"). */
     this.locks = locks ?? new WorkspaceLocks();
     /** `{ adapter, promise }` while a status check runs. At most one exists. */
     this.probe = null;
@@ -250,7 +250,7 @@ export class SessionManager {
   }
 
   /**
-   * An unexpected exit already means the process is gone (architecture §5.1). Forget it, and free
+   * An unexpected exit already means the process is gone (`docs/design.md`, "Session lifecycle"). Forget it, and free
    * the slot and the writer lock, only when the exit was actually observed.
    */
   noteProcessExit(runtime) {
@@ -348,7 +348,7 @@ export class SessionManager {
     return false;
   }
 
-  /** The cached login of a live session, or null when no runtime has one (architecture §6.3). */
+  /** The cached login of a live session, or null when no runtime has one (`docs/design.md`, "Sessions"). */
   liveAuth() {
     for (const runtime of this.runtimes.values()) {
       const adapter = runtime.adapter;
@@ -358,7 +358,7 @@ export class SessionManager {
   }
 
   /**
-   * "Check again" (architecture §6.3): a transient probe that only runs `initialize` and
+   * "Check again" (`docs/design.md`, "Sessions"): a transient probe that only runs `initialize` and
    * `authenticate`, is never handed to a runtime, holds no slot, and is always stopped when its
    * handshake settles. Concurrent checks share the one probe. An earlier probe whose stop was not
    * confirmed is retried first, so two probe processes never run at once. Resolves with the

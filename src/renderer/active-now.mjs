@@ -1,6 +1,5 @@
 // @ts-check
 import { LiveStatus } from "../app/live-status.mjs";
-import { allowsSeveral } from "../app/session-limits.mjs";
 import { composerState } from "./composer.mjs";
 import { historyEmptyText, shortContextLabel } from "./history.mjs";
 
@@ -20,15 +19,7 @@ import { historyEmptyText, shortContextLabel } from "./history.mjs";
  */
 
 /**
- * Several conversations can be live at once. With one, the panel keeps its single-session flow.
- * @param {SnapshotView | null | undefined} snapshot
- */
-export function multiSession(snapshot) {
-  return allowsSeveral(snapshot?.capacity?.limit);
-}
-
-/**
- * The word and tone for a live row (architecture §5.3). Tones map to the header's status dots,
+ * The word and tone for a live row (`docs/design.md`, "Sessions"). Tones map to the header's status dots,
  * so no new colour is introduced. Unknown values read as plainly active rather than guessing.
  */
 /** @type {Record<string, StatusLabel>} */
@@ -74,7 +65,7 @@ const ENDABLE = new Set([LiveStatus.WORKING, LiveStatus.NEEDS_YOU, LiveStatus.CO
  */
 export function activeNow(snapshot) {
   const live = Array.isArray(snapshot?.live) ? snapshot.live : [];
-  const visible = multiSession(snapshot) && live.some((row) => !row.focused);
+  const visible = live.some((row) => !row.focused);
   if (!visible) return { visible: false, rows: [], capacity: null };
   const shownId = snapshot.viewing ? null : snapshot.conversation?.id ?? null;
   return {
@@ -91,14 +82,13 @@ export function activeNow(snapshot) {
 
 /**
  * The conversation the panel header's **End session…** acts on, or null when there is nothing to
- * end. Only with several sessions allowed (limit 1 keeps its single-session panel), only for the
- * focused conversation on screen (never a saved view), and only while its live row holds a Cursor
- * session that Active now would offer to end, bound to a runtime instance.
+ * end. Only for the focused conversation on screen (never a saved view), and only while its live
+ * row holds a Cursor session that Active now would offer to end, bound to a runtime instance.
  * @param {SnapshotView | null | undefined} snapshot
  * @returns {string | null}
  */
 export function headerEndSession(snapshot) {
-  if (!snapshot || !multiSession(snapshot) || snapshot.viewing) return null;
+  if (!snapshot || snapshot.viewing) return null;
   const id = snapshot.conversation?.id;
   const live = Array.isArray(snapshot.live) ? snapshot.live : [];
   const row = live.find((candidate) => candidate.conversationId === id && candidate.focused);
@@ -151,13 +141,13 @@ export function needsYouElsewhere(snapshot) {
   const viewing = Boolean(snapshot?.viewing);
   const row = live.find((candidate) => candidate.status === LiveStatus.NEEDS_YOU && (viewing || !candidate.focused));
   if (row) return { conversationId: row.conversationId, focused: Boolean(row.focused), label: shortContextLabel(row.context), title: row.title };
-  // Single-session snapshots, or a request not yet in `live`: the old strip, while a saved one is shown.
+  // A request not yet in `live`: the strip still points back, while a saved one is shown.
   if (viewing && (snapshot?.needsYou?.count ?? 0) > 0) return { conversationId: null, focused: true, label: "", title: "" };
   return null;
 }
 
 /**
- * The End session confirmation, opened focus-first (architecture §5.5). `pending` names the
+ * The End session confirmation, opened focus-first (`docs/design.md`, "Focus and the snapshot"). `pending` names the
  * conversation the person asked to end; the confirmation arms only once a snapshot shows that
  * conversation focused (not a saved view) with a live Cursor session, and it binds to that
  * snapshot's runtime instance and running state.

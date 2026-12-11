@@ -1,5 +1,5 @@
 /**
- * The status word of a live conversation (architecture §5.3): derived from its runtime, never
+ * The status word of a live conversation (`docs/design.md`, "Session lifecycle"): derived from its runtime, never
  * stored. Pure, with no Node or Electron access, so the panel and the pet window use the same
  * names as the main process that produces them.
  */

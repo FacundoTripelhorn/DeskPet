@@ -38,6 +38,9 @@ test("settings preserves real controls, CLI diagnostics and security warnings", 
   assert.match(settings, /Other permissions are rejected automatically\. Nothing is approved automatically, and there is no "always allow"\./);
   assert.match(settings, /Some reads can still run without asking/);
   assert.doesNotMatch(settings, /<button[^>]*>\s*Allow|Approve all|answerPermission|nativeTheme\.themeSource/);
+  // Two Cursor sessions can be live at once; Settings never says there is only one.
+  assert.match(settings, /"Starts with your first message\."/);
+  assert.doesNotMatch(settings, /One Cursor session at a time/);
 });
 
 test("settings diagnostics distinguish missing CLI and authentication without guessing", () => {
@@ -71,16 +74,17 @@ test("changing conversations and project context shows truthful progress", () =>
   assert.match(panel, /role="status"/);
   assert.match(panel, /finally \{\s*navigationBusy\.current = false;\s*setNavigationLabel\(null\)/s);
 });
-test("Issue 15 has real queued removal, context confirmation and Enter send", () => {
+test("Issue 15 has real queued removal, a context change without confirmation, and Enter send", () => {
   assert.match(panel, /shouldSendOnKey\(event\)/);
   assert.match(panel, /sendLock\.current/);
   assert.match(panel, /aria-label="Choose conversation context"/);
-  assert.match(panel, /contextChangeNeedsConfirmation\(snapshot\)/);
+  // A context change only focuses a draft in the other context: nothing ends, so nothing asks.
+  assert.match(panel, /if \(kind === "project"\) void onPick\(\);\s*else void onGeneral\(\);/);
+  assert.doesNotMatch(panel, /contextChangeNeedsConfirmation|contextConfirm|Confirm context change/);
   assert.match(panel, /api\?\.switchProjectContext\(\)/);
   assert.match(panel, /switchGeneralContext\(\)/);
   assert.match(panel, /onRemoveQueued=\{\(id\) => void onRemoveQueued\(id\)\}/);
   assert.match(panel, /api\?\.removeQueued\(\{ conversationId: snapshotRef\.current\?\.conversation\.id \?\? "", id \}\)/);
-  assert.match(panel, /Start new chat/);
 });
 
 test("stacked composer visually separates the editor and fixed-size action toolbar", () => {
@@ -99,8 +103,8 @@ test("stacked composer visually separates the editor and fixed-size action toolb
 });
 
 test("busy project picker makes the restriction the main content, not a tiny footer", () => {
-  assert.match(panel, /contextSwitchNotice\(snapshot, Boolean\(navigationLabel\)\)/);
-  assert.match(panel, /\) : contextNotice \? \(/);
+  assert.match(panel, /contextSwitchNotice\(Boolean\(navigationLabel\)\)/);
+  assert.match(panel, /\{contextNotice \? \(/);
   assert.match(panel, /className="context-menu-blocked" role="status"/);
   assert.match(panel, /contextNotice\.title/);
   assert.match(panel, /contextNotice\.detail/);

@@ -9,7 +9,7 @@ interface EndConfirm {
 }
 
 /**
- * Focus-first End session (architecture §5.5). `ask` names the conversation to end; the
+ * Focus-first End session (`docs/design.md`, "Focus and the snapshot"). `ask` names the conversation to end; the
  * confirmation arms only on a snapshot that shows it focused with a live session, bound to that
  * runtime instance and to whether a reply was running, and closes itself, sending nothing, when
  * either changes.

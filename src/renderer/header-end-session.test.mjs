@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { LiveStatus } from "../app/live-status.mjs";
-import { MAX_LIVE_SESSIONS, SHIPPED_MAX_LIVE_SESSIONS } from "../app/session-limits.mjs";
+import { MAX_LIVE_SESSIONS } from "../app/session-limits.mjs";
 import { activeNow, armEndSession, headerEndSession, historyRows, NO_OTHER_CONVERSATIONS } from "./active-now.mjs";
 import { composerState } from "./composer.mjs";
 import { historyEmptyText } from "./history.mjs";
 import { MenuKey, movesInMenu, nextMenuIndex, opensMenu } from "./menu-keys.mjs";
 
 /* The panel header's End session…, the composer's New chat during a reply, and History's list
-   beside Active now, with one session allowed and with several. */
+   beside Active now, with two live sessions. */
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
@@ -46,7 +46,7 @@ const item = (id, overrides = {}) => ({
  */
 function snapshot(overrides = {}) {
   return {
-    capacity: { used: 2, limit: SHIPPED_MAX_LIVE_SESSIONS },
+    capacity: { used: 2, limit: MAX_LIVE_SESSIONS },
     live: [row(A, { focused: true }), row(B)],
     conversation: { id: A, title: "Refactor tests" },
     context: { kind: "project", label: "deskpet" },
@@ -82,13 +82,13 @@ test("the header offers End session only while the shown conversation holds a se
   assert.equal(headerEndSession({}), null);
 });
 
-test("with one session allowed the header has no End session, whatever the status", () => {
+test("the only live conversation, on screen, offers End session too, whatever the snapshot's capacity says", () => {
   for (const status of [LiveStatus.WORKING, LiveStatus.READY]) {
-    const single = { ...withStatus(status), capacity: { used: 1, limit: MAX_LIVE_SESSIONS }, live: [row(A, { focused: true, status })] };
-    assert.equal(headerEndSession(single), null, status);
+    const alone = { ...withStatus(status), capacity: { used: 1, limit: MAX_LIVE_SESSIONS }, live: [row(A, { focused: true, status })] };
+    assert.equal(headerEndSession(alone), A, status);
   }
-  // A snapshot without a limit is the compatibility mode too.
-  assert.equal(headerEndSession({ ...snapshot(), capacity: undefined }), null);
+  // The menu follows the live row and the runtime instance, never the limit.
+  assert.equal(headerEndSession({ ...snapshot(), capacity: undefined }), A);
 });
 
 test("the header opens the same confirmation as History's Active now row, bound to the runtime and the running state", () => {
@@ -104,25 +104,20 @@ test("the header opens the same confirmation as History's Active now row, bound 
   assert.equal(armEndSession(headerEndSession(starting), starting)?.stopRunning, true);
 });
 
-test("New chat in the composer works during a reply with several sessions, and keeps its single-session rules", () => {
+test("New chat in the composer works during a reply, a queue or a setup, and needs a started conversation", () => {
   /** @param {Record<string, unknown>} overrides */
-  const several = (overrides) => composerState(snapshot(overrides), "");
-  /** @param {Record<string, unknown>} overrides */
-  const single = (overrides) => composerState(snapshot({ capacity: { used: 1, limit: MAX_LIVE_SESSIONS }, ...overrides }), "");
-  // Several sessions: New chat only moves focus to a draft, so a reply, a queue or a setup does not block it.
-  assert.equal(several({ phase: "working" }).canStartNew, true);
-  assert.equal(several({ phase: "stalled", queued: 2 }).canStartNew, true);
-  assert.equal(several({ phase: "idle", setup: "connecting", sessions: [] }).canStartNew, true);
-  assert.equal(several({ phase: "completed" }).canStartNew, true);
-  // Limit 1: disabled while anything runs, as before.
-  assert.equal(single({ phase: "working" }).canStartNew, false);
-  assert.equal(single({ phase: "completed", queued: 1 }).canStartNew, false);
-  assert.equal(single({ phase: "idle", setup: "starting", sessions: [] }).canStartNew, false);
-  assert.equal(single({ phase: "completed" }).canStartNew, true);
-  assert.equal(composerState({ ...snapshot({ phase: "working" }), capacity: undefined }, "").canStartNew, false);
-  // Nothing started yet: there is no New chat to offer, with either limit.
-  assert.equal(several({ phase: "idle", sessions: [] }).canStartNew, false);
-  assert.equal(single({ phase: "idle", sessions: [] }).canStartNew, false);
+  const shown = (overrides) => composerState(snapshot(overrides), "");
+  // New chat only moves focus to a draft, so a reply, a queue or a setup does not block it.
+  assert.equal(shown({ phase: "working" }).canStartNew, true);
+  assert.equal(shown({ phase: "stalled", queued: 2 }).canStartNew, true);
+  assert.equal(shown({ phase: "completed", queued: 1 }).canStartNew, true);
+  assert.equal(shown({ phase: "idle", setup: "connecting", sessions: [] }).canStartNew, true);
+  assert.equal(shown({ phase: "idle", setup: "starting", sessions: [] }).canStartNew, true);
+  assert.equal(shown({ phase: "completed" }).canStartNew, true);
+  // The only live conversation replying: still a draft beside it.
+  assert.equal(shown({ phase: "working", capacity: { used: 1, limit: MAX_LIVE_SESSIONS }, live: [row(A, { focused: true })] }).canStartNew, true);
+  // Nothing started yet: there is no New chat to offer.
+  assert.equal(shown({ phase: "idle", sessions: [] }).canStartNew, false);
 });
 
 test("History does not repeat a conversation that Active now lists", () => {
@@ -139,12 +134,12 @@ test("History does not repeat a conversation that Active now lists", () => {
 
 test("with Active now hidden, History is unchanged and the live conversation keeps its row", () => {
   // Only the shown conversation is live: no group, so its ordinary row (and its Rename) stays.
-  const alone = snapshot({ live: [row(A, { focused: true })], capacity: { used: 1, limit: SHIPPED_MAX_LIVE_SESSIONS } });
+  const alone = snapshot({ live: [row(A, { focused: true })], capacity: { used: 1, limit: MAX_LIVE_SESSIONS } });
   assert.equal(activeNow(alone).visible, false);
   assert.deepEqual(historyRows(alone).items, alone.history.items);
-  // Limit 1 never shows the group.
-  const single = snapshot({ capacity: { used: 1, limit: MAX_LIVE_SESSIONS } });
-  assert.deepEqual(historyRows(single).items, single.history.items);
+  // Nothing live at all: no group either, and every row stays.
+  const none = snapshot({ live: [], capacity: { used: 0, limit: MAX_LIVE_SESSIONS } });
+  assert.deepEqual(historyRows(none).items, none.history.items);
   // Not loaded yet: the loading line, as before.
   const loading = snapshot({ history: { loaded: false, items: [] } });
   assert.equal(historyRows(loading).emptyText, historyEmptyText(loading.history));
@@ -190,6 +185,7 @@ test("End session in the header is a menu, never next to Stop, and reuses the pa
   const actions = panel.slice(panel.indexOf('<div className="composer-actions">'), panel.indexOf('<div className="composer-meta">'));
   assert.match(actions, /composer-stop/);
   assert.doesNotMatch(actions, /End session|SessionMenu|onHeaderEndSession/);
-  // New chat no longer asks with several sessions, and its state is composerState's.
-  assert.match(panel, /onClick=\{\(\) => \(multi \? void onNewConversation\(\) : setConfirmNew\(true\)\)\} disabled=\{!canStartNew\}/);
+  // New chat never asks: it opens a draft, and its state is composerState's.
+  assert.match(panel, /onClick=\{\(\) => void onNewConversation\(\)\} disabled=\{!canStartNew\}/);
+  assert.doesNotMatch(panel, /setConfirmNew|confirm-row|Start a new conversation\?/);
 });

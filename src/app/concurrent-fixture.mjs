@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DeskPetController } from "./controller.mjs";
 import { ConversationStore } from "./conversation-store.mjs";
 import { INIT_RESULT, waitFor } from "./fake-cursor-agent.mjs";
-import { SHIPPED_MAX_LIVE_SESSIONS } from "./session-limits.mjs";
+import { dispatchIpc, IpcAction } from "./ipc.mjs";
 
 /*
  * Shared by the concurrent-session controller tests: several real runtimes driven by fake ACP
@@ -44,18 +44,9 @@ export function controllerFor(agent, overrides = {}) {
     resolveLaunch: () => ({ command: "agent", args: ["acp"], note: "direct-binary" }),
     spawnImpl: (/** @type {string} */ cwd) => agent.spawn(cwd),
     generalChatDirectory: join(directory("general"), "general-chat"),
-    maxLiveSessions: 2,
     previewMs: 0,
     ...overrides,
   });
-}
-
-/**
- * A controller with the limit the app ships.
- * @param {FakeAgent} agent
- */
-export function shippedController(agent) {
-  return controllerFor(agent, { maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS });
 }
 
 /**
@@ -160,6 +151,34 @@ export function describeCommand(child, sessionId, toolCallId, command) {
       rawInput: { command },
     },
   });
+}
+
+/**
+ * End the focused conversation's idle session through the panel's End session, which frees its slot and its
+ * folder. End session needs the panel open, so it is opened for the call and closed again if it was closed.
+ * @param {DeskPetController} controller
+ * @returns {Promise<unknown>} the snapshot the IPC route returns
+ */
+export async function endShownSession(controller) {
+  const wasOpen = controller.panelOpen;
+  controller.setPanelOpen(true);
+  try {
+    const shown = controller.snapshot();
+    const payload = { conversationId: shown.conversation.id, sessionId: shown.activeSessionId, stopRunning: false };
+    return await dispatchIpc(controller, IpcAction.END_SESSION, payload);
+  } finally {
+    if (!wasOpen) controller.setPanelOpen(false);
+  }
+}
+
+/**
+ * End the focused conversation's session (End session), then focus a draft (New conversation).
+ * @param {DeskPetController} controller
+ * @returns {Promise<ReturnType<DeskPetController["snapshot"]>>} the snapshot after New conversation
+ */
+export async function endThenNew(controller) {
+  await endShownSession(controller);
+  return controller.newConversation();
 }
 
 /** @param {SnapshotLike} snapshot */

@@ -492,13 +492,12 @@ test("Check Cursor sees an external login without an app restart or a folder cha
     assert.equal(checked.projectDirectory, directory);
     assert.equal(checked.phase, "idle");
     assert.equal(agent.spawnCount, 2);
-    // Issue #30 PR 3: the check ran in a transient probe that is disposed and never reused. The
-    // conversation keeps only its own process from the failed start, still without a session.
+    // The check ran in a transient probe that is disposed and never reused. The failed start
+    // keeps no process either, so a retry starts a fresh one in the same folder.
     assert.equal(controller.manager.probe, null);
-    assert.equal(controller.manager.processes.size, 1);
-    assert.equal(controller.manager.ownerOf(controller.runtime.adapter), controller.runtime);
-    assert.equal(controller.runtime.adapter.disconnected, false);
-    assert.equal(controller.runtime.adapter.sessionId, "");
+    assert.equal(controller.manager.processes.size, 0);
+    assert.equal(controller.runtime.adapter ?? null, null);
+    assert.equal(controller.runtime.sessions.length, 0);
   } finally {
     await controller.shutdown();
   }
@@ -1230,11 +1229,12 @@ test("a failed session/new leaves no active session and the retry sends once", a
     assert.equal(broken.setup, null);
     assert.equal(broken.phase, "idle");
     assert.equal(broken.errorKind, "run");
-    assert.equal(controller.runtime.adapter.sessionId, "");
-    assert.equal(controller.runtime.adapter.sessionReservation, 0);
+    await waitFor(() => controller.manager.processes.size === 0, "a failed start keeps no process");
+    assert.equal(controller.runtime.adapter ?? null, null);
     assert.equal(countMethod(agent, "session/prompt"), 0);
 
     const retried = controller.sendPrompt("Hello");
+    await handshakeNumber(agent, 2);
     await waitFor(() => countMethod(agent, "session/new") === 2);
     agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-2" });
     await waitFor(() => countMethod(agent, "session/prompt") === 1);
@@ -1244,7 +1244,7 @@ test("a failed session/new leaves no active session and the retry sends once", a
     assert.equal(done.sessions.length, 1);
     assert.equal(done.sessions[0].providerSessionId, "sess-2");
     assert.equal(done.error, null);
-    assert.equal(agent.spawnCount, 1);
+    assert.equal(agent.spawnCount, 2, "the retry starts a fresh process");
   } finally {
     await controller.shutdown();
   }
@@ -1285,7 +1285,6 @@ test("changing context cannot silently replace a starting or active session", as
   try {
     const running = controller.sendPrompt("Hello");
     await assert.rejects(controller.setProjectDirectory(project), /new conversation/i);
-    await assert.rejects(controller.newConversation(), /still starting/);
     await handshakeNumber(agent, 1);
     await waitFor(() => countMethod(agent, "session/new") === 1);
     agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-1" });
@@ -1297,7 +1296,6 @@ test("changing context cannot silently replace a starting or active session", as
     assert.throws(() => controller.useGeneralChat(), /new conversation/i);
     await assert.rejects(dispatchIpc(controller, "pick-directory", undefined, { chooseDirectory }), /new conversation/i);
     assert.equal(dialogs, 0);
-    await assert.rejects(controller.newConversation(), /Wait for the reply/);
     const mid = controller.snapshot();
     assert.equal(mid.phase, "working");
     assert.equal(mid.projectDirectory, null);
@@ -1307,15 +1305,17 @@ test("changing context cannot silently replace a starting or active session", as
     assert.equal(countMethod(agent, "session/cancel"), 0);
     assert.equal(agent.child.exited, false);
 
-    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
-    await running;
+    // New conversation opens a draft beside the reply: the running session is not replaced.
     const firstChild = agent.child;
     const fresh = await controller.newConversation();
     assert.equal(fresh.sessions.length, 0);
     assert.equal(fresh.messages.length, 0);
     assert.equal(fresh.phase, "idle");
-    assert.equal(adapter.disposed, true);
-    assert.equal(firstChild.exited, true);
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
+    assert.equal(countMethod(agent, "session/cancel"), 0);
+    assert.equal(adapter.disposed, false, "the finished conversation keeps its session");
+    assert.equal(firstChild.exited, false);
 
     const picked = await dispatchIpc(controller, "pick-directory", undefined, { chooseDirectory });
     assert.equal(dialogs, 1);
@@ -1501,24 +1501,24 @@ test("Remove queued drops exactly one waiting prompt without cancelling the acti
   }
 });
 
-test("confirmed context switches start a new local conversation only when idle", async () => {
+test("a context switch focuses a draft in the other context and never ends or interrupts the one it leaves", async () => {
   const agent = createFakeAgent();
   const controller = controllerFor(agent);
   const project = mkdtempSync(join(tmpdir(), "deskpet-context-switch-"));
   let dialogs = 0;
   try {
     const { running } = await startGeneralSession(controller, agent, "Saved question");
-    await assert.rejects(dispatchIpc(controller, "switch-project-context", undefined, {
-      chooseDirectory: async () => { dialogs++; return project; },
-    }), /Wait for the reply/);
-    assert.equal(dialogs, 0, "never show the picker during a running turn");
-    assert.equal(controller.snapshot().context.kind, "general");
-    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
-    await running;
     const previous = controller.snapshot().conversation.id;
     const cancelled = await dispatchIpc(controller, "switch-project-context", undefined, { chooseDirectory: async () => null });
     assert.equal(cancelled.conversation.id, previous, "folder picker cancellation must not end session");
-    const selected = await dispatchIpc(controller, "switch-project-context", undefined, { chooseDirectory: async () => project });
+    assert.equal(cancelled.context.kind, "general");
+    const selected = await dispatchIpc(controller, "switch-project-context", undefined, {
+      chooseDirectory: async () => { dialogs++; return project; },
+    });
+    assert.equal(dialogs, 1, "the picker opens during a running reply");
+    assert.equal(countMethod(agent, "session/cancel"), 0, "the reply it leaves keeps running");
+    agent.reply(lastMessage(agent, "session/prompt").id, { stopReason: "end_turn" });
+    await running;
     assert.equal(selected.context.kind, "project");
     assert.equal(selected.sessions.length, 0);
     assert.notEqual(selected.conversation.id, previous);

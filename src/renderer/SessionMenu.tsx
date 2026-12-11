@@ -11,7 +11,7 @@ const OUTSIDE_POINTER_EVENT = "pointerdown" satisfies keyof DocumentEventMap;
 interface SessionMenuProps {
   /** The shown conversation, from `headerEndSession`. */
   conversationId: string;
-  /** Opens the same End session confirmation as History's Active now rows (architecture §5.5). */
+  /** Opens the same End session confirmation as History's Active now rows (`docs/design.md`, "Focus and the snapshot"). */
   onEndSession(conversationId: string): void;
 }
 

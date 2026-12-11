@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { beginTurn, directory, finish, handshake, liveRow, shippedController, stream, texts, tool } from "./concurrent-fixture.mjs";
+import { beginTurn, controllerFor, directory, finish, handshake, liveRow, stream, texts, tool } from "./concurrent-fixture.mjs";
 import { basename } from "node:path";
 import { NOT_ON_SCREEN } from "./controller.mjs";
 import { createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
@@ -13,7 +13,7 @@ import { dispatchIpc } from "./ipc.mjs";
 
 test("Active now switching A → B → A shows each conversation's own state and never interrupts A", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const a = await beginTurn(controller, agent, directory("p5-a"), "Task A", "sess-a");
     stream(a.child, "sess-a", "A is reading");
@@ -88,7 +88,7 @@ test("Active now switching A → B → A shows each conversation's own state and
 
 test("New conversation and context switches during a reply open a draft and keep the reply running", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const a = await beginTurn(controller, agent, directory("p5-new-a"), "Task A", "sess-a");
     controller.setPanelOpen(true);
@@ -112,7 +112,7 @@ test("New conversation and context switches during a reply open a draft and keep
 
 test("the setup line belongs to the conversation that is starting, not the one on screen", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     await controller.switchContext(directory("p5-setup"));
     controller.setPanelOpen(true);

@@ -104,7 +104,6 @@ test("T7 the writer lock is released only after dispose resolves", async () => {
     },
   };
   const manager = new SessionManager({
-    maxLiveSessions: 2,
     createAdapter: () => adapter,
   });
   const runtime = new ConversationRuntime();
@@ -259,7 +258,6 @@ test("T7 an unreadable .git refuses the reservation and does not launch ACP", ()
   }));
   let constructed = 0;
   const manager = new SessionManager({
-    maxLiveSessions: 2,
     locks,
     createAdapter: () => {
       constructed += 1;

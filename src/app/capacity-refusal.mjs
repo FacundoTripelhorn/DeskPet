@@ -1,11 +1,10 @@
-import { allowsSeveral, refusedAtLimit } from "./session-limits.mjs";
+import { refusedAtLimit } from "./session-limits.mjs";
 
 /**
- * The start the panel's at-capacity note explains (architecture §15.2): a conversation whose
- * start was refused because every session slot was taken by a live session. It is remembered for
- * that conversation only, replaced by its next attempt, and forgotten as soon as a slot frees, so
- * a set that fills up again never brings the note back without a new refusal. It holds nothing
- * and changes no session; with one session allowed it never records anything.
+ * The start the panel's at-capacity note explains: a conversation whose start was refused because
+ * every session slot was taken by a live session. It is remembered for that conversation only,
+ * replaced by its next attempt, and forgotten as soon as a slot frees, so a set that fills up
+ * again never brings the note back without a new refusal. It holds nothing and changes no session.
  */
 
 /** @typedef {{ conversation: { id: string } }} RefusedRuntime */
@@ -23,7 +22,7 @@ export class CapacityRefusal {
    * @param {number} limit
    */
   noteFailure(runtime, error, limit) {
-    if (allowsSeveral(limit) && refusedAtLimit(error, limit)) this.conversationId = runtime.conversation.id;
+    if (refusedAtLimit(error, limit)) this.conversationId = runtime.conversation.id;
   }
 
   /**

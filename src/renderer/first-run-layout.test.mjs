@@ -23,7 +23,7 @@ test("the composer is never disabled or hidden by the notice or the welcome help
   assert.match(textarea, /disabled=\{ended\}/, "only an ended conversation disables the box");
   assert.doesNotMatch(textarea, /notice|welcome|checking|firstRun/i);
   assert.doesNotMatch(panel, /disabled=\{[^}]*(notice|showWelcome)/);
-  assert.match(panel, /disabled=\{!canSend \|\| Boolean\(navigationLabel\) \|\| Boolean\(contextConfirm\)\}/, "the send button keeps its original gating");
+  assert.match(panel, /disabled=\{!canSend \|\| Boolean\(navigationLabel\)\}/, "the send button keeps its original gating");
 });
 
 test("the notice sits above the chat and the welcome card lives inside an empty chat", () => {

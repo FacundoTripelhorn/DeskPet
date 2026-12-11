@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createDraftStore, routeUnsent } from "./drafts.mjs";
 
 /**
- * The composer text of the focused conversation, one draft per conversation (architecture §15.3).
+ * The composer text of the focused conversation, one draft per conversation (`docs/design.md`, "Focus and the snapshot").
  * When focus moves, the text of the conversation being left is kept for it and the one being
  * shown gets its own back. Drafts stay in this window's memory; nothing is sent to main.
  * The panel and the pet window each keep their own (the Quick Bubble's draft is separate).
