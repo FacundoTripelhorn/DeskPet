@@ -61,13 +61,14 @@ test.describe("Continue in Cursor while another conversation replies", () => {
     const bar = page.locator(READ_ONLY_BAR);
     await expect(bar.locator(READ_ONLY_NOTE)).toHaveText(RESUME_MISSING_FOLDER);
     await expect(bar.getByRole("button", { name: CONTINUE })).toHaveCount(0);
-    // Its restore already in flight: the button waits for it, and never says to wait for the reply.
+    // Its restore already in flight: the restore's note replaces Continue, and nothing asks to wait for the reply.
     await visual.setSnapshot(savedWhileAWorks({ available: true, state: "resuming", reason: null, note: RESUME_WAITING }));
-    const button = bar.getByRole("button", { name: CONTINUE });
-    await expect(button).toBeDisabled();
-    await expect(button).not.toHaveAttribute(TITLE, WAIT_TITLE);
+    await expect(bar.locator(".resume-waiting-note")).toHaveText(RESUME_WAITING);
+    await expect(bar.getByRole("button", { name: CONTINUE })).toHaveCount(0);
+    await expect(page.locator(`[${TITLE}="${WAIT_TITLE}"]`)).toHaveCount(0);
     // Restorable again while the reply still runs: actionable at once.
     await visual.setSnapshot(savedWhileAWorks());
+    const button = bar.getByRole("button", { name: CONTINUE });
     await expect(button).toBeEnabled();
     expect(await visual.actions()).toEqual([]);
   });
