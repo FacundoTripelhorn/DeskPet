@@ -92,6 +92,6 @@ test("the session manager and the conversation store name the shutting-down mess
   for (const file of ["session-manager.mjs", "conversation-store.mjs"]) {
     const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
     assert.equal(source.includes(SHUTTING_DOWN), false, `${file} repeats the message as a literal`);
-    assert.match(source, /import \{ SHUTTING_DOWN \} from "\.\/controller-messages\.mjs";/, `${file} imports the name`);
+    assert.match(source, /import \{[^}]*\bSHUTTING_DOWN\b[^}]*\} from "\.\/controller-messages\.mjs";/, `${file} imports the name`);
   }
 });

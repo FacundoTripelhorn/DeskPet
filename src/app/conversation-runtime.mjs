@@ -1,6 +1,7 @@
 // @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { randomUUID } from "node:crypto";
 import { TurnQueue } from "../session/turn-queue.mjs";
+import { READ_NOT_SAVED } from "./controller-messages.mjs";
 import { CONVERSATION_VERSION, DEFAULT_TITLE, MAX_UNREAD, isReadableReply, titleFromText } from "./conversation-record.mjs";
 import { visibleCharacters } from "./hidden-characters.mjs";
 import { activityLabel } from "./messages.mjs";
@@ -614,21 +615,20 @@ export class ConversationRuntime {
     throw new Error("DeskPet could not confirm that the reply was read.");
   }
 
-  /** Save `record` (with `ids` read) and apply the outcome. Rejects when the save failed. */
+  /** Save `record` (with `ids` read) and apply the outcome. Rejects with `READ_NOT_SAVED` if it failed. */
   async confirmActiveRead(record, ids) {
     const conversationId = record.id;
     try {
       await this.store.saveConfirmed(record);
-    } catch (error) {
+    } catch {
       if (!this.retired) {
         for (const id of ids) this.readPending.delete(id);
-        // The failed copy said "read"; replace it with one that says what is true. The snapshot
-        // already showed these replies unread, so there is nothing new to publish.
+        // The failed copy said "read"; save one that says what is true (already shown unread).
         this.persist(false);
       }
-      // A conversation that ended meanwhile was saved with these replies unread, which is still
-      // true on disk, so nothing is left to undo for it.
-      throw error;
+      // An ended conversation was saved with these unread, so nothing is left to undo. The store
+      // raised the save notice; the page gets DeskPet's own message, never the OS's error text.
+      throw new Error(READ_NOT_SAVED);
     }
     if (!this.retired) {
       for (const id of ids) {

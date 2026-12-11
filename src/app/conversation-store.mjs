@@ -18,7 +18,7 @@ import {
   MAX_CONVERSATION_BYTES, MAX_INDEX_BYTES, StoreErrorCode, atomicWrite, isTempFile, modifiedTime, moveAside, readJson, wait,
 } from "./conversation-files.mjs";
 import { peekUnread, writtenSince } from "./conversation-peek.mjs";
-import { SHUTTING_DOWN } from "./controller-messages.mjs";
+import { READ_NOT_SAVED, SHUTTING_DOWN } from "./controller-messages.mjs";
 
 export const CONVERSATIONS_FOLDER = "conversations";
 export const INDEX_FILE = "index.json";
@@ -615,7 +615,7 @@ export class ConversationStore {
         // Still unread on disk: keep the waiting transcript for the next attempt.
         this.keepWaiting(id, waiting);
         this.onWriteError(error);
-        throw new Error("DeskPet could not save that the reply was read.");
+        throw new Error(READ_NOT_SAVED);
       }
       this.summaries.set(id, summarize(normalizeConversation(next)));
       try {

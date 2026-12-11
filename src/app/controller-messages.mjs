@@ -36,3 +36,6 @@ export const NOT_ON_SCREEN = "That action does not apply to the conversation on 
 
 /** Any action that arrives once DeskPet has started to quit. The session manager and the conversation store refuse with it too. */
 export const SHUTTING_DOWN = "DeskPet is shutting down.";
+
+/** A reply's read could not be saved, so it stays unread. Shown instead of the OS's error text. */
+export const READ_NOT_SAVED = "DeskPet could not save that the reply was read.";
