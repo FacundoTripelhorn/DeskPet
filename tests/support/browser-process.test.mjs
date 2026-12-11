@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import path from "node:path";
 import test from "node:test";
 import { closeBrowser, endBrowser, FORCE_SIGNAL, startBrowserProcess } from "./browser-process.mjs";
-import { processExists } from "./process-state.mjs";
+import { isRunning, NO_SUCH_PROCESS, processExists } from "./process-state.mjs";
 
 /*
  * Starting and ending the browser process, with Node scripts standing in for a browser: one that
@@ -34,6 +34,21 @@ setInterval(() => {}, 1000);`;
 const NAMES_ITS_DEBUGGER = `${KEEPS_RUNNING}
 process.stderr.write("\\nDevTools listening on ${FAKE_DEBUGGER_URL}\\n");`;
 const EXITS_EARLY = `process.stderr.write("${FIRST_OUTPUT}\\n"); process.exit(${EARLY_EXIT_CODE});`;
+/** Starts a long-lived child in its own process group and names it, as a browser starts its helpers. */
+const STARTS_A_CHILD = `const child = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
+process.stderr.write("child " + child.pid + "\\n${FIRST_OUTPUT}\\n");`;
+/** Exits before naming its debugger, and leaves its child running. */
+const EXITS_EARLY_LEAVING_A_CHILD = `${STARTS_A_CHILD}
+process.exit(${EARLY_EXIT_CODE});`;
+/** Names its debugger and keeps running with its child. */
+const NAMES_ITS_DEBUGGER_WITH_A_CHILD = `${STARTS_A_CHILD}
+setInterval(() => {}, 1000);
+process.stderr.write("DevTools listening on ${FAKE_DEBUGGER_URL}\\n");`;
+/** How long a child left in the browser's process group may take to be ended. */
+const CHILD_END_MS = 5_000;
+const CHILD_POLL_MS = 20;
+/** Only POSIX ends a browser by its process group; on Windows only the browser itself is ended. */
+const POSIX_GROUPS = { skip: process.platform === "win32" ? "Windows ends the browser, not a process group" : false };
 
 /**
  * The pid a stand-in wrote in its output, as an error message repeats it.
@@ -43,6 +58,43 @@ function pidIn(message) {
   const match = /pid (\d+)/.exec(message);
   assert.ok(match, `the output names the stand-in's pid: ${message}`);
   return Number(match[1]);
+}
+
+/**
+ * The pid of the child a stand-in started, as its output names it.
+ * @param {string} output
+ */
+function childPidIn(output) {
+  const match = /child (\d+)/.exec(output);
+  assert.ok(match, `the output names the stand-in's child: ${output}`);
+  return Number(match[1]);
+}
+
+/**
+ * Resolves `true` once the process is no longer running, or `false` after `ms`.
+ * @param {number} pid
+ * @param {number} ms
+ */
+async function endsWithin(pid, ms) {
+  const deadline = performance.now() + ms;
+  while (isRunning(pid)) {
+    if (performance.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, CHILD_POLL_MS));
+  }
+  return true;
+}
+
+/**
+ * Ends a child a stand-in left, if the code under test did not, so that no test leaks it.
+ * @param {number | undefined} pid
+ */
+function endLeftChild(pid) {
+  if (pid === undefined) return;
+  try {
+    process.kill(pid, FORCE_SIGNAL);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== NO_SUCH_PROCESS) throw error;
+  }
 }
 
 /**
@@ -132,4 +184,30 @@ test("a browser that does not exit after being ended is reported, not waited on 
     endBrowser(/** @type {import("node:child_process").ChildProcess} */ (/** @type {unknown} */ (stuck)), SHORT_EXIT_MS),
     { message: new RegExp(`did not exit within ${SHORT_EXIT_MS} ms`) },
   );
+});
+
+test("a browser that exits before naming its debugger has the children it started ended", POSIX_GROUPS, async () => {
+  /** @type {number | undefined} */
+  let child;
+  try {
+    const { error } = await failureOf(() => startBrowserProcess(process.execPath, ["-e", EXITS_EARLY_LEAVING_A_CHILD], LONG_START_MS));
+    assert.match(error.message, /exited before its debugger started/);
+    child = childPidIn(error.message);
+    assert.equal(await endsWithin(child, CHILD_END_MS), true, `the browser's child (pid ${child}) was ended`);
+  } finally {
+    endLeftChild(child);
+  }
+});
+
+test("a browser that exits by itself when asked to close has the children it left ended", POSIX_GROUPS, async () => {
+  const { proc, output } = await startBrowserProcess(process.execPath, ["-e", NAMES_ITS_DEBUGGER_WITH_A_CHILD], LONG_START_MS);
+  const child = childPidIn(output());
+  try {
+    // The browser alone exits, as one that closes but leaves a helper behind.
+    await closeBrowser(proc, () => { proc.kill(FORCE_SIGNAL); }, LONG_START_MS);
+    assert.equal(await endsWithin(child, CHILD_END_MS), true, `the browser's child (pid ${child}) was ended`);
+  } finally {
+    endLeftChild(child);
+    proc.stderr?.destroy();
+  }
 });

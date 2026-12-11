@@ -4,6 +4,7 @@
  * browser's last output, and a browser is only reported closed once its process has exited.
  */
 import { spawn } from "node:child_process";
+import { NO_SUCH_PROCESS } from "./process-state.mjs";
 
 /**
  * How long a browser may take to name its debugger address. The first start on a fresh Linux
@@ -85,32 +86,35 @@ function exitWithin(proc, ms) {
 }
 
 /**
- * Ends the browser and everything it started (its own process group on POSIX).
+ * Ends the browser and everything it started: on POSIX its whole process group, which can outlive
+ * the browser itself, so it is signalled even after the browser has exited. A group with no
+ * process left is already ended; any other failure to signal it is thrown.
  * @param {ChildProcess} proc
  */
 export function killBrowser(proc) {
+  if (process.platform === "win32" || proc.pid === undefined) {
+    proc.kill();
+    return;
+  }
   try {
-    if (process.platform === "win32" || proc.pid === undefined) proc.kill();
-    else process.kill(-proc.pid, FORCE_SIGNAL);
-  } catch {
-    // The group is already gone; make sure the browser itself is too.
-    try { proc.kill(); } catch { /* already exited */ }
+    process.kill(-proc.pid, FORCE_SIGNAL);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== NO_SUCH_PROCESS) throw error;
   }
 }
 
 /**
- * Ends the browser and resolves only once its process has exited, so its profile folder can be
- * removed. Rejects with a reason when it has not exited within `exitMs`.
+ * Ends the browser and everything it started, whether or not the browser has already exited, and
+ * resolves only once its process has exited, so its profile folder can be removed. Rejects with a
+ * reason when it has not exited within `exitMs`.
  * @param {ChildProcess} proc
  * @param {number} [exitMs]
  * @returns {Promise<void>}
  */
 export async function endBrowser(proc, exitMs = BROWSER_EXIT_MS) {
-  if (!hasExited(proc)) {
-    const exited = exitWithin(proc, exitMs);
-    killBrowser(proc);
-    if (!(await exited)) throw new Error(`The browser (pid ${proc.pid}) did not exit within ${exitMs} ms of being ended`);
-  }
+  // Node reports an exit only on a later turn, so the exit cannot be missed between these two.
+  killBrowser(proc);
+  if (!(await exitWithin(proc, exitMs))) throw new Error(`The browser (pid ${proc.pid}) did not exit within ${exitMs} ms of being ended`);
   // Its children may still hold the pipe: stop reading it, so it keeps no test process alive.
   proc.stderr?.destroy();
 }
@@ -118,7 +122,8 @@ export async function endBrowser(proc, exitMs = BROWSER_EXIT_MS) {
 /**
  * Asks the browser to close (`askToClose`) and resolves once its process has exited. A browser
  * that closes itself ends its child processes first; one ended by force can leave a child that
- * still holds files in its profile on Windows. So force is the fallback, after `closeMs`.
+ * still holds files in its profile on Windows. So force is the fallback, after `closeMs`. Either
+ * way, anything it left in its process group is then ended.
  * @param {ChildProcess} proc
  * @param {() => void} askToClose
  * @param {number} [closeMs]
@@ -127,11 +132,7 @@ export async function endBrowser(proc, exitMs = BROWSER_EXIT_MS) {
 export async function closeBrowser(proc, askToClose, closeMs = BROWSER_CLOSE_MS) {
   const exited = exitWithin(proc, closeMs);
   askToClose();
-  if (await exited) {
-    proc.stderr?.destroy();
-    return;
-  }
-  process.emitWarning(`The browser (pid ${proc.pid}) did not close within ${closeMs} ms of being asked, so it is ended by force`);
+  if (!(await exited)) process.emitWarning(`The browser (pid ${proc.pid}) did not close within ${closeMs} ms of being asked, so it is ended by force`);
   await endBrowser(proc);
 }
 

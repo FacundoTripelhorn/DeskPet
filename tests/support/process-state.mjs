@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 
 /** The code `process.kill(pid, 0)` throws once no process has the pid. */
-const NO_SUCH_PROCESS = "ESRCH";
+export const NO_SUCH_PROCESS = "ESRCH";
 /** The state Linux gives, in `/proc/<pid>/stat`, a process that exited and is not yet collected. */
 const ZOMBIE_STATE = "Z";
 
