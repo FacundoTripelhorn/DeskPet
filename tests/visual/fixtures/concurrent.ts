@@ -4,7 +4,7 @@
  */
 import { DIAGNOSTIC } from "../../../src/app/conversation-runtime.mjs";
 import { SAVED_READ_ONLY } from "../../../src/app/controller-messages.mjs";
-import { capacityMessage } from "../../../src/app/session-limits.mjs";
+import { MAX_LIVE_SESSIONS, capacityMessage } from "../../../src/app/session-limits.mjs";
 import type { ChatMessage, ConversationContext, ConversationResume, SessionRecord } from "../../../src/renderer/types";
 import { LiveStatus, type FixtureLiveRow, type FixtureSnapshot, type LiveStatusValue } from "./live-rows";
 import {
@@ -196,15 +196,14 @@ export const SAVED_TITLE = "Count the lighthouse log rotations";
 export const RESTORABLE: ConversationResume = { available: true, state: "idle", reason: null, note: SAVED_READ_ONLY };
 
 /**
- * A saved conversation from a third folder, read-only on screen, while A works behind it. With
- * `limit` 2 A holds one of two slots; with 1 it holds the only one. `resume` is what main says
- * about restoring it.
+ * A saved conversation from a third folder, read-only on screen, while A works behind it and holds
+ * one of the two slots. `resume` is what main says about restoring it.
  */
-export function savedWhileAWorks(resume: ConversationResume = RESTORABLE, limit = 2): FixtureSnapshot {
+export function savedWhileAWorks(resume: ConversationResume = RESTORABLE): FixtureSnapshot {
   const base = workingConversation();
   return {
     ...base,
-    capacity: { used: 1, limit },
+    capacity: { used: 1, limit: MAX_LIVE_SESSIONS },
     viewing: {
       id: SAVED_ID,
       title: SAVED_TITLE,

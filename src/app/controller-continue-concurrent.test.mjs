@@ -4,20 +4,18 @@ import test from "node:test";
 import { composerState } from "../renderer/composer.mjs";
 import { continueClickAllowed } from "../renderer/continue-action.mjs";
 import { beginTurn, directory, finish, handshake, liveRow, stream, texts, withStore } from "./concurrent-fixture.mjs";
-import { RESUME_BUSY } from "./controller.mjs";
+import { SAVED_READ_ONLY } from "./controller.mjs";
 import { createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 import { LiveStatus } from "./live-status.mjs";
-import {
-  CAPACITY_REACHED, MAX_LIVE_SESSIONS, SHIPPED_MAX_LIVE_SESSIONS, allowsSeveral, capacityMessage, restoreCapacityMessage,
-} from "./session-limits.mjs";
+import { MAX_LIVE_SESSIONS, capacityMessage, restoreCapacityMessage } from "./session-limits.mjs";
 import { WorkspaceLocks, heldFolderMessage } from "./workspace-locks.mjs";
 
 /*
  * Continue in Cursor while another conversation runs, against real runtimes and fake ACP
  * children. A restore takes its own slot and lock in its own runtime: it never ends, cancels or
  * replaces a live conversation, and a restore over the limit or into a held folder is refused
- * before any process starts. With one session allowed, today's refusal while a reply runs stays.
+ * before any process starts. A reply or a start in the focused conversation never holds it back.
  */
 
 /**
@@ -55,21 +53,17 @@ async function savedConversation(controller, agent, folder, sessionId) {
  * @param {ReturnType<DeskPetController["snapshot"]>} shown
  */
 function panelAllowsContinue(shown) {
-  const { running, settingUp } = composerState(shown, "");
   return continueClickAllowed({
     available: Boolean(shown.viewing?.resume?.available),
     resumeState: shown.viewing?.resume?.state ?? null,
     continueBusyId: null,
     conversationId: shown.viewing?.id ?? null,
-    running,
-    settingUp,
-    severalSessions: allowsSeveral(shown.capacity.limit),
   });
 }
 
 test("Continue restores a saved conversation while another replies, and the reply keeps streaming", async () => {
   const agent = createFakeAgent();
-  const { controller } = withStore(agent, { maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS });
+  const { controller } = withStore(agent);
   try {
     controller.setPanelOpen(true);
     const idB = await savedConversation(controller, agent, directory("continue-b"), "sess-b");
@@ -82,7 +76,7 @@ test("Continue restores a saved conversation while another replies, and the repl
     assert.equal(shown.viewing?.id, idB);
     assert.equal(composerState(shown, "").running, true, "A is still the focused, working conversation behind B");
     assert.deepEqual(shown.viewing?.resume, { available: true, state: "idle", reason: null, note: shown.viewing?.resume?.note });
-    assert.notEqual(shown.viewing?.resume?.note, RESUME_BUSY);
+    assert.equal(shown.viewing?.resume?.note, SAVED_READ_ONLY, "no note asks to wait for A's reply");
     assert.equal(panelAllowsContinue(shown), true);
 
     const spawned = agent.spawnCount;
@@ -120,7 +114,7 @@ test("Continue restores a saved conversation while another replies, and the repl
 
 test("Continue at capacity is refused before any process starts, and the message stays", async () => {
   const agent = createFakeAgent();
-  const { controller } = withStore(agent, { maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS });
+  const { controller } = withStore(agent);
   try {
     controller.setPanelOpen(true);
     const idC = await savedConversation(controller, agent, directory("full-c"), "sess-c");
@@ -130,7 +124,7 @@ test("Continue at capacity is refused before any process starts, and the message
     assert.equal(panelAllowsContinue(shown), true, "the refusal comes from main, with its reason");
 
     const spawned = agent.spawnCount;
-    const refusal = restoreCapacityMessage(SHIPPED_MAX_LIVE_SESSIONS);
+    const refusal = restoreCapacityMessage(MAX_LIVE_SESSIONS);
     await assert.rejects(dispatchIpc(controller, "continue-conversation", { id: idC }), (error) => error.message === refusal);
     assert.equal(agent.spawnCount, spawned, "no process for the refused restore");
     shown = controller.snapshot();
@@ -150,7 +144,7 @@ test("Continue at capacity is refused before any process starts, and the message
 
 test("Continue into a folder another live conversation holds is refused before any process starts", async () => {
   const agent = createFakeAgent();
-  const { controller } = withStore(agent, { maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS });
+  const { controller } = withStore(agent);
   try {
     controller.setPanelOpen(true);
     const folder = directory("held");
@@ -177,35 +171,55 @@ test("Continue into a folder another live conversation holds is refused before a
   }
 });
 
-test("with one session allowed, Continue is still refused while the current reply runs", async () => {
+test("Continue while the focused conversation is still starting never waits for it, and the start goes on", async () => {
   const agent = createFakeAgent();
-  const { controller } = withStore(agent, { maxLiveSessions: MAX_LIVE_SESSIONS });
+  const { controller } = withStore(agent);
   try {
     controller.setPanelOpen(true);
-    const idB = await savedConversation(controller, agent, directory("single-b"), "sess-b");
-    const a = await beginTurn(controller, agent, directory("single-a"), "Task A", "sess-a");
-    const shown = await dispatchIpc(controller, "select-conversation", { id: idB });
-    assert.deepEqual(shown.viewing?.resume, { available: false, state: "unavailable", reason: RESUME_BUSY, note: RESUME_BUSY });
-    assert.equal(panelAllowsContinue({ ...shown, viewing: shown.viewing && { ...shown.viewing, resume: { ...shown.viewing.resume, available: true, state: "idle" } } }), false,
-      "the panel keeps its own gate too");
+    const idB = await savedConversation(controller, agent, directory("starting-b"), "sess-b");
+    await controller.switchContext(directory("starting-a"));
+    const before = agent.spawnCount;
+    const sending = controller.sendPrompt("Task A");
+    sending.catch(() => {});
+    await waitFor(() => agent.spawnCount > before, "A spawn");
+    const childA = agent.children[before];
+    const idA = controller.snapshot().conversation.id;
 
-    const spawned = agent.spawnCount;
-    await assert.rejects(dispatchIpc(controller, "continue-conversation", { id: idB }));
-    assert.equal(agent.spawnCount, spawned);
-    assert.equal(a.child.count("session/cancel"), 0);
-    assert.equal(a.child.exited, false);
-    finish(a.child);
-    await a.pending;
+    // B is on screen while A connects: main offers Continue with no wait, and the panel allows it.
+    const shown = await dispatchIpc(controller, "select-conversation", { id: idB });
+    assert.equal(composerState(shown, "").settingUp, true, "A is still starting behind B");
+    assert.deepEqual(shown.viewing?.resume, { available: true, state: "idle", reason: null, note: SAVED_READ_ONLY });
+    assert.equal(panelAllowsContinue(shown), true);
+
+    const continuing = dispatchIpc(controller, "continue-conversation", { id: idB });
+    await handshake(childA);
+    await waitFor(() => agent.spawnCount === before + 2, "restore spawn");
+    const childB = agent.children[before + 1];
+    await handshake(childB);
+    await waitFor(() => childB.count("session/load") === 1, "session/load");
+    childB.reply(childB.last("session/load").id, {});
+    const restored = await continuing;
+    assert.equal(restored.conversation.id, idB);
+    assert.equal(restored.capacity.used, 2, "the restore took its own slot");
+
+    // A's start was never cancelled or replaced: its session opens and its message goes once.
+    await waitFor(() => childA.count("session/new") > 0, "A session/new");
+    childA.reply(childA.last("session/new").id, { sessionId: "sess-a" });
+    await waitFor(() => childA.count("session/prompt") > 0, "A session/prompt");
+    assert.equal(childA.count("session/prompt"), 1);
+    assert.equal(childA.count("session/cancel"), 0);
+    assert.equal(childA.exited, false);
+    assert.ok(liveRow(controller.snapshot(), idA), "A is in Active now");
+    finish(childA);
+    await sending;
   } finally {
     await controller.shutdown();
   }
 });
 
 test("a restore's refusals say what lets it continue; a start's stay as they were", () => {
-  assert.equal(capacityMessage(SHIPPED_MAX_LIVE_SESSIONS), "2 of 2 Cursor sessions are running. End one in History (Active now) to start another.");
-  assert.equal(restoreCapacityMessage(SHIPPED_MAX_LIVE_SESSIONS), "2 of 2 Cursor sessions are running. End one in History (Active now) to continue this conversation.");
-  // With one slot a restore frees it first, so the limit sentence is the single-session one.
-  assert.equal(restoreCapacityMessage(MAX_LIVE_SESSIONS), CAPACITY_REACHED);
+  assert.equal(capacityMessage(MAX_LIVE_SESSIONS), "2 of 2 Cursor sessions are running. End one in History (Active now) to start another.");
+  assert.equal(restoreCapacityMessage(MAX_LIVE_SESSIONS), "2 of 2 Cursor sessions are running. End one in History (Active now) to continue this conversation.");
 
   const folder = directory("lock-copy");
   const locks = new WorkspaceLocks();

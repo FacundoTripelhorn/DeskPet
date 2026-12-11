@@ -67,7 +67,7 @@ export function validateDismissFailedStart(payload) {
 }
 
 /**
- * End the shown conversation's runtime instance (architecture §5.5).
+ * End the shown conversation's runtime instance (`docs/design.md`, "Focus and the snapshot").
  * `sessionId` is DeskPet's runtime-instance id, never a Cursor session id.
  * @param {any} payload
  */
@@ -141,7 +141,7 @@ export function assertEmpty(payload) {
 
 /**
  * A prompt for one shown conversation. The id is a DeskPet conversation id, never a path or a
- * provider session (architecture §12).
+ * provider session (`docs/design.md`, "IPC ownership").
  * @param {any} payload Untrusted renderer input, checked at runtime.
  */
 export function validateTargetedPrompt(payload) {

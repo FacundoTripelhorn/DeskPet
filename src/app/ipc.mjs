@@ -75,7 +75,7 @@ export const IpcAction = Object.freeze({
   END_SESSION: "end-session",
   /**
    * Dismiss the Couldn't start conversation the panel shows, without retrying it. Like
-   * `END_SESSION` it acts only on the shown conversation (architecture §5.1); it ends and
+   * `END_SESSION` it acts only on the shown conversation (`docs/design.md`, "IPC ownership"); it ends and
    * cancels nothing.
    */
   DISMISS_FAILED_START: "dismiss-failed-start",
@@ -145,10 +145,8 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
     case IpcAction.SWITCH_PROJECT_CONTEXT: {
       assertEmpty(payload);
       if (typeof deps.chooseDirectory !== "function") throw new Error("Directory selection is unavailable.");
-      // One live session keeps today's refusal, before the native picker opens.
-      // A higher limit only chooses the next draft's folder. The working conversation
-      // is not cancelled, disposed, or replaced (architecture §5.4).
-      if ((controller.manager?.maxLiveSessions ?? 1) <= 1) controller.assertConversationIdle();
+      // It only chooses the next draft's folder. The working conversation is not cancelled,
+      // disposed, or replaced (`docs/design.md`, "Focus and the snapshot").
       const selected = await deps.chooseDirectory();
       if (!selected) return controller.snapshot();
       return controller.switchContext(selected);

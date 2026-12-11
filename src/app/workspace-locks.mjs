@@ -2,7 +2,7 @@
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 
-/** A project folder whose identity cannot be established. Starts are refused (architecture §7.3). */
+/** A project folder whose identity cannot be established. Starts are refused (`docs/design.md`, "Workspace locks"). */
 export const WORKSPACE_UNKNOWN = "DeskPet couldn't check whether another session uses this folder.";
 
 const MAX_GIT_WALK = 64;
@@ -79,7 +79,7 @@ function identitiesConflict(left, right) {
 
 /**
  * Canonical identity of a project folder, used only for the writer lock.
- * The ACP `cwd` stays the path DeskPet recorded (architecture §7.4).
+ * The ACP `cwd` stays the path DeskPet recorded (`docs/design.md`, "Workspace locks").
  * @param {string} dir
  * @param {object | null} [fs] injected `{ lstatSync, realpathSync, statSync }` for tests
  */
@@ -125,7 +125,7 @@ export function heldFolderMessage(title, folder, restoring) {
 }
 
 /**
- * One live writer per workspace scope (architecture §7). Overlapping scopes — the same folder,
+ * One live writer per workspace scope (`docs/design.md`, "Workspace locks"). Overlapping scopes — the same folder,
  * an ancestor, or a descendant — conflict, by canonical path and by volume/file id.
  */
 export class WorkspaceLocks {

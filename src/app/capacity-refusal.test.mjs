@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CapacityRefusal } from "./capacity-refusal.mjs";
 import { PREVIOUS_STOPPING, RECOVERY_PENDING } from "./session-manager.mjs";
-import { CAPACITY_REACHED, MAX_LIVE_SESSIONS, SHIPPED_MAX_LIVE_SESSIONS, capacityMessage, refusedAtLimit } from "./session-limits.mjs";
+import { CAPACITY_REACHED, MAX_LIVE_SESSIONS, capacityMessage, refusedAtLimit } from "./session-limits.mjs";
 
 /* The refusal the at-capacity note explains, kept apart from every other refused start. */
 
-const LIMIT = SHIPPED_MAX_LIVE_SESSIONS;
+const LIMIT = MAX_LIVE_SESSIONS;
 /** @param {string} id */
 const runtime = (id) => ({ conversation: { id } });
 /**
@@ -23,7 +23,7 @@ test("only a refusal for a full set of sessions counts as at the limit", () => {
   assert.equal(refusedAtLimit(refusal("This Cursor session is already open."), LIMIT), false);
   assert.equal(refusedAtLimit(new Error(capacityMessage(LIMIT)), LIMIT), false, "not a manager refusal");
   assert.equal(refusedAtLimit(null, LIMIT), false);
-  assert.equal(refusedAtLimit(refusal(CAPACITY_REACHED), MAX_LIVE_SESSIONS), true, "the limit-1 sentence is the limit-1 refusal");
+  assert.equal(refusedAtLimit(refusal(CAPACITY_REACHED), LIMIT), false, "the conversation already has its session");
 });
 
 test("the note follows its conversation, its next attempt and the free slots", () => {
@@ -53,13 +53,11 @@ test("a freed slot forgets the refusal, so a set that fills again does not bring
   assert.equal(refused.shown(draft, FULL), false);
 });
 
-test("other refusals, and one session allowed, record nothing", () => {
+test("other refusals record nothing", () => {
   const refused = new CapacityRefusal();
   const draft = runtime("draft");
   refused.noteFailure(draft, refusal(PREVIOUS_STOPPING), LIMIT);
   refused.noteFailure(draft, new Error("session/new failed"), LIMIT);
+  refused.noteFailure(draft, refusal(CAPACITY_REACHED), LIMIT);
   assert.equal(refused.shown(draft, FULL), false);
-  const single = { viewing: false, used: MAX_LIVE_SESSIONS, limit: MAX_LIVE_SESSIONS };
-  refused.noteFailure(draft, refusal(capacityMessage(MAX_LIVE_SESSIONS)), MAX_LIVE_SESSIONS);
-  assert.equal(refused.shown(draft, single), false);
 });

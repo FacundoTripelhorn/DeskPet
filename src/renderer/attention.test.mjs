@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { LiveStatus } from "../app/live-status.mjs";
-import { MAX_LIVE_SESSIONS, SHIPPED_MAX_LIVE_SESSIONS, capacityMessage } from "../app/session-limits.mjs";
+import { MAX_LIVE_SESSIONS, capacityMessage } from "../app/session-limits.mjs";
 import {
   attentionElsewhere,
   capacityNote,
@@ -42,7 +42,7 @@ const row = (id, overrides = {}) => ({
  */
 function snapshot(overrides = {}) {
   return {
-    capacity: { used: 2, limit: SHIPPED_MAX_LIVE_SESSIONS },
+    capacity: { used: 2, limit: MAX_LIVE_SESSIONS },
     capacityRefused: false,
     panelOpen: true,
     viewing: null,
@@ -66,13 +66,12 @@ test("the at-capacity note shows only for a refused draft on screen while every 
   assert.equal(capacityNote(snapshot()), null, "nothing was refused");
   assert.equal(capacityNote({ ...refused, capacity: { used: 1, limit: 2 } }), null, "a slot is free again");
   assert.equal(capacityNote({ ...refused, viewing: { id: B } }), null, "a saved conversation is on screen");
-  assert.equal(capacityNote({ ...refused, capacity: { used: 1, limit: MAX_LIVE_SESSIONS } }), null, "one session allowed");
   assert.equal(capacityNote(null), null);
 });
 
 test("the error row does not repeat the refusal the note explains, but keeps any other error", () => {
   const refused = snapshot({ capacityRefused: true });
-  const limitMessage = capacityMessage(SHIPPED_MAX_LIVE_SESSIONS);
+  const limitMessage = capacityMessage(MAX_LIVE_SESSIONS);
   assert.equal(errorBesideCapacityNote(limitMessage, refused), null);
   assert.equal(errorBesideCapacityNote("Could not open that conversation.", refused), "Could not open that conversation.");
   assert.equal(errorBesideCapacityNote(limitMessage, snapshot()), limitMessage, "without the note the error row says it");
@@ -85,10 +84,9 @@ test("Dismiss is offered only for the Couldn't start conversation on screen", ()
   for (const status of Object.values(LiveStatus).filter((value) => value !== LiveStatus.START_FAILED)) {
     assert.equal(shownFailedStart(snapshot({ live: [row(A, { focused: true, status }), row(B)] })), null, status);
   }
-  // A background Couldn't start row is never dismissed from here, nor over a saved view or with limit 1.
+  // A background Couldn't start row is never dismissed from here, nor over a saved view.
   assert.equal(shownFailedStart(snapshot({ live: [row(A, { focused: true }), row(B, { status: LiveStatus.START_FAILED })] })), null);
   assert.equal(shownFailedStart({ ...failed, viewing: { id: C } }), null);
-  assert.equal(shownFailedStart({ ...failed, capacity: { used: 0, limit: MAX_LIVE_SESSIONS } }), null);
 });
 
 test("the attention strip names one background conversation that failed, disconnected or could not start", () => {

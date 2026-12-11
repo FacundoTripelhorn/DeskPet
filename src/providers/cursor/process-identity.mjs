@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * Process identity for DeskPet-owned processes (Issue #52, architecture §18.4).
+ * Process identity for DeskPet-owned processes (`docs/design.md`, "Agent processes").
  *
  * A PID alone never identifies a process: Windows reuses PIDs and does not re-parent orphans.
  * A recorded process `{ pid, at, start }` is DeskPet's only if the process now holding that PID

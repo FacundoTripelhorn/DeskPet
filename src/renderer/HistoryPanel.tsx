@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { ActiveNowGroup } from "./ActiveNow";
 import { historyRows } from "./active-now.mjs";
 import { canRemove, contextText, historyBadge, relativeTime, removeTitle } from "./history.mjs";
@@ -13,15 +13,14 @@ interface HistoryProps {
   onMarkRead(id: string): Promise<boolean>;
   onNew(): void;
   onClose(): void;
-  newControl: ReactNode;
   /** Show a live conversation. Presentation only: nothing is cancelled or ended. */
   onOpenLive(row: LiveConversation): void;
-  /** Focus-first End session: shows the conversation, then its confirmation (architecture §5.5). */
+  /** Focus-first End session: shows the conversation, then its confirmation (`docs/design.md`, "Focus and the snapshot"). */
   onEndSession(row: LiveConversation): void;
 }
 
 /** Recent conversations. Opening one never touches the active Cursor session; Active now's rows are not repeated. */
-export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNew, onClose, newControl, onOpenLive, onEndSession }: HistoryProps) {
+export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNew, onClose, onOpenLive, onEndSession }: HistoryProps) {
   const rename = useRename(onRename);
   const { renaming, draft } = rename;
   const [removing, setRemoving] = useState<string | null>(null);
@@ -35,7 +34,6 @@ export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNe
         <button type="button" className="small primary" onClick={onNew}>New chat</button>
         <button type="button" className="small quiet" onClick={onClose}>Back</button>
       </div>
-      {newControl}
       <ActiveNowGroup snapshot={snapshot} onOpenLive={onOpenLive} onEndSession={onEndSession} />
       {items.length === 0 ? (
         <p className="muted history-empty">{emptyText}</p>

@@ -180,8 +180,7 @@ test("queued prompts wait in order, and removing one removes only that message",
 });
 
 test("cancel stops only this runtime's turn (two runtimes in a manager unit test)", async () => {
-  // Capacity 2 exists only in this manager-level test; the controller ships with a limit of 1.
-  const { agent, manager } = harness({ maxLiveSessions: 2 });
+  const { agent, manager } = harness();
   const a = await liveRuntime(manager, agent, { sessionId: "sess-a" });
   const b = await liveRuntime(manager, agent, { sessionId: "sess-b" });
   try {

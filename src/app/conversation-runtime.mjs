@@ -142,7 +142,7 @@ const RESTORE_NOISE = new Set([
 /**
  * Everything that belongs to one DeskPet conversation while it can talk to Cursor: its record,
  * the live message window, streaming reply, tools, approvals, queue, unread replies, run errors,
- * and the one Cursor adapter it owns (Issue #30, architecture §3.2).
+ * and the one Cursor adapter it owns (`docs/design.md`, "Sessions").
  *
  * A runtime never reads or writes another runtime, the focus, or any window state. It reports to
  * the controller only through `hooks`. Only the SessionManager creates and disposes adapters; a
@@ -279,11 +279,6 @@ export class ConversationRuntime {
       || this.phase === "working"
       || this.phase === "stalled"
       || this.messages.some(inFlightMessage);
-  }
-
-  /** A turn is running, about to run, or waiting in the queue. */
-  busy() {
-    return Boolean(this.adapter?.busy) || Boolean(this.queue?.locked) || (this.queue?.pending.length ?? 0) > 0;
   }
 
   sessionBusy() {
@@ -587,9 +582,8 @@ export class ConversationRuntime {
         await Promise.all(inFlight);
         continue;
       }
-      // The conversation ended while this waited (New conversation): its last copy kept these
-      // replies unread unless a confirmation already landed. Read them there, through the store,
-      // and report that result, rather than asking the new conversation.
+      // The runtime was retired while this waited: its last copy kept these replies unread unless
+      // a confirmation already landed. Read them there, through the store, and report that result.
       if (this.retired) {
         if (!this.hooks.isClosed() && this.store?.has(conversationId)) await this.store.markRead(conversationId, wanted);
         if (!this.hooks.isClosed()) this.hooks.publish();
@@ -740,28 +734,6 @@ export class ConversationRuntime {
     this.saveActive(true, { settledOnly: true });
   }
 
-  /** Reset the live state of an empty draft that is kept for the next conversation. */
-  clearConversation() {
-    for (const session of this.sessions) session.active = false;
-    this.sessions = [];
-    this.messages = [];
-    this.removedMessageIds.clear();
-    // The conversation was saved first (endConversation), so its unread replies stay in History.
-    this.unread.clear();
-    this.readPending.clear();
-    this.assistantRaw = "";
-    this.activity = null;
-    this.tools = [];
-    this.permissions = [];
-    this.pendingPermission = null;
-    this.queued = 0;
-    this.queueNote = null;
-    this.error = null;
-    this.statusError = false;
-    this.phase = "idle";
-    this.pet = "idle";
-  }
-
   /** The turn never finished. Its partial reply stays, and nothing waiting is sent later. */
   markInterrupted() {
     const streaming = this.streamingAssistant();
@@ -810,7 +782,7 @@ export class ConversationRuntime {
     const wasInFlight = this.turnInFlight();
     this.pet = petAnimationForEvent(this.pet, event);
     this.phase = panelPhaseForEvent(this.phase, event);
-    // Streamed text and tool updates are not in a background snapshot (architecture §14.2).
+    // Streamed text and tool updates are not in a background snapshot (`docs/design.md`, "Focus and the snapshot").
     let backgroundVisible = event?.type !== "assistant_delta" && event?.type !== "tool_started" && event?.type !== "tool_updated";
     switch (event?.type) {
       case "assistant_delta":

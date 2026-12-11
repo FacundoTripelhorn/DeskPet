@@ -6,7 +6,7 @@ interface ActiveNowProps {
   snapshot: Snapshot;
   /** Show a live conversation. Presentation only: nothing is cancelled or ended. */
   onOpenLive(row: LiveConversation): void;
-  /** Focus-first End session: shows the conversation, then its confirmation (architecture §5.5). */
+  /** Focus-first End session: shows the conversation, then its confirmation (`docs/design.md`, "Focus and the snapshot"). */
   onEndSession(row: LiveConversation): void;
 }
 

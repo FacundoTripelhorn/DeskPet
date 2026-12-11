@@ -1484,8 +1484,7 @@ button.context-option:focus-visible {
   border-color: var(--dp-state);
 }
 
-.context-menu-note,
-.context-menu-confirm p {
+.context-menu-note {
   margin: 0;
   padding: 3px 6px;
   font-size: var(--dp-type-status-size);
@@ -1521,8 +1520,6 @@ button.context-option:focus-visible {
   line-height: var(--dp-type-secondary-leading);
   color: var(--dp-warn-text);
 }
-
-.context-menu-confirm .row { margin-top: var(--dp-space); }
 
 /* The header's overflow menu: the context menu's card, dropped below the header and aligned with
    its last button. Same tokens, so the same contrast (docs/interface.md 6.1). */

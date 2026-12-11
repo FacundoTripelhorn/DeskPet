@@ -8,10 +8,9 @@ import {
   endSessionStillValid,
   endSessionText,
   liveStatus,
-  multiSession,
   needsYouElsewhere,
 } from "./active-now.mjs";
-import { contextChangeNeedsConfirmation, contextSwitchNotice, restoreDraft } from "./composer.mjs";
+import { contextSwitchNotice, restoreDraft } from "./composer.mjs";
 import { createDraftStore } from "./drafts.mjs";
 import { canRemove, leaveOptions } from "./history.mjs";
 
@@ -68,8 +67,8 @@ test("Active now appears once something runs in the background, with every live 
   assert.equal(behind.capacity.text, "1/2 running");
   assert.equal(behind.capacity.full, false);
   assert.equal(behind.rows[0].shown, false);
-  // The single-session compatibility mode never shows the group.
-  assert.equal(activeNow(snapshot({ capacity: { used: 1, limit: 1 } })).visible, false);
+  // Nothing live: no group.
+  assert.equal(activeNow(snapshot({ live: [], capacity: { used: 0, limit: 2 } })).visible, false);
   assert.equal(activeNow({}).visible, false);
 });
 
@@ -122,7 +121,7 @@ test("Needs you elsewhere points at the waiting background conversation, or the 
   const saved = needsYouElsewhere(snapshot({ viewing: { id: "saved" }, live: [row(A, { focused: true, status: "needs-you" })] }));
   assert.equal(saved.focused, true);
   assert.equal(saved.conversationId, A);
-  // Single-session snapshots keep the old strip from the count alone.
+  // A request not yet in `live` keeps the strip from the count alone.
   assert.deepEqual(needsYouElsewhere({ viewing: { id: "saved" }, live: [], needsYou: { count: 1 } }), {
     conversationId: null, focused: true, label: "", title: "",
   });
@@ -185,23 +184,15 @@ test("a message that never reached Cursor goes back to its own conversation's dr
   assert.equal(drafts.switchTo(A, "typed in B"), "first\nTask for A");
 });
 
-test("with several live sessions, leaving or switching context interrupts nothing and asks nothing", () => {
-  const multi = snapshot();
-  assert.equal(multiSession(multi), true);
-  assert.deepEqual(leaveOptions(multi), { back: true, newNeedsConfirm: false, canStartNew: true, busyReason: null });
-  assert.equal(contextChangeNeedsConfirmation(multi), false);
-  assert.equal(contextSwitchNotice(multi), null);
-  assert.equal(contextSwitchNotice({ ...multi, queued: 2 }), null);
-  assert.equal(contextSwitchNotice({ ...multi, setup: "connecting" }), null);
-  assert.equal(contextSwitchNotice(multi, true).title, "Please wait", "another navigation still blocks");
-
-  // The single-session mode keeps every existing rule.
-  const single = { ...multi, capacity: { used: 1, limit: 1 } };
-  assert.equal(multiSession(single), false);
-  assert.equal(leaveOptions(single).newNeedsConfirm, true);
-  assert.equal(leaveOptions(single).canStartNew, false);
-  assert.equal(contextChangeNeedsConfirmation(single), true);
-  assert.equal(contextSwitchNotice(single).title, "Can't switch projects during a reply");
+test("leaving or switching context interrupts nothing and asks nothing, whatever the conversation does", () => {
+  const live = snapshot();
+  assert.deepEqual(leaveOptions(live), { back: true });
+  for (const busy of [{ phase: "working" }, { phase: "stalled" }, { queued: 2 }, { setup: "connecting" }]) {
+    assert.deepEqual(leaveOptions({ ...live, ...busy }), { back: true }, JSON.stringify(busy));
+  }
+  assert.equal(contextSwitchNotice(), null);
+  assert.equal(contextSwitchNotice(false), null);
+  assert.equal(contextSwitchNotice(true)?.title, "Please wait", "another navigation still blocks");
 });
 
 test("a live conversation cannot be removed from History, like the one on screen", () => {

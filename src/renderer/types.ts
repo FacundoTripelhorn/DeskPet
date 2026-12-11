@@ -117,7 +117,7 @@ export interface SpeechPreview {
   conversationId?: string | null;
 }
 
-/** A live conversation other than a full transcript (architecture §14). No prompts or tool input. */
+/** A live conversation other than a full transcript (`docs/design.md`, "Focus and the snapshot"). No prompts or tool input. */
 export interface LiveConversation {
   conversationId: string;
   title: string;
@@ -188,11 +188,11 @@ export interface Snapshot {
   storageNotice: string | null;
   /** The conversation the composer talks to. */
   focusedConversationId: string;
-  /** Live Cursor sessions in use, and the shipped limit. */
+  /** Live Cursor sessions in use, and the session limit. */
   capacity: { used: number; limit: number };
   /**
    * The conversation on screen is one whose start was refused because every session slot is taken,
-   * and they still all are: the panel's at-capacity note. False for a saved view and with limit 1.
+   * and they still all are: the panel's at-capacity note. False for a saved view.
    */
   capacityRefused: boolean;
   /** Metadata for conversations that have a runtime. Not their transcripts. */

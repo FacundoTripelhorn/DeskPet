@@ -50,74 +50,186 @@ opens a small chat.
 
 ### Sessions
 
-The design and plan for the concurrent-sessions work still in progress are in
-`docs/CONCURRENT_SESSIONS_ARCHITECTURE.md`; this section describes what is
-implemented.
-
 - **One process per conversation.** Each live conversation has its own
-  runtime, adapter and `agent acp` process. An adapter has exactly one owner
-  for its whole life, a runtime or the manager's status probe, and is never
-  reused or handed over.
-- **Session limit.** The app runs with two live sessions
-  (`SHIPPED_MAX_LIVE_SESSIONS`, `session-limits.mjs`); the constructor
-  default of 1 is a single-session compatibility mode kept for its tests. A
-  live slot counts setup, restoring, ready, working and ending, idle
-  included. The manager reserves the slot, the workspace lock and the
-  provider session id synchronously before its first `await`. A start over
-  the limit is refused before anything runs; nothing is evicted.
-- **Workspace locks.** The scope of a project folder is its nearest Git work
-  tree, or the folder itself. Two scopes conflict when they are the same or
-  one contains the other. Identity uses `realpath.native` (case-folded on
-  Windows) and the volume and file id; any failure refuses the start. The
-  ACP `cwd` stays the path the person picked, because Cursor may key saved
-  sessions by it; the canonical form is only for the lock.
-- **General chat.** Without a project, the working folder is
-  `<userData>/general-chat`, created on first use. It is the ACP `cwd`, not
-  a sandbox. It is one scope like any other.
-- **Starting.** Opening the panel or the bubble starts nothing. The first
-  message of a conversation checks the CLI and login, calls `session/new`,
-  then sends the original text once through the turn queue. Every caller
-  during setup shares one pending start, so concurrent first messages cannot
-  open two sessions. If setup fails, the message goes back to the composer
-  and no session is recorded. With more than one allowed session, the failed
-  start's process is stopped and its slot and lock freed; a retry starts a
-  fresh one. It stays in Active now as "Couldn't start" (`failed-starts.mjs`),
+  runtime (`conversation-runtime.mjs`), adapter and `agent acp` process. An
+  adapter has exactly one owner for its whole life, a runtime or the
+  manager's status probe, and is never reused or handed over.
+- **Session limit.** Two live sessions at once (`MAX_LIVE_SESSIONS`,
+  `session-limits.mjs`). It is not a setting and not an environment
+  variable; only a unit test of `SessionManager` passes another. A live slot
+  counts setup, restoring, ready, working and ending, idle included. The
+  manager reserves the slot, the workspace lock and the provider session id
+  synchronously before its first `await`, so two starts racing for the last
+  slot cannot both get it. A start or Continue over the limit is refused
+  before anything runs, with "2 of 2 Cursor sessions are running." and what
+  makes room; the text stays unsent. Nothing is evicted or cancelled to make
+  room.
+- **Starting.** Opening the panel or the bubble, focusing or browsing starts
+  nothing. The first message of a conversation checks the CLI and login,
+  calls `session/new`, then sends the original text once through the turn
+  queue. Every caller during setup shares one pending start, so concurrent
+  first messages cannot open two sessions. If setup fails, the message goes
+  back to the composer and no session is recorded. The failed start's
+  process is stopped and its slot and lock freed; a retry starts a fresh
+  one. It stays in Active now as "Couldn't start" (`failed-starts.mjs`),
   holding nothing, so its unsent text can be opened and sent again in its
   folder. It stays there through retries that fail as well, until one gets a
   session or the person dismisses it with its unsent text. Dismiss is offered
   only for the conversation the panel shows, and main accepts it only then
-  (`dismiss-failed-start`); it ends or cancels nothing. A conversation whose start took a slot keeps the folder of that
-  attempt (`start-attempts.mjs`) until its session exists: it is shown and
-  retried there whatever focus did meanwhile, and New conversation never
-  reuses it as the empty draft. A start refused before it takes a slot (at
-  capacity, or a locked folder) leaves the draft as it was, still the one New
-  conversation leads to.
-- **Focus.** The panel and the Quick Bubble show one focused conversation.
-  Switching it (History's Active now, New conversation, a context change)
-  is presentation only: nothing is cancelled, and other conversations keep
-  running. The snapshot carries the focused conversation in full and a
-  summary row (`live`, `live-rows.mjs`) for every live one, never another
-  conversation's transcript or command. Ending a session acts only on the
-  focused conversation and its exact runtime instance.
-- **New conversation** saves the current one, opens an empty one with a new
-  DeskPet id and stops the idle process. It is refused while a reply, a
-  queued message or a start is pending. A new session never reuses an old
-  provider session id.
+  (`dismiss-failed-start`); it ends or cancels nothing. A conversation whose
+  start took a slot keeps the folder of that attempt (`start-attempts.mjs`)
+  until its session exists: it is shown and retried there whatever focus
+  did meanwhile, and New conversation never reuses it as the empty draft. A
+  start refused before it takes a slot (at capacity, or a locked folder)
+  leaves the draft as it was, still the one New conversation leads to.
 - **Continue in Cursor** restores a saved conversation in a fresh process
   with `session/load`, only when Cursor advertises it, and only after the
-  startup sweep confirms no earlier process can still hold that session.
-  With several sessions allowed it runs beside the others, even during a
-  reply: it takes its own slot and the lock of its recorded folder, and is
-  refused before anything starts when either is taken. With one session it
-  waits for the current reply.
-- **Ownership is enforced at IPC.** Every action on a conversation names its
-  DeskPet id and is accepted only for the conversation the sending window
-  shows right now.
-- **Cleanup is confirmed by an observed exit.** The manager frees a slot only
-  once it saw the child exit. A process that could not be confirmed stopped
-  stays tracked and keeps its slot; new sessions are refused with "still
-  stopping" until it is resolved. Quit disposes every process in the
-  registry.
+  startup sweep confirms no earlier process can still hold that session. It
+  runs beside the others, even during a reply: it takes its own slot and the
+  lock of its recorded folder, and is refused before anything starts when
+  either is taken. A conversation that is already live is focused instead.
+  One restore runs at a time; navigating away abandons it, and an abandoned
+  or failed restore stops its own process before a retry can start. After
+  `session/load` succeeds, the record is read again (after any rename or
+  read still being saved) and the runtime is promoted. Focus moves to it
+  only if the person is still on that conversation; otherwise it appears in
+  Active now. Until it is promoted, selecting it shows the saved
+  conversation with the restore's progress. A restore never falls back to
+  `session/new`.
+- **Status probe.** "Check again" with nothing live runs a transient probe
+  owned by the manager: it only runs `initialize` and `authenticate`, holds
+  no slot and no lock, and is stopped as soon as its handshake settles.
+  Concurrent checks share it, so at most `MAX_LIVE_SESSIONS + 1` `agent acp`
+  processes exist, the extra one only ever the probe. With a session live or
+  starting, the check reads that login and starts nothing. Every handshake
+  takes a sequence number, and a result older than the last one applied is
+  dropped, so a slow probe cannot overwrite a newer login state.
+- **Cleanup is confirmed by an observed exit.** The manager frees a slot and
+  its lock only once it saw the child exit, so a new writer never starts in
+  a folder while the old process may still run a command. A process that
+  could not be confirmed stopped stays tracked and keeps its slot and its
+  lock; the next start retries the stop first, and is refused until it is
+  resolved. Quit disposes every process in the registry in parallel.
+
+### Identity
+
+| Id | Created by | Crosses IPC | Used for |
+|---|---|---|---|
+| `conversationId` | DeskPet, when a draft is created | Yes, the only conversation handle a page has | Every action on a conversation, History, unread; the file name |
+| `deskpetSessionId` | DeskPet, for each runtime | Only as an echo: the focused runtime's id is in the snapshot, and `end-session` must send it back unchanged | Binding End session to the exact runtime its confirmation described; a later Continue gets a new one |
+| `providerSessionId` | Cursor, `session/new` | No | `session/prompt`, `session/cancel`, `session/load`; live in at most one runtime |
+| Adapter generation | The adapter, on exit or dispose | No | Dropping late events and answers after a process ended |
+| Approval `requestId` | The adapter | Yes | Answering, looked up only in the runtime that holds it |
+| `messageId` | DeskPet | Yes | Queued removal, unread, rendering |
+
+A conversation id maps to at most one runtime, and so does a provider
+session id.
+
+### Session lifecycle
+
+| Lifecycle | Slot and lock | Process | Active now shows |
+|---|---|---|---|
+| reserved, connecting, starting | Held | Starting | Starting |
+| restoring | Held | Yes | Restoring |
+| ready | Held | Yes | Ready, Completed (its reply unread) or Failed (its last turn failed; the session stays open) |
+| working | Held | Yes | Working, or Needs you while an approval waits |
+| ending | Held | Exiting | Ending |
+| ended, released | Freed | Gone | Not shown |
+| disconnected | Freed at once (the exit was observed) | Gone | Disconnected, until opened |
+
+The status word is derived from the runtime (`live-status.mjs`), never
+stored, so the header, Active now and the pet use one function. A
+Disconnected row holds nothing and is removed by opening it. A Couldn't
+start row holds nothing either; opening it keeps it, because its unsent text
+waits there.
+
+### Workspace locks
+
+- **One writer per project.** At most one live session per workspace scope,
+  idle or working: an idle Cursor session can still be told to write. A
+  conflicting start or Continue is refused before anything starts and names
+  the other conversation: "**{title}** already has a Cursor session in
+  **{folder}**. End it, or ask in General." A Continue says what lets it
+  continue in its own folder instead.
+- **Scope.** A project folder's scope is its nearest Git work tree (the
+  closest ancestor with a `.git` entry, found without running `git`), or the
+  folder itself. Two scopes conflict when they are the same or one contains
+  the other, checked segment by segment, never as a string prefix. A
+  separate `git worktree` is its own scope; a submodule conflicts with its
+  parent.
+- **Identity.** Each scope has a path key (`realpath.native`, resolved,
+  case-folded on Windows) and, when the file system reports one, a file key
+  (volume and file id), which catches a mapped drive and its UNC name.
+  Either matching refuses. Any failure refuses the start with "DeskPet
+  couldn't check whether another session uses this folder." The lock is
+  checked when the slot is reserved; a folder renamed while a session runs
+  is not re-checked.
+- **The ACP `cwd` stays the recorded path**, the folder the person picked,
+  because Cursor may key saved sessions by it; the canonical form is only for
+  the lock.
+- **General chat.** Without a project, the working folder is
+  `<userData>/general-chat`, created on first use. It is the ACP `cwd`, not
+  a sandbox, and one scope like any other: at most one live General session
+  at a time, beside project sessions.
+- Locks only refuse; they grant nothing. Every tool request still goes
+  through Approvals.
+
+### Focus and the snapshot
+
+- **Focus.** The panel and the Quick Bubble show one focused conversation.
+  Switching it (History's Active now, New conversation, a context change, a
+  saved conversation) is presentation only: it never calls an adapter or a
+  queue, never cancels, and other conversations keep running.
+- **New conversation** focuses the empty draft, or a new one with a new
+  DeskPet id, in the context of the conversation that was on screen. It
+  works during a reply, a queue or a setup, asks nothing and ends nothing. A
+  new session never reuses an old provider session id.
+- **A context change** (the project picker, General chat) focuses a draft in
+  the other context. A live conversation keeps its folder; only a
+  conversation without a session can change its own context.
+- **End session** acts only on the focused conversation and its exact
+  runtime instance. From History's Active now it is focus-first: it opens
+  that conversation, then its confirmation, so the person sees what will
+  end. The confirmation names the conversation, its folder and whether a
+  reply will be stopped, and closes itself when the focused conversation,
+  its runtime or its running state changes. `end-session` carries the
+  conversation id, the runtime id and `stopRunning`, which is required when
+  the runtime is starting, restoring or working when main handles the call:
+  a confirmation made while it was idle never stops a turn that started
+  later. A running turn is cancelled (its approvals answered `cancelled`),
+  given up to 5 s to settle, then the process is disposed; the record is
+  saved `ended`, or `interrupted` if the turn did not settle. Stop, in the
+  composer, only stops the focused conversation's turn. Hide, switch, Stop
+  and End session are four separate actions.
+- **The snapshot** carries the focused conversation in full, with the same
+  fields as a single conversation, plus `capacity` (`used`, `limit`),
+  `capacityRefused` (the shown draft was refused at the limit and every slot
+  is still taken) and one summary row per live, disconnected or Couldn't
+  start conversation (`live`, `live-rows.mjs`: title, context label, status,
+  focused, unread and queued counts). Another conversation's transcript,
+  prompts, commands or runtime id are never in it. `needsYou` and the tray
+  count requests across all conversations; `approvals` lists only the
+  focused one's cards.
+- **Publishing.** Every event of the focused conversation publishes. A
+  background conversation publishes only when something a page shows
+  changes (its row, History, unread, the pet or the tray). Its streamed text
+  and tool updates are not in the snapshot; they publish at most once a
+  second, for the row's time and counts.
+- **Drafts.** The panel keeps unsent text per conversation in its own memory
+  (`drafts.mjs`) and restores it on switch; it is never sent to main or
+  saved. The Quick Bubble keeps its own.
+- **Dinosaurio** shows the highest-priority state across conversations
+  (needs you, problem, working, done, idle); the header always describes
+  the focused conversation.
+
+### Event routing
+
+Each adapter's events go to the runtime it was created for, through a
+closure bound to that runtime. The runtime drops an event when its source is
+not its current adapter or its session id is not the runtime's. There is no
+global handler and no lookup by "most recent". A failure in one runtime
+changes no state of another. While a runtime is restoring, history replay
+and load-time noise are dropped; it is shown only once promoted.
 
 ### Approvals
 
@@ -126,19 +238,56 @@ Cursor sends `session/request_permission` with `allow-once`,
 person only when it is an `execute` tool call with a structured command that
 was seen earlier in that tool call and never changed, for the open session
 and a running turn, and with both one-time options; at most `MAX_PENDING` (4)
-at once. Everything else is rejected at once.
+at once per conversation. Everything else is rejected at once. A held request
+belongs to its runtime and is looked up only there.
 
-- **Allow once** needs the panel visible and focused, the card and that focus
-  both at least `APPROVAL_ARM_MS` (1 s) old, measured by the main process,
-  and the tool call still holding exactly the command that was shown. Any
-  mismatch denies. **Deny** is never delayed.
+- **Allow once** is accepted only when all of these hold now, and the latest
+  of their start times is at least `APPROVAL_ARM_MS` (1 s) ago: the request
+  is waiting; the panel is open and shows its conversation as focused, not a
+  saved view (`panelShownAt`); the panel window is visible and focused
+  (`panelFocusedAt`); and the panel's latest presentation report for that
+  conversation lists the card (`presentedAt`). The tool call must still hold
+  exactly the command that was shown. Any mismatch denies. **Deny** needs
+  only the first two, and is never delayed.
+- **The presentation report** (`deskpet:approval-presented`, one-way) lists
+  the cards that are rendered, in the visible part of the list and not
+  covered by History, Settings or a saved view. The panel sends it whenever
+  that set changes, the empty set included. Main keeps it only for the shown
+  conversation and only for ids waiting there, and stamps the receipt time
+  itself; any change of the shown conversation clears every stamp. The
+  renderer never sends a time, so the report can only delay Allow once, and
+  without one Allow once is refused.
 - An answer is accepted only from the panel's own window, for the
   conversation it shows, once: the entry is removed before anything is sent.
 - Expiry (`PERMISSION_TIMEOUT_MS`, 10 minutes) and hiding Dinosaurio answer
-  `reject-once`; Stop, the end of the turn, closing and quitting answer
-  `cancelled`. `allow-always` and `reject-always` are never selected.
+  `reject-once`, in every conversation; Stop, the end of the turn, End
+  session, closing and quitting answer `cancelled`. `allow-always` and
+  `reject-always` are never selected.
 - The command is shown in full, with hidden characters as `⟨U+XXXX⟩`, and is
   never saved.
+
+### IPC ownership
+
+Every action on a conversation names its DeskPet id, and main checks, in
+order:
+
+1. **Sender:** the call came from the window that owns the route, showing its
+   own trusted page (Renderer trust).
+2. **Shape:** an exact object; ids are UUIDs; text passes validation.
+3. **Shown:** the id is the conversation that window shows right now. The
+   panel must be open and, for send, cancel, queued removal, answers and End
+   session, not on a saved view; the Quick Bubble must be open. A late call
+   after a switch is refused (a send comes back unsent).
+4. **Exists:** the draft or a live runtime. An unknown id gets the same
+   message as a mismatch, so a page cannot probe which ids are live.
+5. **Belongs to it:** an approval, a queued message, the runtime id of
+   `end-session` or a Couldn't start entry is looked up only in that
+   conversation.
+6. **Still as confirmed:** `stopRunning` for a running `end-session`, the
+   arming rule for Allow once.
+
+Only then does main act, on that runtime only. A page can act only on the
+conversation it already shows; provider session ids never come from a page.
 
 ### Conversation storage
 
@@ -167,9 +316,9 @@ can be read again in History. It is not Cursor's session store.
   transcript, merged by message id.
 - **Writes:** to `<file>.<random>.tmp`, then renamed, retried on Windows'
   transient `EPERM`, `EACCES` and `EBUSY`; one queue, so writes never
-  overlap. A streaming reply is written about once a second; a sent message,
-  a finished reply, a disconnect, a rename, a read reply, New conversation
-  and quit write at once. A failed write, a rename's or a read reply's
+  overlap. Each live conversation writes its own file. A streaming reply is
+  written about once a second; a sent message, a finished reply, a
+  disconnect, a rename, a read reply, End session and quit write at once. A failed write, a rename's or a read reply's
   included, keeps the newest copy of the conversation in memory for the next
   write and shows a notice; the name or read state that failed is not
   retried. Until a copy's file is in place (a first write has no
@@ -180,6 +329,10 @@ can be read again in History. It is not Cursor's session store.
   conversation still `active` at startup was open during a crash: its
   streaming reply becomes `interrupted`, queued messages become `unsent`, and
   nothing is sent again.
+- **Restart:** nothing is live at startup, however many conversations were.
+  `live` comes only from runtimes of this run, never from a saved `status`,
+  and Continue in Cursor is the only way back to a live session, one
+  conversation at a time.
 - **Privacy:** transcripts are redacted before writing (bearer tokens,
   `api_key=` pairs, emails, private keys, common token shapes), but pattern
   matching cannot catch everything. DeskPet logs no prompts or transcripts and
@@ -305,6 +458,28 @@ use real Cursor usage.
 - **Two sessions at a time.** Two concurrent sessions, one writer per
   project, is enough to supervise work in parallel while keeping processes
   and Cursor usage bounded.
+- **One process per conversation, not several sessions in one.** ACP allows
+  several sessions per connection, but that is not verified for Cursor, a
+  process's `cwd` is fixed when it starts, and one crash would end every
+  session in it.
+- **Idle sessions count, and nothing is evicted.** An idle session still has
+  a process and Cursor context the person may want, so it holds its slot
+  until the person ends it. Making room is always the person's choice.
+- **New conversation never ends anything.** A navigation that ended the idle
+  session would mix switching and ending; End session is its own action.
+- **End session is focus-first.** Ending a conversation that is not on
+  screen would need a second authorization path; opening it first costs no
+  extra click and shows the person what will end. For the same reason, a
+  background reply is stopped only after opening its conversation.
+- **A transient status probe.** Handing the probe's process to the next
+  session would need a handover protocol and its races, to save one process
+  start after a rare action.
+- **One General chat folder.** A folder per General conversation would allow
+  several General sessions, but it creates folders with no clear cleanup,
+  and Cursor's behaviour in a never-seen folder is not verified. So one
+  General session at a time.
+- **The ACP `cwd` is not canonicalized.** Cursor may key saved sessions by
+  the recorded path, so a canonical one could make `session/load` miss them.
 - **A pure-Node guard, not a Job Object.** It needs no native dependency and
   meets "never end an unverified process, never restore over a live one". A
   Job Object would also cover the agent's children and a guard dying with

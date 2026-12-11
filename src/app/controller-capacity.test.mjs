@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import test from "node:test";
-import { beginTurn, directory, finish, handshake, liveRow, shippedController } from "./concurrent-fixture.mjs";
+import { beginTurn, controllerFor, directory, finish, handshake, liveRow } from "./concurrent-fixture.mjs";
 import { NOT_ON_SCREEN } from "./controller.mjs";
 import { createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
@@ -14,7 +14,7 @@ import { dispatchIpc } from "./ipc.mjs";
 
 test("at 2 of 2 a draft is refused unsent; focus-first End session frees exactly that slot", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const a = await beginTurn(controller, agent, directory("p5-cap-a"), "Task A", "sess-a");
     const b = await beginTurn(controller, agent, directory("p5-cap-b"), "Task B", "sess-b");
@@ -72,7 +72,7 @@ test("at 2 of 2 a draft is refused unsent; focus-first End session frees exactly
 
 test("a failed start keeps no process, slot or writer lock, and a retry starts a fresh process", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     await controller.switchContext(directory("failed-start"));
     controller.setPanelOpen(true);
@@ -113,7 +113,7 @@ test("a failed start keeps no process, slot or writer lock, and a retry starts a
 
 test("a start that fails after focus moved on stays reachable in its own folder, holding nothing", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const folderA = directory("failed-bg-a");
     await controller.switchContext(folderA);
@@ -174,7 +174,7 @@ test("a start that fails after focus moved on stays reachable in its own folder,
 
 test("a failed background start stays reachable when its retry fails too", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const folderA = directory("failed-twice-a");
     await controller.switchContext(folderA);
@@ -217,7 +217,7 @@ test("a failed background start stays reachable when its retry fails too", async
 
 test("a failed start opened while its process is still stopping shows and retries in its own folder", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const folderA = directory("failed-stopping-a");
     await controller.switchContext(folderA);
@@ -261,7 +261,7 @@ test("a failed start opened while its process is still stopping shows and retrie
 
 test("a start that fails after focus went back to it stays reachable once focus leaves again", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const folderA = directory("failed-back-a");
     await controller.switchContext(folderA);

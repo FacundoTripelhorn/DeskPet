@@ -137,15 +137,13 @@ test("the read-only view cannot send and always offers a way to a new chat", () 
   const state = composerState(viewingOnly, "Continue please");
   assert.equal(state.viewing, true);
   assert.equal(state.canSend, false);
-  assert.deepEqual(leaveOptions(viewingOnly), { back: false, newNeedsConfirm: false, canStartNew: true, busyReason: null });
+  assert.deepEqual(leaveOptions(viewingOnly), { back: false });
 
+  // A reply, a start or a queue behind the saved view: back to it, or a new draft beside it, with
+  // nothing to confirm or wait for.
   const open = { deskpetSessionId: "d", providerSessionId: "sess-1", cwd: "/x", active: true };
   const busy = snapshot({ viewing: saved, sessions: [open], phase: "working", messages: [{ id: "m", role: "user", content: "hi", status: "complete" }] });
-  const leave = leaveOptions(busy);
-  assert.equal(leave.back, true);
-  assert.equal(leave.newNeedsConfirm, true);
-  assert.equal(leave.canStartNew, false);
-  assert.match(leave.busyReason, /Wait for the reply/);
-  assert.equal(leaveOptions(snapshot({ viewing: saved, setup: "connecting" })).canStartNew, false);
-  assert.equal(leaveOptions(snapshot({ viewing: saved, sessions: [open], queued: 1 })).canStartNew, false);
+  assert.deepEqual(leaveOptions(busy), { back: true });
+  assert.deepEqual(leaveOptions(snapshot({ viewing: saved, setup: "connecting" })), { back: true });
+  assert.deepEqual(leaveOptions(snapshot({ viewing: saved, sessions: [open], queued: 1 })), { back: true });
 });

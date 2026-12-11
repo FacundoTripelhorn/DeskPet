@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { beginTurn, directory, finish, handshake, liveRow, shippedController } from "./concurrent-fixture.mjs";
+import { beginTurn, controllerFor, directory, finish, handshake, liveRow } from "./concurrent-fixture.mjs";
 import { NOT_ON_SCREEN } from "./controller.mjs";
 import { createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { IpcAction, dispatchIpc } from "./ipc.mjs";
@@ -15,7 +15,7 @@ import { PREVIOUS_STOPPING } from "./session-manager.mjs";
 
 /**
  * @typedef {ReturnType<typeof createFakeAgent>} FakeAgent
- * @typedef {ReturnType<typeof shippedController>} Controller
+ * @typedef {ReturnType<typeof controllerFor>} Controller
  */
 
 /**
@@ -46,7 +46,7 @@ async function failInBackground(controller, agent, name) {
 
 test("a draft refused at 2 of 2 carries the at-capacity flag while it is shown and every slot stays taken", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const a = await beginTurn(controller, agent, directory("note-a"), "Task A", "sess-a");
     const b = await beginTurn(controller, agent, directory("note-b"), "Task B", "sess-b");
@@ -85,7 +85,7 @@ test("a draft refused at 2 of 2 carries the at-capacity flag while it is shown a
 
 test("a refusal that is not about the limit, such as a held folder, sets no at-capacity flag", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     // A folder another live conversation holds is refused before anything runs, but ending one
     // in History is not what it needs.
@@ -104,7 +104,7 @@ test("a refusal that is not about the limit, such as a held folder, sets no at-c
 
 test("Dismiss acts only on the Couldn't start conversation on screen and never touches a live session", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     controller.setPanelOpen(true);
     const b = await beginTurn(controller, agent, directory("dismiss-b"), "Task B", "sess-b");
@@ -149,7 +149,7 @@ test("Dismiss acts only on the Couldn't start conversation on screen and never t
 
 test("Dismiss is refused while the Couldn't start conversation is being retried, and the retry goes on", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     controller.setPanelOpen(true);
     const { idA } = await failInBackground(controller, agent, "dismiss-retry");
@@ -178,7 +178,7 @@ test("Dismiss is refused while the Couldn't start conversation is being retried,
 
 test("dismiss-failed-start accepts exactly one conversation id", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const id = controller.snapshot().conversation.id;
     for (const payload of [null, {}, { conversationId: "not-a-uuid" }, { conversationId: id, extra: true }, { id }]) {

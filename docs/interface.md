@@ -195,7 +195,7 @@ A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge 
 - No attachment button until attachments exist. Do not ship a disabled placeholder icon.
 - The draft survives closing the panel and switching conversations. An unsent message goes back into the composer (existing `restoreDraft`).
 
-**Stage-4 implementation (Issue #15):** the composer sends on Enter while Shift+Enter adds a newline (Ctrl+Enter still works for compatibility; IME composition must not send). The compact context chip opens a functional menu above the composer for General or a native project folder picker. When a Cursor session already exists, switching prompts for explicit confirmation, then saves the old transcript and starts a fresh conversation in the chosen context; cancelling the native picker does not end the old session. Current work and queued prompts block context switching. Recent-folder selection is deferred until a trustworthy main-process-managed picker exists; never send a filesystem path through renderer IPC. Queued messages show an actual **Remove** control; removal is validated by message UUID, only succeeds while the instruction remains pending, and must survive History transcript merges and restart. Unread replies are Issue #26 (6.14).
+**Stage-4 implementation (Issue #15):** the composer sends on Enter while Shift+Enter adds a newline (Ctrl+Enter still works for compatibility; IME composition must not send). The compact context chip opens a functional menu above the composer for General or a native project folder picker. When a Cursor session already exists, switching opens a fresh conversation in the chosen context without asking; the old one keeps its session and keeps running (6.15), and cancelling the native picker changes nothing. Neither a running reply nor queued prompts block it; only another navigation still finishing holds the picker back. Recent-folder selection is deferred until a trustworthy main-process-managed picker exists; never send a filesystem path through renderer IPC. Queued messages show an actual **Remove** control; removal is validated by message UUID, only succeeds while the instruction remains pending, and must survive History transcript merges and restart. Unread replies are Issue #26 (6.14).
 
 ### 6.5 Permission card
 
@@ -235,7 +235,7 @@ Opens above the chip. Rows: **General** ("No project. Good for quick questions."
 Choosing a different context:
 
 - Before the first message: changes the context (existing `pickDirectory` / `useGeneralChat`).
-- After the conversation has a session: starts a new conversation in that context, because a session's context is fixed. The previous conversation stays in local history. The action is refused while a reply, a queued message or session setup is pending, exactly as **New conversation** is today.
+- After the conversation has a session: starts a new conversation in that context, because a session's context is fixed. The previous conversation keeps its session and keeps running (6.15), and stays in local history. Like **New conversation**, it works during a reply, a queued message or session setup, and asks nothing.
 
 ### 6.7 History (Ctrl+K in the panel; Ctrl+Alt+Shift+H globally)
 
@@ -366,7 +366,7 @@ Only the desktop badge shows a count; it never names a conversation. Forced colo
 
 ### 6.15 Two conversations at once (Cursor)
 
-Up to two Cursor sessions can be live at once (`SHIPPED_MAX_LIVE_SESSIONS`). The panel and the Quick Bubble show one of them, the focused one. Showing another conversation is presentation only: it never stops, answers, queues or ends anything. Each conversation keeps its own unsent text, in the panel and in the Quick Bubble. **New conversation** and a context change only move focus to a draft, so they work during a reply from History, the context menu and the composer's own **New chat**, with no confirmation. With one session allowed, the composer's **New chat** stays disabled during a reply and asks before ending the idle session, as before. Screen 27 shows Active now with both sessions live. It draws them inside 6.7's History palette; the app's History is still the list of row cards, with the same group, rows and chip.
+Up to two Cursor sessions can be live at once (`MAX_LIVE_SESSIONS`). The panel and the Quick Bubble show one of them, the focused one. Showing another conversation is presentation only: it never stops, answers, queues or ends anything. Each conversation keeps its own unsent text, in the panel and in the Quick Bubble. **New conversation** and a context change only move focus to a draft, so they work during a reply from History, the context menu and the composer's own **New chat**, with no confirmation. Screen 27 shows Active now with both sessions live. It draws them inside 6.7's History palette; the app's History is still the list of row cards, with the same group, rows and chip.
 
 **Active now.** A group at the top of History, above the saved list. It appears once a live conversation is not the one on screen; with only the shown one live, History is unchanged and the live conversation keeps its ordinary row. While the group shows, the list below it is headed **Other conversations** and leaves out every conversation listed in Active now ("No other conversations." when that is all of them). A conversation in Active now therefore offers no Rename or Mark as read until it is no longer live and its ordinary row returns.
 
@@ -412,7 +412,7 @@ Keyboard focus goes to **Keep**, never to the ending button. The confirmation is
 
 **Refused starts.** A start over the limit, or in a folder another live conversation holds, is refused before anything runs, and the text stays in the composer. At the limit the panel shows the at-capacity note (below) instead of an error line; elsewhere the refusal reads "2 of 2 Cursor sessions are running. End one in History (Active now) to start another." For a held folder it names the conversation that holds it. Nothing is ended or stopped to make room.
 
-**Continue in Cursor while another conversation runs.** With several sessions allowed, **Continue in Cursor** on a saved conversation stays enabled while the focused conversation replies, waits or starts; only the restore already in flight disables it. The restore runs beside the others and never stops, cancels or replaces one. Over the limit, or into a folder another live conversation holds, it is refused before anything runs; the saved conversation stays read-only and the refusal stays as its note: "2 of 2 Cursor sessions are running. End one in History (Active now) to continue this conversation.", or "“{title}” already has a Cursor session in {folder}. End it in History (Active now) to continue this conversation." **Try again** restores it once there is room. With one session the button keeps today's wait while a reply runs.
+**Continue in Cursor while another conversation runs.** **Continue in Cursor** on a saved conversation stays enabled while the focused conversation replies, waits or starts; only the restore already in flight disables it. The restore runs beside the others and never stops, cancels or replaces one. Over the limit, or into a folder another live conversation holds, it is refused before anything runs; the saved conversation stays read-only and the refusal stays as its note: "2 of 2 Cursor sessions are running. End one in History (Active now) to continue this conversation.", or "“{title}” already has a Cursor session in {folder}. End it in History (Active now) to continue this conversation." **Try again** restores it once there is room.
 
 **Notes under the header.** Each is one line in 6.14's strip (`--dp-text` on `--dp-surface-2`, an icon, the text, then `button.small` actions), and each is a different fact, so none repeats another. From top to bottom:
 
@@ -585,7 +585,7 @@ The agent chip sits before the context chip in the composer (6.4). It opens a me
 - **Not set up:** the row reads "{Name} **Set up…**" and "Not set up on this computer." Choosing it shows that agent's contextual CLI/auth notes (13.7) and leaves the composer usable.
 - **Footer:** "Each conversation stays with one agent." before the first message; "Switching starts a new conversation with that agent." after it.
 
-Choosing another agent before the first message changes the draft conversation's agent. After it, it starts a new conversation with that agent in the same context and keeps your unsent text. The previous conversation stays in local history. The same refusals apply as **New conversation**.
+Choosing another agent before the first message changes the draft conversation's agent. After it, it starts a new conversation with that agent in the same context and keeps your unsent text. The previous conversation stays in local history. It behaves as **New conversation** does.
 
 ### 13.4 History with several agents
 
@@ -637,7 +637,7 @@ Still needed for a second agent:
 
 Already built for Cursor (6.15):
 
-- Main process: up to `SHIPPED_MAX_LIVE_SESSIONS` sessions at once, each with its own runtime, adapter and `agent acp` process, and the writer lock checked across all of them (`docs/design.md`, "Session limit" and "Workspace locks").
+- Main process: up to `MAX_LIVE_SESSIONS` sessions at once, each with its own runtime, adapter and `agent acp` process, and the writer lock checked across all of them (`docs/design.md`, "Sessions" and "Workspace locks").
 - Snapshot: `live`, a summary row for each live or Couldn't start conversation (conversation id, title, context, status, focused, unread, queued), and `capacity`. The focused conversation's full snapshot stays as it is.
 - IPC: `select-conversation` shows a live conversation without stopping the others, and **New conversation** and a context change only move focus to a draft. An answer to a permission names its conversation, and main accepts it only for the conversation the panel shows (6.5).
 - Local history already exists. Continue in Cursor (`session/load`, Issue #7 phase 3) is how an old conversation regains provider context when advertised.

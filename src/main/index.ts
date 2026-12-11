@@ -15,7 +15,6 @@ import {
 import { statSync } from "node:fs";
 import path from "node:path";
 import { DeskPetController } from "../app/controller.mjs";
-import { SHIPPED_MAX_LIVE_SESSIONS } from "../app/session-limits.mjs";
 import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-store.mjs";
 import { generalChatDirectory } from "../app/general-chat.mjs";
 import { FIRST_RUN_FILE, FirstRunStore } from "../app/first-run-store.mjs";
@@ -141,7 +140,6 @@ const controller = new DeskPetController({
   conversationStore,
   firstRunStore,
   processOwnership,
-  maxLiveSessions: SHIPPED_MAX_LIVE_SESSIONS,
   log: (message: string) => console.info(`DeskPet Cursor: ${message}`),
 });
 let petWindow: BrowserWindow | null = null;
@@ -479,7 +477,7 @@ function installPassthrough(): void {
       // Untrusted senders are ignored.
     }
   });
-  // Which approval cards are actually on screen. Ids only; main stamps the time (architecture §10.3).
+  // Which approval cards are actually on screen. Ids only; main stamps the time (`docs/design.md`, "Approvals").
   ipcMain.on(IpcChannel.APPROVAL_PRESENTED, (event, payload: unknown) => {
     try {
       assertSender(event, [panelWindow]);

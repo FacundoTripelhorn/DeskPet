@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { activeNow, armEndSession, headerEndSession, historyRows } from "../renderer/active-now.mjs";
 import { composerState } from "../renderer/composer.mjs";
-import { beginTurn, controllerFor, directory, finish, liveRow, shippedController, withStore } from "./concurrent-fixture.mjs";
+import { beginTurn, controllerFor, directory, finish, liveRow, withStore } from "./concurrent-fixture.mjs";
 import { NOT_ON_SCREEN } from "./controller.mjs";
 import { createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 import { LiveStatus } from "./live-status.mjs";
-import { MAX_LIVE_SESSIONS } from "./session-limits.mjs";
 
 /*
  * The panel header's End session…, the composer's New chat during a reply and History beside
@@ -17,7 +16,7 @@ import { MAX_LIVE_SESSIONS } from "./session-limits.mjs";
 
 test("End session from the header ends only the shown runtime instance, stopping the reply it named", async () => {
   const agent = createFakeAgent();
-  const controller = shippedController(agent);
+  const controller = controllerFor(agent);
   try {
     const a = await beginTurn(controller, agent, directory("header-a"), "Task A", "sess-a");
     const b = await beginTurn(controller, agent, directory("header-b"), "Task B", "sess-b");
@@ -86,19 +85,27 @@ test("New chat during a reply only moves focus to a draft, and History lists the
   }
 });
 
-test("with one session allowed the header offers no End session and New chat waits for the reply", async () => {
+test("the only live conversation offers End session in the header, and New chat opens a draft beside its reply", async () => {
   const agent = createFakeAgent();
-  const controller = controllerFor(agent, { maxLiveSessions: MAX_LIVE_SESSIONS });
+  const controller = controllerFor(agent);
   try {
     const a = await beginTurn(controller, agent, directory("header-single"), "Task A", "sess-a");
     controller.setPanelOpen(true);
     let shown = controller.snapshot();
-    assert.equal(headerEndSession(shown), null);
-    assert.equal(composerState(shown, "").canStartNew, false);
+    assert.equal(shown.capacity.used, 1);
+    assert.equal(headerEndSession(shown), a.id);
+    assert.equal(composerState(shown, "").canStartNew, true, "the reply does not hold New chat back");
+
+    shown = await dispatchIpc(controller, "new-conversation");
+    assert.notEqual(shown.conversation.id, a.id, "a draft is on screen");
+    assert.equal(liveRow(shown, a.id)?.status, LiveStatus.WORKING, "A keeps working behind it");
+    assert.equal(a.child.count("session/cancel"), 0);
+    assert.equal(a.child.exited, false);
+
     finish(a.child);
     await a.pending;
-    shown = controller.snapshot();
-    assert.equal(headerEndSession(shown), null);
+    shown = await dispatchIpc(controller, "select-conversation", { id: a.id });
+    assert.equal(headerEndSession(shown), a.id);
     assert.equal(composerState(shown, "").canStartNew, true);
   } finally {
     await controller.shutdown();

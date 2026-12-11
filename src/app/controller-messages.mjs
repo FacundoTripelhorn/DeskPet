@@ -25,9 +25,6 @@ export const RESUME_MISSING_FOLDER =
 export const RESUME_FAILED =
   "Could not restore the original Cursor session. Local history is intact; DeskPet did not start a different session.";
 
-export const RESUME_BUSY =
-  "Wait for the current reply to finish, or cancel it, before continuing another conversation in Cursor.";
-
 export const RESUME_IN_PROGRESS =
   "DeskPet is still restoring a Cursor session. Try again in a moment.";
 

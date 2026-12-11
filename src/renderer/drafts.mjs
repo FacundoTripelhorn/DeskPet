@@ -19,7 +19,7 @@ import { restoreDraft } from "./composer.mjs";
  */
 
 /**
- * Unsent composer text per conversation, kept only in this window's memory (architecture §15.3).
+ * Unsent composer text per conversation, kept only in this window's memory (`docs/design.md`, "Focus and the snapshot").
  * Never sent to main and never saved. `switchTo` stores the text of the conversation being left
  * and returns the text of the one being shown.
  * @returns {DraftStore}
