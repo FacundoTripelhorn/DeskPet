@@ -6,7 +6,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
 import { copyFontLicenses, FONT_LICENSE_FILES } from "../../scripts/copy-font-licenses.mjs";
-import { findBrowser, openBrowser } from "../../tests/support/chromium.mjs";
+import { BROWSER_TEST_TIMEOUT_MS, findBrowser, withBrowser } from "../../tests/support/chromium.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const renderer = path.join(root, "src/renderer");
@@ -326,15 +326,21 @@ test("production renderer build keeps both themes and local fonts", { timeout: 6
   }
 });
 
+const THEME_TEMP_PREFIX = "deskpet-theme-";
+
+/** @typedef {{ bg: string, scheme: string, font: string, loaded: string[] }} SchemeReading */
+
+/**
+ * The panel's palette and fonts, as a headless browser shows them in one system colour scheme.
+ * @param {string} browser
+ * @param {string} scheme
+ * @returns {Promise<SchemeReading>}
+ */
 async function readScheme(browser, scheme) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "deskpet-theme-"));
-  const htmlPath = path.join(dir, "panel.html");
-  const stylesheet = pathToFileURL(path.join(renderer, "styles.css")).href;
-  writeFileSync(htmlPath, `<!doctype html><html><head><link rel="stylesheet" href="${stylesheet}"></head><body><p class="phase">Ready</p><code>deskpet</code></body></html>`);
-  let session = null;
-  try {
-    session = await openBrowser(browser, dir);
-    const { cdp } = session;
+  return withBrowser(browser, THEME_TEMP_PREFIX, async ({ cdp, dir }) => {
+    const htmlPath = path.join(dir, "panel.html");
+    const stylesheet = pathToFileURL(path.join(renderer, "styles.css")).href;
+    writeFileSync(htmlPath, `<!doctype html><html><head><link rel="stylesheet" href="${stylesheet}"></head><body><p class="phase">Ready</p><code>deskpet</code></body></html>`);
     const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
     await cdp.send("Page.enable", {}, sessionId);
@@ -359,24 +365,13 @@ async function readScheme(browser, scheme) {
       awaitPromise: true,
       returnByValue: true,
     }, sessionId);
-    return evaluated.result.value;
-  } finally {
-    await session?.close();
-    // Edge on Windows keeps the profile locked briefly. A leftover temp dir is not a theme failure.
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      try {
-        rmSync(dir, { recursive: true, force: true });
-        break;
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 150));
-      }
-    }
-  }
+    return /** @type {SchemeReading} */ (evaluated.result.value);
+  });
 }
 
 const browser = findBrowser();
 
-test("the system color scheme is the renderer palette", { timeout: 30_000, skip: browser ? false : "no Chromium browser on PATH" }, async () => {
+test("the system color scheme is the renderer palette", { timeout: BROWSER_TEST_TIMEOUT_MS, skip: browser ? false : "no Chromium browser on PATH" }, async () => {
   const day = await readScheme(browser, "light");
   const night = await readScheme(browser, "dark");
   assert.equal(day.bg.toLowerCase(), DAY["--dp-bg"].toLowerCase());
