@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { BROWSER_TEST_TIMEOUT_MS, CdpMethod, findBrowser, openBrowser, removeBrowserFolder, withBrowser } from "./chromium.mjs";
+import { isRunning, processExists } from "./process-state.mjs";
 
 /*
  * How the browser tests end their browser: close() asks it to close, which ends its own child
@@ -14,14 +15,10 @@ import { BROWSER_TEST_TIMEOUT_MS, CdpMethod, findBrowser, openBrowser, removeBro
 
 /** The process type `SystemInfo.getProcessInfo` gives the browser's own process. */
 const BROWSER_PROCESS_TYPE = "browser";
-/** The code `process.kill(pid, 0)` throws once a process no longer exists. */
-const NO_SUCH_PROCESS = "ESRCH";
 const TEMP_PREFIX = "deskpet-chromium-close-";
 /** A start that fails "at once" does so well inside the debugger's start bound. */
 const AT_ONCE_MS = 5_000;
 const REMOVE_FAILURE_CODE = "ENOTEMPTY";
-/** The state Linux gives, in `/proc/<pid>/stat`, a process that exited and is not yet collected. */
-const ZOMBIE_STATE = "Z";
 
 /** @typedef {{ pid: number, dir: string }} Seen what a test saw of its browser: its pid and its folder */
 
@@ -37,32 +34,11 @@ async function browserPid(cdp) {
 }
 
 /**
- * Checks that no process has this pid any more.
+ * Checks that no process has this pid any more: it exited and was collected.
  * @param {number} pid
  */
 function assertGone(pid) {
-  assert.throws(() => process.kill(pid, 0), { code: NO_SUCH_PROCESS }, `the browser (pid ${pid}) has exited`);
-}
-
-/**
- * Whether a process with this pid is still running. On Linux an exited child of an exited browser
- * stays a zombie until init collects it: it runs nothing and holds no file, so it is not running.
- * @param {number} pid
- */
-function isRunning(pid) {
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    if (/** @type {NodeJS.ErrnoException} */ (error).code === NO_SUCH_PROCESS) return false;
-    throw error;
-  }
-  if (process.platform !== "linux") return true;
-  try {
-    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)?.[0] !== ZOMBIE_STATE;
-  } catch {
-    // It was collected between the two checks.
-    return false;
-  }
+  assert.equal(processExists(pid), false, `the browser (pid ${pid}) has exited`);
 }
 
 const browser = findBrowser();

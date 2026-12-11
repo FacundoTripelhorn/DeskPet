@@ -20,6 +20,11 @@ const OUTPUT_DRAIN_MS = 1_000;
 const OUTPUT_TAIL_CHARS = 8_192;
 /** The line a Chromium browser writes to stderr once its debugger listens, on every platform. */
 const DEVTOOLS_LISTENING = /DevTools listening on (ws:\/\/\S+)/;
+/** The browser's stdin, stdout and stderr: only stderr is read, for its debugger address and failures. */
+/** @type {import("node:child_process").StdioOptions} */
+const STDERR_ONLY = ["ignore", "ignore", "pipe"];
+/** The signal that ends a browser by force on POSIX: it cannot be ignored. */
+export const FORCE_SIGNAL = "SIGKILL";
 /** Shown in place of the browser's output when it wrote none. */
 const NO_OUTPUT = "(none)";
 
@@ -86,7 +91,7 @@ function exitWithin(proc, ms) {
 export function killBrowser(proc) {
   try {
     if (process.platform === "win32" || proc.pid === undefined) proc.kill();
-    else process.kill(-proc.pid, "SIGKILL");
+    else process.kill(-proc.pid, FORCE_SIGNAL);
   } catch {
     // The group is already gone; make sure the browser itself is too.
     try { proc.kill(); } catch { /* already exited */ }
@@ -122,8 +127,12 @@ export async function endBrowser(proc, exitMs = BROWSER_EXIT_MS) {
 export async function closeBrowser(proc, askToClose, closeMs = BROWSER_CLOSE_MS) {
   const exited = exitWithin(proc, closeMs);
   askToClose();
-  if (await exited) proc.stderr?.destroy();
-  else await endBrowser(proc);
+  if (await exited) {
+    proc.stderr?.destroy();
+    return;
+  }
+  process.emitWarning(`The browser (pid ${proc.pid}) did not close within ${closeMs} ms of being asked, so it is ended by force`);
+  await endBrowser(proc);
 }
 
 /**
@@ -181,7 +190,7 @@ function debuggerAddress(proc, startMs) {
  * @returns {Promise<StartedBrowser>}
  */
 export async function startBrowserProcess(command, args, startMs = DEBUGGER_START_MS) {
-  const proc = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
+  const proc = spawn(command, args, { stdio: STDERR_ONLY, detached: true });
   const started = await debuggerAddress(proc, startMs);
   if ("url" in started) return { proc, webSocketDebuggerUrl: started.url, output: started.output };
   const reason = new Error(`The browser ${started.failure}. Its last output: ${started.output().trim() || NO_OUTPUT}`, { cause: started.cause });

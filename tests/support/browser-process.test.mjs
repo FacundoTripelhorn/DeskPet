@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import test from "node:test";
-import { closeBrowser, endBrowser, startBrowserProcess } from "./browser-process.mjs";
+import { closeBrowser, endBrowser, FORCE_SIGNAL, startBrowserProcess } from "./browser-process.mjs";
+import { processExists } from "./process-state.mjs";
 
 /*
  * Starting and ending the browser process, with Node scripts standing in for a browser: one that
@@ -25,8 +26,6 @@ const SHORT_CLOSE_MS = 300;
 /** How much earlier than its delay a timer can appear to fire, measured with `performance.now()`. */
 const TIMER_SLACK_MS = 5;
 const MISSING_BROWSER = path.join(import.meta.dirname, "no-such-browser");
-/** The code `process.kill(pid, 0)` throws once a process no longer exists. */
-const NO_SUCH_PROCESS = "ESRCH";
 
 /** Writes its pid and first output, then keeps running and ignores SIGTERM, as a busy browser might. */
 const KEEPS_RUNNING = `process.on("SIGTERM", () => {});
@@ -51,7 +50,7 @@ function pidIn(message) {
  * @param {number} pid
  */
 function assertGone(pid) {
-  assert.throws(() => process.kill(pid, 0), { code: NO_SUCH_PROCESS }, `process ${pid} has exited`);
+  assert.equal(processExists(pid), false, `process ${pid} has exited`);
 }
 
 /**
@@ -88,7 +87,7 @@ test("a browser that closes when asked is not waited on for the bound", async ()
   const began = performance.now();
   await closeBrowser(proc, () => {
     asked += 1;
-    proc.kill("SIGKILL");
+    proc.kill(FORCE_SIGNAL);
   }, LONG_START_MS);
   assert.equal(asked, 1);
   assert.ok(performance.now() - began < AT_ONCE_MS, "it resolved on the exit, not after the bound");
