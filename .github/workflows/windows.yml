@@ -1,9 +1,6 @@
 # The jobs that need Windows: the unit tests on the platform DeskPet ships
 # for, and the visual regression suite against its Windows baselines. The
 # shared standards, check, test and build steps are in ci.yml.
-# Windows minutes cost more than Linux ones, so the Windows unit tests run
-# only on pushes to main: ci.yml already runs the same tests, type check and
-# build on Linux for every PR. The visual suite still runs on every PR.
 name: Windows
 
 on:
@@ -18,7 +15,6 @@ permissions:
 jobs:
   windows-test:
     name: Windows test
-    if: ${{ github.event_name == 'push' }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

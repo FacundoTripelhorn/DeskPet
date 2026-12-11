@@ -1,7 +1,7 @@
 # CI: the agent-standards checks and the check, test and build recipes, as
-# steps of one Linux job. Each job bills at least a whole minute and these
-# steps take seconds each, so one job costs about a third of four. Each
-# recipe still runs when an earlier one fails, so all of them report.
+# steps of one Linux job. The steps take seconds each, so separate jobs
+# spent most of their time on checkout and setup; one job does that once.
+# Each recipe still runs when an earlier one fails, so all of them report.
 # Rules: docs/agent/rules/ci.md. The Windows-only jobs (the tests on Windows
 # and the visual regression suite) are in windows.yml.
 # Both FacundoTripelhorn/agent-standards pins (the standards step and

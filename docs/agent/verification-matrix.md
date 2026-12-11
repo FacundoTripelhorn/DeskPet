@@ -1,7 +1,7 @@
 # Verification matrix
 
 Which checks to run for which kind of change. CI runs the full set on every
-PR (`ci.yml` on Linux, the visual suite in `windows.yml` on Windows); this page says what to run
+PR (`ci.yml` on Linux, `windows.yml` on Windows); this page says what to run
 while working and what CI cannot prove.
 
 ## Default order
@@ -14,10 +14,8 @@ while working and what CI cannot prove.
 | Tests | `just test` (`node --test`, no Cursor; the agent-guard test also runs Electron's binary as Node, and fails in CI without it) | Every change |
 | Build | `just build` | Changes to `scripts/build.mjs`, `scripts/bundle.mjs`, `vite.config.ts`, `src/main/`, `src/preload/` |
 
-The same unit tests also run on Windows in `windows.yml`, on pushes to `main`
-only. Tests that depend on the platform (process identity, paths, the agent
-guard) run there for real, so a Windows-only failure shows after the merge,
-not on the PR.
+The same unit tests also run on Windows in `windows.yml`. Tests that depend on
+the platform (process identity, paths, the agent guard) run there for real.
 
 ## Narrow checks by task type
 
