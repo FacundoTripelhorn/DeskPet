@@ -4,9 +4,10 @@
  * last output, and a browser is only reported ended once its process has exited.
  */
 import { spawn } from "node:child_process";
+import { traceStart } from "./diag130.mjs";
 
 /** How long a browser may take to name its debugger address. */
-export const DEBUGGER_START_MS = 10_000;
+export const DEBUGGER_START_MS = 60_000;
 /** How long an ended browser may take to exit. */
 export const BROWSER_EXIT_MS = 5_000;
 /** How long the output of a browser that exited may take to arrive, before its failure is reported. */
@@ -160,8 +161,10 @@ function debuggerAddress(proc, startMs) {
  * @returns {Promise<StartedBrowser>}
  */
 export async function startBrowserProcess(command, args, startMs = DEBUGGER_START_MS) {
-  const proc = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
-  const started = await debuggerAddress(proc, startMs);
+  const proc = spawn(command, command === process.execPath ? args : [...args, "--enable-logging=stderr", "--v=1"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
+  const pending = debuggerAddress(proc, startMs);
+  traceStart(proc);
+  const started = await pending;
   if ("url" in started) return { proc, webSocketDebuggerUrl: started.url, output: started.output };
   const reason = new Error(`The browser ${started.failure}. Its last output: ${started.output().trim() || NO_OUTPUT}`, { cause: started.cause });
   if (proc.pid === undefined) {

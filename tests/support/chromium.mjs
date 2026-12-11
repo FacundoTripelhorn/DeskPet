@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { endBrowser, startBrowserProcess } from "./browser-process.mjs";
+import { diag, logAlive, tryRemoveOnce } from "./diag130.mjs";
 
 /** The debugging port asked for: 0 lets the browser pick a free one and name it in its output. */
 const ANY_FREE_PORT = 0;
@@ -188,6 +189,7 @@ export async function openBrowser(browser, dir) {
     });
     return {
       cdp: connectCdp(ws),
+      proc,
       async close() {
         ws.close();
         await endBrowser(proc);
@@ -237,11 +239,23 @@ export async function withBrowser(browser, prefix, use) {
   } catch (error) {
     errors.push(error);
   }
+  /** @type {{ type: string, id: number }[]} */
+  let processes = [];
+  try {
+    if (session) processes = (await session.cdp.send(CdpMethod.SYSTEM_INFO_GET_PROCESS_INFO)).processInfo;
+  } catch (error) {
+    diag(`process info failed: ${error}`);
+  }
+  const closing = performance.now();
   try {
     await session?.close();
   } catch (error) {
     errors.push(error);
   }
+  diag(`${prefix} close took ${Math.round(performance.now() - closing)} ms`);
+  logAlive(`${prefix} right after close`, processes);
+  tryRemoveOnce(prefix, dir);
+  logAlive(`${prefix} after removal`, processes);
   try {
     removeBrowserFolder(dir);
   } catch (error) {
