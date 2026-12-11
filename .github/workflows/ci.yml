@@ -1,8 +1,10 @@
-# CI: the same jobs as every repository that follows agent-standards, each
-# running a just recipe, so local and CI results match.
+# CI: the agent-standards checks and the check, test and build recipes, as
+# steps of one Linux job. Each job bills at least a whole minute and these
+# steps take seconds each, so one job costs about a third of four. Each
+# recipe still runs when an earlier one fails, so all of them report.
 # Rules: docs/agent/rules/ci.md. The Windows-only jobs (the tests on Windows
 # and the visual regression suite) are in windows.yml.
-# Both FacundoTripelhorn/agent-standards pins (the standards job and
+# Both FacundoTripelhorn/agent-standards pins (the standards step and
 # setup-just) use the same commit; Dependabot updates them together.
 name: CI
 
@@ -10,7 +12,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ["v*"]  # release tags: the standards job checks them against package.json
+    tags: ["v*"]  # release tags: the standards step checks them against package.json
   workflow_dispatch:
 
 permissions:
@@ -21,55 +23,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  standards:
+  ci:
+    name: standards, check, test, build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          fetch-depth: 0  # the checks compare against the base commit
-      - uses: FacundoTripelhorn/agent-standards@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
+          fetch-depth: 0  # the standards checks compare against the base commit
+      - name: Standards
+        uses: FacundoTripelhorn/agent-standards@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
         with:
           mode: warn  # fail, once the warnings are understood
-
-  check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: FacundoTripelhorn/agent-standards/setup-just@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+      - if: ${{ !cancelled() }}
+        uses: FacundoTripelhorn/agent-standards/setup-just@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
+      - if: ${{ !cancelled() }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: "22.12"
           cache: npm
-      - run: npm ci
-      - run: just check
-
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: FacundoTripelhorn/agent-standards/setup-just@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
-        with:
-          node-version: "22.12"
-          cache: npm
-      - run: npm ci
+      - name: Install
+        id: install
+        if: ${{ !cancelled() }}
+        run: npm ci
+      - name: Check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: just check
       # Electron 42+ downloads its binary on first use, not at install. Fetch it here, checked against
       # the checksums in the locked package, so a failed download fails this step, not a test.
-      - run: npx --no install-electron
-      - run: just test
-
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: FacundoTripelhorn/agent-standards/setup-just@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
-        with:
-          node-version: "22.12"
-          cache: npm
-      - run: npm ci
-      - run: just build
+      - name: Download Electron
+        id: electron
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx --no install-electron
+      - name: Test
+        if: ${{ !cancelled() && steps.electron.outcome == 'success' }}
+        run: just test
+      - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: just build
