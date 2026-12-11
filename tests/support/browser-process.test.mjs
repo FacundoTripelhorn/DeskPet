@@ -44,6 +44,19 @@ process.exit(${EARLY_EXIT_CODE});`;
 const NAMES_ITS_DEBUGGER_WITH_A_CHILD = `${STARTS_A_CHILD}
 setInterval(() => {}, 1000);
 process.stderr.write("DevTools listening on ${FAKE_DEBUGGER_URL}\\n");`;
+/** How long a stand-in waits between the two pieces of its announcement, as a pipe can split a write. */
+const SPLIT_GAP_MS = 100;
+/** Where a split announcement is cut: inside its debugger address, after the port's colon. */
+const SPLIT_AT = FAKE_DEBUGGER_URL.indexOf(":", "ws://".length) + 1;
+/** Names its debugger in two writes, cut inside the address, and keeps running. */
+const NAMES_ITS_DEBUGGER_IN_TWO_PIECES = `${KEEPS_RUNNING}
+process.stderr.write("DevTools listening on ${FAKE_DEBUGGER_URL.slice(0, SPLIT_AT)}");
+setTimeout(() => process.stderr.write("${FAKE_DEBUGGER_URL.slice(SPLIT_AT)}\\n"), ${SPLIT_GAP_MS});`;
+/** Names its debugger on a line ended by CRLF, as Windows writes it, and keeps running. */
+const NAMES_ITS_DEBUGGER_WITH_CRLF = `${KEEPS_RUNNING}
+process.stderr.write("\\r\\nDevTools listening on ${FAKE_DEBUGGER_URL}\\r\\n");`;
+/** Writes its announcement without ending the line, then exits. */
+const EXITS_MID_ANNOUNCEMENT = `process.stderr.write("${FIRST_OUTPUT}\\nDevTools listening on ${FAKE_DEBUGGER_URL}", () => process.exit(${EARLY_EXIT_CODE}));`;
 /** How long a child left in the browser's process group may take to be ended. */
 const CHILD_END_MS = 5_000;
 const CHILD_POLL_MS = 20;
@@ -124,6 +137,23 @@ test("the debugger address is the one the browser names in its own output", asyn
   } finally {
     await endBrowser(proc);
   }
+});
+
+for (const [how, standIn] of [["in two pieces", NAMES_ITS_DEBUGGER_IN_TWO_PIECES], ["on a CRLF line", NAMES_ITS_DEBUGGER_WITH_CRLF]]) {
+  test(`the debugger address is read whole when the browser names it ${how}`, async () => {
+    const { proc, webSocketDebuggerUrl } = await startBrowserProcess(process.execPath, ["-e", standIn], LONG_START_MS);
+    try {
+      assert.equal(webSocketDebuggerUrl, FAKE_DEBUGGER_URL);
+    } finally {
+      await endBrowser(proc);
+    }
+  });
+}
+
+test("a browser that exits before ending its announcement line fails, with its output", async () => {
+  const { error } = await failureOf(() => startBrowserProcess(process.execPath, ["-e", EXITS_MID_ANNOUNCEMENT], LONG_START_MS));
+  assert.match(error.message, /exited before its debugger started/);
+  assert.match(error.message, new RegExp(FIRST_OUTPUT));
 });
 
 test("ending a browser resolves only once its process has exited", async () => {

@@ -19,8 +19,12 @@ export const BROWSER_EXIT_MS = 5_000;
 const OUTPUT_DRAIN_MS = 1_000;
 /** How much of the browser's output is kept to explain a failure: its last characters. */
 const OUTPUT_TAIL_CHARS = 8_192;
-/** The line a Chromium browser writes to stderr once its debugger listens, on every platform. */
-const DEVTOOLS_LISTENING = /DevTools listening on (ws:\/\/\S+)/;
+/**
+ * The line a Chromium browser writes to stderr once its debugger listens, on every platform. Its
+ * address is read only once the line has ended (LF, or CRLF on Windows): a pipe can deliver the
+ * line in pieces, and an address read before its end would be cut short.
+ */
+const DEVTOOLS_LISTENING = /DevTools listening on (ws:\/\/\S+)\r?\n/;
 /** The browser's stdin, stdout and stderr: only stderr is read, for its debugger address and failures. */
 /** @type {import("node:child_process").StdioOptions} */
 const STDERR_ONLY = ["ignore", "ignore", "pipe"];
