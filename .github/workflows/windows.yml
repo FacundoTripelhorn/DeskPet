@@ -1,6 +1,6 @@
 # The jobs that need Windows: the unit tests on the platform DeskPet ships
 # for, and the visual regression suite against its Windows baselines. The
-# shared check, check, test and build jobs are in ci.yml.
+# shared standards, check, test and build steps are in ci.yml.
 name: Windows
 
 on:

@@ -21,7 +21,7 @@ How the pieces work together is in `docs/design.md`.
 | `tests/support/` | Shared test helpers: a headless system Chromium over the DevTools protocol; the production IPC routes read from source, with the shared channel and action names resolved |
 | `spikes/cursor-acp/` | The original Cursor ACP spike client |
 | `docs/` | `design.md`, `interface.md` and its `design/` reference, the sprite guide, the visual testing guide |
-| `.github/workflows/` | `ci.yml` (shared jobs, Linux) and `windows.yml` (Windows test and visual jobs) |
+| `.github/workflows/` | `ci.yml` (shared checks in one Linux job) and `windows.yml` (Windows test and visual jobs) |
 
 Unit tests sit next to the code they test as `*.test.mjs`. The design prototype is not code `npm test` reaches, so its tests are in `tests/design/`.
 
