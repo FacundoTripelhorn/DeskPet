@@ -1,14 +1,18 @@
 /**
  * The browser process behind `openBrowser`: starting it, reading its debugger address from its
- * own output, and ending it. Every way a start can go wrong fails with a reason and the browser's
- * last output, and a browser is only reported ended once its process has exited.
+ * own output, and closing it. Every way a start can go wrong fails with a reason and the
+ * browser's last output, and a browser is only reported closed once its process has exited.
  */
 import { spawn } from "node:child_process";
-import { traceStart } from "./diag130.mjs";
 
-/** How long a browser may take to name its debugger address. */
-export const DEBUGGER_START_MS = 60_000;
-/** How long an ended browser may take to exit. */
+/**
+ * How long a browser may take to name its debugger address. The first start on a fresh Linux
+ * runner reads the browser from a cold disk: measured at 20 s there, against 0.2 s for the next.
+ */
+export const DEBUGGER_START_MS = 45_000;
+/** How long a browser asked to close may take to end its own processes and exit: up to 1.5 s measured on Windows. */
+export const BROWSER_CLOSE_MS = 5_000;
+/** How long a browser ended by force may take to exit. */
 export const BROWSER_EXIT_MS = 5_000;
 /** How long the output of a browser that exited may take to arrive, before its failure is reported. */
 const OUTPUT_DRAIN_MS = 1_000;
@@ -107,6 +111,22 @@ export async function endBrowser(proc, exitMs = BROWSER_EXIT_MS) {
 }
 
 /**
+ * Asks the browser to close (`askToClose`) and resolves once its process has exited. A browser
+ * that closes itself ends its child processes first; one ended by force can leave a child that
+ * still holds files in its profile on Windows. So force is the fallback, after `closeMs`.
+ * @param {ChildProcess} proc
+ * @param {() => void} askToClose
+ * @param {number} [closeMs]
+ * @returns {Promise<void>}
+ */
+export async function closeBrowser(proc, askToClose, closeMs = BROWSER_CLOSE_MS) {
+  const exited = exitWithin(proc, closeMs);
+  askToClose();
+  if (await exited) proc.stderr?.destroy();
+  else await endBrowser(proc);
+}
+
+/**
  * Waits for the browser to name its debugger address. Settles with the address, or with the
  * reason it never will: it could not start, it exited, or `startMs` passed.
  * @param {ChildProcess} proc
@@ -161,10 +181,8 @@ function debuggerAddress(proc, startMs) {
  * @returns {Promise<StartedBrowser>}
  */
 export async function startBrowserProcess(command, args, startMs = DEBUGGER_START_MS) {
-  const proc = spawn(command, command === process.execPath ? args : [...args, "--enable-logging=stderr", "--v=1"], { stdio: ["ignore", "ignore", "pipe"], detached: true });
-  const pending = debuggerAddress(proc, startMs);
-  traceStart(proc);
-  const started = await pending;
+  const proc = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
+  const started = await debuggerAddress(proc, startMs);
   if ("url" in started) return { proc, webSocketDebuggerUrl: started.url, output: started.output };
   const reason = new Error(`The browser ${started.failure}. Its last output: ${started.output().trim() || NO_OUTPUT}`, { cause: started.cause });
   if (proc.pid === undefined) {

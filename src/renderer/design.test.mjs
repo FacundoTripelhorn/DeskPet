@@ -6,7 +6,7 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
 import { copyFontLicenses, FONT_LICENSE_FILES } from "../../scripts/copy-font-licenses.mjs";
-import { findBrowser, withBrowser } from "../../tests/support/chromium.mjs";
+import { BROWSER_TEST_TIMEOUT_MS, findBrowser, withBrowser } from "../../tests/support/chromium.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const renderer = path.join(root, "src/renderer");
@@ -371,7 +371,7 @@ async function readScheme(browser, scheme) {
 
 const browser = findBrowser();
 
-test("the system color scheme is the renderer palette", { timeout: 30_000, skip: browser ? false : "no Chromium browser on PATH" }, async () => {
+test("the system color scheme is the renderer palette", { timeout: BROWSER_TEST_TIMEOUT_MS, skip: browser ? false : "no Chromium browser on PATH" }, async () => {
   const day = await readScheme(browser, "light");
   const night = await readScheme(browser, "dark");
   assert.equal(day.bg.toLowerCase(), DAY["--dp-bg"].toLowerCase());

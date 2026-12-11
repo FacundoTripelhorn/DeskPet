@@ -6,8 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { endBrowser, startBrowserProcess } from "./browser-process.mjs";
-import { diag, logAlive, tryRemoveOnce } from "./diag130.mjs";
+import { closeBrowser, DEBUGGER_START_MS, endBrowser, startBrowserProcess } from "./browser-process.mjs";
 
 /** The debugging port asked for: 0 lets the browser pick a free one and name it in its output. */
 const ANY_FREE_PORT = 0;
@@ -17,6 +16,10 @@ const ANY_FREE_PORT = 0;
  */
 const FOLDER_REMOVE_RETRIES = 8;
 const FOLDER_REMOVE_RETRY_MS = 150;
+/** Time a browser test has besides its browser's start, which `DEBUGGER_START_MS` bounds. */
+const BROWSER_TEST_WORK_MS = 30_000;
+/** The timeout of a test that drives a browser: a slow start fails with its own reason first. */
+export const BROWSER_TEST_TIMEOUT_MS = DEBUGGER_START_MS + BROWSER_TEST_WORK_MS;
 
 /**
  * Where a page script threw, as `Runtime.evaluate` and `Runtime.exceptionThrown` report it.
@@ -25,6 +28,7 @@ const FOLDER_REMOVE_RETRY_MS = 150;
 
 /** The DevTools commands these tests send, by the name the protocol gives each. */
 export const CdpMethod = Object.freeze({
+  BROWSER_CLOSE: "Browser.close",
   TARGET_CREATE_TARGET: "Target.createTarget",
   TARGET_ATTACH_TO_TARGET: "Target.attachToTarget",
   PAGE_ENABLE: "Page.enable",
@@ -47,6 +51,7 @@ export const BLANK_PAGE_URL = "about:blank";
 /**
  * Each command in `CdpMethod`, keyed by its name, with the part of its result these tests read.
  * @typedef {{
+ *   [CdpMethod.BROWSER_CLOSE]: {},
  *   [CdpMethod.TARGET_CREATE_TARGET]: { targetId: string },
  *   [CdpMethod.TARGET_ATTACH_TO_TARGET]: { sessionId: string },
  *   [CdpMethod.PAGE_ENABLE]: {},
@@ -187,12 +192,17 @@ export async function openBrowser(browser, dir) {
       ws.addEventListener("open", resolve, { once: true });
       ws.addEventListener("error", reject, { once: true });
     });
+    const cdp = connectCdp(ws);
     return {
-      cdp: connectCdp(ws),
-      proc,
+      cdp,
       async close() {
+        await closeBrowser(proc, () => {
+          // The browser may exit before it answers; its exit, awaited by closeBrowser, is the answer.
+          cdp.send(CdpMethod.BROWSER_CLOSE).catch((/** @type {unknown} */ refused) => {
+            process.emitWarning(`The browser refused to close, so it is ended: ${refused}`);
+          });
+        });
         ws.close();
-        await endBrowser(proc);
       },
     };
   } catch (error) {
@@ -239,23 +249,11 @@ export async function withBrowser(browser, prefix, use) {
   } catch (error) {
     errors.push(error);
   }
-  /** @type {{ type: string, id: number }[]} */
-  let processes = [];
-  try {
-    if (session) processes = (await session.cdp.send(CdpMethod.SYSTEM_INFO_GET_PROCESS_INFO)).processInfo;
-  } catch (error) {
-    diag(`process info failed: ${error}`);
-  }
-  const closing = performance.now();
   try {
     await session?.close();
   } catch (error) {
     errors.push(error);
   }
-  diag(`${prefix} close took ${Math.round(performance.now() - closing)} ms`);
-  logAlive(`${prefix} right after close`, processes);
-  tryRemoveOnce(prefix, dir);
-  logAlive(`${prefix} after removal`, processes);
   try {
     removeBrowserFolder(dir);
   } catch (error) {

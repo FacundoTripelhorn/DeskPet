@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { BLANK_PAGE_URL, CdpEvent, CdpMethod, findBrowser, withBrowser } from "../../support/chromium.mjs";
+import { BLANK_PAGE_URL, BROWSER_TEST_TIMEOUT_MS, CdpEvent, CdpMethod, findBrowser, withBrowser } from "../../support/chromium.mjs";
 import { FOCUS_RING_PROBE, readSettledFocusRing } from "./focus-ring.mjs";
 
 /*
@@ -21,7 +21,6 @@ const TARGET_STYLE = "color: var(--dp-text-subtle)";
 const RING_STYLE = "solid";
 const RING_WIDTH_PX = 2;
 const RING_OFFSET_PX = 2;
-const TEST_TIMEOUT_MS = 30_000;
 
 /** Media features the page is emulated with, as `CdpMethod.EMULATION_SET_EMULATED_MEDIA` names them. */
 const Media = Object.freeze({ COLOR_SCHEME: "prefers-color-scheme", REDUCED_MOTION: "prefers-reduced-motion" });
@@ -91,7 +90,7 @@ function assertRing(ring) {
 }
 
 const browser = findBrowser();
-const needsBrowser = { timeout: TEST_TIMEOUT_MS, skip: browser ? false : "no Chromium browser on PATH" };
+const needsBrowser = { timeout: BROWSER_TEST_TIMEOUT_MS, skip: browser ? false : "no Chromium browser on PATH" };
 
 for (const scheme of [Scheme.LIGHT, Scheme.DARK]) {
   test(`with reduced motion (${scheme}), the ring is read after its transitions, not before`, needsBrowser, async () => {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import test from "node:test";
-import { endBrowser, startBrowserProcess } from "./browser-process.mjs";
+import { closeBrowser, endBrowser, startBrowserProcess } from "./browser-process.mjs";
 
 /*
  * Starting and ending the browser process, with Node scripts standing in for a browser: one that
@@ -21,6 +21,9 @@ const LONG_START_MS = 30_000;
 const AT_ONCE_MS = 10_000;
 const SHORT_START_MS = 300;
 const SHORT_EXIT_MS = 50;
+const SHORT_CLOSE_MS = 300;
+/** How much earlier than its delay a timer can appear to fire, measured with `performance.now()`. */
+const TIMER_SLACK_MS = 5;
 const MISSING_BROWSER = path.join(import.meta.dirname, "no-such-browser");
 /** The code `process.kill(pid, 0)` throws once a process no longer exists. */
 const NO_SUCH_PROCESS = "ESRCH";
@@ -76,6 +79,29 @@ test("ending a browser resolves only once its process has exited", async () => {
   const { proc } = await startBrowserProcess(process.execPath, ["-e", NAMES_ITS_DEBUGGER], LONG_START_MS);
   await endBrowser(proc);
   assert.ok(proc.exitCode !== null || proc.signalCode !== null, "the exit was seen before endBrowser resolved");
+  assertGone(/** @type {number} */ (proc.pid));
+});
+
+test("a browser that closes when asked is not waited on for the bound", async () => {
+  const { proc } = await startBrowserProcess(process.execPath, ["-e", NAMES_ITS_DEBUGGER], LONG_START_MS);
+  let asked = 0;
+  const began = performance.now();
+  await closeBrowser(proc, () => {
+    asked += 1;
+    proc.kill("SIGKILL");
+  }, LONG_START_MS);
+  assert.equal(asked, 1);
+  assert.ok(performance.now() - began < AT_ONCE_MS, "it resolved on the exit, not after the bound");
+  assertGone(/** @type {number} */ (proc.pid));
+});
+
+test("a browser that does not close when asked is ended by force after the bound", async () => {
+  const { proc } = await startBrowserProcess(process.execPath, ["-e", NAMES_ITS_DEBUGGER], LONG_START_MS);
+  const began = performance.now();
+  let asked = 0;
+  await closeBrowser(proc, () => { asked += 1; }, SHORT_CLOSE_MS);
+  assert.equal(asked, 1);
+  assert.ok(performance.now() - began >= SHORT_CLOSE_MS - TIMER_SLACK_MS, "it waited for the browser to close itself first");
   assertGone(/** @type {number} */ (proc.pid));
 });
 

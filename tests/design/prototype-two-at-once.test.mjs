@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { LiveStatus } from "../../src/app/live-status.mjs";
 import { liveStatus as appLiveStatus } from "../../src/renderer/active-now.mjs";
-import { findBrowser, withBrowser } from "../support/chromium.mjs";
+import { BROWSER_TEST_TIMEOUT_MS, findBrowser, withBrowser } from "../support/chromium.mjs";
 
 /*
  * The design prototype's Simulate › Two at once: two live Cursor sessions, one working on screen,
@@ -30,7 +30,6 @@ const PERM_PENDING = "pending";
 const PERM_DENIED = "denied";
 /** Long enough for any timer a click schedules (the prototype's longest is 2.6 s; replies tick at 45–250 ms). */
 const SETTLE_MS = 400;
-const TEST_TIMEOUT_MS = 30_000;
 const TEMP_PREFIX = "deskpet-prototype-";
 
 /**
@@ -121,7 +120,7 @@ async function endFromTwoAtOnce(page, id) {
 }
 
 const browser = findBrowser();
-const needsBrowser = { timeout: TEST_TIMEOUT_MS, skip: browser ? false : "no Chromium browser on PATH" };
+const needsBrowser = { timeout: BROWSER_TEST_TIMEOUT_MS, skip: browser ? false : "no Chromium browser on PATH" };
 
 test("ending the waiting background conversation leaves the working reply running", needsBrowser, async () => {
   const { before, after, errors } = await withPrototype(/** @type {string} */ (browser), async (page) => ({
