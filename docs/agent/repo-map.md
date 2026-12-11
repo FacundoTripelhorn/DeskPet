@@ -36,7 +36,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 | Finding and launching `agent` | `src/providers/cursor/launch.mjs` |
 | Permission policy and one-time approvals | `src/providers/cursor/permissions.mjs`, `approvals.mjs` |
 | Agent guard and the process it wraps | `src/providers/cursor/agent-guard.mjs`, `guarded-process.mjs`, `process-identity.mjs` |
-| Test doubles; helpers for the tests against real processes (the process-query warm-up and timings, the ownership tests' temporary ledger folder) | `src/app/fake-cursor-agent.mjs`, `concurrent-fixture.mjs`, `process-ownership-fixture.mjs`, `src/providers/cursor/test-fixtures/` (`real-process-query.mjs`) |
+| Test doubles; helpers for the tests against real processes (the process-query warm-up and timings, the ownership tests' temporary ledger folder); a conversation store whose writes fail as a full disk does | `src/app/fake-cursor-agent.mjs`, `concurrent-fixture.mjs`, `process-ownership-fixture.mjs`, `write-failure-fixture.mjs`, `src/providers/cursor/test-fixtures/` (`real-process-query.mjs`) |
 
 ### Sessions and conversations
 

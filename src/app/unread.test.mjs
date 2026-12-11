@@ -4,13 +4,14 @@ import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { DeskPetController, SAVE_FAILED } from "./controller.mjs";
+import { DeskPetController, READ_NOT_SAVED, SAVE_FAILED } from "./controller.mjs";
 import { MAX_UNREAD, normalizeConversation, summarize, unreadIdsIn } from "./conversation-record.mjs";
 import { ConversationStore, INDEX_FILE } from "./conversation-store.mjs";
 import { chunk, countMethod, createFakeAgent, handshakeNumber, lastMessage, prompts, waitFor } from "./fake-cursor-agent.mjs";
-import { dispatchIpc, knownIpcActions } from "./ipc.mjs";
+import { IpcAction, dispatchIpc, knownIpcActions } from "./ipc.mjs";
 import { validateSeen } from "./validate.mjs";
 import { endThenNew } from "./concurrent-fixture.mjs";
+import { HeldOutcome, failWrites, holdWrite, shownOnlyAs } from "./write-failure-fixture.mjs";
 import { MAX_REPORTS, createSeenReporter } from "../renderer/read-tracking.mjs";
 
 /*
@@ -553,33 +554,15 @@ test("a failed write leaves the reply unread and says so", async () => {
   await store.save(record, { immediate: true });
   const errors = [];
   store.onWriteError = (error) => errors.push(error);
-  const realWrite = store.fs.writeFile;
-  store.fs = { ...store.fs, writeFile: async () => { const error = new Error("disk full"); error.code = "ENOSPC"; throw error; } };
-  await assert.rejects(() => store.markRead(record.id, null), /could not save that the reply was read/);
+  const restore = failWrites(store);
+  await assert.rejects(() => store.markRead(record.id, null), shownOnlyAs(READ_NOT_SAVED));
   assert.equal(store.summary(record.id).unreadCount, 1);
   assert.equal(errors.length, 1);
-  store.fs = { ...store.fs, writeFile: realWrite };
+  restore();
   await store.close();
 });
 
 // ---- Codex review on #45 ----
-
-/** Make every write into the conversations folder fail (disk full) until `restore()`. */
-function failWrites(store, match = () => true) {
-  const real = store.fs;
-  store.fs = {
-    ...real,
-    writeFile: async (file, ...rest) => {
-      if (match(String(file))) {
-        const error = new Error("disk full");
-        error.code = "ENOSPC";
-        throw error;
-      }
-      return real.writeFile(file, ...rest);
-    },
-  };
-  return () => { store.fs = real; };
-}
 
 test("a read that cannot be saved stays unread, and explicit Mark as read reports the failure", async () => {
   const root = userData();
@@ -592,7 +575,7 @@ test("a read that cannot be saved stays unread, and explicit Mark as read report
     assert.equal(passive.unread.total, 1, "not reported as read while only memory has it");
     assert.deepEqual(passive.conversation.unreadMessageIds, [replyId]);
     assert.equal(passive.storageNotice, SAVE_FAILED, "the usual save notice says why");
-    await assert.rejects(() => dispatchIpc(controller, "mark-conversation-read", { id }), /disk full|could not/i);
+    await assert.rejects(() => dispatchIpc(controller, IpcAction.MARK_CONVERSATION_READ, { id }), shownOnlyAs(READ_NOT_SAVED));
     await assert.rejects(() => dispatchIpc(controller, "mark-all-read", undefined), /could not mark every reply/);
     assert.equal(controller.snapshot().unread.total, 1);
     assert.deepEqual(file(root, id).unreadMessageIds, [replyId], "the file still says unread");
@@ -780,40 +763,6 @@ test("a report that went stale after a switch does not block reading that reply 
   }
 });
 
-/**
- * Hold the next write of this conversation's file until `release(outcome)`; "fail" makes it, and
- * every later write of that file, fail as a full disk does until `heal()`.
- */
-function holdWrite(store, id) {
-  const real = store.fs;
-  let held = false;
-  let failing = false;
-  let release;
-  const gate = new Promise((resolveGate) => { release = resolveGate; });
-  store.fs = {
-    ...real,
-    writeFile: async (target, ...rest) => {
-      if (String(target).includes(id)) {
-        if (!held) {
-          held = true;
-          failing = (await gate) === "fail";
-        }
-        if (failing) {
-          const error = new Error("disk full");
-          error.code = "ENOSPC";
-          throw error;
-        }
-      }
-      return real.writeFile(target, ...rest);
-    },
-  };
-  return {
-    get held() { return held; },
-    release,
-    heal: () => { failing = false; store.fs = real; },
-  };
-}
-
 test("New conversation during a read that then fails to save keeps the reply unread everywhere", async () => {
   const root = userData();
   const { controller, store, id, replyId } = await withUnreadReply(root);
@@ -825,7 +774,7 @@ test("New conversation during a read that then fails to save keeps the reply unr
     await waitFor(() => hold.held, "read being confirmed");
     // The person starts a new conversation while that save is still on its way to the disk.
     await controller.newConversation();
-    hold.release("fail");
+    hold.release(HeldOutcome.FAIL);
     await reading;
     await store.flush();
     const snapshot = controller.snapshot();
@@ -856,7 +805,7 @@ test("New conversation during a read that then saves applies the read to the end
     const reading = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
     await waitFor(() => hold.held, "read being confirmed");
     await controller.newConversation();
-    hold.release("ok");
+    hold.release(HeldOutcome.OK);
     await reading;
     await store.flush();
     hold.heal();
@@ -901,7 +850,7 @@ test("overlapping writes leave the index with the newest file's unread count (Wi
   await waitFor(() => hold.held, "older write in progress");
   void store.save({ ...record, updatedAt: 3_000, unreadMessageIds: ["a3"] });
   const newer = store.flush();
-  hold.release("ok");
+  hold.release(HeldOutcome.OK);
   await Promise.all([older, newer]);
   hold.heal();
   assert.deepEqual(JSON.parse(readFileSync(join(directory, `${record.id}.json`), "utf8")).unreadMessageIds, ["a3"]);
@@ -923,9 +872,9 @@ test("Mark as read during an in-flight read waits for it and reports a save that
     const all = dispatchIpc(controller, "mark-all-read", undefined).catch((error) => error);
     for (let tick = 0; tick < 20; tick += 1) await new Promise((resolve) => setImmediate(resolve));
     assert.equal(settled, false, "no success is reported while the reply's save is still on its way");
-    hold.release("fail"); // the passive save fails, and so does the explicit retry
+    hold.release(HeldOutcome.FAIL); // the passive save fails, and so does the explicit retry
     await passive;
-    await assert.rejects(explicit, /disk full/);
+    await assert.rejects(explicit, shownOnlyAs(READ_NOT_SAVED));
     assert.match(String((await all)?.message), /could not mark every reply/);
     assert.equal(controller.snapshot().unread.total, 1);
     assert.deepEqual(file(root, id).unreadMessageIds, [replyId]);
@@ -945,7 +894,7 @@ test("Mark as read during an in-flight read reports success only once that read 
     const passive = dispatchIpc(controller, "mark-seen", seen(id, [replyId]), focused);
     await waitFor(() => hold.held, "passive read being confirmed");
     const explicit = dispatchIpc(controller, "mark-conversation-read", { id });
-    hold.release("ok");
+    hold.release(HeldOutcome.OK);
     await passive;
     const done = await explicit;
     hold.heal();
@@ -967,9 +916,9 @@ test("Mark as read that waits through a New conversation reports the background 
     await waitFor(() => hold.held, "passive read being confirmed");
     const explicit = dispatchIpc(controller, "mark-conversation-read", { id });
     await controller.newConversation(); // the person moves on before the save fails; it keeps its session
-    hold.release("fail");
+    hold.release(HeldOutcome.FAIL);
     await passive;
-    await assert.rejects(explicit, /disk full|could not/i, "not reported as done");
+    await assert.rejects(explicit, shownOnlyAs(READ_NOT_SAVED), "not reported as done");
     assert.deepEqual(controller.snapshot().unread.conversations.map((row) => [row.id, row.count]), [[id, 1]]);
     assert.deepEqual(file(root, id).unreadMessageIds, [replyId]);
     // Once the disk recovers, the same action on the background conversation works.
@@ -979,6 +928,38 @@ test("Mark as read that waits through a New conversation reports the background 
     assert.equal("unreadMessageIds" in file(root, id), false);
   } finally {
     await controller.shutdown();
+  }
+});
+
+test("Mark as read on a background live conversation whose save fails shows DeskPet's message, never the OS's", async () => {
+  const root = userData();
+  const { controller, store, id, replyId } = await withUnreadReply(root);
+  try {
+    await controller.newConversation(); // the conversation keeps its Cursor session in the background
+    await store.flush();
+    assert.notEqual(controller.snapshot().conversation.id, id);
+    assert.equal(controller.manager.runtimes.get(id)?.retired, false, "still a live runtime");
+    const restore = failWrites(store, (target) => target.includes(id));
+    await assert.rejects(() => dispatchIpc(controller, IpcAction.MARK_CONVERSATION_READ, { id }), shownOnlyAs(READ_NOT_SAVED));
+    const after = controller.snapshot();
+    assert.equal(after.storageNotice, SAVE_FAILED, "the store's save notice still fires");
+    assert.deepEqual(after.unread.conversations.map((row) => [row.id, row.count]), [[id, 1]], "still unread on screen");
+    assert.deepEqual(file(root, id).unreadMessageIds, [replyId], "still unread on disk");
+    // Once the disk recovers, the same action on the background conversation works.
+    restore();
+    const read = await dispatchIpc(controller, IpcAction.MARK_CONVERSATION_READ, { id });
+    assert.equal(read.unread.total, 0);
+    assert.equal("unreadMessageIds" in file(root, id), false);
+  } finally {
+    await controller.shutdown();
+  }
+});
+
+test("the store and the runtime name the read-not-saved message instead of repeating it", () => {
+  for (const file of ["conversation-store.mjs", "conversation-runtime.mjs"]) {
+    const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
+    assert.equal(source.includes(READ_NOT_SAVED), false, `${file} repeats the message as a literal`);
+    assert.match(source, /import \{[^}]*\bREAD_NOT_SAVED\b[^}]*\} from "\.\/controller-messages\.mjs";/, `${file} imports the name`);
   }
 });
 
@@ -1028,7 +1009,7 @@ test("a whitespace-only reply is not unread, now or from a stored file", async (
 });
 
 test("quitting while a read is being saved keeps the outcome that really happened", async () => {
-  for (const [outcome, expected] of [["ok", 0], ["fail", 1]]) {
+  for (const [outcome, expected] of [[HeldOutcome.OK, 0], [HeldOutcome.FAIL, 1]]) {
     const root = userData();
     const { controller, store, id, replyId } = await withUnreadReply(root);
     await store.flush();
@@ -1044,7 +1025,7 @@ test("quitting while a read is being saved keeps the outcome that really happene
     const reopened = setup(root);
     try {
       const loaded = await reopened.controller.loadHistory();
-      assert.equal(loaded.unread.total, expected, outcome === "ok" ? "a read that landed is not undone by the last copy" : "a read that failed stays unread");
+      assert.equal(loaded.unread.total, expected, outcome === HeldOutcome.OK ? "a read that landed is not undone by the last copy" : "a read that failed stays unread");
     } finally {
       await reopened.controller.shutdown();
     }
@@ -1063,7 +1044,7 @@ test("two Mark as read actions waiting on the same failed read both report the r
     // The panel's Mark as read and the tray's Mark all wait on that same confirmation.
     const one = dispatchIpc(controller, "mark-conversation-read", { id }).then(() => "ok", (error) => error.message);
     const all = controller.markAllRead().then(() => "ok", (error) => error.message);
-    hold.release("fail"); // the confirmation fails, and so does every retry
+    hold.release(HeldOutcome.FAIL); // the confirmation fails, and so does every retry
     await passive;
     const outcomes = await Promise.all([one, all]);
     assert.ok(outcomes.every((outcome) => outcome !== "ok"), `neither claims success: ${outcomes.join(" | ")}`);
