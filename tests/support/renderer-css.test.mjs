@@ -8,7 +8,8 @@ const FEATURE_DIR = path.join(path.dirname(STYLES_ENTRY), "styles");
 const CSS_EXTENSION = ".css";
 
 test("the entry point holds only imports, tokens first", () => {
-  const lines = readFileSync(STYLES_ENTRY, "utf8").split("\n").filter((line) => line.trim() !== "");
+  // Split on CRLF too: Git may check the file out with Windows line endings.
+  const lines = readFileSync(STYLES_ENTRY, "utf8").split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
   assert.equal(lines[0], TOKENS_IMPORT);
   assert.deepEqual(lines.slice(1), featureImports().map((file) => `@import "${file}";`));
 });

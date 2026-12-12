@@ -17,7 +17,7 @@ export const TOKENS_IMPORT = '@import "./tokens.css";';
  */
 export function featureImports(entry = readFileSync(STYLES_ENTRY, "utf8")) {
   return entry
-    .split("\n")
+    .split(/\r?\n/)
     .map((line) => FEATURE_IMPORT.exec(line.trim())?.[1])
     .filter((file) => file !== undefined);
 }
@@ -31,7 +31,7 @@ export function readRendererStyles() {
   const entry = readFileSync(STYLES_ENTRY, "utf8");
   const dir = path.dirname(STYLES_ENTRY);
   return entry
-    .split("\n")
+    .split(/\r?\n/)
     .map((line) => {
       const file = FEATURE_IMPORT.exec(line.trim())?.[1];
       return file === undefined ? line : readFileSync(path.join(dir, file), "utf8");
