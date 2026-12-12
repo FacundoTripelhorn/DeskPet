@@ -1,4 +1,3 @@
-// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { createHash } from "node:crypto";
 
 /**
@@ -27,18 +26,37 @@ export const MAX_SERIALIZED = 16_384;
 /** An unanswered request is denied after this long (approved: 10 minutes). */
 export const PERMISSION_TIMEOUT_MS = 10 * 60_000;
 
+/**
+ * @typedef {{ kind?: unknown, conflict?: boolean, hasCommand?: boolean, rawInput?: unknown, serialized: string }} ObservedToolCall
+ * @typedef {{ optionId: string, kind: string }} PermissionOption
+ */
+
+/**
+ * @param {unknown} options
+ * @param {string} kind
+ * @returns {PermissionOption | null}
+ */
 function option(options, kind) {
   if (!Array.isArray(options)) return null;
   return options.find((entry) => entry?.kind === kind && typeof entry.optionId === "string" && entry.optionId.length > 0) ?? null;
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
 function plainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     && Object.getPrototypeOf(value) === Object.prototype;
 }
 
-/** Every field besides `command`, as `[name, text]`, in the order Cursor sent them. */
+/**
+ * Every field besides `command`, as `[name, text]`, in the order Cursor sent them.
+ * @param {Record<string, unknown>} rawInput
+ * @returns {Array<[string, string]>}
+ */
 function otherFields(rawInput) {
+  /** @type {Array<[string, string]>} */
   const fields = [];
   for (const [name, value] of Object.entries(rawInput)) {
     if (name === "command") continue;
@@ -56,6 +74,9 @@ function otherFields(rawInput) {
  * `{ ok: false, reason }` for the automatic path. `observed` is the adapter's record of the tool
  * call (see `rememberToolCall`); `session` is the adapter's open session id; `pending` how many
  * requests already wait.
+ * @param {{ sessionId?: unknown, toolCall?: unknown, options?: unknown } | null | undefined} params
+ * @param {ObservedToolCall | null | undefined} observed
+ * @param {{ session: unknown, busy: boolean, pending: number }} state
  */
 export function answerableRequest(params, observed, { session, busy, pending }) {
   if (!busy || typeof session !== "string" || !session || params?.sessionId !== session) {
@@ -65,8 +86,8 @@ export function answerableRequest(params, observed, { session, busy, pending }) 
   if (!plainObject(toolCall) || typeof toolCall.toolCallId !== "string" || !toolCall.toolCallId) {
     return { ok: false, reason: "unverified" };
   }
-  const allow = option(params.options, "allow_once");
-  const reject = option(params.options, "reject_once");
+  const allow = option(params?.options, "allow_once");
+  const reject = option(params?.options, "reject_once");
   if (!allow || !reject) return { ok: false, reason: "no-options" };
   // The request's own kind, when present, and the tool call's must both say "execute".
   if (toolCall.kind != null && toolCall.kind !== "execute") return { ok: false, reason: "not-command" };
@@ -100,6 +121,8 @@ export function answerableRequest(params, observed, { session, busy, pending }) 
 /**
  * What the person approves: the request, its session and the exact structured input. The panel
  * sends it back with Allow once, so a card that showed something else cannot approve this one.
+ * @param {{ requestId: unknown, sessionId: unknown, toolCallId: unknown, serialized: string }} request
+ * @returns {string}
  */
 export function requestFingerprint({ requestId, sessionId, toolCallId, serialized }) {
   return createHash("sha256").update(JSON.stringify([requestId, sessionId, toolCallId, "execute", serialized])).digest("hex");
