@@ -16,7 +16,7 @@ const SCANNED_DIRS = ["src", "scripts", "tests", ".github/workflows"];
 const SCANNED_FILES = ["README.md", "docs/interface.md", "docs/VISUAL_TESTING.md", "docs/DINOSAURIO.md"];
 
 /** Folders inside those that hold no text we write: dependencies and screenshot baselines. */
-const SKIPPED_DIRS = new Set(["node_modules", "__screenshots__", "test-results"]);
+const SKIPPED_DIRS = new Set(["node_modules", "__screenshots__", "test-results", "playwright-report"]);
 
 /** Only text files are read; images and other binaries are skipped. */
 const TEXT_EXTENSIONS = new Set([".mjs", ".cjs", ".js", ".ts", ".tsx", ".css", ".html", ".md", ".yml", ".yaml", ".json"]);

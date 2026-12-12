@@ -22,7 +22,8 @@ the real app, built, driven through its own windows, against a stand-in for
 `agent acp` that runs as its own process (no Cursor CLI, login or network).
 Locally it runs on Windows, or on Linux under `xvfb-run`. Run it for changes to
 the session manager, the controller's focus and capacity, Active now, End
-session, Continue in Cursor, the attention notes, the agent guard or the
+session, Continue in Cursor, the attention notes, moving between the chat,
+History, Settings and the context menu, the agent guard or the
 process ledger.
 
 ## Narrow checks by task type

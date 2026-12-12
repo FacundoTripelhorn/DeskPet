@@ -1,4 +1,4 @@
-import { Fragment, StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, StrictMode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { composerState, contextSwitchNotice, draftHoldsPanel, resizeComposer, shouldSendOnKey } from "./composer.mjs";
 import { copyText } from "./clipboard";
@@ -25,6 +25,7 @@ import {
   shouldApplyContinueOutcome,
 } from "./continue-action.mjs";
 import { ResizeAction, createChatFollow } from "./chat-follow.mjs";
+import { EscapeStep, INITIAL_PANEL_VIEW, PanelAction, PanelView, coversChat, escapeStep, panelViewReducer } from "./panel-view.mjs";
 import { contextText, displayed, leaveOptions, relativeTime, viewingHeaderStatus } from "./history.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow } from "./read-tracking.mjs";
 import type { ChatMessage, LiveConversation, PanelTailLayout, PendingApproval } from "./types";
@@ -43,11 +44,11 @@ function Panel() {
   const endSession = useEndSession(snapshot, api, setActionError);
   const [checking, setChecking] = useState(false);
   const [navigationLabel, setNavigationLabel] = useState<string | null>(null);
-  const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [removingQueuedId, setRemovingQueuedId] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const seenProblems = useSeenProblems(snapshot, !historyOpen && !settingsOpen);
+  const [panelView, dispatchView] = useReducer(panelViewReducer, INITIAL_PANEL_VIEW);
+  const { view, contextMenuOpen } = panelView;
+  const covered = coversChat(view);
+  const seenProblems = useSeenProblems(snapshot, !covered);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [tail, setTail] = useState<PanelTailLayout | null>(null);
   // Set when the Quick Bubble shortcut kept the panel because of unsent text.
@@ -77,12 +78,8 @@ function Panel() {
    */
   const [continueBusyId, setContinueBusyId] = useState<string | null>(null);
   const continueAttempt = useRef(0);
-  const historyOpenRef = useRef(false);
-  historyOpenRef.current = historyOpen;
-  const settingsOpenRef = useRef(false);
-  settingsOpenRef.current = settingsOpen;
-  const contextOpenRef = useRef(false);
-  contextOpenRef.current = contextMenuOpen;
+  const panelViewRef = useRef(panelView);
+  panelViewRef.current = panelView;
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
 
@@ -114,7 +111,7 @@ function Panel() {
     const looking = current.panelOpen && attending({
       hasFocus: document.hasFocus(),
       visibility: document.visibilityState,
-      overlay: historyOpenRef.current || settingsOpenRef.current,
+      overlay: coversChat(panelViewRef.current.view),
     });
     const seen = repliesSeen({ unreadIds, rows, viewport, attending: looking });
     if (seen.length > 0) reporter.current?.report(onScreen.id, seen);
@@ -151,7 +148,7 @@ function Panel() {
       const target = event.target;
       if (target instanceof Node && contextMenuRef.current?.contains(target)) return;
       if (target instanceof Node && contextTriggerRef.current?.contains(target)) return;
-      setContextMenuOpen(false);
+      dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
     };
     document.addEventListener("pointerdown", closeOutside);
     return () => {
@@ -162,16 +159,16 @@ function Panel() {
 
   useLayoutEffect(() => {
     if (composerRef.current) resizeComposer(composerRef.current);
-  }, [text, historyOpen, settingsOpen, snapshot?.viewing?.id]);
+  }, [text, view, snapshot?.viewing?.id]);
 
   useLayoutEffect(() => {
     const node = chatRef.current;
     if (!node || !follow.current?.following) return;
     node.scrollTop = node.scrollHeight;
-  }, [snapshot?.messages, snapshot?.activity, snapshot?.viewing?.id, historyOpen, settingsOpen]);
+  }, [snapshot?.messages, snapshot?.activity, snapshot?.viewing?.id, view]);
 
   // After the scroll above, so a reply the reader follows is measured where it now is.
-  useLayoutEffect(() => checkSeen.current(), [snapshot, historyOpen, settingsOpen]);
+  useLayoutEffect(() => checkSeen.current(), [snapshot, view]);
 
   // Coming back to the panel (focus, or the window shown again) can read what is on screen. A
   // report main declined while the panel was in the background may be sent again from here.
@@ -222,7 +219,7 @@ function Panel() {
       node.removeEventListener("scrollend", onScrollEnd);
       observer.disconnect();
     };
-  }, [historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.messages]);
+  }, [view, snapshot?.viewing?.id, snapshot?.messages]);
 
   useEffect(() => () => follow.current?.dispose(), []);
 
@@ -238,20 +235,12 @@ function Panel() {
   // so whatever covers the conversation closes. Nothing is answered.
   useEffect(() => {
     if (!api) return undefined;
-    return api.onShowRequest(() => {
-      setSettingsOpen(false);
-      setHistoryOpen(false);
-      setContextMenuOpen(false);
-    });
+    return api.onShowRequest(() => dispatchView(PanelAction.REVEAL_CONVERSATION));
   }, []);
 
   useEffect(() => {
     if (!api) return undefined;
-    return api.onOpenHistory(() => {
-      setSettingsOpen(false);
-      setContextMenuOpen(false);
-      setHistoryOpen(true);
-    });
+    return api.onOpenHistory(() => dispatchView(PanelAction.OPEN_HISTORY));
   }, []);
 
   useEffect(() => {
@@ -259,9 +248,7 @@ function Panel() {
     // The shortcut wanted the Quick Bubble but this composer holds unsent text: show the text,
     // put the caret at its end, and say why the panel stayed.
     return api.onKeepDraft(() => {
-      setSettingsOpen(false);
-      setHistoryOpen(false);
-      setContextMenuOpen(false);
+      dispatchView(PanelAction.REVEAL_CONVERSATION);
       setDraftKept(true);
       requestAnimationFrame(() => {
         const box = composerRef.current;
@@ -277,9 +264,7 @@ function Panel() {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setSettingsOpen(false);
-        setContextMenuOpen(false);
-        setHistoryOpen(true);
+        dispatchView(PanelAction.OPEN_HISTORY);
         return;
       }
       if (event.key !== "Escape") return;
@@ -287,12 +272,14 @@ function Panel() {
         event.preventDefault();
         endSession.close();
         composerRef.current?.focus();
-      } else if (contextOpenRef.current) {
+        return;
+      }
+      const step = escapeStep(panelViewRef.current);
+      if (step === EscapeStep.CONTEXT_MENU) {
         event.preventDefault();
-        setContextMenuOpen(false);
+        dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
         contextTriggerRef.current?.focus();
-      } else if (settingsOpenRef.current) setSettingsOpen(false);
-      else if (historyOpenRef.current) setHistoryOpen(false);
+      } else if (step === EscapeStep.VIEW) dispatchView(PanelAction.CLOSE_VIEW);
       else void api.closePanel();
     };
     window.addEventListener("keydown", onKey);
@@ -343,16 +330,16 @@ function Panel() {
     reveal();
     // A panel that loads while a request waits lays out again once its fonts arrive.
     void document.fonts?.ready.then(reveal);
-  }, [approvalKey, historyOpen, settingsOpen, snapshot?.viewing?.id]);
+  }, [approvalKey, view, snapshot?.viewing?.id]);
 
   // Architecture §10.3: tell main which approval cards are actually visible. No timestamp leaves
   // the panel. History, Settings and a saved view report an empty set so Allow once cannot arm.
   useEffect(() => {
     const conversationId = snapshot?.conversation.id;
     if (!api || !conversationId) return undefined;
-    const covered = historyOpen || settingsOpen || Boolean(snapshot?.viewing);
+    const hidden = covered || Boolean(snapshot?.viewing);
     const chat = chatRef.current;
-    if (covered || !chat || typeof IntersectionObserver === "undefined") {
+    if (hidden || !chat || typeof IntersectionObserver === "undefined") {
       api.reportApprovalsPresented({ conversationId, requestIds: [] });
       return undefined;
     }
@@ -371,7 +358,7 @@ function Panel() {
     nodes.forEach((node) => observer.observe(node));
     if (nodes.length === 0) send();
     return () => observer.disconnect();
-  }, [approvalKey, historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.conversation.id, snapshot?.panelOpen]);
+  }, [approvalKey, view, snapshot?.viewing?.id, snapshot?.conversation.id, snapshot?.panelOpen]);
 
   if (!api) return <p className="missing-preload">DeskPet preload is missing.</p>;
   if (!snapshot) {
@@ -466,9 +453,7 @@ function Panel() {
   }
 
   function openHistory() {
-    setSettingsOpen(false);
-    setContextMenuOpen(false);
-    setHistoryOpen(true);
+    dispatchView(PanelAction.OPEN_HISTORY);
   }
 
   async function onCheck() {
@@ -532,20 +517,20 @@ function Panel() {
 
   async function onPick() {
     if (await navigate("Choosing project…", () => api?.switchProjectContext(), "Could not choose or switch to that folder.")) {
-      setContextMenuOpen(false);
+      dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
     }
   }
 
   async function onGeneral() {
     if (await navigate("Switching to General…", () => api?.switchGeneralContext(), "Could not switch to General chat.")) {
-      setContextMenuOpen(false);
+      dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
     }
   }
 
   function requestContext(kind: "general" | "project") {
     if (contextBusy) return;
     if (kind === "general" && snapshot?.context.kind === "general") {
-      setContextMenuOpen(false);
+      dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
       return;
     }
     // Only a draft in the other context is focused: nothing that runs is interrupted.
@@ -555,8 +540,7 @@ function Panel() {
 
   async function onNewConversation() {
     if (await navigate("Starting a new chat…", () => api?.newConversation(), "Could not start a new conversation.")) {
-      setHistoryOpen(false);
-      setSettingsOpen(false);
+      dispatchView(PanelAction.SHOW_CHAT);
     }
   }
 
@@ -569,8 +553,7 @@ function Panel() {
 
   /** The header's End session… is for the conversation already on screen: ask over it at once. */
   function onHeaderEndSession(conversationId: string) {
-    setHistoryOpen(false);
-    setSettingsOpen(false);
+    dispatchView(PanelAction.SHOW_CHAT);
     endSession.ask(conversationId);
   }
 
@@ -579,8 +562,7 @@ function Panel() {
     const shownAlready = row.focused && !snapshot?.viewing;
     if (shownAlready || await navigate("Loading conversation…", () => api?.selectConversation(row.conversationId), "Could not open that conversation.")) {
       if (!shownAlready) follow.current?.follow();
-      setHistoryOpen(false);
-      setSettingsOpen(false);
+      dispatchView(PanelAction.SHOW_CHAT);
       endSession.ask(row.conversationId);
     }
   }
@@ -589,8 +571,7 @@ function Panel() {
     const label = id === null ? "Returning to chat…" : "Loading conversation…";
     if (await navigate(label, () => api?.selectConversation(id), "Could not open that conversation.")) {
       follow.current?.follow();
-      setHistoryOpen(false);
-      setSettingsOpen(false);
+      dispatchView(PanelAction.SHOW_CHAT);
     }
   }
 
@@ -628,8 +609,7 @@ function Panel() {
       }
       if (!apply) return;
       follow.current?.follow();
-      setHistoryOpen(false);
-      setSettingsOpen(false);
+      dispatchView(PanelAction.SHOW_CHAT);
     } catch {
       if (shouldApplyContinueOutcome({
         requestId: id,
@@ -740,23 +720,23 @@ function Panel() {
       )}
       <section className="panel-card">
         <PanelHeader statusLabel={statusLabel} statusTone={statusTone} context={headerContext}
-          historyOpen={historyOpen} settingsOpen={settingsOpen} endTarget={headerEndSession(snapshot)} onEndSession={onHeaderEndSession}
-          onToggleHistory={() => { setSettingsOpen(false); setContextMenuOpen(false); setHistoryOpen((open) => !open); }}
-          onToggleSettings={() => { setHistoryOpen(false); setContextMenuOpen(false); setSettingsOpen((open) => !open); }}
+          historyOpen={view === PanelView.HISTORY} settingsOpen={view === PanelView.SETTINGS} endTarget={headerEndSession(snapshot)} onEndSession={onHeaderEndSession}
+          onToggleHistory={() => dispatchView(PanelAction.TOGGLE_HISTORY)}
+          onToggleSettings={() => dispatchView(PanelAction.TOGGLE_SETTINGS)}
           onClose={() => void api?.closePanel()} />
 
-        {settingsOpen ? (
+        {view === PanelView.SETTINGS ? (
           <div className="panel-scroll panel-settings-scroll">
             <PanelSettings
               snapshot={snapshot}
               checking={checking}
               onCheck={() => void onCheck()}
-              onClose={() => setSettingsOpen(false)}
+              onClose={() => dispatchView(PanelAction.CLOSE_VIEW)}
               onDesktopPreviews={(enabled) => void api?.setDesktopPreviews(enabled)}
             />
             {shownError && errorRow}
           </div>
-        ) : historyOpen ? (
+        ) : view === PanelView.HISTORY ? (
           <div className="panel-scroll">
             <History
               snapshot={snapshot}
@@ -765,7 +745,7 @@ function Panel() {
               onRemove={onRemove}
               onMarkRead={onMarkRead}
               onNew={onRequestNew}
-              onClose={() => setHistoryOpen(false)}
+              onClose={() => dispatchView(PanelAction.CLOSE_VIEW)}
               onOpenLive={(row) => void onShow(row.focused && !snapshot.viewing ? null : row.conversationId)}
               onEndSession={(row) => void onRequestEndSession(row)}
             />
@@ -855,7 +835,7 @@ function Panel() {
 
         {snapshot.storageNotice && <p className="note storage-note" role="status">{snapshot.storageNotice}</p>}
 
-        {historyOpen || settingsOpen ? null : shown.readOnly ? (
+        {covered ? null : shown.readOnly ? (
           <section className={`composer readonly-bar${resuming ? " resume-waiting" : ""}`} aria-label={resuming ? "Restoring conversation" : "Saved conversation"}>
             {resuming ? (
               <p className="note readonly-note resume-waiting-note" role="status">
@@ -968,7 +948,7 @@ function Panel() {
                   aria-expanded={contextMenuOpen}
                   aria-controls="context-menu"
                   title={snapshot.context.label}
-                  onClick={() => setContextMenuOpen((open) => !open)}
+                  onClick={() => dispatchView(PanelAction.TOGGLE_CONTEXT_MENU)}
                 >
                   <span className="context-trigger-label">{contextText(snapshot.context)}</span>
                   <span className="context-trigger-chevron" aria-hidden="true">⌃</span>

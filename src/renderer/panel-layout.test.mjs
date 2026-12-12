@@ -19,7 +19,7 @@ test("compact composer leaves diagnostics outside the permanent reading layout",
   assert.match(panel, /ResizeObserver/);
   assert.doesNotMatch(panel, /<details className="session-details">/);
   assert.doesNotMatch(panel, /Permissions are rejected automatically/);
-  assert.match(panel, /settingsOpen \? \(/);
+  assert.match(panel, /view === PanelView\.SETTINGS \? \(/);
   assert.match(panel, /<PanelHeader /);
   assert.match(header, /aria-label="Settings and diagnostics"/);
   assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*min-height:\s*56px;[^}]*max-height:\s*128px/s);

@@ -119,7 +119,7 @@ test("a card is revealed once it is really on screen, and again after an overlay
   const effect = panelMain.slice(panelMain.indexOf("const revealedApprovals = useRef"), panelMain.indexOf("if (!api) return <p className=\"missing-preload\">"));
   assert.ok(effect.length > 0);
   // Retried when Settings, History or a saved conversation stops covering the conversation.
-  assert.match(effect, /\}, \[approvalKey, historyOpen, settingsOpen, snapshot\?\.viewing\?\.id\]\);/);
+  assert.match(effect, /\}, \[approvalKey, view, snapshot\?\.viewing\?\.id\]\);/);
   // Marked revealed only after its card was found and scrolled to.
   assert.match(effect, /if \(!chat \|\| !node\) return;[\s\S]*?const fits = node\.getBoundingClientRect\(\)\.height <= chat\.clientHeight;/);
   assert.match(effect, /const hiddenAtBottom = node\.getBoundingClientRect\(\)\.top - remainingScroll < chat\.getBoundingClientRect\(\)\.top;/);
@@ -165,7 +165,7 @@ test("only the panel can answer: one route, the panel's sender, main's focus che
   assert.match(main, /async function reviewRequest\(source: string\)[\s\S]*?controller\.reviewApprovals\(\);\s+notifyShowRequest\(\);\s+showPanel\(\);/);
   assert.match(main, /panelWindow\.webContents\.send\("deskpet:show-request"\)/);
   const show = panelMain.slice(panelMain.indexOf("api.onShowRequest("), panelMain.indexOf("api.onOpenHistory("));
-  assert.match(show, /setSettingsOpen\(false\);\s+setHistoryOpen\(false\);/);
+  assert.match(show, /dispatchView\(PanelAction\.REVEAL_CONVERSATION\)/);
   assert.doesNotMatch(show, /answer|approval|permission/i);
   assert.equal(panelPreload.includes("review-request"), false);
 });
