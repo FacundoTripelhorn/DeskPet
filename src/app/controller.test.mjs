@@ -248,7 +248,7 @@ test("a rejected permission is shown and never approved", async () => {
     const notice = controller.snapshot().permissions[0];
     assert.equal(notice.decision, "reject");
     assert.equal(notice.title, "`git status --short`");
-    // Issue #19: no tool call described this command exactly, so nobody is asked; the notice
+    // No tool call described this command exactly, so nobody is asked; the notice
     // says why. It still never approves, and still says the folder is no boundary.
     assert.match(notice.explanation, /^DeskPet rejected this without asking: DeskPet couldn't see exactly what it was\./);
     assert.match(notice.explanation, /not a confinement boundary/);

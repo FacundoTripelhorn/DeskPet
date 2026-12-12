@@ -1,6 +1,6 @@
 // @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 /**
- * The global Quick Bubble shortcut (Issue #33): shortcut, type, Enter, Esc, back to work.
+ * The global Quick Bubble shortcut: shortcut, type, Enter, Esc, back to work.
  *
  * This file only decides and sequences. Every effect is injected by the main process, so
  * the rules that matter are testable without Electron:

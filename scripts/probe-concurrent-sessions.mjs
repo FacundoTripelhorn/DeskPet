@@ -115,7 +115,7 @@ export function resolveProbeLaunch() {
 }
 
 function printHelp() {
-  process.stdout.write(`DeskPet concurrent ACP probe (Issue #30 Phase 2)
+  process.stdout.write(`DeskPet concurrent ACP probe
 
 Harmless environment check (no prompts, no Cursor usage):
   node scripts/probe-concurrent-sessions.mjs --check-env

@@ -1,5 +1,5 @@
 /**
- * When an unread reply counts as seen (Issue #26). Pure: the pages measure their own rows and
+ * When an unread reply counts as seen. Pure: the pages measure their own rows and
  * pass plain numbers, so the rule is testable without a browser and never depends on timing.
  *
  * A reply is seen when its **end** is inside the visible part of the list while the page is
@@ -66,7 +66,7 @@ export const MAX_REPORTS = 3;
  * Sends seen replies to main. A reply is never sent twice at once, and once main has answered it
  * may be sent again, so a reply still on screen and still unread (a save that failed, or a report
  * main found stale after a conversation switch) is retried by the next check instead of waiting
- * for the window to lose and regain focus (Codex review on #45). A reply that was really read
+ * for the window to lose and regain focus. A reply that was really read
  * stops being reported because it is no longer unread.
  *
  * Retries are bounded without timers: one reply is reported at most `MAX_REPORTS` times per

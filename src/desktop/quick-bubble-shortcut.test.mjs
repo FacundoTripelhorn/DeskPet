@@ -423,7 +423,7 @@ test("opening while Cursor is missing stays UI-only and shows the existing state
   }
 });
 
-test("neither the shortcut nor a click resizes the pet window when the bubble opens or closes (Issue #42)", async () => {
+test("neither the shortcut nor a click resizes the pet window when the bubble opens or closes", async () => {
   const h = harness();
   try {
     await h.presence.summon({ source: "startup", activate: false });

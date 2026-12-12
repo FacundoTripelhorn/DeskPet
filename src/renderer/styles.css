@@ -837,7 +837,7 @@ button.history-open:hover:not(:disabled) {
   }
 }
 
-/* Hearth Balloon panel shell (Issue #13). The tail occupies the existing 14px
+/* Hearth Balloon panel shell. The tail occupies the existing 14px
    transparent window gutter so Chromium never clips it outside BrowserWindow. */
 .panel-tail {
   position: absolute;
@@ -966,7 +966,7 @@ button.header-action[aria-expanded="true"] {
   min-width: 0;
 }
 
-/* Issue #33: the Quick Bubble shortcut kept the panel because of unsent text. */
+/* The Quick Bubble shortcut kept the panel because of unsent text. */
 .draft-kept-note {
   margin: 0 0 var(--dp-space);
 }
@@ -1620,7 +1620,7 @@ button.context-option:focus-visible {
   .conn-notice, .welcome { border-color: CanvasText; }
 }
 
-/* Unread replies (Issue #26, DESIGN 6.14). A count badge on the pet's outline while replies are
+/* Unread replies (DESIGN 6.14). A count badge on the pet's outline while replies are
    unread, a line in the panel and a banner in the Quick Bubble pointing at them, and a word in
    History. No pulsing, nothing clickable over the pet. */
 .pet-badge {
@@ -1767,7 +1767,7 @@ button.context-option:focus-visible {
   }
 }
 
-/* Quick Bubble (Issue #17, DESIGN 6.10). It sits in the pet window beside Dinosaurio;
+/* Quick Bubble (DESIGN 6.10). It sits in the pet window beside Dinosaurio;
    the main process sized the window for its tallest form, so it grows inside without resizing. */
 .quick-bubble {
   --qb-pointer-x: 50%;
@@ -2072,7 +2072,7 @@ button.context-option:focus-visible {
   }
 }
 
-/* Interactive approval (Issue #19, DESIGN 6.5, approved design A). A command Cursor wants to run
+/* Interactive approval (DESIGN 6.5, approved design A). A command Cursor wants to run
    sits under the reply that asked, in the panel only. The Quick Bubble (Q1) and the desktop
    (D1 bubble, D2 "!" badge) only point to it. Nothing here moves on its own. */
 .permission-card {

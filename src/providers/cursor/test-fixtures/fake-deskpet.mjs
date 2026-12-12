@@ -1,5 +1,5 @@
 /**
- * Test fixture (Issue #52): a stand-in for DeskPet's main process. It records and starts one
+ * Test fixture: a stand-in for DeskPet's main process. It records and starts one
  * guarded stubborn agent through the real ProcessOwnership, prints one JSON line with the PIDs,
  * then waits. The test then terminates THIS process through its own ChildProcess handle (the
  * crash / End Task case) and checks what survives.

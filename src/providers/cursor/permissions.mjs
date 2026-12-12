@@ -61,7 +61,7 @@ function permissionOption(options, kind) {
  * Conservative decision for a real `session/request_permission`.
  * Never selects allow-always or reject-always. Command text, titles, and paths are not trust.
  * This is the automatic path. A person's Allow once goes through `answerPermission` in the
- * adapter (Issue #19, `approvals.mjs`), never through this function. `CursorAdapter` does not
+ * adapter (`approvals.mjs`), never through this function. `CursorAdapter` does not
  * set `manualAllowOnce`; that key exists for the spike client only.
  * A missing reject_once option cancels the request and the turn; reject_always is never chosen.
  * @param {Record<string, any> | null | undefined} params Raw ACP `session/request_permission` params.

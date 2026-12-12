@@ -4,7 +4,7 @@ import { Icon } from "./icons";
 import type { PendingApproval } from "./types";
 
 /**
- * A command Cursor wants to run, waiting for the person (Issue #19, approved design A).
+ * A command Cursor wants to run, waiting for the person (approved design A).
  *
  * - The command is shown exactly as Cursor sent it, wrapped and never shortened; hidden
  *   characters appear as ⟨U+XXXX⟩ markers. Every other field of the request is listed.
@@ -102,7 +102,7 @@ export function PermissionCard({ approval, where, folder, onAnswer }: {
             {approval.details.map(([name, text]) => (
               <div key={name} className="permission-detail">
                 <dt><ExactText text={name} /></dt>
-                {/* Shown as exactly as the command: two values that differ never look alike (Codex on #46). */}
+                {/* Shown as exactly as the command: two values that differ never look alike. */}
                 <dd><ExactText text={text} /></dd>
               </div>
             ))}

@@ -15,7 +15,7 @@ import { HeldOutcome, failWrites, holdWrite, shownOnlyAs } from "./write-failure
 import { MAX_REPORTS, createSeenReporter } from "../renderer/read-tracking.mjs";
 
 /*
- * Issue #26: unread assistant replies. Every wait here is on observable state (waitFor), never a
+ * Unread assistant replies. Every wait here is on observable state (waitFor), never a
  * sleep, so read/unread correctness never depends on how fast the machine is.
  */
 
@@ -562,7 +562,7 @@ test("a failed write leaves the reply unread and says so", async () => {
   await store.close();
 });
 
-// ---- Codex review on #45 ----
+// ---- Read confirmation, index cache and focus edge cases ----
 
 test("a read that cannot be saved stays unread, and explicit Mark as read reports the failure", async () => {
   const root = userData();

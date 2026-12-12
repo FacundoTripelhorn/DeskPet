@@ -34,7 +34,7 @@ export * from "./controller-messages.mjs";
 
 /**
  * Allow once counts only after the card has existed, and the panel has been focused, this long
- * (Issue #19), so a click or key meant for something else cannot approve a card that just
+ *, so a click or key meant for something else cannot approve a card that just
  * appeared or a panel that was just brought forward. Deny is never delayed.
  */
 export const APPROVAL_ARM_MS = 1_000;
@@ -132,7 +132,7 @@ export class DeskPetController {
     this.permissionTimeoutMs = options.permissionTimeoutMs;
     this.permissionTimers = options.permissionTimers ?? null;
     this.panelOpen = false;
-    /** Quick Bubble visibility (Issue #17). UI state only: it never starts or stops Cursor. */
+    /** Quick Bubble visibility. UI state only: it never starts or stops Cursor. */
     this.quickBubbleOpen = false;
     this.petHidden = false;
     this.petPosition = null;
@@ -159,7 +159,7 @@ export class DeskPetController {
     /** Coalesced publishes for background transcripts (at most one a second). */
     this.backgroundTimers = new Map();
     /**
-     * Issue #7 phase 3: in-flight or failed Continue in Cursor for a saved conversation.
+     * In-flight or failed Continue in Cursor for a saved conversation.
      * `token` invalidates abandoned resumes when History selection changes.
      */
     this.resume = null;
@@ -177,7 +177,7 @@ export class DeskPetController {
       this.store.onWriteOk = () => this.noteSaveOk();
     }
     /**
-     * Issue #52: records every Cursor process in a ledger, starts it through the lifetime guard,
+     * Records every Cursor process in a ledger, starts it through the lifetime guard,
      * and sweeps survivors of an earlier run before anything can spawn, check or restore.
      */
     this.processOwnership = options.processOwnership ?? null;
@@ -202,7 +202,7 @@ export class DeskPetController {
       cwd,
       spawnImpl: this.spawnImpl ?? (ownership ? (directory) => ownership.spawn(directory) : undefined),
       timeoutMs: this.timeoutMs,
-      // Issue #19: commands Cursor describes exactly wait for Allow once or Deny.
+      // Commands Cursor describes exactly wait for Allow once or Deny.
       interactivePermissions: true,
       ...(Number.isFinite(this.permissionTimeoutMs) ? { permissionTimeoutMs: this.permissionTimeoutMs } : {}),
       ...(this.permissionTimers ? { setTimer: this.permissionTimers.setTimer, clearTimer: this.permissionTimers.clearTimer } : {}),
@@ -670,7 +670,7 @@ export class DeskPetController {
     if (next) {
       this.quickBubbleOpen = false;
       this.clearSpeechPreview();
-      // Nothing on screen can show a waiting request any more, so every one is denied (Issue #19).
+      // Nothing on screen can show a waiting request any more, so every one is denied.
       for (const runtime of this.trackedRuntimes()) runtime.denyApprovals("hidden");
     }
     this.publish();
@@ -771,7 +771,7 @@ export class DeskPetController {
   }
 
   /**
-   * Start the startup sweep of an earlier run's Cursor processes (Issue #52). Lifecycle steps and
+   * Start the startup sweep of an earlier run's Cursor processes. Lifecycle steps and
    * status checks wait for it whether or not this was called; main calls it as early as it can.
    */
   startProcessRecovery() {
@@ -1603,7 +1603,7 @@ export class DeskPetController {
   }
 
   /**
-   * Desktop attention for waiting requests (Issue #19, approved D1 + D2). `count` drives the "!"
+   * Desktop attention for waiting requests (approved D1 + D2). `count` drives the "!"
    * badge; `desktop` the "Needs you" bubble, which shows only while neither the panel nor the
    * Quick Bubble is open (each shows the request itself) and desktop previews are on. Neither can
    * answer anything: both open the panel.
@@ -1751,7 +1751,7 @@ export class DeskPetController {
   }
 
   /**
-   * The person answered a card in the panel (Issue #19). The main process has already checked
+   * The person answered a card in the panel. The main process has already checked
    * that the panel sent it; `focused` says whether the panel is visible and focused right now and
    * `focusedSince` when it last became so. A request is answered only when it is still waiting,
    * belongs to the conversation the panel shows (never a saved one being viewed), and, for Allow
@@ -1815,7 +1815,7 @@ export class DeskPetController {
   }
 
   /**
-   * A focused surface reports that the end of these replies is on screen (Issue #26). Only
+   * A focused surface reports that the end of these replies is on screen. Only
    * replies of the conversation that surface shows right now are cleared; anything else in the
    * report is ignored, so a late report after switching conversations, closing the panel, or a
    * background window can never mark a reply read. Repeating a report changes nothing.
@@ -1992,7 +1992,7 @@ export class DeskPetController {
 
   noteSaveFailed() {
     // Publish only when the notice appears: a write that keeps failing changes nothing a page
-    // shows, and a publish would make pages re-check and retry for no reason (Issue #26).
+    // shows, and a publish would make pages re-check and retry for no reason.
     if (this.saveNotice === SAVE_FAILED) return;
     this.saveNotice = SAVE_FAILED;
     this.publish();
@@ -2033,7 +2033,7 @@ export class DeskPetController {
     }
     // A read still being confirmed decides the last copy, so wait for it (bounded, like the
     // writes below): one that lands is saved read, one that fails stays unread. Writing the last
-    // copy first would let it overwrite a read that succeeded a moment later (Codex review on #45).
+    // copy first would let it overwrite a read that succeeded a moment later.
     // History mark-read / rename are bounded the same way so a stalled disk write cannot hang Quit.
     for (const runtime of runtimes) await runtime.settleReads(this.shutdownWaitMs);
     await this.settleHistoryWrites(this.shutdownWaitMs);

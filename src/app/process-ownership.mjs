@@ -16,7 +16,7 @@ import {
 } from "../providers/cursor/process-identity.mjs";
 
 /**
- * Process ownership across runs (Issue #52).
+ * Process ownership across runs.
  *
  * Every Cursor process DeskPet starts is written to a small ledger in `userData` before it is
  * used, and removed only once its exit is confirmed. After a crash or End Task, the records are

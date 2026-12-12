@@ -31,7 +31,7 @@ function PetWindow() {
   // when the bubble really closes, not on the first render before any snapshot has arrived.
   const wasOpen = useRef(false);
   const quickOpen = snapshot?.quickBubbleOpen === true;
-  // Issue #26 (approved design E): the unread badge rides the pet's outline. The anchor comes
+  // Approved design E: the unread badge rides the pet's outline. The anchor comes
   // from each drawn frame and is applied to the element directly, so no frame re-renders the page.
   const badgeRef = useRef<HTMLSpanElement | null>(null);
   const anchorRef = useRef<BadgeAnchor | null>(null);
@@ -229,21 +229,21 @@ function PetWindow() {
   }
 
   const preview = snapshot?.speechPreview?.text ?? "";
-  // Issue #26: finished replies nobody has seen yet, counted across every conversation. The badge
+  // Finished replies nobody has seen yet, counted across every conversation. The badge
   // stays after the preview expires and whether previews are on or off, until they are read. It
   // steps aside while the Quick Bubble is open: the bubble sits where it would be and already
   // shows the waiting reply.
   const unreadTotal = snapshot?.unread?.total ?? 0;
-  // Issue #19 (approved D2): while a command waits, the same badge reads "!" in the state colour.
+  // Approved D2: while a command waits, the same badge reads "!" in the state colour.
   const needsCount = snapshot?.needsYou?.count ?? 0;
   const badge = needsCount > 0 ? "!" : badgeLabel(unreadTotal);
   const description = [needsYouDescription(needsCount), badgeDescription(unreadTotal)].filter(Boolean).join(" ") || null;
-  // Issue #19 (approved D1): with the panel and the Quick Bubble closed, a "Needs you" bubble.
+  // Approved D1: with the panel and the Quick Bubble closed, a "Needs you" bubble.
   // It opens the panel on the request; it cannot answer it.
   // A request in another conversation is only named as such: its command stays private to it.
   const needsBubble = snapshot?.needsYou?.desktop === true && !quickOpen ? needsYouAttention(snapshot) : null;
   const quick = quickOpen ? layout.quick : null;
-  // The window never resizes for a bubble (Issue #42): it is centered on the cat and keeps his
+  // The window never resizes for a bubble: it is centered on the cat and keeps his
   // frame PET_CAT_TOP from its top. So he is pinned with constants, correct from the first frame
   // and whatever order the layout and snapshot arrive in. Bubbles are placed from his frame.
   const catStyle: CSSProperties = { marginLeft: -FRAME_WIDTH / 2, top: PET_CAT_TOP };
