@@ -17,6 +17,12 @@ const SKIPPED_DIRS = new Set(["node_modules", "dist", "test-results", ".git"]);
 /** The one name a unit test file has: `node --test` runs these. */
 const UNIT_TEST = /\.test\.mjs$/;
 
+/** The repository has far more unit test files than this; fewer means the walk missed folders. */
+const MIN_EXPECTED_TESTS = 50;
+
+/** This file's own path, which a glob must reach like any other test. */
+const THIS_TEST = relative(ROOT, fileURLToPath(import.meta.url)).split(sep).join("/");
+
 /** Any other `.test.` file would look like a test but never run under `node --test`. */
 const LOOKS_LIKE_A_TEST = /\.test\.[^.]+$/;
 
@@ -48,8 +54,8 @@ test("the test script names its files by glob", () => {
 test("every unit test file in the repository is reached by npm test", () => {
   const reached = new Set(testGlobs().flatMap((pattern) => globSync(pattern, { cwd: ROOT }).map((path) => path.split(sep).join("/"))));
   const tests = allFiles(ROOT).filter((path) => UNIT_TEST.test(path));
-  assert.ok(tests.length > 50, "the walk found the repository's tests");
-  assert.ok(reached.has("tests/test-discovery.test.mjs"), "this file runs");
+  assert.ok(tests.length > MIN_EXPECTED_TESTS, "the walk found the repository's tests");
+  assert.ok(reached.has(THIS_TEST), "this file runs");
   assert.deepEqual(tests.filter((path) => !reached.has(path)), [], "add a glob to the test script, or move the file");
 });
 
