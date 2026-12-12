@@ -258,7 +258,7 @@ test("the renderer follows the system scheme and does not store a theme", () => 
   const main = readFileSync(path.join(root, "src/main/index.ts"), "utf8");
   assert.match(panel, /import\s+["']\.\/styles\.css["']/);
   assert.match(pet, /import\s+["']\.\/styles\.css["']/);
-  assert.match(panel, /ctrlKey \|\| event\.metaKey/);
+  assert.match(readFileSync(path.join(renderer, "use-panel-commands.ts"), "utf8"), /ctrlKey \|\| event\.metaKey/);
   assert.match(pet, /setPassthrough/);
   assert.match(readFileSync(path.join(renderer, "Dinosaurio.tsx"), "utf8"), /prefers-reduced-motion/);
   for (const file of [panel, pet, stylesCss, readFileSync(path.join(renderer, "panel.html"), "utf8"), readFileSync(path.join(renderer, "pet.html"), "utf8")]) {

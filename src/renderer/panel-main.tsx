@@ -25,7 +25,9 @@ import {
   shouldApplyContinueOutcome,
 } from "./continue-action.mjs";
 import { ResizeAction, createChatFollow } from "./chat-follow.mjs";
-import { EscapeStep, INITIAL_PANEL_VIEW, PanelAction, PanelView, coversChat, escapeStep, panelViewReducer } from "./panel-view.mjs";
+import { INITIAL_PANEL_VIEW, PanelAction, PanelView, coversChat, panelViewReducer } from "./panel-view.mjs";
+import { useApprovalPresence, useApprovalReveal } from "./use-approval-cards";
+import { usePanelCommands } from "./use-panel-commands";
 import { contextText, displayed, leaveOptions, relativeTime, viewingHeaderStatus } from "./history.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow } from "./read-tracking.mjs";
 import type { ChatMessage, LiveConversation, PanelTailLayout, PendingApproval } from "./types";
@@ -231,134 +233,23 @@ function Panel() {
     });
   }, []);
 
-  // "Review" from the tray, the Quick Bubble or the desktop shows the waiting card,
-  // so whatever covers the conversation closes. Nothing is answered.
-  useEffect(() => {
-    if (!api) return undefined;
-    return api.onShowRequest(() => dispatchView(PanelAction.REVEAL_CONVERSATION));
-  }, []);
+  usePanelCommands({
+    api, panelView, dispatchView, endSession, composerRef, contextTriggerRef,
+    onDraftKept: () => setDraftKept(true),
+  });
 
-  useEffect(() => {
-    if (!api) return undefined;
-    return api.onOpenHistory(() => dispatchView(PanelAction.OPEN_HISTORY));
-  }, []);
-
-  useEffect(() => {
-    if (!api) return undefined;
-    // The shortcut wanted the Quick Bubble but this composer holds unsent text: show the text,
-    // put the caret at its end, and say why the panel stayed.
-    return api.onKeepDraft(() => {
-      dispatchView(PanelAction.REVEAL_CONVERSATION);
-      setDraftKept(true);
-      requestAnimationFrame(() => {
-        const box = composerRef.current;
-        if (!box) return;
-        box.focus();
-        box.setSelectionRange(box.value.length, box.value.length);
-      });
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!api) return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        dispatchView(PanelAction.OPEN_HISTORY);
-        return;
-      }
-      if (event.key !== "Escape") return;
-      if (endSession.isOpen()) {
-        event.preventDefault();
-        endSession.close();
-        composerRef.current?.focus();
-        return;
-      }
-      const step = escapeStep(panelViewRef.current);
-      if (step === EscapeStep.CONTEXT_MENU) {
-        event.preventDefault();
-        dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
-        contextTriggerRef.current?.focus();
-      } else if (step === EscapeStep.VIEW) dispatchView(PanelAction.CLOSE_VIEW);
-      else void api.closePanel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  // A card that just appeared is scrolled into view (without moving focus), so a
-  // request is never waiting below the fold. A request counts as revealed only once its card was
-  // actually found and scrolled to: if Settings, History or a saved conversation covered it, the
-  // reveal is tried again when the conversation shows. Repeated snapshots of a
-  // revealed request do nothing.
   const approvalKey = (snapshot?.approvals ?? []).map((approval) => approval.requestId).join(",");
-  const revealedApprovals = useRef(new Set<string>());
-  useLayoutEffect(() => {
-    const ids = approvalKey ? approvalKey.split(",") : [];
-    // When a revealed card disappears, restore following only if the same conversation
-    // was following beforehand and there was no intervening user scroll or transcript focus.
-    if (follow.current?.approvalsChanged(ids, snapshot?.conversation.id)) {
-      const chat = chatRef.current;
-      if (chat) chat.scrollTop = chat.scrollHeight;
-    }
-    for (const id of [...revealedApprovals.current]) if (!ids.includes(id)) revealedApprovals.current.delete(id);
-    const pending = ids.filter((id) => !revealedApprovals.current.has(id));
-    if (pending.length === 0) return;
-    const reveal = () => {
-      const chat = chatRef.current;
-      const node = chat?.querySelector(`[data-request-id="${pending[pending.length - 1]}"]`);
-      if (!chat || !node) return;
-      // The whole card when it fits, its buttons last; otherwise its top, so the command shows first.
-      const fits = node.getBoundingClientRect().height <= chat.clientHeight;
-      // Following to the bottom must not hide this approval behind a queued message
-      // rendered after it. Determine where the card would land after bottom-scrolling.
-      const remainingScroll = Math.max(0, chat.scrollHeight - chat.clientHeight - chat.scrollTop);
-      const hiddenAtBottom = node.getBoundingClientRect().top - remainingScroll < chat.getBoundingClientRect().top;
-      const pauseFollowing = !fits || hiddenAtBottom;
-      // The prior follow intent comes back when the card disappears, provided the reader does not
-      // deliberately scroll or focus elsewhere in the meantime.
-      follow.current?.approvalRevealed({
-        requestId: pending[pending.length - 1],
-        conversationId: snapshot?.conversation.id ?? "",
-        pauseFollowing,
-      });
-      node.scrollIntoView({ block: fits ? "end" : "start" });
-      for (const id of pending) {
-        if (chat.querySelector(`[data-request-id="${id}"]`)) revealedApprovals.current.add(id);
-      }
-    };
-    reveal();
-    // A panel that loads while a request waits lays out again once its fonts arrive.
-    void document.fonts?.ready.then(reveal);
-  }, [approvalKey, view, snapshot?.viewing?.id]);
-
-  // Architecture §10.3: tell main which approval cards are actually visible. No timestamp leaves
-  // the panel. History, Settings and a saved view report an empty set so Allow once cannot arm.
-  useEffect(() => {
-    const conversationId = snapshot?.conversation.id;
-    if (!api || !conversationId) return undefined;
-    const hidden = covered || Boolean(snapshot?.viewing);
-    const chat = chatRef.current;
-    if (hidden || !chat || typeof IntersectionObserver === "undefined") {
-      api.reportApprovalsPresented({ conversationId, requestIds: [] });
-      return undefined;
-    }
-    const visible = new Set<string>();
-    const send = () => api.reportApprovalsPresented({ conversationId, requestIds: [...visible].slice(0, 8) });
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const id = (entry.target as HTMLElement).dataset.requestId;
-        if (!id) continue;
-        if (entry.isIntersecting) visible.add(id);
-        else visible.delete(id);
-      }
-      send();
-    }, { root: chat, threshold: 0.01 });
-    const nodes = chat.querySelectorAll("[data-request-id]");
-    nodes.forEach((node) => observer.observe(node));
-    if (nodes.length === 0) send();
-    return () => observer.disconnect();
-  }, [approvalKey, view, snapshot?.viewing?.id, snapshot?.conversation.id, snapshot?.panelOpen]);
+  useApprovalReveal({
+    chatRef, follow, approvalKey,
+    conversationId: snapshot?.conversation.id,
+    coverKey: `${view}:${snapshot?.viewing?.id ?? ""}`,
+  });
+  useApprovalPresence({
+    api, chatRef, approvalKey,
+    conversationId: snapshot?.conversation.id,
+    hidden: covered || Boolean(snapshot?.viewing),
+    panelOpen: snapshot?.panelOpen,
+  });
 
   if (!api) return <p className="missing-preload">DeskPet preload is missing.</p>;
   if (!snapshot) {
