@@ -330,7 +330,7 @@ export function formatQuestionStatus(id, status, note = "") {
 }
 
 /**
- * Phase 3 decision. Conservative by construction:
+ * The probe's go/no-go decision. Conservative by construction:
  * - GO only when Q1–Q5 are all Confirmed (real overlap, auth, cancel isolation, discovery +
  *   restoration, and graceful exit of every probe-owned process).
  * - NO-GO when any of Q1–Q5 is Failed (a required property is conclusively broken).

@@ -1,0 +1,117 @@
+/* Buttons, the tool list and notices. */
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dp-space);
+  border: var(--dp-border) solid var(--dp-line);
+  background: var(--dp-surface);
+  color: var(--dp-text);
+  border-radius: var(--dp-radius-button);
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 2 + 2px);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--dp-chip);
+}
+
+button:disabled {
+  background: var(--dp-chip);
+  color: var(--dp-text);
+  border-style: dashed;
+  border-color: var(--dp-line);
+  opacity: 1;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--dp-fur);
+  border-color: var(--dp-fur);
+  color: var(--dp-on-fur);
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--dp-fur);
+  border-color: var(--dp-on-fur);
+}
+
+button.primary:disabled {
+  background: var(--dp-chip);
+  color: var(--dp-text);
+  border-color: var(--dp-line);
+}
+
+button.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--dp-text-subtle);
+}
+
+button.quiet:hover:not(:disabled) {
+  background: var(--dp-chip);
+  color: var(--dp-text);
+}
+
+button.quit,
+button.danger {
+  background: var(--dp-surface);
+  border-color: var(--dp-danger);
+  color: var(--dp-danger);
+  font-weight: 600;
+}
+
+button.quit {
+  width: 100%;
+  margin-top: calc(var(--dp-space) + 2px);
+}
+
+button.quit:hover:not(:disabled),
+button.danger:hover:not(:disabled) {
+  background: var(--dp-warn-bg);
+  color: var(--dp-danger);
+  border-color: var(--dp-danger);
+}
+
+button.danger:disabled,
+button.quit:disabled {
+  background: var(--dp-chip);
+  color: var(--dp-text);
+  border-color: var(--dp-line);
+}
+
+.notices,
+.tools {
+  list-style: none;
+  margin: var(--dp-gap-message) 0 0;
+  padding: 0;
+  display: grid;
+  gap: calc(var(--dp-space) * 2);
+}
+
+.notices li,
+.tools li {
+  background: var(--dp-surface);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-card);
+  padding: calc(var(--dp-space) * 2);
+  font-size: var(--dp-type-status-size);
+  line-height: var(--dp-type-status-leading);
+}
+
+.notices strong,
+.tools span {
+  display: block;
+  color: var(--dp-text-subtle);
+}
+
+.notices strong {
+  color: var(--dp-danger);
+}
+
+.notices p {
+  margin: var(--dp-space) 0 0;
+  color: var(--dp-text);
+}

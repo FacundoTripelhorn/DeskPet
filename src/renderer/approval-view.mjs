@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * How a waiting command request is shown (Issue #19). Pure functions; the components use them.
+ * How a waiting command request is shown. Pure functions; the components use them.
  */
 
 import { commandSegments, visibleCharacters } from "../app/hidden-characters.mjs";

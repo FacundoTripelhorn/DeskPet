@@ -489,9 +489,9 @@ test("the topmost watcher reasserts once per lost event and never loops", () => 
   for (const name of ["focus", "blur", "show"]) assert.equal(win.listenerCount(name), 0);
 });
 
-// ---- Quick Bubble (Issue #17) ----
+// ---- Quick Bubble ----
 
-test("the Quick Bubble opens and closes without moving or resizing the native window (Issue #42)", () => {
+test("the Quick Bubble opens and closes without moving or resizing the native window", () => {
   const { presence, state } = harness();
   presence.apply();
   const cat = presence.catPosition();
@@ -517,7 +517,7 @@ test("the Quick Bubble opens and closes without moving or resizing the native wi
   assert.deepEqual(state.win.calls, [], "no setBounds, show, or any other native call");
 });
 
-test("no bubble transition touches the native window: preview, Quick Bubble, and back (Issue #42)", () => {
+test("no bubble transition touches the native window: preview, Quick Bubble, and back", () => {
   for (const spot of [null, { x: 800, y: -CAT_BODY.y }, { x: -CAT_BODY.x, y: 500 }, { x: 1920 - CAT_BODY.x - CAT_BODY.width, y: 500 }]) {
     const { presence, state } = harness();
     if (spot) presence.moveTo(spot);

@@ -19,13 +19,13 @@ const MAX_STEP_COMMAND = 160;
 /**
  * Step and permission titles come from Cursor. Hidden characters (a bidi override, a zero-width
  * space) are written as visible ⟨U+XXXX⟩ markers first, so a title cannot read differently from
- * what it names (Issue #19), then the usual redaction and single-line clean-up apply.
+ * what it names, then the usual redaction and single-line clean-up apply.
  */
 function stepText(value) {
   return sanitizeUserText(visibleCharacters(value));
 }
 
-/** What a decision step says after the command, by the adapter's reason (Issue #19). */
+/** What a decision step says after the command, by the adapter's reason. */
 const APPROVAL_OUTCOME = Object.freeze({
   denied: "you said no",
   stopped: "stopped",
@@ -196,7 +196,7 @@ export class ConversationRuntime {
     this.messages = [];
     this.removedMessageIds = new Set();
     /**
-     * Finished replies of this conversation the person has not seen yet (Issue #26), in arrival
+     * Finished replies of this conversation the person has not seen yet, in arrival
      * order. Only `run_completed` adds an id; only a real view on a focused surface, or an
      * explicit "Mark as read", removes one.
      */
@@ -214,7 +214,7 @@ export class ConversationRuntime {
     this.permissions = [];
     this.pendingPermission = null;
     /**
-     * Requests waiting for the person (Issue #19), oldest first. Each keeps the conversation,
+     * Requests waiting for the person, oldest first. Each keeps the conversation,
      * the adapter that raised it and the reply it belongs to; only `answerPermission` and the
      * adapter's own settling remove one.
      */
@@ -455,7 +455,7 @@ export class ConversationRuntime {
     this.adapter.cancel(session.providerSessionId);
   }
 
-  // ---- approvals (Issue #19) ---------------------------------------------------------------
+  // ---- approvals ---------------------------------------------------------------
 
   /** Waiting requests of this conversation, as the panel shows them. */
   approvalsSnapshot() {
@@ -553,7 +553,7 @@ export class ConversationRuntime {
     this.approvals = this.approvals.filter((approval) => approval.adapter && !approval.adapter.disposed);
   }
 
-  // ---- unread (Issue #26) ------------------------------------------------------------------
+  // ---- unread ------------------------------------------------------------------
 
   noteUnread(id) {
     this.unread.delete(id);
@@ -563,7 +563,7 @@ export class ConversationRuntime {
 
   /**
    * Mark replies of this conversation read, and say so only once the conversation file has it
-   * (Codex review on #45). Until then the replies stay unread on screen; every copy saved
+   *. Until then the replies stay unread on screen; every copy saved
    * meanwhile already leaves them out. If the write fails they stay unread, the newest copy is
    * saved again with them unread, and this rejects. Reading is not activity: `updatedAt` (and the
    * History order) is unchanged. Without a store there is no disk to wait for.
@@ -572,7 +572,7 @@ export class ConversationRuntime {
     const wanted = [...new Set(messageIds)];
     const conversationId = this.conversation.id;
     // A reply whose read is being confirmed (by this surface, another one, or another waiter's
-    // retry) is not done yet (Codex review on #45). Join every such confirmation until none of
+    // retry) is not done yet. Join every such confirmation until none of
     // these replies has one in flight, then look again: each one is then either read, or still
     // unread and retried here, so the caller always gets the real outcome and never a success
     // that only another waiter's attempt could have earned. Each wait is for a confirmation that
@@ -673,7 +673,7 @@ export class ConversationRuntime {
    *
    * `settledOnly` writes replies whose read is still being confirmed as unread: the last copy of a
    * conversation that is leaving (New conversation, quit) must not claim a read the disk may never
-   * get (Codex review on #45). The confirmation applies its own outcome afterwards.
+   * get. The confirmation applies its own outcome afterwards.
    */
   activeRecord({ settledOnly = false } = {}) {
     const conversation = this.conversation;

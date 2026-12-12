@@ -1,0 +1,83 @@
+/* Attention strips and the desktop Needs you bubble. */
+
+/* The at-capacity note, the Couldn't start note and the attention strip (docs/interface.md 6.15):
+   the unread strip's line, with their own icon colour. */
+.capacity-live,
+.attention-live {
+  flex-shrink: 0;
+}
+
+.capacity-note .dp-icon {
+  flex: 0 0 auto;
+  color: var(--dp-state);
+}
+
+.attention-strip .dp-icon,
+.start-failed-note .dp-icon {
+  flex: 0 0 auto;
+  color: var(--dp-danger);
+}
+
+/* Sentences about the conversation on screen wrap instead of being cut. */
+.capacity-note .unread-strip-text,
+.start-failed-note .unread-strip-text {
+  white-space: normal;
+}
+
+/* The Quick Bubble's banner (approved Q1): it points to the panel and answers nothing. */
+.qb-needs {
+  border-color: color-mix(in srgb, var(--dp-state) 45%, var(--dp-line));
+}
+
+.qb-needs .dp-icon {
+  flex: 0 0 auto;
+  color: var(--dp-state);
+}
+
+.qb-needs code,
+.speech-needs code {
+  font-family: var(--dp-font-mono);
+  font-size: 0.92em;
+}
+
+/* The desktop "Needs you" bubble (approved D1) and the "!" badge (approved D2). */
+.speech-needs strong {
+  font-weight: 600;
+}
+
+.speech-needs-open {
+  display: block;
+  margin-top: 2px;
+  color: var(--dp-state);
+  font-weight: 600;
+}
+
+.pet-badge.pet-badge-needs {
+  background: var(--dp-state);
+}
+
+@media (forced-colors: active) {
+  .permission-card,
+  .permission-command,
+  .qb-needs {
+    border: 1px solid CanvasText;
+    forced-color-adjust: auto;
+  }
+
+  .permission-hidden {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+  }
+
+  button.permission-allow[aria-disabled="true"] {
+    border-style: dashed;
+    color: GrayText;
+  }
+
+  .pet-badge.pet-badge-needs {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

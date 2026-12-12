@@ -67,7 +67,7 @@ export function createFakeAgent() {
 
   return {
     messages,
-    /** One record per spawned process (Issue #30): its cwd, its own log and its own helpers. */
+    /** One record per spawned process: its cwd, its own log and its own helpers. */
     children,
     get spawnCount() {
       return children.length;
@@ -139,7 +139,7 @@ export function chunk(agent, sessionId, text) {
   });
 }
 
-/** Replay a user message chunk during `session/load` (Issue #7 phase 3). */
+/** Replay a user message chunk during `session/load`. */
 export function userChunk(agent, sessionId, text) {
   agent.notify("session/update", {
     sessionId,

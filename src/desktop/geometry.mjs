@@ -5,7 +5,7 @@ import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
  * Pet window geometry, in Electron screen coordinates (DIP).
  * `cat` is the top-left of the 208×109 frame canvas on screen. The window is
  * laid out around it with room reserved for every bubble, so showing or hiding a
- * bubble never moves or resizes the native window (Issue #42).
+ * bubble never moves or resizes the native window.
  * Displays are plain `{ id, bounds, workArea }` objects; Electron's Display fits.
  */
 
@@ -14,10 +14,10 @@ export const PET_TOP_PAD = 16;
 export const PET_WIDTH = FRAME_WIDTH + PET_SIDE_PAD * 2;
 export const PET_HEIGHT = FRAME_HEIGHT + PET_TOP_PAD;
 
-// Must match .speech-bubble width in styles.css.
+// Must match .speech-bubble width in src/renderer/styles/chat.css.
 export const BUBBLE_WIDTH = 220;
 export const BUBBLE_GAP = 4;
-// Four clamped lines at 12px × 1.35 plus 16px padding (styles.css), rounded up.
+// Four clamped lines at 12px × 1.35 plus 16px padding (src/renderer/styles/chat.css), rounded up.
 export const BUBBLE_MAX_HEIGHT = 84;
 export const BUBBLE_SPACE = 108;
 // Room beside the bubble for its box shadow.
@@ -34,7 +34,7 @@ export const DEFAULT_INSET = 36;
 export const CAT_BODY = { x: 60, y: 18, width: 104, height: 87 };
 
 /**
- * Quick Bubble (Issue #17, docs/interface.md 2 and 6.10), all in DIP.
+ * Quick Bubble (docs/interface.md 2 and 6.10), all in DIP.
  * The width and maximum height are the design's. The bubble is laid out around
  * `CAT_BODY`, the cat's real footprint, not the 208x109 frame, so its pointer
  * lands on him and not on the transparent margin above his head.
@@ -59,7 +59,7 @@ export const QUICK_EDGE = 4;
 export const QUICK_POINTER_MARGIN = 28;
 
 /**
- * The pet window's fixed vertical layout (Issue #42). Resizing a transparent window
+ * The pet window's fixed vertical layout. Resizing a transparent window
  * makes Windows present the previous frame at the new origin for a frame or two, so a
  * window that grew for the Quick Bubble showed Dinosaurio up and to the left for an
  * instant. The window therefore always reserves room for the tallest bubble above him
@@ -304,7 +304,7 @@ export function speechBubbleLayout(cat, workArea = null) {
 /**
  * Window bounds around a fixed cat. They depend only on where the cat is (and his work
  * area), never on which bubble is showing, so opening or closing the Quick Bubble or the
- * reply preview never calls `setBounds` (Issue #42). The window is centered on the cat
+ * reply preview never calls `setBounds`. The window is centered on the cat
  * horizontally and keeps his frame `PET_CAT_TOP` from its top, so the renderer can pin him
  * with constants and is right from its first frame, whatever the layout IPC is doing.
  * Its width covers both bubbles' sideways shift, so it changes only when a drag or a

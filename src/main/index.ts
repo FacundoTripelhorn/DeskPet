@@ -106,7 +106,7 @@ const PROD_CSP = [
 
 const here = __dirname;
 const isDev = process.env.DESKPET_DEV === "1";
-// The only renderer URLs main loads, accepts IPC from, and lets a window navigate to (Issue #36).
+// The only renderer URLs main loads, accepts IPC from, and lets a window navigate to.
 const rendererTrust = createRendererTrust({
   dev: isDev,
   devOrigin: DEV_URL,
@@ -125,7 +125,7 @@ const firstRunStore = new FirstRunStore({
   file: path.join(app.getPath("userData"), FIRST_RUN_FILE),
   log: (message: string) => console.info(`DeskPet first run: ${message}`),
 });
-// Issue #52: each `agent acp` runs under a small guard (agent-guard.cjs, run by this executable as
+// Each `agent acp` runs under a small guard (agent-guard.cjs, run by this executable as
 // Node) that ends it when DeskPet exits for any reason. DESKPET_AGENT_GUARD=off starts the agent
 // directly; it is still recorded and swept at the next start.
 const processOwnership = new ProcessOwnership({
@@ -181,11 +181,11 @@ function assertSender(event: IpcMainInvokeEvent | IpcMainEvent, allowed: Array<B
 function broadcast(snapshot: Snapshot): void {
   // Resizing for either bubble keeps the cat in place, so petPosition does not change.
   presence?.setBubbles({
-    // Issue #19: the "Needs you" bubble uses the same room as a reply preview.
+    // The "Needs you" bubble uses the same room as a reply preview.
     preview: Boolean(snapshot.speechPreview?.text) || snapshot.needsYou?.desktop === true,
     quick: snapshot.quickBubbleOpen === true,
   });
-  // The tray is the route to an unread reply even while Dinosaurio is hidden (Issue #26).
+  // The tray is the route to an unread reply even while Dinosaurio is hidden.
   tray?.setUnread((snapshot.unread?.total ?? 0) > 0);
   tray?.setNeedsYou((snapshot.approvals?.length ?? 0) > 0);
   for (const win of [petWindow, panelWindow]) {
@@ -256,13 +256,13 @@ function syncPetFocus(open: boolean): void {
 }
 
 /**
- * Whether a window can have shown anything to the person right now (Issue #26): it is on screen,
+ * Whether a window can have shown anything to the person right now: it is on screen,
  * not minimized, and has the keyboard focus. Read from the real window when a "seen" report
  * arrives, never taken from the renderer. A window open in the background, behind another app,
  * hidden or minimized fails this, so its reports change nothing.
  */
 /**
- * When the panel last became visible and focused (Issue #19), or NaN while it is not. Allow once
+ * When the panel last became visible and focused, or NaN while it is not. Allow once
  * counts only after this has held for APPROVAL_ARM_MS, so a click or key meant for whatever had
  * the focus before cannot approve a request the moment the panel comes forward.
  */
@@ -584,14 +584,14 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, IpcAction.SET_DESKTOP_PREVIEWS, payload),
     },
     {
-      // Issue #26: the panel says the end of these replies is on screen. Only the panel's own
+      // The panel says the end of these replies is on screen. Only the panel's own
       // window, and only while main sees it visible and focused, can make that count.
       channel: IpcChannel.MARK_SEEN,
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, IpcAction.MARK_SEEN, payload, { isFocused: () => windowShowing(panelWindow) }),
     },
     {
-      // Issue #19: only the panel can answer a waiting command request. Allow once also needs the
+      // Only the panel can answer a waiting command request. Allow once also needs the
       // panel visible and focused now, and focused for long enough, as main sees it.
       channel: IpcChannel.ANSWER_PERMISSION,
       windows: () => [panelWindow],
@@ -640,7 +640,7 @@ function installHandlers(): void {
       },
     },
     {
-      // Quick Bubble (Issue #17). Only the pet window may use these three, and only the
+      // Quick Bubble. Only the pet window may use these three, and only the
       // bubble's own visibility, send and stop are reachable. No session, path or command is.
       channel: IpcChannel.SET_QUICK_BUBBLE,
       windows: () => [petWindow],
@@ -658,7 +658,7 @@ function installHandlers(): void {
       run: (payload) => dispatchIpc(controller, IpcAction.QUICK_CANCEL, payload),
     },
     {
-      // Issue #26: the open Quick Bubble shows these whole replies. Counts only while main sees
+      // The open Quick Bubble shows these whole replies. Counts only while main sees
       // the pet window visible and focused; the bubble closes when it loses focus.
       channel: IpcChannel.QUICK_MARK_SEEN,
       windows: () => [petWindow],
@@ -672,7 +672,7 @@ function installHandlers(): void {
       after: () => showPanel(),
     },
     {
-      // Issue #19: the bubble's and the pet's "Review" for a waiting command request. No input;
+      // The bubble's and the pet's "Review" for a waiting command request. No input;
       // it only opens the panel on the active conversation. Answering happens on the panel's card.
       channel: IpcChannel.REVIEW_REQUEST,
       windows: () => [petWindow],
@@ -764,7 +764,7 @@ function handleHiddenChange(hidden: boolean): void {
   tray?.setHidden(hidden);
 }
 
-/** The tray's route to an unread reply (Issue #26), which works while Dinosaurio is hidden. */
+/** The tray's route to an unread reply, which works while Dinosaurio is hidden. */
 async function openUnread(source: string): Promise<void> {
   await summonPet(source, false);
   if (quitting) return;
@@ -777,7 +777,7 @@ async function openUnread(source: string): Promise<void> {
   showPanel();
 }
 
-/** Tray "Review Request" (Issue #19): the panel on the active conversation. It answers nothing. */
+/** Tray "Review Request": the panel on the active conversation. It answers nothing. */
 async function reviewRequest(source: string): Promise<void> {
   await summonPet(source, false);
   if (quitting) return;
@@ -786,7 +786,7 @@ async function reviewRequest(source: string): Promise<void> {
   showPanel();
 }
 
-/** Issue #19: close Settings or History in the panel so the waiting card is what shows. */
+/** Close Settings or History in the panel so the waiting card is what shows. */
 function notifyShowRequest(): void {
   if (!panelWindow || panelWindow.isDestroyed()) return;
   try {
@@ -819,7 +819,7 @@ async function openHistoryFromShortcut(): Promise<void> {
   if (!quitting) notifyOpenHistory();
 }
 
-/** Issue #33. Sequencing and race handling live in quick-bubble-shortcut.mjs; this supplies the effects. */
+/** The global Quick Bubble shortcut. Sequencing and race handling live in quick-bubble-shortcut.mjs; this supplies the effects. */
 const quickBubbleShortcut = createQuickBubbleShortcut({
   state: () => {
     const snapshot = controller.snapshot();

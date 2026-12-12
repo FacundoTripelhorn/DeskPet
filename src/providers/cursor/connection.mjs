@@ -47,7 +47,7 @@ export class AcpConnection {
     this.exitSettled = false;
     this.killTimer = null;
     /**
-     * Children dropped by `reset()` before their exit was seen (Issue #52). A guarded child only
+     * Children dropped by `reset()` before their exit was seen. A guarded child only
      * reports "exit" once its agent is confirmed gone, so "killed" is not "gone": they stay here
      * until their exit arrives, and `dispose()` stops them too.
      */
@@ -305,7 +305,7 @@ export class AcpConnection {
     const message = { jsonrpc: "2.0", id, method, params };
     const idle = options.idle === true;
     // Read-only discovery (session/list) must reject on stall without killing the shared child —
-    // a later send/resume may already be using that process (Issue #7).
+    // a later send/resume may already be using that process.
     const terminateOnTimeout = options.terminateOnTimeout !== false;
     return new Promise((resolveResult, rejectResult) => {
       let settled = false;

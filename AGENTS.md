@@ -8,8 +8,8 @@ Node 22.12, npm.
 
 ## More commands
 
-Here `just check` is the type check only: DeskPet has no linter or formatter
-yet, so `just fix` does nothing.
+Here `just check` runs ESLint (`eslint.config.mjs`) and the type check, and
+`just fix` applies ESLint's autofixes. DeskPet has no formatter yet.
 
 | Do this | Command |
 |---|---|

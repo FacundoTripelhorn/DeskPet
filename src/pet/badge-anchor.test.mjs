@@ -9,7 +9,7 @@ import { BADGE_GAP, BADGE_SIZE, badgeAnchor, badgeDescription, badgeLabel } from
 import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH } from "./catalog.mjs";
 
 /*
- * Issue #26, approved design E: the unread badge follows the pet's outline. These tests use
+ * Approved design E: the unread badge follows the pet's outline. These tests use
  * synthetic shapes and whatever pet the catalog ships, so new art or another pet is covered
  * without editing them (the user asked that the badge work whichever pet is installed).
  */

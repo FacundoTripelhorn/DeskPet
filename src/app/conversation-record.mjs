@@ -18,7 +18,7 @@ const USER_STATUSES = new Set(["pending", "queued", "complete", "unsent"]);
 const ASSISTANT_STATUSES = new Set(["streaming", "complete", "cancelled", "error", "interrupted"]);
 const STEP_STATUSES = new Set(["in_progress", "completed", "denied", "error", "updated", "cancelled", "allowed", "expired"]);
 const MAX_STEPS = 40;
-/** Unread replies kept per conversation (Issue #26). The newest are kept if there are more. */
+/** Unread replies kept per conversation. The newest are kept if there are more. */
 export const MAX_UNREAD = 100;
 
 /**
@@ -123,7 +123,7 @@ function normalizeMessage(value, index, fallbackTime, redactContent) {
 }
 
 /**
- * A reply that can be unread (Issue #26): an assistant message that finished normally and has
+ * A reply that can be unread: an assistant message that finished normally and has
  * something to read: visible text, or tool steps. A streaming reply is never unread yet. A cancelled, failed or interrupted
  * reply is not an unread response either; the person stopped it, or the error is shown as an error.
  */
@@ -132,7 +132,7 @@ export function isReadableReply(message) {
     && message.role === "assistant"
     && message.status === "complete"
     // Visible text, not raw length: a whitespace-only reply renders as nothing, so it could never
-    // be seen and its marker could never clear (Codex review on #45).
+    // be seen and its marker could never clear.
     && ((typeof message.content === "string" && message.content.trim().length > 0) || (message.steps?.length ?? 0) > 0);
 }
 
@@ -182,7 +182,7 @@ export function normalizeConversation(value, { redact = false } = {}) {
     && value.providerSessionId.length <= MAX_ID
     ? value.providerSessionId
     : null;
-  // Optional within version 1 (Issue #26): a file without it has no unread replies, so older
+  // Optional within version 1: a file without it has no unread replies, so older
   // transcripts never show a marker. It is written only when something is unread.
   const unread = unreadIdsIn(value.unreadMessageIds, messages);
   return {

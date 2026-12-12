@@ -319,7 +319,7 @@ test("the tail can relocate after a display change without moving Dinosaurio", (
   assert.ok(containsRect(resized.workArea, after.bounds));
 });
 
-// ---- Quick Bubble (Issue #17) ----
+// ---- Quick Bubble ----
 
 const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
@@ -452,7 +452,7 @@ test("petLayout without quick reports quick: null, and the preview only shows wh
   assert.deepEqual(preview.bubble, speechBubbleLayout({ x: 300, y: 300 }, PRIMARY.workArea));
 });
 
-// ---- Issue #42: the native window never moves or resizes for a bubble ----
+// ---- The native window never moves or resizes for a bubble ----
 
 /** The reply preview's rectangle at its tallest, the way pet-main.tsx positions it. */
 function speechRect(layout, place) {

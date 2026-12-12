@@ -1,4 +1,4 @@
-import { Fragment, StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, StrictMode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { composerState, contextSwitchNotice, draftHoldsPanel, resizeComposer, shouldSendOnKey } from "./composer.mjs";
 import { copyText } from "./clipboard";
@@ -24,11 +24,17 @@ import {
   continueInFlight,
   shouldApplyContinueOutcome,
 } from "./continue-action.mjs";
+import { ResizeAction, createChatFollow } from "./chat-follow.mjs";
+import { INITIAL_PANEL_VIEW, PanelAction, PanelView, coversChat, panelViewReducer } from "./panel-view.mjs";
+import { useApprovalPresence, useApprovalReveal } from "./use-approval-cards";
+import { usePanelCommands } from "./use-panel-commands";
 import { contextText, displayed, leaveOptions, relativeTime, viewingHeaderStatus } from "./history.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow } from "./read-tracking.mjs";
 import type { ChatMessage, LiveConversation, PanelTailLayout, PendingApproval } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
+
+type ChatFollow = ReturnType<typeof createChatFollow>;
 
 const api = window.deskpetPanel;
 const GREETING = "What can I help you with?";
@@ -40,16 +46,16 @@ function Panel() {
   const endSession = useEndSession(snapshot, api, setActionError);
   const [checking, setChecking] = useState(false);
   const [navigationLabel, setNavigationLabel] = useState<string | null>(null);
-  const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [removingQueuedId, setRemovingQueuedId] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const seenProblems = useSeenProblems(snapshot, !historyOpen && !settingsOpen);
+  const [panelView, dispatchView] = useReducer(panelViewReducer, INITIAL_PANEL_VIEW);
+  const { view, contextMenuOpen } = panelView;
+  const covered = coversChat(view);
+  const seenProblems = useSeenProblems(snapshot, !covered);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [tail, setTail] = useState<PanelTailLayout | null>(null);
-  // Set when the Quick Bubble shortcut kept the panel because of unsent text (Issue #33).
+  // Set when the Quick Bubble shortcut kept the panel because of unsent text.
   const [draftKept, setDraftKept] = useState(false);
-  // An unread reply of the conversation on screen ends below what is visible (Issue #26).
+  // An unread reply of the conversation on screen ends below what is visible.
   const [newBelow, setNewBelow] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -57,15 +63,14 @@ function Panel() {
   const contextTriggerRef = useRef<HTMLButtonElement>(null);
   const sendLock = useRef(false);
   const removingQueued = useRef(new Set<string>());
-  const stickToBottom = useRef(true);
-  /** A user gesture is scrolling; programmatic scroll events must not change follow intent. */
-  const userScrollInProgress = useRef(false);
-  /** Only a *new focus gesture* may keep a transcript control visible as content changes. */
-  const preserveFocusedControl = useRef(false);
-  /** Showing an approval can suspend bottom-following without losing the reader's intent. */
-  const approvalFollowPause = useRef<{ requestId: string; conversationId: string; gesture: number } | null>(null);
-  const userGestureVersion = useRef(0);
-  const userScrollIdleTimer = useRef<number | null>(null);
+  /** Where the chat scrolls and why: the reader's navigation, a new approval, then the stream. */
+  const follow = useRef<ChatFollow | null>(null);
+  follow.current ??= createChatFollow({
+    distanceFromBottom: () => {
+      const node = chatRef.current;
+      return node ? node.scrollHeight - node.scrollTop - node.clientHeight : null;
+    },
+  });
   const navigationBusy = useRef(false);
   /**
    * Conversation id whose Continue IPC is in flight. Kept in state so the button can
@@ -75,16 +80,12 @@ function Panel() {
    */
   const [continueBusyId, setContinueBusyId] = useState<string | null>(null);
   const continueAttempt = useRef(0);
-  const historyOpenRef = useRef(false);
-  historyOpenRef.current = historyOpen;
-  const settingsOpenRef = useRef(false);
-  settingsOpenRef.current = settingsOpen;
-  const contextOpenRef = useRef(false);
-  contextOpenRef.current = contextMenuOpen;
+  const panelViewRef = useRef(panelView);
+  panelViewRef.current = panelView;
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
 
-  // Issue #26: a reply is read when its end is on screen in this conversation while the panel is
+  // A reply is read when its end is on screen in this conversation while the panel is
   // focused and visible and History or Settings is not covering it. Main checks the focus again.
   const reporter = useRef<ReturnType<typeof createSeenReporter> | null>(null);
   reporter.current ??= createSeenReporter({
@@ -112,7 +113,7 @@ function Panel() {
     const looking = current.panelOpen && attending({
       hasFocus: document.hasFocus(),
       visibility: document.visibilityState,
-      overlay: historyOpenRef.current || settingsOpenRef.current,
+      overlay: coversChat(panelViewRef.current.view),
     });
     const seen = repliesSeen({ unreadIds, rows, viewport, attending: looking });
     if (seen.length > 0) reporter.current?.report(onScreen.id, seen);
@@ -149,7 +150,7 @@ function Panel() {
       const target = event.target;
       if (target instanceof Node && contextMenuRef.current?.contains(target)) return;
       if (target instanceof Node && contextTriggerRef.current?.contains(target)) return;
-      setContextMenuOpen(false);
+      dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
     };
     document.addEventListener("pointerdown", closeOutside);
     return () => {
@@ -160,16 +161,16 @@ function Panel() {
 
   useLayoutEffect(() => {
     if (composerRef.current) resizeComposer(composerRef.current);
-  }, [text, historyOpen, settingsOpen, snapshot?.viewing?.id]);
+  }, [text, view, snapshot?.viewing?.id]);
 
   useLayoutEffect(() => {
     const node = chatRef.current;
-    if (!node || !stickToBottom.current) return;
+    if (!node || !follow.current?.following) return;
     node.scrollTop = node.scrollHeight;
-  }, [snapshot?.messages, snapshot?.activity, snapshot?.viewing?.id, historyOpen, settingsOpen]);
+  }, [snapshot?.messages, snapshot?.activity, snapshot?.viewing?.id, view]);
 
   // After the scroll above, so a reply the reader follows is measured where it now is.
-  useLayoutEffect(() => checkSeen.current(), [snapshot, historyOpen, settingsOpen]);
+  useLayoutEffect(() => checkSeen.current(), [snapshot, view]);
 
   // Coming back to the panel (focus, or the window shown again) can read what is on screen. A
   // report main declined while the panel was in the background may be sent again from here.
@@ -193,9 +194,10 @@ function Panel() {
     const node = chatRef.current;
     if (!node) return undefined;
     const observer = new ResizeObserver(() => {
-      if (stickToBottom.current) {
+      const action = follow.current?.contentResized();
+      if (action === ResizeAction.BOTTOM) {
         node.scrollTop = node.scrollHeight;
-      } else if (!userScrollInProgress.current && preserveFocusedControl.current) {
+      } else if (action === ResizeAction.KEEP_FOCUS_VISIBLE) {
         // Keyboard navigation can keep a Copy button focused while an expanding tool
         // trail pushes it out of the viewport. Preserve its visibility without
         // unconditionally dragging the reader to the bottom.
@@ -211,9 +213,7 @@ function Panel() {
       // Layout-only changes can expose the end of an unread reply without a new snapshot.
       checkSeen.current();
     });
-    const onScrollEnd = () => {
-      if (userScrollInProgress.current) finishUserScroll();
-    };
+    const onScrollEnd = () => follow.current?.scrollEnded();
     node.addEventListener("scrollend", onScrollEnd);
     observer.observe(node);
     for (const child of node.children) observer.observe(child);
@@ -221,9 +221,9 @@ function Panel() {
       node.removeEventListener("scrollend", onScrollEnd);
       observer.disconnect();
     };
-  }, [historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.messages]);
+  }, [view, snapshot?.viewing?.id, snapshot?.messages]);
 
-  useEffect(() => () => clearUserScrollTimer(), []);
+  useEffect(() => () => follow.current?.dispose(), []);
 
   useEffect(() => {
     if (!api) return undefined;
@@ -233,155 +233,23 @@ function Panel() {
     });
   }, []);
 
-  // Issue #19: "Review" from the tray, the Quick Bubble or the desktop shows the waiting card,
-  // so whatever covers the conversation closes. Nothing is answered.
-  useEffect(() => {
-    if (!api) return undefined;
-    return api.onShowRequest(() => {
-      setSettingsOpen(false);
-      setHistoryOpen(false);
-      setContextMenuOpen(false);
-    });
-  }, []);
+  usePanelCommands({
+    api, panelView, dispatchView, endSession, composerRef, contextTriggerRef,
+    onDraftKept: () => setDraftKept(true),
+  });
 
-  useEffect(() => {
-    if (!api) return undefined;
-    return api.onOpenHistory(() => {
-      setSettingsOpen(false);
-      setContextMenuOpen(false);
-      setHistoryOpen(true);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!api) return undefined;
-    // The shortcut wanted the Quick Bubble but this composer holds unsent text: show the text,
-    // put the caret at its end, and say why the panel stayed.
-    return api.onKeepDraft(() => {
-      setSettingsOpen(false);
-      setHistoryOpen(false);
-      setContextMenuOpen(false);
-      setDraftKept(true);
-      requestAnimationFrame(() => {
-        const box = composerRef.current;
-        if (!box) return;
-        box.focus();
-        box.setSelectionRange(box.value.length, box.value.length);
-      });
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!api) return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setSettingsOpen(false);
-        setContextMenuOpen(false);
-        setHistoryOpen(true);
-        return;
-      }
-      if (event.key !== "Escape") return;
-      if (endSession.isOpen()) {
-        event.preventDefault();
-        endSession.close();
-        composerRef.current?.focus();
-      } else if (contextOpenRef.current) {
-        event.preventDefault();
-        setContextMenuOpen(false);
-        contextTriggerRef.current?.focus();
-      } else if (settingsOpenRef.current) setSettingsOpen(false);
-      else if (historyOpenRef.current) setHistoryOpen(false);
-      else void api.closePanel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  // Issue #19: a card that just appeared is scrolled into view (without moving focus), so a
-  // request is never waiting below the fold. A request counts as revealed only once its card was
-  // actually found and scrolled to: if Settings, History or a saved conversation covered it, the
-  // reveal is tried again when the conversation shows (Codex on #46). Repeated snapshots of a
-  // revealed request do nothing.
   const approvalKey = (snapshot?.approvals ?? []).map((approval) => approval.requestId).join(",");
-  const revealedApprovals = useRef(new Set<string>());
-  useLayoutEffect(() => {
-    const ids = approvalKey ? approvalKey.split(",") : [];
-    // When a revealed card disappears, restore following only if the same conversation
-    // was following beforehand and there was no intervening user scroll or transcript focus.
-    const paused = approvalFollowPause.current;
-    if (paused && !ids.includes(paused.requestId)) {
-      approvalFollowPause.current = null;
-      if (ids.length === 0 && paused.conversationId === snapshot?.conversation.id
-        && paused.gesture === userGestureVersion.current) {
-        stickToBottom.current = true;
-        const chat = chatRef.current;
-        if (chat) chat.scrollTop = chat.scrollHeight;
-      }
-    }
-    for (const id of [...revealedApprovals.current]) if (!ids.includes(id)) revealedApprovals.current.delete(id);
-    const pending = ids.filter((id) => !revealedApprovals.current.has(id));
-    if (pending.length === 0) return;
-    const reveal = () => {
-      const chat = chatRef.current;
-      const node = chat?.querySelector(`[data-request-id="${pending[pending.length - 1]}"]`);
-      if (!chat || !node) return;
-      // The whole card when it fits, its buttons last; otherwise its top, so the command shows first.
-      const fits = node.getBoundingClientRect().height <= chat.clientHeight;
-      // A newly revealed approval outranks focus left on an older Copy button.
-      preserveFocusedControl.current = false;
-      // Following to the bottom must not hide this approval behind a queued message
-      // rendered after it. Determine where the card would land after bottom-scrolling.
-      const remainingScroll = Math.max(0, chat.scrollHeight - chat.clientHeight - chat.scrollTop);
-      const hiddenAtBottom = node.getBoundingClientRect().top - remainingScroll < chat.getBoundingClientRect().top;
-      const pauseFollowing = !fits || hiddenAtBottom;
-      // Preserve the prior follow intent until the card disappears, provided the
-      // reader does not deliberately scroll or focus elsewhere in the meantime.
-      if (pauseFollowing && stickToBottom.current) {
-        approvalFollowPause.current = {
-          requestId: pending[pending.length - 1],
-          conversationId: snapshot?.conversation.id ?? "",
-          gesture: userGestureVersion.current,
-        };
-      }
-      if (pauseFollowing) stickToBottom.current = false;
-      node.scrollIntoView({ block: fits ? "end" : "start" });
-      for (const id of pending) {
-        if (chat.querySelector(`[data-request-id="${id}"]`)) revealedApprovals.current.add(id);
-      }
-    };
-    reveal();
-    // A panel that loads while a request waits lays out again once its fonts arrive.
-    void document.fonts?.ready.then(reveal);
-  }, [approvalKey, historyOpen, settingsOpen, snapshot?.viewing?.id]);
-
-  // Architecture §10.3: tell main which approval cards are actually visible. No timestamp leaves
-  // the panel. History, Settings and a saved view report an empty set so Allow once cannot arm.
-  useEffect(() => {
-    const conversationId = snapshot?.conversation.id;
-    if (!api || !conversationId) return undefined;
-    const covered = historyOpen || settingsOpen || Boolean(snapshot?.viewing);
-    const chat = chatRef.current;
-    if (covered || !chat || typeof IntersectionObserver === "undefined") {
-      api.reportApprovalsPresented({ conversationId, requestIds: [] });
-      return undefined;
-    }
-    const visible = new Set<string>();
-    const send = () => api.reportApprovalsPresented({ conversationId, requestIds: [...visible].slice(0, 8) });
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const id = (entry.target as HTMLElement).dataset.requestId;
-        if (!id) continue;
-        if (entry.isIntersecting) visible.add(id);
-        else visible.delete(id);
-      }
-      send();
-    }, { root: chat, threshold: 0.01 });
-    const nodes = chat.querySelectorAll("[data-request-id]");
-    nodes.forEach((node) => observer.observe(node));
-    if (nodes.length === 0) send();
-    return () => observer.disconnect();
-  }, [approvalKey, historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.conversation.id, snapshot?.panelOpen]);
+  useApprovalReveal({
+    chatRef, follow, approvalKey,
+    conversationId: snapshot?.conversation.id,
+    coverKey: `${view}:${snapshot?.viewing?.id ?? ""}`,
+  });
+  useApprovalPresence({
+    api, chatRef, approvalKey,
+    conversationId: snapshot?.conversation.id,
+    hidden: covered || Boolean(snapshot?.viewing),
+    panelOpen: snapshot?.panelOpen,
+  });
 
   if (!api) return <p className="missing-preload">DeskPet preload is missing.</p>;
   if (!snapshot) {
@@ -423,47 +291,17 @@ function Panel() {
   const contextBusy = Boolean(contextNotice);
   const shownIds = new Set(shown.messages.map((message: ChatMessage) => message.id));
 
-  function clearUserScrollTimer() {
-    if (userScrollIdleTimer.current !== null) {
-      window.clearTimeout(userScrollIdleTimer.current);
-      userScrollIdleTimer.current = null;
-    }
-  }
-
-  function finishUserScroll() {
-    if (!userScrollInProgress.current) return;
-    userScrollInProgress.current = false;
-    clearUserScrollTimer();
-    const node = chatRef.current;
-    if (node) stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-  }
-
-  function armUserScrollIdle() {
-    // Native scrollend fires when smooth keyboard motion or touch inertia *really* stops.
-    // A bounded idle fallback covers gestures that produce no scroll event (e.g. at an edge).
-    clearUserScrollTimer();
-    userScrollIdleTimer.current = window.setTimeout(finishUserScroll, 350);
-  }
-
   function beginUserScroll() {
-    userGestureVersion.current += 1;
-    userScrollInProgress.current = true;
-    stickToBottom.current = false;
-    // A user who scrolls away from an earlier focused Copy intentionally wants to read
-    // elsewhere. Never let its retained DOM focus drag the viewport back on the next resize.
-    preserveFocusedControl.current = false;
-    armUserScrollIdle();
+    follow.current?.userScrollStarted();
   }
 
   function onChatScroll() {
-    // DOM updates and Chrome scroll anchoring also fire scroll events. They only affect
-    // follow intent while the user has initiated a scroll, and only once it settles.
-    if (userScrollInProgress.current) armUserScrollIdle();
+    follow.current?.scrolled();
     checkSeen.current();
   }
 
   /**
-   * Issue #19: the answer to one card. Main decides whether it counts; a refusal (too soon, not
+   * The answer to one card. Main decides whether it counts; a refusal (too soon, not
    * focused, no longer waiting) is shown like any other action error, and nothing is retried.
    */
   async function onAnswerPermission(approval: PendingApproval, decision: "allow" | "deny") {
@@ -485,13 +323,11 @@ function Panel() {
   function onJumpToNew() {
     const node = chatRef.current;
     if (!node) return;
-    userScrollInProgress.current = false;
-    clearUserScrollTimer();
-    stickToBottom.current = true;
+    follow.current?.jumpToBottom();
     node.scrollTop = node.scrollHeight;
   }
 
-  /** Explicit "Mark as read" (Issue #26): no focus or scrolling needed. */
+  /** Explicit "Mark as read": no focus or scrolling needed. */
   async function onMarkRead(id: string): Promise<boolean> {
     setActionError(null);
     try {
@@ -508,9 +344,7 @@ function Panel() {
   }
 
   function openHistory() {
-    setSettingsOpen(false);
-    setContextMenuOpen(false);
-    setHistoryOpen(true);
+    dispatchView(PanelAction.OPEN_HISTORY);
   }
 
   async function onCheck() {
@@ -574,20 +408,20 @@ function Panel() {
 
   async function onPick() {
     if (await navigate("Choosing project…", () => api?.switchProjectContext(), "Could not choose or switch to that folder.")) {
-      setContextMenuOpen(false);
+      dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
     }
   }
 
   async function onGeneral() {
     if (await navigate("Switching to General…", () => api?.switchGeneralContext(), "Could not switch to General chat.")) {
-      setContextMenuOpen(false);
+      dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
     }
   }
 
   function requestContext(kind: "general" | "project") {
     if (contextBusy) return;
     if (kind === "general" && snapshot?.context.kind === "general") {
-      setContextMenuOpen(false);
+      dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
       return;
     }
     // Only a draft in the other context is focused: nothing that runs is interrupted.
@@ -597,8 +431,7 @@ function Panel() {
 
   async function onNewConversation() {
     if (await navigate("Starting a new chat…", () => api?.newConversation(), "Could not start a new conversation.")) {
-      setHistoryOpen(false);
-      setSettingsOpen(false);
+      dispatchView(PanelAction.SHOW_CHAT);
     }
   }
 
@@ -611,8 +444,7 @@ function Panel() {
 
   /** The header's End session… is for the conversation already on screen: ask over it at once. */
   function onHeaderEndSession(conversationId: string) {
-    setHistoryOpen(false);
-    setSettingsOpen(false);
+    dispatchView(PanelAction.SHOW_CHAT);
     endSession.ask(conversationId);
   }
 
@@ -620,9 +452,8 @@ function Panel() {
   async function onRequestEndSession(row: LiveConversation) {
     const shownAlready = row.focused && !snapshot?.viewing;
     if (shownAlready || await navigate("Loading conversation…", () => api?.selectConversation(row.conversationId), "Could not open that conversation.")) {
-      if (!shownAlready) stickToBottom.current = true;
-      setHistoryOpen(false);
-      setSettingsOpen(false);
+      if (!shownAlready) follow.current?.follow();
+      dispatchView(PanelAction.SHOW_CHAT);
       endSession.ask(row.conversationId);
     }
   }
@@ -630,14 +461,13 @@ function Panel() {
   async function onShow(id: string | null) {
     const label = id === null ? "Returning to chat…" : "Loading conversation…";
     if (await navigate(label, () => api?.selectConversation(id), "Could not open that conversation.")) {
-      stickToBottom.current = true;
-      setHistoryOpen(false);
-      setSettingsOpen(false);
+      follow.current?.follow();
+      dispatchView(PanelAction.SHOW_CHAT);
     }
   }
 
   /**
-   * Restore the original Cursor session (Issue #7 phase 3).
+   * Restore the original Cursor session.
    * Progress comes from the snapshot header / waiting strip. Do not hold
    * `navigationBusy` for the whole `session/load` — History must stay able to
    * select another conversation and abandon the restore (can take tens of seconds).
@@ -669,9 +499,8 @@ function Panel() {
         return;
       }
       if (!apply) return;
-      stickToBottom.current = true;
-      setHistoryOpen(false);
-      setSettingsOpen(false);
+      follow.current?.follow();
+      dispatchView(PanelAction.SHOW_CHAT);
     } catch {
       if (shouldApplyContinueOutcome({
         requestId: id,
@@ -716,7 +545,7 @@ function Panel() {
     const target = snapshotRef.current?.conversation.id ?? "";
     setText("");
     setActionError(null);
-    stickToBottom.current = true;
+    follow.current?.follow();
     // Resolves when the whole Cursor turn ends, so nothing here may gate later sends.
     let outcome;
     try {
@@ -782,23 +611,23 @@ function Panel() {
       )}
       <section className="panel-card">
         <PanelHeader statusLabel={statusLabel} statusTone={statusTone} context={headerContext}
-          historyOpen={historyOpen} settingsOpen={settingsOpen} endTarget={headerEndSession(snapshot)} onEndSession={onHeaderEndSession}
-          onToggleHistory={() => { setSettingsOpen(false); setContextMenuOpen(false); setHistoryOpen((open) => !open); }}
-          onToggleSettings={() => { setHistoryOpen(false); setContextMenuOpen(false); setSettingsOpen((open) => !open); }}
+          historyOpen={view === PanelView.HISTORY} settingsOpen={view === PanelView.SETTINGS} endTarget={headerEndSession(snapshot)} onEndSession={onHeaderEndSession}
+          onToggleHistory={() => dispatchView(PanelAction.TOGGLE_HISTORY)}
+          onToggleSettings={() => dispatchView(PanelAction.TOGGLE_SETTINGS)}
           onClose={() => void api?.closePanel()} />
 
-        {settingsOpen ? (
+        {view === PanelView.SETTINGS ? (
           <div className="panel-scroll panel-settings-scroll">
             <PanelSettings
               snapshot={snapshot}
               checking={checking}
               onCheck={() => void onCheck()}
-              onClose={() => setSettingsOpen(false)}
+              onClose={() => dispatchView(PanelAction.CLOSE_VIEW)}
               onDesktopPreviews={(enabled) => void api?.setDesktopPreviews(enabled)}
             />
             {shownError && errorRow}
           </div>
-        ) : historyOpen ? (
+        ) : view === PanelView.HISTORY ? (
           <div className="panel-scroll">
             <History
               snapshot={snapshot}
@@ -807,7 +636,7 @@ function Panel() {
               onRemove={onRemove}
               onMarkRead={onMarkRead}
               onNew={onRequestNew}
-              onClose={() => setHistoryOpen(false)}
+              onClose={() => dispatchView(PanelAction.CLOSE_VIEW)}
               onOpenLive={(row) => void onShow(row.focused && !snapshot.viewing ? null : row.conversationId)}
               onEndSession={(row) => void onRequestEndSession(row)}
             />
@@ -835,12 +664,10 @@ function Panel() {
                 if (event.target instanceof Element && event.target.closest(".permission-card")) {
                   // Focusing Allow once/Deny is not a request to stop following the stream.
                   // A focused approval button must not resurrect an older transcript focus.
-                  preserveFocusedControl.current = false;
+                  follow.current?.approvalFocused();
                   return;
                 }
-                userGestureVersion.current += 1;
-                stickToBottom.current = false;
-                preserveFocusedControl.current = true;
+                follow.current?.transcriptFocused();
               }}
               onWheelCapture={beginUserScroll}
               onTouchMoveCapture={beginUserScroll}
@@ -874,7 +701,7 @@ function Panel() {
                     removingQueued={removingQueuedId === message.id}
                     waiting={!shown.readOnly && approvalsForMessage(snapshot.approvals, message.id, shownIds).length > 0}
                   />
-                  {/* Issue #19: a command waiting for an answer sits under the reply that asked. */}
+                  {/* A command waiting for an answer sits under the reply that asked. */}
                   {!shown.readOnly && approvalsForMessage(snapshot.approvals, message.id, shownIds).map((approval: PendingApproval) => (
                     <PermissionCard key={approval.requestId} approval={approval} where={headerContext}
                       folder={approvalFolder(snapshot)} onAnswer={onAnswerPermission} />
@@ -899,7 +726,7 @@ function Panel() {
 
         {snapshot.storageNotice && <p className="note storage-note" role="status">{snapshot.storageNotice}</p>}
 
-        {historyOpen || settingsOpen ? null : shown.readOnly ? (
+        {covered ? null : shown.readOnly ? (
           <section className={`composer readonly-bar${resuming ? " resume-waiting" : ""}`} aria-label={resuming ? "Restoring conversation" : "Saved conversation"}>
             {resuming ? (
               <p className="note readonly-note resume-waiting-note" role="status">
@@ -1012,7 +839,7 @@ function Panel() {
                   aria-expanded={contextMenuOpen}
                   aria-controls="context-menu"
                   title={snapshot.context.label}
-                  onClick={() => setContextMenuOpen((open) => !open)}
+                  onClick={() => dispatchView(PanelAction.TOGGLE_CONTEXT_MENU)}
                 >
                   <span className="context-trigger-label">{contextText(snapshot.context)}</span>
                   <span className="context-trigger-chevron" aria-hidden="true">⌃</span>
