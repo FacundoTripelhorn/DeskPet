@@ -91,21 +91,21 @@ export const IpcAction = Object.freeze({
  * The Cursor session starts with the first `send-prompt`; there is no separate create action.
  * Saved conversations are named by their DeskPet id only; the files stay in the main process.
  * `continue-conversation` restores a saved conversation's original Cursor session via `session/load`
- * (Issue #7 phase 3). The renderer names only the DeskPet conversation id, never a provider session.
+ *. The renderer names only the DeskPet conversation id, never a provider session.
  * `placePet` lets the main process clamp a drag target before it is stored.
  * `dismiss-first-run-help` and `open-install-guide` take no input. The first can only hide the
  * optional welcome; the second asks the main process to open `CURSOR_INSTALL_GUIDE_URL`.
- * The pet window's Quick Bubble (Issue #17) gets three narrow actions of its own. `set-quick-bubble`
+ * The pet window's Quick Bubble gets three narrow actions of its own. `set-quick-bubble`
  * only shows or hides the bubble. `quick-send-prompt` and `quick-cancel` are the panel's
  * `send-prompt` and `cancel` with the same validation, and they work only while the bubble is
  * open. None of them can name a path, a command, a session, or a conversation.
- * Unread replies (Issue #26): `mark-seen` (panel) and `quick-mark-seen` (pet) report reply ids
+ * Unread replies: `mark-seen` (panel) and `quick-mark-seen` (pet) report reply ids
  * whose end is on screen. They change something only when the main process says, through
  * `deps.isFocused`, that the reporting window is visible and focused right now, and only for the
  * conversation that surface shows. Without that dependency they fail closed. `mark-conversation-read`
  * and `mark-all-read` are the explicit fallbacks. `open-unread` takes no input and opens the
  * panel on the newest unread conversation the bubble does not show; it marks nothing read.
- * Approval (Issue #19): `answer-permission` is the panel's only way to answer a waiting command
+ * Approval: `answer-permission` is the panel's only way to answer a waiting command
  * request, with ids, "allow" or "deny" and the fingerprint the card showed. The pet window has no
  * such action. Allow once also needs `deps.isFocused()` and `deps.focusedSince()` from the main
  * process; without them it fails closed. The controller checks the rest. `review-request` (pet

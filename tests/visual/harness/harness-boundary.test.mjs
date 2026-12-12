@@ -15,7 +15,7 @@ import {
 } from "./contract.mjs";
 
 /*
- * Issue #58: the visual-test harness is a separate Electron entrypoint. These tests keep it
+ * The visual-test harness is a separate Electron entrypoint. These tests keep it
  * honest without starting Electron:
  * - what it copies from the production main process still matches the production source;
  * - it cannot reach Cursor, a process, a dialog or the user's files;

@@ -42,7 +42,7 @@ function sameLayout(a, b) {
 
 /**
  * The window is centered on the cat and keeps his frame `PET_CAT_TOP` from its top,
- * whatever bubble is showing (Issue #42), so the cat reads back from the bounds alone.
+ * whatever bubble is showing, so the cat reads back from the bounds alone.
  */
 export function catFromBounds(bounds) {
   return {
@@ -193,7 +193,7 @@ export class PetPresence {
    * applied. `force` (recovery, display changes) also checks where the window
    * really is and puts it back if something else moved it. A native move or
    * resize is skipped when nothing changed, because resizing a transparent window
-   * can show a stale frame at the new origin (Issue #42).
+   * can show a stale frame at the new origin.
    */
   apply({ force = false } = {}) {
     const layout = this.computeLayout();
@@ -298,7 +298,7 @@ export class PetPresence {
 
   /**
    * The Quick Bubble. Opening or closing it never moves the cat and never resizes
-   * or moves the native window (Issue #42): the window already has room for it, so
+   * or moves the native window: the window already has room for it, so
    * only the renderer's layout changes. It never takes focus either: focus is the
    * caller's decision, after an explicit click or the global shortcut.
    */

@@ -41,7 +41,7 @@ export interface BadgeAnchor {
 }
 
 /**
- * Each frame's badge anchor (Issue #26), from that frame's own pixels, computed once per file.
+ * Each frame's badge anchor, from that frame's own pixels, computed once per file.
  * Nothing pet-specific: any sprite set that loads gets the same rule (src/pet/badge-anchor.mjs).
  */
 const anchors = new Map<string, BadgeAnchor>();
@@ -80,10 +80,10 @@ export function Dinosaurio({
   animation: PetAnimation;
   scale?: number;
   canvasRef?: RefObject<HTMLCanvasElement | null>;
-  /** Accessible name; the pet window adds whether a reply is unread (Issue #26). */
+  /** Accessible name; the pet window adds whether a reply is unread. */
   label?: string;
   /**
-   * Called with the badge anchor of every frame drawn (Issue #26). The caller moves its own
+   * Called with the badge anchor of every frame drawn. The caller moves its own
    * element, so the page does not re-render on each frame.
    */
   onAnchor?: (anchor: BadgeAnchor) => void;

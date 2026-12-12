@@ -47,7 +47,7 @@ export class CursorAdapter {
     this.eventWaiters = [];
     this.observedTools = new Map();
     /**
-     * Issue #19: requests a person may answer, by DeskPet's own request id. Off unless the caller
+     * Requests a person may answer, by DeskPet's own request id. Off unless the caller
      * asks for it; without it every permission takes the automatic rejection path, as before.
      */
     this.interactivePermissions = options.interactivePermissions === true;
@@ -118,7 +118,7 @@ export class CursorAdapter {
   }
 
   /**
-   * ACP `session/list` — capability-gated discovery only (Issue #7).
+   * ACP `session/list` — capability-gated discovery only.
    * Never calls `session/new` or `session/load`, never reserves the write-capable slot, and
    * refuses while a turn or restore is in flight so listing cannot steal the ACP connection.
    * A stalled list soft-times out without killing the shared ACP child (a later send may own it).
@@ -242,7 +242,7 @@ export class CursorAdapter {
     this.cancelRequested = false;
     this.phase = "prompt";
     // Tool descriptions belong to the turn that sent them. A permission in this turn can only
-    // name a command described in this turn, even if Cursor reuses a toolCallId (Codex on #46).
+    // name a command described in this turn, even if Cursor reuses a toolCallId.
     this.observedTools.clear();
     this.emit({ type: "run_started", sessionId });
     try {
@@ -261,7 +261,7 @@ export class CursorAdapter {
       });
       this.assertGeneration(generation, "prompt");
       // A request still open when the turn is over is answered before the turn's final event, so
-      // its decision never lands after (and undoes) "completed" or "cancelled" (Codex review on #46).
+      // its decision never lands after (and undoes) "completed" or "cancelled".
       this.settleAllPermissions("ended");
       const stopReason = result?.stopReason ?? "";
       if (stopReason === "cancelled") {
@@ -447,7 +447,7 @@ export class CursorAdapter {
       this.emit({ type: "run_resumed", sessionId: this.sessionId });
     }
     if (message.method === "session/update") {
-      // Only the open session's tool calls can describe a permission in it (Codex on #46).
+      // Only the open session's tool calls can describe a permission in it.
       if (this.sessionId && message.params?.sessionId === this.sessionId) {
         rememberToolCall(this.observedTools, message.params?.update);
       }
@@ -487,7 +487,7 @@ export class CursorAdapter {
     const toolCallId = params.toolCall?.toolCallId;
     const observed = typeof toolCallId === "string" ? this.observedTools.get(toolCallId) : undefined;
     let reason = "";
-    // Never authorize a tool while session/load is replaying history (Issue #7 phase 3).
+    // Never authorize a tool while session/load is replaying history.
     const restoring = this.phase === "load";
     if (this.interactivePermissions && !this.cancelRequested && !this.disposed && !restoring) {
       const request = answerableRequest(params, observed, {
@@ -536,7 +536,7 @@ export class CursorAdapter {
   }
 
   /**
-   * Keep a request open for a person (Issue #19). Nothing is answered here: the request waits
+   * Keep a request open for a person. Nothing is answered here: the request waits
    * for `answerPermission`, its expiry, Stop, the end of the turn, a disconnect, or `dispose`,
    * and whichever comes first answers it, once.
    */

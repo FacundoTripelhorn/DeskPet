@@ -74,7 +74,7 @@ test("with no live event, the initial snapshot is shown", async () => {
   assert.deepEqual(view.applied, [snap("idle")]);
 });
 
-test("a live snapshot wins over an older initial response that resolves last (Issue #35)", async () => {
+test("a live snapshot wins over an older initial response that resolves last", async () => {
   const source = fakeSource();
   const view = page();
   subscribeSnapshot(source, view.apply);

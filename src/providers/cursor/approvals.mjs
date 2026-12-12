@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 
 /**
- * Interactive approval (Issue #19): which `session/request_permission` requests a person may
+ * Interactive approval: which `session/request_permission` requests a person may
  * answer, and what they are shown.
  *
  * Verified contract (ACP spec, Cursor docs, and a real Windows run; docs/design.md, "What Cursor's ACP does"):

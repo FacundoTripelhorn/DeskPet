@@ -2,7 +2,7 @@
 import { isAbsolute, resolve } from "node:path";
 
 /**
- * ACP session/list helpers (Issue #7).
+ * ACP session/list helpers.
  * Spec: https://agentclientprotocol.com/protocol/v1/session-list
  * Listing is discovery only — it must never imply session/new or session/load.
  */
