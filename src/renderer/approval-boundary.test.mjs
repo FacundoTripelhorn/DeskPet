@@ -123,7 +123,7 @@ test("a card is revealed once it is really on screen, and again after an overlay
   // Marked revealed only after its card was found and scrolled to.
   assert.match(effect, /if \(!chat \|\| !node\) return;[\s\S]*?const fits = node\.getBoundingClientRect\(\)\.height <= chat\.clientHeight;/);
   assert.match(effect, /const hiddenAtBottom = node\.getBoundingClientRect\(\)\.top - remainingScroll < chat\.getBoundingClientRect\(\)\.top;/);
-  assert.match(effect, /preserveFocusedControl\.current = false;[\s\S]*?const pauseFollowing = !fits \|\| hiddenAtBottom;[\s\S]*?if \(pauseFollowing\) stickToBottom\.current = false;\s+node\.scrollIntoView\(\{ block: fits \? "end" : "start" \}\);\s+for \(const id of pending\) \{\s+if \(chat\.querySelector\(`\[data-request-id="\$\{id\}"\]`\)\) revealedApprovals\.current\.add\(id\);/);
+  assert.match(effect, /const pauseFollowing = !fits \|\| hiddenAtBottom;[\s\S]*?follow\.current\?\.approvalRevealed\(\{[\s\S]*?pauseFollowing,\s+\}\);\s+node\.scrollIntoView\(\{ block: fits \? "end" : "start" \}\);\s+for \(const id of pending\) \{\s+if \(chat\.querySelector\(`\[data-request-id="\$\{id\}"\]`\)\) revealedApprovals\.current\.add\(id\);/);
   assert.equal((effect.match(/revealedApprovals\.current\.add\(/g) ?? []).length, 1);
 });
 
