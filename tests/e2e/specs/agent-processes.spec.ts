@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { agentsIn, endProcess, isRunning, runningAgents, until } from "../support/agents";
+import { agentsIn, describeProcesses, endProcess, isRunning, runningAgents, until } from "../support/agents";
 import { DeskPet, expect, projectFolder, test } from "../support/deskpet";
 
 const LEDGER_FILE = "cursor-processes.json";
@@ -42,8 +42,12 @@ test("DeskPet ended from Task Manager: its guards end both agents", async ({ des
   const running = runningAgents(profile.agentDir);
   expect(running).toHaveLength(2);
 
+  const entries = ledgerEntries(profile.userData);
+  const pids = [deskpet.pid, ...entries.flatMap((entry) => [entry.guard?.pid ?? 0, entry.agent?.pid ?? 0])];
   endProcess(deskpet.pid);
-  await until(() => running.every((agent) => !isRunning(agent.pid)), "both agents to end", GUARD_MS);
+  await until(() => running.every((agent) => !isRunning(agent.pid)), "both agents to end", GUARD_MS).catch((error: Error) => {
+    throw new Error(`${error.message} DeskPet ${deskpet.pid}, ledger ${JSON.stringify(entries)}\n${describeProcesses(path.basename(profile.root), pids)}`);
+  });
 });
 
 test("if DeskPet and the guard die together, the next start ends the agent they left", async ({ profile }) => {
@@ -66,6 +70,7 @@ test("if DeskPet and the guard die together, the next start ends the agent they 
     await until(() => !isRunning(first.pid) && !isRunning(guard as number), "DeskPet and the guard to end");
     expect(isRunning(agent.pid), "the agent is left running").toBe(true);
 
+    console.log(`Before the next start:\n${describeProcesses(path.basename(profile.root), [first.pid, guard as number, agent.pid])}`);
     second = await DeskPet.launch(profile);
     await until(() => !isRunning(agent.pid), "the next start to end the agent left behind", GUARD_MS);
     await expect.poll(() => ledgerEntries(profile.userData).length, { message: "its record is removed" }).toBe(0);

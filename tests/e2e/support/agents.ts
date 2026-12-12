@@ -7,6 +7,7 @@
  * elsewhere an `agent` executable on PATH. Every process the stand-in starts writes `<pid>.json`
  * into the folder named by `AGENT_DIR_ENV`.
  */
+import { execFileSync } from "node:child_process";
 import { copyFileSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,5 +101,29 @@ export async function until(check: () => boolean, label: string, timeoutMs = 15_
   while (!check()) {
     if (Date.now() - started > timeoutMs) throw new Error(`Timed out waiting for ${label}.`);
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  }
+}
+
+/**
+ * For a failure message: the processes whose command line names `marker` or whose PID is in
+ * `pids`, with their parents. Windows only (one fixed CIM query); elsewhere a short note.
+ */
+export function describeProcesses(marker: string, pids: number[]): string {
+  if (process.platform !== WINDOWS) return `(process listing only on Windows; running: ${pids.filter(isRunning).join(", ") || "none"})`;
+  const ids = pids.filter((pid) => Number.isSafeInteger(pid)).join(",") || "0";
+  const script = [
+    `$ids = @(${ids})`,
+    "Get-CimInstance Win32_Process | Where-Object { $ids -contains $_.ProcessId -or $_.CommandLine -like $env:DESKPET_E2E_MARKER }",
+    "| ForEach-Object { '{0} {1} parent={2} {3}' -f $_.ProcessId, $_.Name, $_.ParentProcessId, ($_.CommandLine -replace '\\s+', ' ').Substring(0, [Math]::Min(160, ($_.CommandLine + '').Length)) }",
+  ].join(" ");
+  try {
+    return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      encoding: "utf8",
+      env: { ...process.env, DESKPET_E2E_MARKER: `*${marker}*` },
+      windowsHide: true,
+      timeout: 30_000,
+    });
+  } catch (error) {
+    return `(process listing failed: ${(error as Error).message})`;
   }
 }
