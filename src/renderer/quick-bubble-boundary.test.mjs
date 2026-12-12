@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { withIpcLiterals } from "../../tests/support/ipc-routes.mjs";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { QUICK_WIDTH } from "../desktop/geometry.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -14,7 +15,7 @@ const petPreload = withIpcLiterals(read("src", "preload", "pet.ts"));
 const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const bubble = read("src", "renderer", "QuickBubble.tsx");
 const petMain = read("src", "renderer", "pet-main.tsx");
-const css = read("src", "renderer", "styles.css");
+const css = readRendererStyles();
 
 const channels = (source) => [...source.matchAll(/"(deskpet:[a-z-]+)"/g)].map((match) => match[1]);
 const route = (channel) => {

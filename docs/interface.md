@@ -44,7 +44,7 @@ The Quick Bubble needs typing. The pet window takes focus **only** after an expl
 
 ## 3. Colour tokens
 
-Use these names in `styles.css`. Every colour in the panel and bubbles comes from a token; no component uses a literal colour.
+Use these names in the renderer stylesheets (`src/renderer/styles/`, imported in order by `styles.css`). Every colour in the panel and bubbles comes from a token; no component uses a literal colour.
 
 | Token | Day | Night | Use |
 |---|---|---|---|
