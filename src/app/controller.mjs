@@ -1661,7 +1661,7 @@ export class DeskPetController {
   }
 
   sendPromptTo(surface, conversationId, text) {
-    const runtime = this.runtimeForAction(surface, conversationId, { unsent: true });
+    this.runtimeForAction(surface, conversationId, { unsent: true });
     if (surface === Surface.PANEL && this.viewing) {
       throw unsentError(`${SAVED_READ_ONLY} Go back to the current chat or start a new one to send a message.`);
     }

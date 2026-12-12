@@ -59,7 +59,7 @@ export function decodePng(buffer) {
   return { width, height, rgba };
 }
 
-function unfilter(filter, row, prev, width) {
+function unfilter(filter, row, prev, _width) {
   for (let i = 0; i < row.length; i++) {
     const left = i >= 4 ? row[i - 4] : 0;
     const up = prev[i];
