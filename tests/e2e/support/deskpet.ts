@@ -178,21 +178,25 @@ export class DeskPet {
     return !isRunning(this.pid) && (this.child.exitCode !== null || this.child.signalCode !== null);
   }
 
-  /** Quit as the tray's Quit does, and wait for the process to exit. Ends it if it does not. */
+  /**
+   * Quit as the tray's Quit does, and wait for the process to exit. If DeskPet does not quit by
+   * itself, it is ended by its PID and this fails: a forced end must never pass as a quit.
+   */
   async quit(): Promise<void> {
     if (this.exited()) return;
     const exited = new Promise<void>((resolve) => this.child.once("exit", () => resolve()));
-    // A close that fails or hangs is not the end: DeskPet is then ended by its PID, and the
-    // teardown still checks that no agent was left running.
     const closing = this.app.close().then(() => null, (error: unknown) => error);
     const outcome = await Promise.race([closing, new Promise((resolve) => setTimeout(() => resolve("timeout"), QUIT_MS))]);
-    if (!this.exited()) {
-      console.warn(`DeskPet did not quit (${outcome instanceof Error ? outcome.message : String(outcome)}); ending it by PID.`);
+    const forced = !this.exited();
+    if (forced) {
       endProcess(this.pid);
       if (this.child.pid !== undefined) endProcess(this.child.pid);
     }
     if (this.child.exitCode === null && this.child.signalCode === null) await exited;
     await until(() => !isRunning(this.pid), "DeskPet to exit");
+    if (forced) {
+      throw new Error(`DeskPet did not quit by itself (${outcome instanceof Error ? outcome.message : String(outcome)}); it was ended by its PID.`);
+    }
   }
 }
 

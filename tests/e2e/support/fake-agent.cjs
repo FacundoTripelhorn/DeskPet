@@ -15,6 +15,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const PROTOCOL_VERSION = 1;
+const JSONRPC_VERSION = "2.0";
+const TEXT_CONTENT = "text";
 const TICK_MS = 150;
 const SHORT_CHUNKS = 3;
 const Word = Object.freeze({ SHORT: "short", ASK: "ask" });
@@ -53,14 +55,14 @@ let sessionCount = 0;
 
 /** @param {object} message */
 function send(message) {
-  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  process.stdout.write(`${JSON.stringify({ jsonrpc: JSONRPC_VERSION, ...message })}\n`);
 }
 
 /** @param {string} sessionId @param {string} text */
 function chunk(sessionId, text) {
   send({
     method: Method.UPDATE,
-    params: { sessionId, update: { sessionUpdate: MESSAGE_CHUNK, content: { type: "text", text } } },
+    params: { sessionId, update: { sessionUpdate: MESSAGE_CHUNK, content: { type: TEXT_CONTENT, text } } },
   });
 }
 

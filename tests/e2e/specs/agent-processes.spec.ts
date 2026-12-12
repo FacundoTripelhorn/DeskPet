@@ -76,8 +76,10 @@ test("if DeskPet and the guard die together, the next start ends the agent they 
     await until(() => !isRunning(agent.pid), "the next start to end the agent left behind", GUARD_MS);
     await expect.poll(() => ledgerEntries(profile.userData).length, { message: "its record is removed" }).toBe(0);
   } finally {
-    await second?.quit();
-    await first.quit();
+    // Both are cleaned up even if one fails to quit; the first failure is still reported.
+    const results = await Promise.allSettled([second?.quit(), first.quit()]);
     for (const agent of runningAgents(profile.agentDir)) endProcess(agent.pid);
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
   }
 });
