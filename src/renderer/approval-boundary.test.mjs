@@ -28,6 +28,8 @@ const petPreload = withIpcLiterals(read("src", "preload", "pet.ts"));
 const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const petMain = read("src", "renderer", "pet-main.tsx");
 const panelMain = read("src", "renderer", "panel-main.tsx");
+const approvalCards = read("src", "renderer", "use-approval-cards.ts");
+const panelCommands = read("src", "renderer", "use-panel-commands.ts");
 const bubble = read("src", "renderer", "QuickBubble.tsx");
 const card = read("src", "renderer", "PermissionCard.tsx");
 const css = readRendererStyles();
@@ -117,14 +119,17 @@ test("the card: exact command, two explicit buttons, nothing focused or answered
 });
 
 test("a card is revealed once it is really on screen, and again after an overlay closes", () => {
-  const effect = panelMain.slice(panelMain.indexOf("const revealedApprovals = useRef"), panelMain.indexOf("if (!api) return <p className=\"missing-preload\">"));
-  assert.ok(effect.length > 0);
+  const start = approvalCards.indexOf("const revealedApprovals = useRef");
+  assert.ok(start > 0);
+  const effect = approvalCards.slice(start, approvalCards.indexOf("interface ApprovalPresence"));
   // Retried when Settings, History or a saved conversation stops covering the conversation.
-  assert.match(effect, /\}, \[approvalKey, view, snapshot\?\.viewing\?\.id\]\);/);
+  assert.match(effect, /\}, \[approvalKey, coverKey\]\);/);
+  assert.match(panelMain, /coverKey: `\$\{view\}:\$\{snapshot\?\.viewing\?\.id \?\? ""\}`/);
+  assert.match(approvalCards, /const cardFor = \(chat: HTMLElement, requestId: string\) => chat\.querySelector\(`\[data-request-id="\$\{requestId\}"\]`\);/);
   // Marked revealed only after its card was found and scrolled to.
   assert.match(effect, /if \(!chat \|\| !node\) return;[\s\S]*?const fits = node\.getBoundingClientRect\(\)\.height <= chat\.clientHeight;/);
   assert.match(effect, /const hiddenAtBottom = node\.getBoundingClientRect\(\)\.top - remainingScroll < chat\.getBoundingClientRect\(\)\.top;/);
-  assert.match(effect, /const pauseFollowing = !fits \|\| hiddenAtBottom;[\s\S]*?follow\.current\?\.approvalRevealed\(\{[\s\S]*?pauseFollowing,\s+\}\);\s+node\.scrollIntoView\(\{ block: fits \? "end" : "start" \}\);\s+for \(const id of pending\) \{\s+if \(chat\.querySelector\(`\[data-request-id="\$\{id\}"\]`\)\) revealedApprovals\.current\.add\(id\);/);
+  assert.match(effect, /const pauseFollowing = !fits \|\| hiddenAtBottom;[\s\S]*?follow\.current\?\.approvalRevealed\(\{[\s\S]*?pauseFollowing,\s+\}\);\s+node\.scrollIntoView\(\{ block: fits \? "end" : "start" \}\);\s+for \(const id of pending\) \{\s+if \(cardFor\(chat, id\)\) revealedApprovals\.current\.add\(id\);/);
   assert.equal((effect.match(/revealedApprovals\.current\.add\(/g) ?? []).length, 1);
 });
 
@@ -136,7 +141,10 @@ test("Enter in the composer never answers a card; only the card's buttons call a
   assert.match(composerKey, /shouldSendOnKey\(event\)[\s\S]*onSend\(\)/);
   assert.doesNotMatch(composerKey, /answer|approval|permission/i);
   // The panel's global key handler (Ctrl+K, Esc) never answers either.
-  const globalKeys = panelMain.slice(panelMain.indexOf("const onKey = (event: KeyboardEvent)"), panelMain.indexOf("window.addEventListener(\"keydown\", onKey)"));
+  const keysStart = panelCommands.indexOf("function handlePanelKey(");
+  assert.ok(keysStart > 0);
+  const globalKeys = panelCommands.slice(keysStart);
+  assert.match(globalKeys, /Escape/);
   assert.doesNotMatch(globalKeys, /answer|approval|permission/i);
   // Cards appear only for the live conversation, never a saved one being viewed.
   const uses = panelMain.match(/[^\n]*approvalsForMessage\(snapshot/g) ?? [];
@@ -165,7 +173,7 @@ test("only the panel can answer: one route, the panel's sender, main's focus che
   assert.match(review, /after: \(\) => \{\s+notifyShowRequest\(\);\s+showPanel\(\);/);
   assert.match(main, /async function reviewRequest\(source: string\)[\s\S]*?controller\.reviewApprovals\(\);\s+notifyShowRequest\(\);\s+showPanel\(\);/);
   assert.match(main, /panelWindow\.webContents\.send\("deskpet:show-request"\)/);
-  const show = panelMain.slice(panelMain.indexOf("api.onShowRequest("), panelMain.indexOf("api.onOpenHistory("));
+  const show = panelCommands.slice(panelCommands.indexOf("api.onShowRequest("), panelCommands.indexOf("api.onOpenHistory("));
   assert.match(show, /dispatchView\(PanelAction\.REVEAL_CONVERSATION\)/);
   assert.doesNotMatch(show, /answer|approval|permission/i);
   assert.equal(panelPreload.includes("review-request"), false);
@@ -199,8 +207,9 @@ test("approval presentation is a panel-only id report and cannot send a time", (
   assert.match(handler, /dispatchIpc\(controller, "approval-presented", payload\)/);
   assert.equal(petPreload.includes("approval-presented"), false);
   assert.match(panelPreload, /ipcRenderer\.send\("deskpet:approval-presented", \{\s+conversationId: payload\?\.conversationId,\s+requestIds: payload\?\.requestIds,\s+\}\)/);
-  assert.match(panelMain, /api\.reportApprovalsPresented\(\{ conversationId, requestIds: \[\] \}\)/);
-  assert.match(panelMain, /reportApprovalsPresented[\s\S]*snapshot\?\.panelOpen\]\);/, "reopening the panel reports the cards again");
+  assert.match(approvalCards, /api\.reportApprovalsPresented\(\{ conversationId, requestIds: \[\] \}\)/);
+  assert.match(approvalCards, /reportApprovalsPresented[\s\S]*\}, \[api, approvalKey, hidden, conversationId, panelOpen\]\);/, "reopening the panel reports the cards again");
+  assert.match(panelMain, /useApprovalPresence\(\{[\s\S]*?hidden: covered \|\| Boolean\(snapshot\?\.viewing\),\s+panelOpen: snapshot\?\.panelOpen,/);
   assert.doesNotMatch(panelPreload, /presentedAt|panelShownAt|Date\.now\(\)/);
 });
 
