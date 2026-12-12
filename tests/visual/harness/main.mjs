@@ -1,5 +1,5 @@
 /**
- * Test-only Electron entrypoint for the visual regression suite (Issue #58).
+ * Test-only Electron entrypoint for the visual regression suite.
  *
  * It shows the real, built renderer (`dist/renderer/panel.html` and `pet.html`) behind the real,
  * built, sandboxed preloads (`dist/preload-panel.cjs` and `preload-pet.cjs`), and answers their

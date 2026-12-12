@@ -13,7 +13,7 @@ function transport(message, extra = {}) {
 }
 
 /**
- * DeskPet's handle on one guarded `agent acp` (Issue #52). It looks like the `ChildProcess`
+ * DeskPet's handle on one guarded `agent acp`. It looks like the `ChildProcess`
  * `AcpConnection` already drives (stdin, stdout, stderr, pid, kill, "exit", "error"), so every
  * existing termination path keeps its shape, but two rules change underneath:
  *

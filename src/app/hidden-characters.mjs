@@ -1,5 +1,5 @@
 /**
- * Characters that can hide or disguise what a command does (Issue #19): controls (a carriage
+ * Characters that can hide or disguise what a command does: controls (a carriage
  * return can overwrite a line in a terminal), bidirectional overrides and isolates (U+202E can
  * show text in a different order than it runs), zero-width and other invisible format
  * characters, line and paragraph separators, and every space that is not a plain ASCII space.

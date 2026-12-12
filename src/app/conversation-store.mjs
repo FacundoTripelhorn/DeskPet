@@ -77,7 +77,7 @@ export class ConversationStore {
      * How many unread replies each conversation's file on disk has, as far as this store knows:
      * from the index at startup, then from every file it reads or writes. The index is written
      * from this, never from a copy still waiting to be written, so the index cannot claim a read
-     * (or an unread reply) its file does not have (Issue #26, Codex review on #45).
+     * (or an unread reply) its file does not have.
      */
     this.diskUnread = new Map();
     this.selectedId = null;
@@ -167,14 +167,14 @@ export class ConversationStore {
       }
       this.summaries.set(summary.id, summary);
       this.diskUnread.set(summary.id, summary.unreadCount ?? 0);
-      // The index is a cache (Issue #26). An unread count is checked against its file, so a count
+      // The index is a cache. An unread count is checked against its file, so a count
       // left behind by an index write that failed before quitting cannot show a marker the file
       // does not support. Only conversations with a count are opened.
       if (summary.status === "active" || (summary.unreadCount ?? 0) > 0) {
         toRead.add(summary.id);
         continue;
       }
-      // The other direction (Codex review on #45): a file written after the index may have unread
+      // The other direction: a file written after the index may have unread
       // replies the index never heard of, because DeskPet stopped between the two writes. Only
       // those files are looked at, and only to count: a damaged file stays listed, untouched, and
       // is dealt with when it is opened, exactly as before.
@@ -332,7 +332,7 @@ export class ConversationStore {
     const incomingCount = Array.isArray(record.messages) ? record.messages.length : 0;
     const mergedCount = Array.isArray(merged.messages) ? merged.messages.length : incomingCount;
     const knownCount = this.summaries.get(head.id)?.messageCount ?? 0;
-    // The list entry says right away how many replies are unread (Issue #26), so the marker
+    // The list entry says right away how many replies are unread, so the marker
     // and History never wait for the batched write.
     const unread = unreadIdsIn(merged.unreadMessageIds, merged.messages).length;
     this.pending.set(head.id, merged);
@@ -348,7 +348,7 @@ export class ConversationStore {
   }
 
   /**
-   * `save` that says whether the disk has it (Issue #26). It resolves only once this copy, or a
+   * `save` that says whether the disk has it. It resolves only once this copy, or a
    * newer copy of the same conversation, is in the conversation file, and rejects when that write
    * failed. `flush` cannot tell its callers this: it reports failures through `onWriteError` and
    * keeps the copy for a later attempt. Used where a change must not be reported as done while it
@@ -569,7 +569,7 @@ export class ConversationStore {
   }
 
   /**
-   * Mark replies of a saved conversation as read (Issue #26); `messageIds` null marks all of
+   * Mark replies of a saved conversation as read; `messageIds` null marks all of
    * them. The newest copy (a waiting save, else the file) is the base, and the write runs in
    * the same queue as every other write, so an older copy can never bring a read reply back.
    * Nothing is written when nothing was unread. A failed write leaves the replies unread, keeps

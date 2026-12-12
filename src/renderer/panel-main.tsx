@@ -47,9 +47,9 @@ function Panel() {
   const seenProblems = useSeenProblems(snapshot, !historyOpen && !settingsOpen);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [tail, setTail] = useState<PanelTailLayout | null>(null);
-  // Set when the Quick Bubble shortcut kept the panel because of unsent text (Issue #33).
+  // Set when the Quick Bubble shortcut kept the panel because of unsent text.
   const [draftKept, setDraftKept] = useState(false);
-  // An unread reply of the conversation on screen ends below what is visible (Issue #26).
+  // An unread reply of the conversation on screen ends below what is visible.
   const [newBelow, setNewBelow] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -84,7 +84,7 @@ function Panel() {
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
 
-  // Issue #26: a reply is read when its end is on screen in this conversation while the panel is
+  // A reply is read when its end is on screen in this conversation while the panel is
   // focused and visible and History or Settings is not covering it. Main checks the focus again.
   const reporter = useRef<ReturnType<typeof createSeenReporter> | null>(null);
   reporter.current ??= createSeenReporter({
@@ -233,7 +233,7 @@ function Panel() {
     });
   }, []);
 
-  // Issue #19: "Review" from the tray, the Quick Bubble or the desktop shows the waiting card,
+  // "Review" from the tray, the Quick Bubble or the desktop shows the waiting card,
   // so whatever covers the conversation closes. Nothing is answered.
   useEffect(() => {
     if (!api) return undefined;
@@ -298,10 +298,10 @@ function Panel() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Issue #19: a card that just appeared is scrolled into view (without moving focus), so a
+  // A card that just appeared is scrolled into view (without moving focus), so a
   // request is never waiting below the fold. A request counts as revealed only once its card was
   // actually found and scrolled to: if Settings, History or a saved conversation covered it, the
-  // reveal is tried again when the conversation shows (Codex on #46). Repeated snapshots of a
+  // reveal is tried again when the conversation shows. Repeated snapshots of a
   // revealed request do nothing.
   const approvalKey = (snapshot?.approvals ?? []).map((approval) => approval.requestId).join(",");
   const revealedApprovals = useRef(new Set<string>());
@@ -463,7 +463,7 @@ function Panel() {
   }
 
   /**
-   * Issue #19: the answer to one card. Main decides whether it counts; a refusal (too soon, not
+   * The answer to one card. Main decides whether it counts; a refusal (too soon, not
    * focused, no longer waiting) is shown like any other action error, and nothing is retried.
    */
   async function onAnswerPermission(approval: PendingApproval, decision: "allow" | "deny") {
@@ -491,7 +491,7 @@ function Panel() {
     node.scrollTop = node.scrollHeight;
   }
 
-  /** Explicit "Mark as read" (Issue #26): no focus or scrolling needed. */
+  /** Explicit "Mark as read": no focus or scrolling needed. */
   async function onMarkRead(id: string): Promise<boolean> {
     setActionError(null);
     try {
@@ -637,7 +637,7 @@ function Panel() {
   }
 
   /**
-   * Restore the original Cursor session (Issue #7 phase 3).
+   * Restore the original Cursor session.
    * Progress comes from the snapshot header / waiting strip. Do not hold
    * `navigationBusy` for the whole `session/load` — History must stay able to
    * select another conversation and abandon the restore (can take tens of seconds).
@@ -874,7 +874,7 @@ function Panel() {
                     removingQueued={removingQueuedId === message.id}
                     waiting={!shown.readOnly && approvalsForMessage(snapshot.approvals, message.id, shownIds).length > 0}
                   />
-                  {/* Issue #19: a command waiting for an answer sits under the reply that asked. */}
+                  {/* A command waiting for an answer sits under the reply that asked. */}
                   {!shown.readOnly && approvalsForMessage(snapshot.approvals, message.id, shownIds).map((approval: PendingApproval) => (
                     <PermissionCard key={approval.requestId} approval={approval} where={headerContext}
                       folder={approvalFolder(snapshot)} onAnswer={onAnswerPermission} />

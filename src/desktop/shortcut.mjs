@@ -33,7 +33,7 @@ export function historyShortcutSetting(env = process.env) {
   return shortcutSetting(env, HISTORY_SHORTCUT_ENV, DEFAULT_HISTORY_SHORTCUT);
 }
 
-/** Quick Bubble toggle (Issue #33). Same parsing as the others: unset, `off`, or an accelerator. */
+/** Quick Bubble toggle. Same parsing as the others: unset, `off`, or an accelerator. */
 export function quickBubbleShortcutSetting(env = process.env) {
   return shortcutSetting(env, QUICK_BUBBLE_SHORTCUT_ENV, DEFAULT_QUICK_BUBBLE_SHORTCUT);
 }
@@ -87,7 +87,7 @@ export const TRAY_TOOLTIP_MAX = 127;
  */
 export function trayTooltip(shortcuts, { unread = false, needsYou = false } = {}) {
   const parts = [];
-  // First, so a long shortcut list can never cut it off (Issues #19, #26). Words, not counts.
+  // First, so a long shortcut list can never cut it off. Words, not counts.
   if (needsYou) parts.push("needs you");
   if (unread) parts.push("new reply to read");
   if (shortcuts?.quickBubble?.accelerator) parts.push(`${shortcuts.quickBubble.label} quick chat`);

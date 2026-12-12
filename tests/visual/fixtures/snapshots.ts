@@ -1,5 +1,5 @@
 /**
- * Deterministic `Snapshot` fixtures for the visual suite (Issue #58).
+ * Deterministic `Snapshot` fixtures for the visual suite.
  *
  * Everything here is invented: a fictional project ("harbor-notes"), a fictional account folder
  * and fixed ids and times. Nothing is copied from a real conversation, path, prompt or login.
