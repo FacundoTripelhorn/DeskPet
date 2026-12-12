@@ -184,8 +184,14 @@ export class DeskPet {
   async quit(): Promise<void> {
     if (this.exited()) return;
     const exited = new Promise<void>((resolve) => this.child.once("exit", () => resolve()));
-    await Promise.race([this.app.close().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, QUIT_MS))]);
-    if (!this.exited()) endProcess(this.pid);
+    // A close that fails or hangs is not the end: DeskPet is then ended by its PID, and the
+    // teardown still checks that no agent was left running.
+    const closing = this.app.close().then(() => null, (error: unknown) => error);
+    const outcome = await Promise.race([closing, new Promise((resolve) => setTimeout(() => resolve("timeout"), QUIT_MS))]);
+    if (!this.exited()) {
+      console.warn(`DeskPet did not quit (${outcome instanceof Error ? outcome.message : String(outcome)}); ending it by PID.`);
+      endProcess(this.pid);
+    }
     if (!this.exited()) await exited;
   }
 }

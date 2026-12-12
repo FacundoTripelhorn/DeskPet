@@ -16,6 +16,7 @@ yet, so `just fix` does nothing.
 | Run the app (Vite dev server and Electron) | `just dev` |
 | Visual regression tests, Windows only (`docs/VISUAL_TESTING.md`) | `just test-visual` |
 | Accept intended visual changes, Windows only | `npm run test:visual:update` |
+| End-to-end tests of the real app with a stand-in Cursor agent (no Cursor usage; on Linux under `xvfb-run`) | `just test-e2e` |
 | Probe a real Cursor CLI (consumes Cursor usage; ask the owner first) | `node scripts/probe-concurrent-sessions.mjs`, `node scripts/probe-session-list.mjs` |
 
 ## Architecture
