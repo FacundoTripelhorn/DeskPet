@@ -1,4 +1,3 @@
-// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 /**
  * The global Quick Bubble shortcut: shortcut, type, Enter, Esc, back to work.
  *
@@ -66,6 +65,7 @@ export function createQuickBubbleShortcut(deps) {
     heldMs = HELD_PRESS_MS,
     log = () => {},
   } = deps;
+  /** @type {Promise<string> | null} */
   let running = null;
   let waiting = false;
   let lastPress = -Infinity;
@@ -81,6 +81,7 @@ export function createQuickBubbleShortcut(deps) {
     return "opened";
   }
 
+  /** @param {string} mode */
   async function runOnce(mode) {
     if (isQuitting() || disposed) return "ignored";
     let action = quickShortcutAction(deps.state());
@@ -113,12 +114,13 @@ export function createQuickBubbleShortcut(deps) {
     }
   }
 
+  /** @param {string} mode */
   function run(mode) {
     running = (async () => {
       try {
         return await runOnce(mode);
       } catch (error) {
-        log(`Quick Bubble shortcut failed: ${error?.message ?? error}`);
+        log(`Quick Bubble shortcut failed: ${/** @type {Error} */ (error)?.message ?? error}`);
         return "failed";
       }
     })().finally(() => {

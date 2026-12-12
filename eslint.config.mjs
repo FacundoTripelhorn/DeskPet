@@ -13,23 +13,16 @@ const NOT_TYPE_CLEAN_YET = [
   "src/app/conversation-runtime.mjs",
   "src/app/conversation-store.mjs",
   "src/app/fake-cursor-agent.mjs",
-  "src/app/first-run-store.mjs",
   "src/app/ipc.mjs",
   "src/app/process-ownership.mjs",
   "src/app/session-manager.mjs",
-  "src/app/workspace-locks.mjs",
   "src/desktop/geometry.mjs",
-  "src/desktop/position-store.mjs",
   "src/desktop/presence.mjs",
-  "src/desktop/quick-bubble-shortcut.mjs",
-  "src/desktop/shortcut.mjs",
   "src/providers/cursor/adapter.mjs",
   "src/providers/cursor/agent-guard.mjs",
-  "src/providers/cursor/approvals.mjs",
   "src/providers/cursor/connection.mjs",
   "src/providers/cursor/guarded-process.mjs",
   "src/providers/cursor/process-identity.mjs",
-  "src/providers/cursor/session-list.mjs",
 ];
 
 /** A leading underscore marks a name that is unused on purpose, as TypeScript's own checks treat it. */

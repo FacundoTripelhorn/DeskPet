@@ -1,4 +1,3 @@
-// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 export const DEFAULT_SUMMON_SHORTCUT = "Control+Alt+Shift+D";
 export const SUMMON_SHORTCUT_ENV = "DESKPET_SUMMON_SHORTCUT";
 export const DEFAULT_HISTORY_SHORTCUT = "Control+Alt+Shift+H";
@@ -10,10 +9,21 @@ const DISABLED = /^(off|none|disabled?|false)$/i;
 const ACCELERATOR = /^[\x21-\x7e]{1,64}$/;
 
 /**
+ * @typedef {Record<string, string | undefined>} Env
+ * @typedef {{ register(accelerator: string, fn: () => void): boolean, isRegistered(accelerator: string): boolean }} GlobalShortcut
+ * @typedef {{ globalShortcut: GlobalShortcut, accelerator: string | null, onPress: () => void, log?: (message: string) => void }} ShortcutOptions
+ * @typedef {{ registered: boolean, accelerator: string | null, reason: string | null }} ShortcutState
+ */
+
+/**
  * Summon accelerator from `DESKPET_SUMMON_SHORTCUT`. Unset uses the default.
  * `off`, `none`, or an empty value turns the shortcut off. Spaces, control
  * characters, or an overlong value fall back to the default. Electron parses
  * the rest when it registers the shortcut.
+ * @param {Env | null | undefined} env
+ * @param {string} key
+ * @param {string} fallback
+ * @returns {{ accelerator: string | null, source: string }}
  */
 function shortcutSetting(env, key, fallback) {
   const raw = env?.[key];
@@ -57,6 +67,8 @@ const MODIFIER_ALIASES = new Map([
  * A comparable form of an accelerator, so `Ctrl+Alt+Shift+D` and `shift+control+alt+d`
  * count as the same chord. This is for spotting DeskPet's own shortcuts colliding, not
  * for validating input; Electron still parses what it registers.
+ * @param {unknown} accelerator
+ * @returns {string | null}
  */
 export function acceleratorKey(accelerator) {
   if (typeof accelerator !== "string" || accelerator.trim() === "") return null;
@@ -67,7 +79,10 @@ export function acceleratorKey(accelerator) {
   return [...modifiers, key].join("+");
 }
 
-/** Short label for the tray tooltip, e.g. Ctrl+Alt+Shift+D. */
+/**
+ * Short label for the tray tooltip, e.g. Ctrl+Alt+Shift+D.
+ * @param {string | null | undefined} accelerator
+ */
 export function shortcutLabel(accelerator) {
   if (!accelerator) return "";
   return accelerator
@@ -101,13 +116,8 @@ export function trayTooltip(shortcuts, { unread = false, needsYou = false } = {}
  * reported in the result and logged. It never throws, so startup and the tray
  * keep working without it.
  *
- * @param {{
- *   globalShortcut: { register(accelerator: string, fn: () => void): boolean, isRegistered(accelerator: string): boolean },
- *   accelerator: string | null,
- *   onPress: () => void,
- *   log?: (message: string) => void,
- * }} options
- * @returns {{ registered: boolean, accelerator: string | null, reason: string | null }}
+ * @param {ShortcutOptions & { name: string }} options
+ * @returns {ShortcutState}
  */
 function registerNamedShortcut({ globalShortcut, accelerator, onPress, log = () => {}, name }) {
   if (!accelerator) return { registered: false, accelerator: null, reason: "disabled" };
@@ -117,11 +127,11 @@ function registerNamedShortcut({ globalShortcut, accelerator, onPress, log = () 
       try {
         onPress();
       } catch (error) {
-        log(`${name} shortcut handler failed: ${error?.message ?? error}`);
+        log(`${name} shortcut handler failed: ${/** @type {Error} */ (error)?.message ?? error}`);
       }
     }) === true;
   } catch (error) {
-    log(`${name} shortcut ${accelerator} is not a valid accelerator (${error?.message ?? error}). Use the tray icon instead.`);
+    log(`${name} shortcut ${accelerator} is not a valid accelerator (${/** @type {Error} */ (error)?.message ?? error}). Use the tray icon instead.`);
     return { registered: false, accelerator, reason: "invalid" };
   }
   if (registered) {
@@ -139,10 +149,12 @@ function registerNamedShortcut({ globalShortcut, accelerator, onPress, log = () 
   return { registered: true, accelerator, reason: null };
 }
 
+/** @param {ShortcutOptions} options */
 export function registerSummonShortcut(options) {
   return registerNamedShortcut({ ...options, name: "Summon" });
 }
 
+/** @param {ShortcutOptions} options */
 export function registerHistoryShortcut(options) {
   return registerNamedShortcut({ ...options, name: "History" });
 }
@@ -152,14 +164,8 @@ export function registerHistoryShortcut(options) {
  * chord as one of those (`reserved`), it is not registered at all, so it can never take
  * over or shadow them; the result says `conflict` and the older shortcut keeps working.
  *
- * @param {{
- *   globalShortcut: { register(accelerator: string, fn: () => void): boolean, isRegistered(accelerator: string): boolean },
- *   accelerator: string | null,
- *   onPress: () => void,
- *   reserved?: string[],
- *   log?: (message: string) => void,
- * }} options
- * @returns {{ registered: boolean, accelerator: string | null, reason: string | null }}
+ * @param {ShortcutOptions & { reserved?: string[] }} options
+ * @returns {ShortcutState}
  */
 export function registerQuickBubbleShortcut({ reserved = [], log = () => {}, ...options }) {
   const key = acceleratorKey(options.accelerator);
@@ -171,6 +177,10 @@ export function registerQuickBubbleShortcut({ reserved = [], log = () => {}, ...
   return registerNamedShortcut({ ...options, log, name: "Quick Bubble" });
 }
 
+/**
+ * @param {{ unregister(accelerator: string): void }} globalShortcut
+ * @param {{ registered: boolean, accelerator: string | null } | null | undefined} state
+ */
 export function unregisterSummonShortcut(globalShortcut, state) {
   if (!state?.registered || !state.accelerator) return false;
   try {
