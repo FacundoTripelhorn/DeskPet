@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_DIR_ENV, canonical, endProcess, installFakeAgent, runningAgents, until } from "./agents";
+import { AGENT_DIR_ENV, canonical, endProcess, installFakeAgent, isRunning, runningAgents, until } from "./agents";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "..", "..", "..");
@@ -79,7 +79,11 @@ export class DeskPet {
   /** Kept from launch: Playwright no longer gives it out once the app is closed. */
   readonly child: ChildProcess;
 
-  constructor(readonly app: ElectronApplication, readonly pet: Page, readonly panel: Page, readonly profile: Profile) {
+  /**
+   * @param pid The main process's own PID. On Windows it is not the PID of the process Playwright
+   *   started, so ending that one would leave DeskPet running.
+   */
+  constructor(readonly app: ElectronApplication, readonly pet: Page, readonly panel: Page, readonly pid: number) {
     this.child = app.process();
   }
 
@@ -90,14 +94,8 @@ export class DeskPet {
       env: environment(profile),
     });
     const [pet, panel] = await Promise.all([windowFor(app, PAGE.PET), windowFor(app, PAGE.PANEL)]);
-    return new DeskPet(app, pet, panel, profile);
-  }
-
-  /** The main process's PID. */
-  get pid(): number {
-    const pid = this.child.pid;
-    if (pid === undefined) throw new Error("DeskPet has no process.");
-    return pid;
+    const pid = await app.evaluate(() => process.pid);
+    return new DeskPet(app, pet, panel, pid);
   }
 
   panelVisible(): Promise<boolean> {
@@ -177,7 +175,7 @@ export class DeskPet {
   }
 
   exited(): boolean {
-    return this.child.exitCode !== null || this.child.signalCode !== null;
+    return !isRunning(this.pid) && (this.child.exitCode !== null || this.child.signalCode !== null);
   }
 
   /** Quit as the tray's Quit does, and wait for the process to exit. Ends it if it does not. */
@@ -191,8 +189,10 @@ export class DeskPet {
     if (!this.exited()) {
       console.warn(`DeskPet did not quit (${outcome instanceof Error ? outcome.message : String(outcome)}); ending it by PID.`);
       endProcess(this.pid);
+      if (this.child.pid !== undefined) endProcess(this.child.pid);
     }
-    if (!this.exited()) await exited;
+    if (this.child.exitCode === null && this.child.signalCode === null) await exited;
+    await until(() => !isRunning(this.pid), "DeskPet to exit");
   }
 }
 

@@ -111,11 +111,7 @@ export async function until(check: () => boolean, label: string, timeoutMs = 15_
 export function describeProcesses(marker: string, pids: number[]): string {
   if (process.platform !== WINDOWS) return `(process listing only on Windows; running: ${pids.filter(isRunning).join(", ") || "none"})`;
   const ids = pids.filter((pid) => Number.isSafeInteger(pid)).join(",") || "0";
-  const script = [
-    `$ids = @(${ids})`,
-    "Get-CimInstance Win32_Process | Where-Object { $ids -contains $_.ProcessId -or $_.CommandLine -like $env:DESKPET_E2E_MARKER }",
-    "| ForEach-Object { '{0} {1} parent={2} {3}' -f $_.ProcessId, $_.Name, $_.ParentProcessId, ($_.CommandLine -replace '\\s+', ' ').Substring(0, [Math]::Min(160, ($_.CommandLine + '').Length)) }",
-  ].join(" ");
+  const script = `$ids = @(${ids}); Get-CimInstance Win32_Process | Where-Object { $ids -contains $_.ProcessId -or $_.CommandLine -like $env:DESKPET_E2E_MARKER } | Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List | Out-String -Width 400`;
   try {
     return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
       encoding: "utf8",

@@ -12,6 +12,7 @@ const LEDGER_FILE = "cursor-processes.json";
 const GUARD_MS = 20_000;
 
 interface LedgerEntry {
+  owner?: { pid: number };
   guard?: { pid: number };
   agent?: { pid: number };
 }
@@ -43,6 +44,7 @@ test("DeskPet ended from Task Manager: its guards end both agents", async ({ des
   expect(running).toHaveLength(2);
 
   const entries = ledgerEntries(profile.userData);
+  expect(entries.map((entry) => entry.owner?.pid), "the PID ended is the one that owns the agents").toEqual([deskpet.pid, deskpet.pid]);
   const pids = [deskpet.pid, ...entries.flatMap((entry) => [entry.guard?.pid ?? 0, entry.agent?.pid ?? 0])];
   endProcess(deskpet.pid);
   await until(() => running.every((agent) => !isRunning(agent.pid)), "both agents to end", GUARD_MS).catch((error: Error) => {
