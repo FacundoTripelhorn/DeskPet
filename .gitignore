@@ -23,6 +23,10 @@ tmp/
 tests/visual/test-results/
 tests/visual/playwright-report/
 
+# End-to-end test output
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+
 # Local databases and app state
 *.sqlite
 *.sqlite3

@@ -12,9 +12,10 @@
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && electron .",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.visual.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.visual.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "node --test --test-concurrency=1 \"src/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \"tests/**/*.test.mjs\"",
     "test:visual": "node scripts/build.mjs && playwright test -c tests/visual/playwright.config.ts",
+    "test:e2e": "node scripts/build.mjs && playwright test -c tests/e2e/playwright.config.ts",
     "test:visual:update": "node scripts/build.mjs && playwright test -c tests/visual/playwright.config.ts --update-snapshots"
   },
   "dependencies": {
