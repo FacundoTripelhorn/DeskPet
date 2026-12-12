@@ -29,3 +29,7 @@ dev:
 # Visual regression tests against the committed Windows baselines (Windows only)
 test-visual:
     npm run test:visual
+
+# End-to-end tests: the real app, two sessions and their agent processes, against a stand-in Cursor agent (no Cursor CLI or login)
+test-e2e:
+    npm run test:e2e

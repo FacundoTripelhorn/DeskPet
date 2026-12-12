@@ -1,6 +1,7 @@
 # The jobs that need Windows: the unit tests on the platform DeskPet ships
-# for, and the visual regression suite against its Windows baselines. The
-# shared standards, check, test and build steps are in ci.yml.
+# for, the visual regression suite against its Windows baselines, and the
+# end-to-end tests of the real app. The shared standards, check, test and
+# build steps are in ci.yml.
 name: Windows
 
 on:
@@ -107,3 +108,64 @@ jobs:
             exit 1
           }
           Write-Host "No harness process or profile folder was left behind."
+
+  # The real app (its built main process, preloads, renderer and agent guard) with two live
+  # sessions, against a stand-in for `agent acp` that runs as its own process. No Cursor CLI,
+  # login or network is used. See tests/e2e/support/deskpet.ts.
+  e2e:
+    name: Windows end-to-end
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "22.12"
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # Electron 42+ downloads its binary on first use, not at install. Fetch it here, checked against
+      # the checksums in the locked package, so a failed download fails this step, not a test.
+      - name: Download Electron
+        run: npx --no install-electron
+
+      - name: Build and run end-to-end tests
+        run: npm run test:e2e
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: e2e-test-results
+          path: |
+            tests/e2e/test-results/
+            tests/e2e/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      # Each test quits its DeskPet, checks that every agent it started has ended and removes its
+      # profile. This checks that really happened, ends anything left by PID, and fails the job if
+      # something was.
+      - name: Check nothing was left running
+        if: always()
+        shell: pwsh
+        run: |
+          $processes = @(Get-CimInstance Win32_Process |
+            Where-Object { $_.CommandLine -like '*deskpet-e2e-*' -or $_.ExecutablePath -like '*deskpet-e2e-*' })
+          $folders = @(Get-ChildItem -Path $env:TEMP -Directory -Filter 'deskpet-e2e-*' -ErrorAction SilentlyContinue)
+          foreach ($process in $processes) {
+            Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+          }
+          foreach ($folder in $folders) {
+            Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          if ($processes.Count -gt 0 -or $folders.Count -gt 0) {
+            Write-Error "Left behind: $($processes.Count) process(es), $($folders.Count) profile folder(s)."
+            exit 1
+          }
+          Write-Host "No DeskPet, guard or agent process or profile folder was left behind."
