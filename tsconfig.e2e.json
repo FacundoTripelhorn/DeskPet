@@ -1,0 +1,11 @@
+{
+  // Type-checks the end-to-end suite (tests/e2e): the Playwright specs and fixture in TypeScript,
+  // and the stand-in agent in plain JS with JSDoc.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "checkJs": true,
+    "types": ["node"]
+  },
+  "include": ["tests/e2e"],
+  "exclude": ["tests/e2e/test-results", "tests/e2e/playwright-report"]
+}
