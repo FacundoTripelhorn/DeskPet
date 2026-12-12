@@ -14,10 +14,10 @@ export const PET_TOP_PAD = 16;
 export const PET_WIDTH = FRAME_WIDTH + PET_SIDE_PAD * 2;
 export const PET_HEIGHT = FRAME_HEIGHT + PET_TOP_PAD;
 
-// Must match .speech-bubble width in styles.css.
+// Must match .speech-bubble width in src/renderer/styles/chat.css.
 export const BUBBLE_WIDTH = 220;
 export const BUBBLE_GAP = 4;
-// Four clamped lines at 12px × 1.35 plus 16px padding (styles.css), rounded up.
+// Four clamped lines at 12px × 1.35 plus 16px padding (src/renderer/styles/chat.css), rounded up.
 export const BUBBLE_MAX_HEIGHT = 84;
 export const BUBBLE_SPACE = 108;
 // Room beside the bubble for its box shadow.

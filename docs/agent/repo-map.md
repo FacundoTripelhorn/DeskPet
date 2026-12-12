@@ -76,7 +76,8 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 
 | What | Where |
 |---|---|
-| Colour, type and spacing tokens | `src/renderer/tokens.css`, `styles.css` |
+| Colour, type and spacing tokens | `src/renderer/tokens.css` |
+| Component styles: `styles.css` imports one file per feature, in cascade order | `src/renderer/styles.css`, `src/renderer/styles/` |
 | Panel, its header, Quick Bubble, History, settings, approval card | `src/renderer/panel-main.tsx`, `PanelHeader.tsx`, `QuickBubble.tsx`, `HistoryPanel.tsx`, `PanelSettings.tsx`, `PermissionCard.tsx` |
 | Pet page and Dinosaurio | `src/renderer/pet-main.tsx`, `use-pet-layout.ts`, `Dinosaurio.tsx`, `src/pet/` |
 | Several live conversations: Active now, End session (History row and header menu), per-conversation drafts, the notes under the panel header ("Needs you" elsewhere, attention, at capacity, Couldn't start) | `src/renderer/ActiveNow.tsx`, `active-now.mjs`, `EndSession.tsx`, `SessionMenu.tsx`, `menu-keys.mjs`, `drafts.mjs`, `use-conversation-draft.ts`, `AttentionStrips.tsx`, `PanelStrips.tsx`, `attention.mjs` |

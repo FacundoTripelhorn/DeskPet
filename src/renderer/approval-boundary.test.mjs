@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { withIpcLiterals } from "../../tests/support/ipc-routes.mjs";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { APPROVAL_ARM_MS as CONTROLLER_ARM_MS } from "../app/controller.mjs";
 import {
   APPROVAL_ARM_MS,
@@ -29,7 +30,7 @@ const petMain = read("src", "renderer", "pet-main.tsx");
 const panelMain = read("src", "renderer", "panel-main.tsx");
 const bubble = read("src", "renderer", "QuickBubble.tsx");
 const card = read("src", "renderer", "PermissionCard.tsx");
-const css = read("src", "renderer", "styles.css");
+const css = readRendererStyles();
 
 const route = (channel) => {
   const start = main.indexOf(`channel: "${channel}"`);
