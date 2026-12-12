@@ -7,7 +7,7 @@ import { withIpcLiterals } from "../../tests/support/ipc-routes.mjs";
 import { trayTooltip } from "../desktop/shortcut.mjs";
 import { BADGE_SIZE } from "../pet/badge-anchor.mjs";
 
-/* Issue #26: the unread marker and the routes that read replies, checked at their boundaries. */
+/* The unread marker and the routes that read replies, checked at their boundaries. */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..", "..");
@@ -46,7 +46,7 @@ test("the badge is placed from each drawn frame, never from per-pet constants (a
 });
 
 test("the badge is decoration: inside the pet's frame layer, never clickable, the count also in words", () => {
-  // Issue #19 (approved D2): the same badge reads "!" in the state colour while a command waits.
+  // Approved D2: the same badge reads "!" in the state colour while a command waits.
   assert.match(petMain, /\{badge && !quickOpen && <span ref=\{setBadge\} className=\{needsCount > 0 \? "pet-badge pet-badge-needs" : "pet-badge"\} aria-hidden="true">\{badge\}<\/span>\}/);
   const at = petMain.indexOf('"pet-badge pet-badge-needs"');
   assert.doesNotMatch(petMain.slice(at - 200, at + 120), /onClick|onPointer|tabIndex/);
@@ -59,14 +59,14 @@ test("the badge is decoration: inside the pet's frame layer, never clickable, th
 
 test("the badge follows unread state only: not previews, not the bubble timeout", () => {
   assert.match(petMain, /const unreadTotal = snapshot\?\.unread\?\.total \?\? 0;/);
-  // Issue #19: "!" while a command waits for an answer (approved D2), else the unread count.
+  // "!" while a command waits for an answer (approved D2), else the unread count.
   assert.match(petMain, /const badge = needsCount > 0 \? "!" : badgeLabel\(unreadTotal\);/);
   assert.match(petMain, /const needsCount = snapshot\?\.needsYou\?\.count \?\? 0;/);
   assert.doesNotMatch(petMain, /desktopPreviews/);
 });
 
 test("the badge has no motion of its own, honors forced colors, and never pulses", () => {
-  const section = css.slice(css.indexOf("/* Unread replies (Issue #26"), css.indexOf("/* Quick Bubble (Issue #17"));
+  const section = css.slice(css.indexOf("/* Unread replies (DESIGN 6.14"), css.indexOf("/* Quick Bubble (DESIGN 6.10"));
   assert.ok(section.length > 0);
   assert.match(rule(".pet-badge"), /animation: pet-unread-in 0s linear 450ms both;/);
   const keyframes = section.slice(section.indexOf("@keyframes pet-unread-in"), section.indexOf(".unread-dot"));
@@ -113,7 +113,7 @@ test("the panel and bubble read only what they show, while attended, and never o
   assert.match(bubble, /bubbleReadableReplies\(snapshot\)/);
   assert.match(bubble, /reporter\.current\?\.report\(snapshot\.conversation\.id, ids\)/);
   const tracking = read("src", "renderer", "read-tracking.mjs");
-  const bubbleSeen = bubble.slice(bubble.indexOf("// Issue #26"), bubble.indexOf("const elsewhere"));
+  const bubbleSeen = bubble.slice(bubble.indexOf("// A short finished reply the open bubble shows whole"), bubble.indexOf("const elsewhere"));
   assert.ok(bubbleSeen.length > 0);
   assert.doesNotMatch(tracking + bubbleSeen, /setTimeout|setInterval|requestAnimationFrame/);
   // Explicit fallbacks exist where people look for them.
@@ -148,7 +148,7 @@ test("the Quick Bubble shows a waiting reply as a banner before the thread (appr
   assert.match(bubble, /<strong>New reply<\/strong> · \{elsewhere\.rows\[0\]\.title\}/);
   assert.match(bubble, /onClick=\{\(\) => void bridge\.openUnread\(\)\}>Open</);
   assert.match(rule(".qb-unread"), /background: var\(--dp-surface-2\);/);
-  assert.match(css.slice(css.lastIndexOf("@media (forced-colors: active)", css.indexOf("/* Quick Bubble (Issue #17"))), /\.qb-unread \{\s+border: 1px solid CanvasText;/);
+  assert.match(css.slice(css.lastIndexOf("@media (forced-colors: active)", css.indexOf("/* Quick Bubble (DESIGN 6.10"))), /\.qb-unread \{\s+border: 1px solid CanvasText;/);
 });
 
 test("the panel re-checks visible replies whenever the chat list resizes", () => {

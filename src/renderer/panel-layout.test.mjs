@@ -34,7 +34,7 @@ test("settings preserves real controls, CLI diagnostics and security warnings", 
   assert.match(settings, /\{loginLabel\(snapshot\)\}/);
   assert.match(settings, /onCheck/);
   assert.match(settings, /snapshot\.permissions/);
-  // Issue #19: commands wait for Allow once or Deny in the panel; settings only describe that.
+  // Commands wait for Allow once or Deny in the panel; settings only describe that.
   assert.match(settings, /Other permissions are rejected automatically\. Nothing is approved automatically, and there is no "always allow"\./);
   assert.match(settings, /Some reads can still run without asking/);
   assert.doesNotMatch(settings, /<button[^>]*>\s*Allow|Approve all|answerPermission|nativeTheme\.themeSource/);
@@ -74,7 +74,7 @@ test("changing conversations and project context shows truthful progress", () =>
   assert.match(panel, /role="status"/);
   assert.match(panel, /finally \{\s*navigationBusy\.current = false;\s*setNavigationLabel\(null\)/s);
 });
-test("Issue 15 has real queued removal, a context change without confirmation, and Enter send", () => {
+test("the composer has real queued removal, a context change without confirmation, and Enter send", () => {
   assert.match(panel, /shouldSendOnKey\(event\)/);
   assert.match(panel, /sendLock\.current/);
   assert.match(panel, /aria-label="Choose conversation context"/);

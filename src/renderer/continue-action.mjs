@@ -1,5 +1,5 @@
 /**
- * Continue-in-Cursor click / busy coordination (Issue #7).
+ * Continue-in-Cursor click / busy coordination.
  *
  * Local `continueBusyId` prevents double-starting one attempt before the snapshot
  * flips to `resuming`. It must not outlive an abandoned restore: navigating away

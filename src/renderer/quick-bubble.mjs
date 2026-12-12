@@ -1,5 +1,5 @@
 /**
- * Quick Bubble decisions (Issue #17), derived only from the controller snapshot and
+ * Quick Bubble decisions, derived only from the controller snapshot and
  * plain input events. Pure, so the rules that matter for safety are testable without
  * a browser: what the bubble shows, when it dismisses, and when it may take focus.
  *
@@ -46,9 +46,9 @@ export function replyNeedsPanel(message) {
 }
 
 /**
- * Unread replies the bubble shows whole (Issue #26): finished, in the bubble's messages, short
+ * Unread replies the bubble shows whole: finished, in the bubble's messages, short
  * and plain enough that "Continue in panel" is not offered, and without tool steps, because the
- * bubble draws a reply's text but not its steps (Codex review on #45). A long reply, one with
+ * bubble draws a reply's text but not its steps. A long reply, one with
  * code or a table, or one with steps stays unread until the panel, which shows all of it, does.
  * The page still checks that the reply's end is inside the thread before reporting.
  */

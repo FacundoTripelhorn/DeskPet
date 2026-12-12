@@ -492,7 +492,7 @@ test("T15: with a live session or a session starting, Check again starts no proc
   }
 });
 
-// ---- Release and disposal safety (PR #53 review: findings A and B) ---------------------------
+// ---- Release and disposal safety --------------------------------------------------------
 
 const unhandled = [];
 process.on("unhandledRejection", (reason) => unhandled.push(reason));

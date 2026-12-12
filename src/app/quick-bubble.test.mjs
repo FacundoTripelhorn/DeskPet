@@ -45,7 +45,7 @@ const quickCancel = (controller) => dispatchIpc(controller, "quick-cancel", {
   conversationId: controller.snapshot().conversation.id,
 });
 
-test("the bubble has exactly its three IPC actions plus the unread report (Issue #26)", () => {
+test("the bubble has exactly its three IPC actions plus the unread report", () => {
   const known = knownIpcActions();
   for (const action of ["set-quick-bubble", "quick-send-prompt", "quick-cancel", "quick-mark-seen"]) assert.equal(known.includes(action), true, action);
   // quick-mark-seen can only clear unread replies the open bubble shows on a focused pet window.

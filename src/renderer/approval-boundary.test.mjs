@@ -17,7 +17,7 @@ import {
 } from "./approval-view.mjs";
 import { panelStatus } from "./connection.mjs";
 
-/* Issue #19: what the card shows, and which window can answer, checked at their boundaries. */
+/* What the card shows, and which window can answer, checked at their boundaries. */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..", "..");
@@ -120,7 +120,7 @@ test("a card is revealed once it is really on screen, and again after an overlay
   assert.ok(effect.length > 0);
   // Retried when Settings, History or a saved conversation stops covering the conversation.
   assert.match(effect, /\}, \[approvalKey, historyOpen, settingsOpen, snapshot\?\.viewing\?\.id\]\);/);
-  // Marked revealed only after its card was found and scrolled to (Codex on #46).
+  // Marked revealed only after its card was found and scrolled to.
   assert.match(effect, /if \(!chat \|\| !node\) return;[\s\S]*?const fits = node\.getBoundingClientRect\(\)\.height <= chat\.clientHeight;/);
   assert.match(effect, /const hiddenAtBottom = node\.getBoundingClientRect\(\)\.top - remainingScroll < chat\.getBoundingClientRect\(\)\.top;/);
   assert.match(effect, /preserveFocusedControl\.current = false;[\s\S]*?const pauseFollowing = !fits \|\| hiddenAtBottom;[\s\S]*?if \(pauseFollowing\) stickToBottom\.current = false;\s+node\.scrollIntoView\(\{ block: fits \? "end" : "start" \}\);\s+for \(const id of pending\) \{\s+if \(chat\.querySelector\(`\[data-request-id="\$\{id\}"\]`\)\) revealedApprovals\.current\.add\(id\);/);
@@ -160,7 +160,7 @@ test("only the panel can answer: one route, the panel's sender, main's focus che
   assert.match(petPreload, /reviewRequest: \(\) => ipcRenderer\.invoke\("deskpet:review-request"\)/);
   const review = route("deskpet:review-request");
   assert.match(review, /windows: \(\) => \[petWindow\]/);
-  // Review closes Settings or History in the panel, so the card is what shows (Codex on #46).
+  // Review closes Settings or History in the panel, so the card is what shows.
   assert.match(review, /after: \(\) => \{\s+notifyShowRequest\(\);\s+showPanel\(\);/);
   assert.match(main, /async function reviewRequest\(source: string\)[\s\S]*?controller\.reviewApprovals\(\);\s+notifyShowRequest\(\);\s+showPanel\(\);/);
   assert.match(main, /panelWindow\.webContents\.send\("deskpet:show-request"\)/);
@@ -204,7 +204,7 @@ test("approval presentation is a panel-only id report and cannot send a time", (
 });
 
 test("approval styles use tokens, honor forced colors, and never animate", () => {
-  const section = css.slice(css.indexOf("/* Interactive approval (Issue #19"));
+  const section = css.slice(css.indexOf("/* Interactive approval (DESIGN 6.5"));
   assert.ok(section.length > 0);
   assert.doesNotMatch(section, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|opacity|animation|transition|@keyframes/i);
   const forced = section.slice(section.indexOf("@media (forced-colors: active)"));

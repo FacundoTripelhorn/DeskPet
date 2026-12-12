@@ -94,7 +94,7 @@ export function validatePresented(payload) {
 const MAX_SEEN = 50;
 
 /**
- * "These replies are on screen" (Issue #26): a conversation id and the ids of its replies,
+ * "These replies are on screen": a conversation id and the ids of its replies,
  * all DeskPet UUIDs. No text, no position, nothing about the window: whether the window is
  * focused and visible is the main process's own check, never the renderer's claim.
  * @param {any} payload Untrusted renderer input, checked at runtime.
@@ -109,7 +109,7 @@ export function validateSeen(payload) {
 }
 
 /**
- * An answer to one waiting command request (Issue #19). Only ids and the choice cross the
+ * An answer to one waiting command request. Only ids and the choice cross the
  * bridge: the main process decides which request, conversation and session they refer to.
  * @param {any} payload Untrusted renderer input, checked at runtime.
  */
