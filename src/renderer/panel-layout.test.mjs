@@ -3,13 +3,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { loginLabel } from "./panel-settings.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const panel = readFileSync(path.join(here, "panel-main.tsx"), "utf8");
 const settings = readFileSync(path.join(here, "PanelSettings.tsx"), "utf8");
 const header = readFileSync(path.join(here, "PanelHeader.tsx"), "utf8");
-const css = readFileSync(path.join(here, "styles.css"), "utf8");
+const css = readRendererStyles();
 
 test("compact composer leaves diagnostics outside the permanent reading layout", () => {
   assert.match(panel, /className="composer composer-compact"/);

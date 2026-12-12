@@ -1,0 +1,162 @@
+/* Interactive approval of one command. */
+
+/* Interactive approval (DESIGN 6.5, approved design A). A command Cursor wants to run
+   sits under the reply that asked, in the panel only. The Quick Bubble (Q1) and the desktop
+   (D1 bubble, D2 "!" badge) only point to it. Nothing here moves on its own. */
+.permission-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--dp-space) + 3px);
+  margin: calc(var(--dp-space) * 2) 0 calc(var(--dp-space) / 2);
+  padding: calc(var(--dp-space) * 2 + 2px) calc(var(--dp-space) * 2 + 3px);
+  border: var(--dp-border) solid color-mix(in srgb, var(--dp-state) 45%, var(--dp-line));
+  border-radius: var(--dp-radius-card);
+  background: color-mix(in srgb, var(--dp-state) 7%, var(--dp-surface));
+  color: var(--dp-text);
+}
+
+.permission-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dp-space) + 3px);
+}
+
+.permission-head .dp-icon {
+  flex: 0 0 auto;
+  color: var(--dp-state);
+}
+
+.permission-head h3 {
+  margin: 0;
+  font-size: var(--dp-type-body-size);
+  font-weight: 600;
+}
+
+.permission-where {
+  margin-left: auto;
+  color: var(--dp-text-subtle);
+  font-size: var(--dp-type-status-size);
+}
+
+/* The exact command: wrapped, never shortened. A very long one scrolls inside the card. */
+.permission-command {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2 + 1px);
+  border: var(--dp-border) solid var(--dp-code-line);
+  border-radius: var(--dp-radius-code);
+  background: var(--dp-code-bg);
+  color: var(--dp-text);
+  font-family: var(--dp-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.permission-hidden {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--dp-warn-bg);
+  color: var(--dp-warn-text);
+}
+
+.permission-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px calc(var(--dp-space) + 2px);
+  color: var(--dp-text-subtle);
+  font-size: var(--dp-type-status-size);
+}
+
+.permission-details dl,
+.permission-detail {
+  display: contents;
+}
+
+.permission-detail dt {
+  display: inline;
+  /* Field names are Cursor's too: shown exactly, like the values. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.permission-detail dd {
+  display: inline;
+  margin: 0 calc(var(--dp-space) * 2) 0 2px;
+  color: var(--dp-text);
+  font-family: var(--dp-font-mono);
+  /* Like the command: repeated spaces and line breaks stay as sent. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.permission-why {
+  margin: 0;
+  color: var(--dp-text-subtle);
+  font-size: var(--dp-type-secondary-size);
+  line-height: var(--dp-type-secondary-leading);
+}
+
+.permission-why b {
+  color: var(--dp-text);
+  font-weight: 600;
+}
+
+.permission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--dp-space) + 2px);
+}
+
+.permission-actions button {
+  padding: 5px 12px;
+  border-radius: var(--dp-radius-button);
+  font-size: var(--dp-type-secondary-size);
+}
+
+button.permission-allow {
+  border: var(--dp-border) solid var(--dp-state);
+  background: var(--dp-state);
+  color: var(--dp-surface);
+}
+
+button.permission-allow:hover:not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--dp-state) 88%, var(--dp-text));
+}
+
+/* Not ready yet (just shown, or the panel just came forward): it stays in the tab order but
+   does nothing, and looks it. */
+button.permission-allow[aria-disabled="true"] {
+  border-style: dashed;
+  border-color: var(--dp-line);
+  background: var(--dp-chip);
+  color: var(--dp-text-subtle);
+  cursor: default;
+}
+
+button.permission-deny {
+  border: var(--dp-border) solid var(--dp-line);
+  background: var(--dp-surface);
+  color: var(--dp-text);
+}
+
+button.permission-deny[aria-disabled="true"] {
+  color: var(--dp-text-subtle);
+  cursor: default;
+}
+
+.permission-hint {
+  margin-left: auto;
+  color: var(--dp-text-subtle);
+  font-size: var(--dp-type-hint-size);
+}
+
+.needs-you-strip .dp-icon {
+  flex: 0 0 auto;
+  color: var(--dp-state);
+}

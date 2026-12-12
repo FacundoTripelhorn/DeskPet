@@ -6,12 +6,13 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
 import { copyFontLicenses, FONT_LICENSE_FILES } from "../../scripts/copy-font-licenses.mjs";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { BROWSER_TEST_TIMEOUT_MS, findBrowser, withBrowser } from "../../tests/support/chromium.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const renderer = path.join(root, "src/renderer");
 const tokensCss = readFileSync(path.join(renderer, "tokens.css"), "utf8");
-const stylesCss = readFileSync(path.join(renderer, "styles.css"), "utf8");
+const stylesCss = readRendererStyles();
 
 const DAY = {
   "--dp-bg": "#F5EEE3",

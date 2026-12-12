@@ -68,7 +68,7 @@ Playwright starts Electron on `tests/visual/harness/main.mjs`, not on `dist/main
 
 **The same as the shipping app**
 
-- The built renderer (`dist/renderer/panel.html`, `pet.html`): production React components and `styles.css`, with the bundled fonts.
+- The built renderer (`dist/renderer/panel.html`, `pet.html`): production React components and the renderer stylesheets, with the bundled fonts.
 - The built preloads (`dist/preload-panel.cjs`, `dist/preload-pet.cjs`) and their `window.deskpetPanel` / `window.deskpetPet` API. Nothing is added to them.
 - `createRendererTrust` from `src/desktop/renderer-trust.mjs`. Every channel checks the sender (window and entrypoint) before it answers.
 - The content security policy, `contextIsolation`, `sandbox`, the denied permission requests, the `window.open` and navigation guards.
@@ -155,7 +155,7 @@ Specs select by role and accessible name where the UI has one, and by the compon
 The first version of the harness found these five defects. They were fixed separately from the harness, with regression tests; the descriptions below are kept as the historical reproductions.
 
 1. **Quick Bubble message box while a reply runs.** With Stop and Queue showing, the box is 125 px wide. The placeholder "Add another message…" wraps to two lines in a one-line box, which then shows a vertical scrollbar. Visible in `quick-bubble-working-night.png`. Pinned by an expected-failure test in `quick-bubble.spec.ts`.
-2. **Quick Bubble message box has no focus ring.** `styles.css` sets `.qb-entry textarea:focus-visible { outline: none }`. `docs/interface.md` section 10 asks for the ring on every interactive element. This may be intended. Pinned by an expected-failure test.
+2. **Quick Bubble message box has no focus ring.** `src/renderer/styles/quick-bubble.css` sets `.qb-entry textarea:focus-visible { outline: none }`. `docs/interface.md` section 10 asks for the ring on every interactive element. This may be intended. Pinned by an expected-failure test.
 3. **Markdown table region is 1 px too wide.** `.dp-table-scroll` is `width: 100%` plus its borders, so it ends 2 px right of its sibling blocks and 1 px outside the reply. Nothing is visibly cut. The conversation spec allows exactly this 1 px and names the reason.
 4. **Chat can open above the newest text.** When the panel shows a running reply that has tool steps (on open, or on return from History or Settings), the step list expands after the chat has scrolled to the bottom. The chat ends up 112 px above the bottom and stops following the reply. Seen in the harness through production code; not yet reproduced in the running app. The working-conversation spec scrolls to the bottom itself before it measures.
 5. **Stream caret beside the Copy button.** While a reply with steps streams, the caret is drawn after the step list and touches the Copy button. Visible in `panel-conversation-working-night.png`.

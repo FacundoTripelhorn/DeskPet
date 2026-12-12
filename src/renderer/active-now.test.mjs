@@ -10,6 +10,7 @@ import {
   liveStatus,
   needsYouElsewhere,
 } from "./active-now.mjs";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { contextSwitchNotice, restoreDraft } from "./composer.mjs";
 import { createDraftStore } from "./drafts.mjs";
 import { canRemove, leaveOptions } from "./history.mjs";
@@ -97,8 +98,8 @@ test("live statuses are truthful words with existing status tones; only rows wit
     assert.equal(view.rows[1].canEnd, canEnd, status);
   }
   assert.deepEqual(liveStatus("something-new"), { text: "Active", tone: "ready" });
-  // Every tone is one the header already styles (styles.css), so no colour is invented.
-  const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+  // Every tone is one the header already styles (the renderer styles), so no colour is invented.
+  const css = readRendererStyles();
   for (const { tone } of Object.values(expected).map(([, t]) => ({ tone: t }))) {
     if (tone === "ready") continue; // the default dot colour
     assert.match(css, new RegExp(`\\.header-status-${tone} \\.header-status-dot`), tone);

@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { withIpcLiterals } from "../../tests/support/ipc-routes.mjs";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { trayTooltip } from "../desktop/shortcut.mjs";
 import { BADGE_SIZE } from "../pet/badge-anchor.mjs";
 
@@ -19,7 +20,7 @@ const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const petMain = read("src", "renderer", "pet-main.tsx");
 const panelMain = read("src", "renderer", "panel-main.tsx");
 const bubble = read("src", "renderer", "QuickBubble.tsx");
-const css = read("src", "renderer", "styles.css");
+const css = readRendererStyles();
 
 const route = (channel) => {
   const start = main.indexOf(`channel: "${channel}"`);
