@@ -57,7 +57,7 @@ function texts(messages) {
   return messages.map((message) => `${message.role}:${message.content}:${message.status}`);
 }
 
-test("loading History publishes the state it leaves, so pages never depend on the initial request (Issue #35)", async () => {
+test("loading History publishes the state it leaves, so pages never depend on the initial request", async () => {
   const root = userData();
   const { controller } = setup(root);
   const published = [];

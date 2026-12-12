@@ -12,7 +12,7 @@ import { createFakeAgent, countMethod, handshakeNumber, lastMessage, prompts, wa
 import { dispatchIpc } from "./ipc.mjs";
 
 /*
- * Issue #19: interactive one-time approval, end to end through the real controller, IPC dispatch
+ * Interactive one-time approval, end to end through the real controller, IPC dispatch
  * and Cursor adapter against a fake ACP agent. Time is a fake clock and the expiry timers are
  * fake, so nothing here waits on the wall clock except the idle-stall check, which only asserts
  * that something does NOT happen while a request waits.
@@ -278,7 +278,7 @@ test("when the turn ends, or DeskPet quits, a waiting request is cancelled and r
   await t.turn;
   assert.deepEqual(answers(t.agent, rpcId).map((m) => m.result), [{ outcome: { outcome: "cancelled" } }]);
   assert.equal(steps(t).at(-1).title, "Didn't run npm test · the reply ended first");
-  // The decision is settled before the turn's final event, so the turn stays finished (Codex on #46).
+  // The decision is settled before the turn's final event, so the turn stays finished.
   assert.equal(t.controller.snapshot().phase, "completed");
   assert.equal(t.controller.snapshot().pet, "completed");
   arm(t);

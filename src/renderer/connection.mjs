@@ -77,7 +77,7 @@ export function panelStatus(snapshot, { checking = false } = {}) {
     return { text, tone: "attention" };
   }
   const phase = snapshot.phase;
-  // Issue #19: a command waits for the person. That outranks "Working" and a stall.
+  // A command waits for the person. That outranks "Working" and a stall.
   if ((snapshot.approvals?.length ?? 0) > 0 && phase !== "disconnected") return { text: "Needs you", tone: "needs" };
   if (phase === "idle") return { text: snapshot.messages.length ? "Ready" : "Listening", tone: "idle" };
   if (phase === "working") {

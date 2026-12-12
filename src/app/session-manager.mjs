@@ -14,7 +14,7 @@ export { processGone };
 /** A slot is still held by a process DeskPet is stopping, or could not confirm stopped. */
 export const PREVIOUS_STOPPING = "DeskPet is still stopping the previous Cursor process. Try again in a moment.";
 
-/** Nothing may start before the startup sweep of earlier runs' processes has finished (Issue #52). */
+/** Nothing may start before the startup sweep of earlier runs' processes has finished. */
 export { RECOVERY_PENDING };
 
 function refuse(message) {
@@ -52,7 +52,7 @@ export class SessionManager {
    * @param {object} options
    * @param {(cwd: string) => CursorAdapter} [options.createAdapter] adapter factory
    * @param {number} [options.maxLiveSessions] defaults to `MAX_LIVE_SESSIONS`; a unit test may pass another
-   * @param {object|null} [options.recovery] process ownership (Issue #52): `recover()` sweeps earlier
+   * @param {object|null} [options.recovery] process ownership: `recover()` sweeps earlier
    *   runs' processes, `retry()` sweeps the unresolved ones again, `blockedReason()` says why a
    *   restore must wait. Every spawn path waits for `recover()`.
    * @param {WorkspaceLocks | null} [options.locks] writer locks. Tests inject a filesystem; production uses `node:fs`.
@@ -91,7 +91,7 @@ export class SessionManager {
   }
 
   /**
-   * Start the startup sweep of earlier runs' processes (Issue #52), or join it. main starts it as
+   * Start the startup sweep of earlier runs' processes, or join it. main starts it as
    * soon as DeskPet holds its single-instance lock; every lifecycle step and status check waits
    * for it anyway, so nothing can spawn, check or restore before it has finished.
    */
@@ -165,7 +165,7 @@ export class SessionManager {
     if (this.closed) throw new Error(SHUTTING_DOWN);
     if (runtime.adapter) throw new Error("This conversation already has a Cursor process.");
     if (!this.recovered) throw refuse(RECOVERY_PENDING);
-    // A restore may `session/load` a session an earlier run's process still holds (Issue #52).
+    // A restore may `session/load` a session an earlier run's process still holds.
     if (restoring) {
       const blocked = this.recovery?.blockedReason?.() ?? null;
       if (blocked) throw refuse(blocked);

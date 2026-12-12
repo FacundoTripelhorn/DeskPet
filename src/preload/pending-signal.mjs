@@ -1,5 +1,5 @@
 /**
- * A one-shot, data-free signal from main to a page that may not be listening yet (Issue #33):
+ * A one-shot, data-free signal from main to a page that may not be listening yet:
  * main's request to focus the Quick Bubble composer. A signal that fires with no listener waits,
  * and is handed to whichever listener is subscribed when a microtask after a `subscribe` runs.
  *

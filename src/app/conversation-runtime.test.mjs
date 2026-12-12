@@ -9,7 +9,7 @@ import { ConversationStore } from "./conversation-store.mjs";
 import { INIT_RESULT, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { SessionManager } from "./session-manager.mjs";
 
-/** Issue #30 PR 3: a ConversationRuntime owns one conversation's state and its one adapter. */
+/** A ConversationRuntime owns one conversation's state and its one adapter. */
 
 function workdir() {
   return mkdtempSync(join(tmpdir(), "deskpet-runtime-"));

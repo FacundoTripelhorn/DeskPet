@@ -72,7 +72,7 @@ export function resolveAgentLaunch() {
 
 /**
  * What `spawnCursorAgent` runs: command, argv and environment, without starting anything.
- * The process-lifetime guard (Issue #52) starts the same command through `agent-guard.mjs`.
+ * The process-lifetime guard starts the same command through `agent-guard.mjs`.
  */
 export function agentSpawnSpec() {
   const launch = resolveAgentLaunch();

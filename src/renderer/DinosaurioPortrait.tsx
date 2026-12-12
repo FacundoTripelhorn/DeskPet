@@ -5,7 +5,7 @@ import { SPRITE_URLS } from "./sprite-urls";
  * icon (src/main/tray.ts). The 208x109 source canvas is NOT scaled down into
  * the tile; clipping 44x44 shows only Dinosaurio's head and ears.
  *
- * Issue #22 replaces this with approved state-specific close-up portraits.
+ * Production art will replace this with state-specific close-up portraits.
  */
 export function DinosaurioPortrait() {
   return (

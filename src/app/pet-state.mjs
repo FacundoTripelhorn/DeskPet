@@ -37,7 +37,7 @@ export function petAnimationForEvent(current, event) {
     case "permission_requested":
       return "waiting";
     case "permission_decided":
-      // Another request can still be waiting for the person (Issue #19).
+      // Another request can still be waiting for the person.
       return event.pending > 0 ? "waiting" : "working";
     case "run_completed":
       return "completed";

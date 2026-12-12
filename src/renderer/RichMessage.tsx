@@ -119,7 +119,7 @@ function Message({ message, onCopy, copied, onRemoveQueued, removingQueued, wait
   copied: boolean;
   onRemoveQueued(id: string): void;
   removingQueued: boolean;
-  /** A command card under this reply waits for the person (Issue #19): it is not "Thinking…". */
+  /** A command card under this reply waits for the person: it is not "Thinking…". */
   waiting?: boolean;
 }) {
   const isAssistant = message.role === "assistant";

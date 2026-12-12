@@ -10,14 +10,14 @@ ipcRenderer.on(IpcChannel.OPEN_HISTORY, () => {
 });
 
 contextBridge.exposeInMainWorld("deskpetPanel", {
-  // The Quick Bubble shortcut kept the panel because its composer holds unsent text (Issue #33).
+  // The Quick Bubble shortcut kept the panel because its composer holds unsent text.
   onKeepDraft: (callback: () => void) => {
     if (typeof callback !== "function") return () => undefined;
     const listener = () => callback();
     ipcRenderer.on(IpcChannel.KEEP_PANEL_DRAFT, listener);
     return () => ipcRenderer.removeListener(IpcChannel.KEEP_PANEL_DRAFT, listener);
   },
-  // Issue #19: "Review" (tray, Quick Bubble, desktop) asks the panel to show the waiting card,
+  // "Review" (tray, Quick Bubble, desktop) asks the panel to show the waiting card,
   // closing Settings or History on top of it. No data comes with it; it answers nothing.
   onShowRequest: (callback: () => void) => {
     if (typeof callback !== "function") return () => undefined;
@@ -85,12 +85,12 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
   },
   closePanel: () => ipcRenderer.invoke(IpcChannel.CLOSE_PANEL, { open: false }),
   setDesktopPreviews: (enabled: boolean) => ipcRenderer.invoke(IpcChannel.SET_DESKTOP_PREVIEWS, { enabled }),
-  // Unread replies (Issue #26): ids only. Whether the panel is focused is main's own check.
+  // Unread replies: ids only. Whether the panel is focused is main's own check.
   markSeen: (payload: { conversationId?: unknown; messageIds?: unknown }) => ipcRenderer.invoke(IpcChannel.MARK_SEEN, {
     conversationId: payload?.conversationId,
     messageIds: payload?.messageIds,
   }),
-  // Issue #19: the answer to one waiting command request. Ids, the choice and the card's
+  // The answer to one waiting command request. Ids, the choice and the card's
   // fingerprint only; whether the panel is focused, and for how long, is main's own check.
   answerPermission: (payload: { conversationId?: unknown; requestId?: unknown; decision?: unknown; fingerprint?: unknown }) => ipcRenderer.invoke(IpcChannel.ANSWER_PERMISSION, {
     conversationId: payload?.conversationId,
