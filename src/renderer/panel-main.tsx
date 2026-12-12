@@ -24,11 +24,14 @@ import {
   continueInFlight,
   shouldApplyContinueOutcome,
 } from "./continue-action.mjs";
+import { ResizeAction, createChatFollow } from "./chat-follow.mjs";
 import { contextText, displayed, leaveOptions, relativeTime, viewingHeaderStatus } from "./history.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow } from "./read-tracking.mjs";
 import type { ChatMessage, LiveConversation, PanelTailLayout, PendingApproval } from "./types";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
+
+type ChatFollow = ReturnType<typeof createChatFollow>;
 
 const api = window.deskpetPanel;
 const GREETING = "What can I help you with?";
@@ -57,15 +60,14 @@ function Panel() {
   const contextTriggerRef = useRef<HTMLButtonElement>(null);
   const sendLock = useRef(false);
   const removingQueued = useRef(new Set<string>());
-  const stickToBottom = useRef(true);
-  /** A user gesture is scrolling; programmatic scroll events must not change follow intent. */
-  const userScrollInProgress = useRef(false);
-  /** Only a *new focus gesture* may keep a transcript control visible as content changes. */
-  const preserveFocusedControl = useRef(false);
-  /** Showing an approval can suspend bottom-following without losing the reader's intent. */
-  const approvalFollowPause = useRef<{ requestId: string; conversationId: string; gesture: number } | null>(null);
-  const userGestureVersion = useRef(0);
-  const userScrollIdleTimer = useRef<number | null>(null);
+  /** Where the chat scrolls and why: the reader's navigation, a new approval, then the stream. */
+  const follow = useRef<ChatFollow | null>(null);
+  follow.current ??= createChatFollow({
+    distanceFromBottom: () => {
+      const node = chatRef.current;
+      return node ? node.scrollHeight - node.scrollTop - node.clientHeight : null;
+    },
+  });
   const navigationBusy = useRef(false);
   /**
    * Conversation id whose Continue IPC is in flight. Kept in state so the button can
@@ -164,7 +166,7 @@ function Panel() {
 
   useLayoutEffect(() => {
     const node = chatRef.current;
-    if (!node || !stickToBottom.current) return;
+    if (!node || !follow.current?.following) return;
     node.scrollTop = node.scrollHeight;
   }, [snapshot?.messages, snapshot?.activity, snapshot?.viewing?.id, historyOpen, settingsOpen]);
 
@@ -193,9 +195,10 @@ function Panel() {
     const node = chatRef.current;
     if (!node) return undefined;
     const observer = new ResizeObserver(() => {
-      if (stickToBottom.current) {
+      const action = follow.current?.contentResized();
+      if (action === ResizeAction.BOTTOM) {
         node.scrollTop = node.scrollHeight;
-      } else if (!userScrollInProgress.current && preserveFocusedControl.current) {
+      } else if (action === ResizeAction.KEEP_FOCUS_VISIBLE) {
         // Keyboard navigation can keep a Copy button focused while an expanding tool
         // trail pushes it out of the viewport. Preserve its visibility without
         // unconditionally dragging the reader to the bottom.
@@ -211,9 +214,7 @@ function Panel() {
       // Layout-only changes can expose the end of an unread reply without a new snapshot.
       checkSeen.current();
     });
-    const onScrollEnd = () => {
-      if (userScrollInProgress.current) finishUserScroll();
-    };
+    const onScrollEnd = () => follow.current?.scrollEnded();
     node.addEventListener("scrollend", onScrollEnd);
     observer.observe(node);
     for (const child of node.children) observer.observe(child);
@@ -223,7 +224,7 @@ function Panel() {
     };
   }, [historyOpen, settingsOpen, snapshot?.viewing?.id, snapshot?.messages]);
 
-  useEffect(() => () => clearUserScrollTimer(), []);
+  useEffect(() => () => follow.current?.dispose(), []);
 
   useEffect(() => {
     if (!api) return undefined;
@@ -309,15 +310,9 @@ function Panel() {
     const ids = approvalKey ? approvalKey.split(",") : [];
     // When a revealed card disappears, restore following only if the same conversation
     // was following beforehand and there was no intervening user scroll or transcript focus.
-    const paused = approvalFollowPause.current;
-    if (paused && !ids.includes(paused.requestId)) {
-      approvalFollowPause.current = null;
-      if (ids.length === 0 && paused.conversationId === snapshot?.conversation.id
-        && paused.gesture === userGestureVersion.current) {
-        stickToBottom.current = true;
-        const chat = chatRef.current;
-        if (chat) chat.scrollTop = chat.scrollHeight;
-      }
+    if (follow.current?.approvalsChanged(ids, snapshot?.conversation.id)) {
+      const chat = chatRef.current;
+      if (chat) chat.scrollTop = chat.scrollHeight;
     }
     for (const id of [...revealedApprovals.current]) if (!ids.includes(id)) revealedApprovals.current.delete(id);
     const pending = ids.filter((id) => !revealedApprovals.current.has(id));
@@ -328,23 +323,18 @@ function Panel() {
       if (!chat || !node) return;
       // The whole card when it fits, its buttons last; otherwise its top, so the command shows first.
       const fits = node.getBoundingClientRect().height <= chat.clientHeight;
-      // A newly revealed approval outranks focus left on an older Copy button.
-      preserveFocusedControl.current = false;
       // Following to the bottom must not hide this approval behind a queued message
       // rendered after it. Determine where the card would land after bottom-scrolling.
       const remainingScroll = Math.max(0, chat.scrollHeight - chat.clientHeight - chat.scrollTop);
       const hiddenAtBottom = node.getBoundingClientRect().top - remainingScroll < chat.getBoundingClientRect().top;
       const pauseFollowing = !fits || hiddenAtBottom;
-      // Preserve the prior follow intent until the card disappears, provided the
-      // reader does not deliberately scroll or focus elsewhere in the meantime.
-      if (pauseFollowing && stickToBottom.current) {
-        approvalFollowPause.current = {
-          requestId: pending[pending.length - 1],
-          conversationId: snapshot?.conversation.id ?? "",
-          gesture: userGestureVersion.current,
-        };
-      }
-      if (pauseFollowing) stickToBottom.current = false;
+      // The prior follow intent comes back when the card disappears, provided the reader does not
+      // deliberately scroll or focus elsewhere in the meantime.
+      follow.current?.approvalRevealed({
+        requestId: pending[pending.length - 1],
+        conversationId: snapshot?.conversation.id ?? "",
+        pauseFollowing,
+      });
       node.scrollIntoView({ block: fits ? "end" : "start" });
       for (const id of pending) {
         if (chat.querySelector(`[data-request-id="${id}"]`)) revealedApprovals.current.add(id);
@@ -423,42 +413,12 @@ function Panel() {
   const contextBusy = Boolean(contextNotice);
   const shownIds = new Set(shown.messages.map((message: ChatMessage) => message.id));
 
-  function clearUserScrollTimer() {
-    if (userScrollIdleTimer.current !== null) {
-      window.clearTimeout(userScrollIdleTimer.current);
-      userScrollIdleTimer.current = null;
-    }
-  }
-
-  function finishUserScroll() {
-    if (!userScrollInProgress.current) return;
-    userScrollInProgress.current = false;
-    clearUserScrollTimer();
-    const node = chatRef.current;
-    if (node) stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-  }
-
-  function armUserScrollIdle() {
-    // Native scrollend fires when smooth keyboard motion or touch inertia *really* stops.
-    // A bounded idle fallback covers gestures that produce no scroll event (e.g. at an edge).
-    clearUserScrollTimer();
-    userScrollIdleTimer.current = window.setTimeout(finishUserScroll, 350);
-  }
-
   function beginUserScroll() {
-    userGestureVersion.current += 1;
-    userScrollInProgress.current = true;
-    stickToBottom.current = false;
-    // A user who scrolls away from an earlier focused Copy intentionally wants to read
-    // elsewhere. Never let its retained DOM focus drag the viewport back on the next resize.
-    preserveFocusedControl.current = false;
-    armUserScrollIdle();
+    follow.current?.userScrollStarted();
   }
 
   function onChatScroll() {
-    // DOM updates and Chrome scroll anchoring also fire scroll events. They only affect
-    // follow intent while the user has initiated a scroll, and only once it settles.
-    if (userScrollInProgress.current) armUserScrollIdle();
+    follow.current?.scrolled();
     checkSeen.current();
   }
 
@@ -485,9 +445,7 @@ function Panel() {
   function onJumpToNew() {
     const node = chatRef.current;
     if (!node) return;
-    userScrollInProgress.current = false;
-    clearUserScrollTimer();
-    stickToBottom.current = true;
+    follow.current?.jumpToBottom();
     node.scrollTop = node.scrollHeight;
   }
 
@@ -620,7 +578,7 @@ function Panel() {
   async function onRequestEndSession(row: LiveConversation) {
     const shownAlready = row.focused && !snapshot?.viewing;
     if (shownAlready || await navigate("Loading conversation…", () => api?.selectConversation(row.conversationId), "Could not open that conversation.")) {
-      if (!shownAlready) stickToBottom.current = true;
+      if (!shownAlready) follow.current?.follow();
       setHistoryOpen(false);
       setSettingsOpen(false);
       endSession.ask(row.conversationId);
@@ -630,7 +588,7 @@ function Panel() {
   async function onShow(id: string | null) {
     const label = id === null ? "Returning to chat…" : "Loading conversation…";
     if (await navigate(label, () => api?.selectConversation(id), "Could not open that conversation.")) {
-      stickToBottom.current = true;
+      follow.current?.follow();
       setHistoryOpen(false);
       setSettingsOpen(false);
     }
@@ -669,7 +627,7 @@ function Panel() {
         return;
       }
       if (!apply) return;
-      stickToBottom.current = true;
+      follow.current?.follow();
       setHistoryOpen(false);
       setSettingsOpen(false);
     } catch {
@@ -716,7 +674,7 @@ function Panel() {
     const target = snapshotRef.current?.conversation.id ?? "";
     setText("");
     setActionError(null);
-    stickToBottom.current = true;
+    follow.current?.follow();
     // Resolves when the whole Cursor turn ends, so nothing here may gate later sends.
     let outcome;
     try {
@@ -835,12 +793,10 @@ function Panel() {
                 if (event.target instanceof Element && event.target.closest(".permission-card")) {
                   // Focusing Allow once/Deny is not a request to stop following the stream.
                   // A focused approval button must not resurrect an older transcript focus.
-                  preserveFocusedControl.current = false;
+                  follow.current?.approvalFocused();
                   return;
                 }
-                userGestureVersion.current += 1;
-                stickToBottom.current = false;
-                preserveFocusedControl.current = true;
+                follow.current?.transcriptFocused();
               }}
               onWheelCapture={beginUserScroll}
               onTouchMoveCapture={beginUserScroll}
