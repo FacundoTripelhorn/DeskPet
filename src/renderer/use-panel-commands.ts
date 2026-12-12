@@ -60,29 +60,32 @@ export function usePanelCommands(commands: PanelCommands): void {
 
   useEffect(() => {
     if (!api) return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      const { dispatchView, endSession, composerRef, contextTriggerRef, panelView } = latest.current;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        dispatchView(PanelAction.OPEN_HISTORY);
-        return;
-      }
-      if (event.key !== "Escape") return;
-      if (endSession.isOpen()) {
-        event.preventDefault();
-        endSession.close();
-        composerRef.current?.focus();
-        return;
-      }
-      const step = escapeStep(panelView);
-      if (step === EscapeStep.CONTEXT_MENU) {
-        event.preventDefault();
-        dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
-        contextTriggerRef.current?.focus();
-      } else if (step === EscapeStep.VIEW) dispatchView(PanelAction.CLOSE_VIEW);
-      else void api.closePanel();
-    };
+    const onKey = (event: KeyboardEvent) => handlePanelKey(event, latest.current, api);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [api]);
+}
+
+/** Ctrl+K opens History; Escape closes the innermost thing, and on the bare chat, the panel. */
+function handlePanelKey(event: KeyboardEvent, commands: PanelCommands, api: PanelBridge): void {
+  const { dispatchView, endSession, composerRef, contextTriggerRef, panelView } = commands;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    dispatchView(PanelAction.OPEN_HISTORY);
+    return;
+  }
+  if (event.key !== "Escape") return;
+  if (endSession.isOpen()) {
+    event.preventDefault();
+    endSession.close();
+    composerRef.current?.focus();
+    return;
+  }
+  const step = escapeStep(panelView);
+  if (step === EscapeStep.CONTEXT_MENU) {
+    event.preventDefault();
+    dispatchView(PanelAction.CLOSE_CONTEXT_MENU);
+    contextTriggerRef.current?.focus();
+  } else if (step === EscapeStep.VIEW) dispatchView(PanelAction.CLOSE_VIEW);
+  else void api.closePanel();
 }

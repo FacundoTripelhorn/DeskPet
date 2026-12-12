@@ -141,9 +141,9 @@ test("Enter in the composer never answers a card; only the card's buttons call a
   assert.match(composerKey, /shouldSendOnKey\(event\)[\s\S]*onSend\(\)/);
   assert.doesNotMatch(composerKey, /answer|approval|permission/i);
   // The panel's global key handler (Ctrl+K, Esc) never answers either.
-  const keysStart = panelCommands.indexOf("const onKey = (event: KeyboardEvent)");
+  const keysStart = panelCommands.indexOf("function handlePanelKey(");
   assert.ok(keysStart > 0);
-  const globalKeys = panelCommands.slice(keysStart, panelCommands.indexOf("window.addEventListener(\"keydown\", onKey)"));
+  const globalKeys = panelCommands.slice(keysStart);
   assert.match(globalKeys, /Escape/);
   assert.doesNotMatch(globalKeys, /answer|approval|permission/i);
   // Cards appear only for the live conversation, never a saved one being viewed.
