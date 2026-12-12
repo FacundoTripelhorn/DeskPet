@@ -500,6 +500,7 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Esc | Needs you bubble | Hides it only |
 | Ctrl+K | focused conversation panel | Opens the existing History view; never intercepts Ctrl+K in other applications |
 | Ctrl+Alt+Shift+H | global (if not already reserved by another app) | Shows Dinosaurio and opens the panel directly in History, even when hidden; can be changed or disabled with `DESKPET_HISTORY_SHORTCUT` |
+| Ctrl+Alt+Shift+D | global (if not already reserved by another app) | Shows Dinosaurio if he is hidden, minimized or off screen, and hides him if he is shown (a covered Dinosaurio counts as shown); can be changed or disabled with `DESKPET_SUMMON_SHORTCUT` |
 | ↑ ↓ Enter | history | Move and open |
 | Tab | panel | Header buttons → messages (Copy, folds, permission buttons) → context chip → text area → send |
 
