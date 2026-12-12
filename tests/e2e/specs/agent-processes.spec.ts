@@ -72,7 +72,6 @@ test("if DeskPet and the guard die together, the next start ends the agent they 
     await until(() => !isRunning(first.pid) && !isRunning(guard as number), "DeskPet and the guard to end");
     expect(isRunning(agent.pid), "the agent is left running").toBe(true);
 
-    console.log(`Before the next start:\n${describeProcesses(path.basename(profile.root), [first.pid, guard as number, agent.pid])}`);
     second = await DeskPet.launch(profile);
     await until(() => !isRunning(agent.pid), "the next start to end the agent left behind", GUARD_MS);
     await expect.poll(() => ledgerEntries(profile.userData).length, { message: "its record is removed" }).toBe(0);
