@@ -108,7 +108,7 @@ test("preloads forward only ids, and each window reaches only its own unread cal
 
 test("the panel and bubble read only what they show, while attended, and never on a timer", () => {
   assert.match(panelMain, /const looking = current\.panelOpen && attending\(\{/);
-  assert.match(panelMain, /overlay: historyOpenRef\.current \|\| settingsOpenRef\.current/);
+  assert.match(panelMain, /overlay: coversChat\(panelViewRef\.current\.view\)/);
   assert.match(panelMain, /onScreen\.readOnly \? \(current\.viewing\?\.unreadMessageIds \?\? \[\]\) : \(current\.conversation\.unreadMessageIds \?\? \[\]\)/);
   assert.match(panelMain, /reporter\.current\?\.report\(onScreen\.id, seen\)/);
   assert.match(bubble, /bubbleReadableReplies\(snapshot\)/);

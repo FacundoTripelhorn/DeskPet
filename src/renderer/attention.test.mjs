@@ -207,5 +207,5 @@ test("the strips are polite live regions in one order, and their actions only sh
   // The strips read the snapshot's summaries only, never a transcript, command or prompt.
   assert.doesNotMatch(strips + panelStrips, /\.messages|\.approvals|\.command|\.prompt|rawInput/);
   // A problem counts as shown only while History and Settings leave the conversation on screen.
-  assert.match(read("./panel-main.tsx"), /useSeenProblems\(snapshot, !historyOpen && !settingsOpen\)/);
+  assert.match(read("./panel-main.tsx"), /const covered = coversChat\(view\);\s+const seenProblems = useSeenProblems\(snapshot, !covered\)/);
 });
