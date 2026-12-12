@@ -422,7 +422,7 @@ Sending a message from the panel:
 | System | Used for | Through | Failure behaviour |
 |---|---|---|---|
 | Cursor Agent CLI (`agent acp`) | Sessions, prompts, streaming, approvals, cancel, `session/load`, `session/list` | `src/providers/cursor/` | Missing CLI, no login or a failed handshake: a fixed message per case, the draft kept, a retry sends once. An unexpected exit fails the turn as disconnected and starts no replacement |
-| Files under `userData` | Conversations, the process ledger, the pet position, the first-run flag | `src/app/`, `src/desktop/` | Unreadable or damaged files are moved aside or ignored and kept, never deleted; the app starts with defaults |
+| Files under `userData` | Conversations (`conversations/`), the process ledger (`cursor-processes.json`), the pet position and hidden state (`pet-position.json`, written once a drag settles), the first-run flag (`first-run.json`), and the General chat working directory (`general-chat/`) | `src/app/`, `src/desktop/` | Unreadable or damaged files are moved aside or ignored and kept, never deleted; the app starts with defaults |
 | Windows process queries | Verifying recorded PIDs | `src/providers/cursor/process-identity.mjs` | Blocked or failing queries terminate nothing and keep Continue refused |
 | Tray and global shortcuts | Finding Dinosaurio again, the Quick Bubble, History | `src/main/tray.ts`, `src/desktop/shortcut.mjs` | A failed or taken shortcut is logged; the tray still works. Without both, he starts shown |
 
