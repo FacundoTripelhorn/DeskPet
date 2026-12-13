@@ -339,8 +339,8 @@ can be read again in History. It is not Cursor's session store.
   has no telemetry.
 - **Format changes** bump `CONVERSATION_VERSION` in `conversation-record.mjs`
   and add one `migrateConversation` step (`conversation-transcript.mjs`) per
-  version, applied on read. New
-  optional fields that older readers can ignore stay in version 1.
+  version, applied on read. New optional fields that older readers can ignore
+  stay in version 1.
 
 ### Agent processes
 
