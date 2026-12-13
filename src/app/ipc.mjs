@@ -1,4 +1,3 @@
-// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import {
   assertEmpty,
   validateAnswer,
@@ -16,6 +15,9 @@ import {
   validateSeen,
 } from "./validate.mjs";
 import { Surface } from "./surface.mjs";
+import { IpcAction, isIpcAction } from "./ipc-actions.mjs";
+
+export { IpcAction, knownIpcActions } from "./ipc-actions.mjs";
 
 /**
  * The only address the renderer can ask DeskPet to open. It is fixed here, so no
@@ -35,91 +37,94 @@ export function publicError(error) {
 /** What the panel shows when the browser cannot be opened. The OS error text is never returned or logged. */
 export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
 
-/**
- * The IPC action names `dispatchIpc` accepts, each defined once. Main's route table and its
- * one-way handlers name each channel's action by these keys. Each key is its action's name in
- * capitals with `_` for `-`. The comment below says what each one may do.
- */
-export const IpcAction = Object.freeze({
-  GET_SNAPSHOT: "get-snapshot",
-  REFRESH_STATUS: "refresh-status",
-  PICK_DIRECTORY: "pick-directory",
-  SWITCH_PROJECT_CONTEXT: "switch-project-context",
-  SWITCH_GENERAL_CONTEXT: "switch-general-context",
-  USE_GENERAL_CHAT: "use-general-chat",
-  NEW_CONVERSATION: "new-conversation",
-  LIST_CONVERSATIONS: "list-conversations",
-  SELECT_CONVERSATION: "select-conversation",
-  CONTINUE_CONVERSATION: "continue-conversation",
-  RENAME_CONVERSATION: "rename-conversation",
-  DELETE_CONVERSATION: "delete-conversation",
-  SEND_PROMPT: "send-prompt",
-  REMOVE_QUEUED: "remove-queued",
-  CANCEL: "cancel",
-  SET_PANEL_OPEN: "set-panel-open",
-  SET_QUICK_BUBBLE: "set-quick-bubble",
-  QUICK_SEND_PROMPT: "quick-send-prompt",
-  QUICK_CANCEL: "quick-cancel",
-  SET_DESKTOP_PREVIEWS: "set-desktop-previews",
-  MARK_SEEN: "mark-seen",
-  QUICK_MARK_SEEN: "quick-mark-seen",
-  MARK_CONVERSATION_READ: "mark-conversation-read",
-  MARK_ALL_READ: "mark-all-read",
-  OPEN_UNREAD: "open-unread",
-  DISMISS_FIRST_RUN_HELP: "dismiss-first-run-help",
-  OPEN_INSTALL_GUIDE: "open-install-guide",
-  MOVE_PET: "move-pet",
-  QUIT: "quit",
-  ANSWER_PERMISSION: "answer-permission",
-  REVIEW_REQUEST: "review-request",
-  END_SESSION: "end-session",
-  /**
-   * Dismiss the Couldn't start conversation the panel shows, without retrying it. Like
-   * `END_SESSION` it acts only on the shown conversation (`docs/design.md`, "IPC ownership"); it ends and
-   * cancels nothing.
-   */
-  DISMISS_FAILED_START: "dismiss-failed-start",
-  APPROVAL_PRESENTED: "approval-presented",
-});
 
-/** @typedef {typeof IpcAction[keyof typeof IpcAction]} IpcActionName */
+/** @typedef {import("../renderer/types").Snapshot} Snapshot */
+/** @typedef {(...args: any[]) => unknown} SnapshotAction allow-suppression: the controller checks its own arguments */
+/** @typedef {(...args: any[]) => unknown} CheckAction allow-suppression: the controller checks its own arguments */
 
 /**
- * Narrow action list for the Electron bridge: exactly the `IpcAction` names.
- * The renderer never names a shell command, a filesystem path, or an ACP method.
- * Directory selection comes from the main-process folder dialog (`chooseDirectory`).
- * The Cursor session starts with the first `send-prompt`; there is no separate create action.
- * Saved conversations are named by their DeskPet id only; the files stay in the main process.
- * `continue-conversation` restores a saved conversation's original Cursor session via `session/load`
- *. The renderer names only the DeskPet conversation id, never a provider session.
- * `placePet` lets the main process clamp a drag target before it is stored.
- * `dismiss-first-run-help` and `open-install-guide` take no input. The first can only hide the
- * optional welcome; the second asks the main process to open `CURSOR_INSTALL_GUIDE_URL`.
- * The pet window's Quick Bubble gets three narrow actions of its own. `set-quick-bubble`
- * only shows or hides the bubble. `quick-send-prompt` and `quick-cancel` are the panel's
- * `send-prompt` and `cancel` with the same validation, and they work only while the bubble is
- * open. None of them can name a path, a command, a session, or a conversation.
- * Unread replies: `mark-seen` (panel) and `quick-mark-seen` (pet) report reply ids
- * whose end is on screen. They change something only when the main process says, through
- * `deps.isFocused`, that the reporting window is visible and focused right now, and only for the
- * conversation that surface shows. Without that dependency they fail closed. `mark-conversation-read`
- * and `mark-all-read` are the explicit fallbacks. `open-unread` takes no input and opens the
- * panel on the newest unread conversation the bubble does not show; it marks nothing read.
- * Approval: `answer-permission` is the panel's only way to answer a waiting command
- * request, with ids, "allow" or "deny" and the fingerprint the card showed. The pet window has no
- * such action. Allow once also needs `deps.isFocused()` and `deps.focusedSince()` from the main
- * process; without them it fails closed. The controller checks the rest. `review-request` (pet
- * window, no input) only opens the panel on the conversation whose request waits.
+ * The controller methods the routes call. A SnapshotAction returns the snapshot the page shows
+ * next; a CheckAction throws when the action is not allowed and returns nothing the page needs.
+ * @typedef {object} IpcController
+ * @property {SnapshotAction} acknowledgeSeen
+ * @property {SnapshotAction} answerPermission
+ * @property {SnapshotAction} cancelTo
+ * @property {SnapshotAction} continueConversation
+ * @property {SnapshotAction} deleteConversation
+ * @property {SnapshotAction} dismissFailedStart
+ * @property {SnapshotAction} dismissFirstRunHelp
+ * @property {SnapshotAction} endSession
+ * @property {SnapshotAction} loadHistory
+ * @property {SnapshotAction} markAllRead
+ * @property {SnapshotAction} markConversationRead
+ * @property {SnapshotAction} newConversation
+ * @property {SnapshotAction} openUnread
+ * @property {SnapshotAction} refreshStatus
+ * @property {SnapshotAction} removeQueuedTo
+ * @property {SnapshotAction} renameConversation
+ * @property {SnapshotAction} reviewApprovals
+ * @property {SnapshotAction} selectConversation
+ * @property {SnapshotAction} sendPromptTo
+ * @property {SnapshotAction} setDesktopPreviews
+ * @property {SnapshotAction} setProjectDirectory
+ * @property {SnapshotAction} setQuickBubbleOpen
+ * @property {SnapshotAction} shutdown
+ * @property {SnapshotAction} snapshot
+ * @property {SnapshotAction} switchContext
+ * @property {SnapshotAction} useGeneralChat
+ * @property {CheckAction} assertContextChangeAllowed
+ * @property {CheckAction} assertQuickBubbleOpen
+ * @property {CheckAction} movePet
+ * @property {CheckAction} reportApprovalsPresented
+ * @property {CheckAction} setPanelOpen
  */
-const ACTIONS = new Set(Object.values(IpcAction));
 
-/** @returns {IpcActionName[]} every action `dispatchIpc` accepts */
-export function knownIpcActions() {
-  return [...ACTIONS];
+/**
+ * What only the main process can tell or do for a route.
+ * @typedef {object} IpcDeps
+ * @property {() => Promise<string | null | undefined> | string | null | undefined} [chooseDirectory]
+ * @property {() => boolean} [isFocused]
+ * @property {() => number} [focusedSince]
+ * @property {() => Promise<unknown> | unknown} [openInstallGuide]
+ * @property {(message: string) => void} [log]
+ * @property {(requested: { x: number, y: number }) => unknown} [placePet]
+ */
+
+/**
+ * Marks a renderer input error as one where nothing reached the controller, so the page keeps the draft.
+ * @param {unknown} error
+ */
+function unsent(error) {
+  if (error && typeof error === "object") Object.assign(error, { unsent: true });
+  return error;
 }
 
-export async function dispatchIpc(controller, action, payload, deps = {}) {
-  if (typeof action !== "string" || !ACTIONS.has(action)) {
+/**
+ * The OS error code of a failure, if it has a plain one. The OS message is never kept.
+ * @param {unknown} error
+ */
+function plainErrorCode(error) {
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  return typeof code === "string" && /^E[A-Z0-9_]{1,30}$/.test(code) ? ` (${code})` : "";
+}
+
+/**
+ * Validates one renderer request and runs it on the controller.
+ * @param {IpcController} controller
+ * @param {unknown} action
+ * @param {unknown} payload
+ * @param {IpcDeps} [deps]
+ * @returns {Promise<Snapshot>}
+ */
+export function dispatchIpc(controller, action, payload, deps = {}) {
+  // The controller builds its snapshot in untyped code, so its shape is asserted here, once.
+  return /** @type {Promise<Snapshot>} */ (routeIpc({ controller, action, payload, deps }));
+}
+
+/** @param {{ controller: IpcController, action: unknown, payload: unknown, deps: IpcDeps }} request */
+async function routeIpc(request) {
+  const { controller, action, payload, deps } = request;
+  if (!isIpcAction(action)) {
     throw new Error("Unknown IPC action.");
   }
   switch (action) {
@@ -175,8 +180,7 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
       try {
         targeted = validateTargetedPrompt(payload);
       } catch (error) {
-        error.unsent = true;
-        throw error;
+        throw unsent(error);
       }
       return controller.sendPromptTo(Surface.PANEL, targeted.conversationId, targeted.text);
     }
@@ -205,8 +209,7 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
         controller.assertQuickBubbleOpen();
       } catch (error) {
         // Nothing reached the controller, so the bubble puts the draft back.
-        error.unsent = true;
-        throw error;
+        throw unsent(error);
       }
       return controller.sendPromptTo(Surface.QUICK, targeted.conversationId, targeted.text);
     }
@@ -251,7 +254,7 @@ export async function dispatchIpc(controller, action, payload, deps = {}) {
         await deps.openInstallGuide();
       } catch (error) {
         // The OS message can name a browser path or a user folder; keep at most its code.
-        const code = typeof error?.code === "string" && /^E[A-Z0-9_]{1,30}$/.test(error.code) ? ` (${error.code})` : "";
+        const code = plainErrorCode(error);
         try {
           deps.log?.(`Opening the install guide failed${code}.`);
         } catch {

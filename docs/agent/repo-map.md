@@ -56,7 +56,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 
 | What | Where |
 |---|---|
-| Routes, the IPC action names (`IpcAction`), sender checks, payload validation | `src/app/ipc.mjs`, `validate.mjs` |
+| Routes, sender checks, payload validation; the IPC action names (`IpcAction`) | `src/app/ipc.mjs`, `validate.mjs`; `ipc-actions.mjs` |
 | Preloads and the bridge types the pages see | `src/preload/pet.ts`, `panel.ts`, `src/renderer/bridge.ts` |
 | IPC channel names (`IpcChannel`) the preloads and main share, every one of them (pure, so a preload can bundle it) | `src/desktop/ipc-channels.mjs` |
 | Which renderer URLs are trusted | `src/desktop/renderer-trust.mjs` |
