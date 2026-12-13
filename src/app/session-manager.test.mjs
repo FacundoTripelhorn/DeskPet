@@ -139,7 +139,7 @@ test("every adapter is in the process registry until it is disposed, including t
   const checking = manager.checkStatus(workdir());
   try {
     assert.equal(manager.processes.size, 2);
-    const probe = manager.probe.adapter;
+    const [probe] = manager.ownedBy("probe");
     assert.ok(manager.processes.has(adapter));
     assert.ok(manager.processes.has(probe));
     assert.equal(manager.ownerOf(probe), "probe");
@@ -312,7 +312,7 @@ test("T15: Check again with nothing live runs a probe that only handshakes and i
   try {
     const checking = controller.refreshStatus();
     const probeChild = await nextChild(agent, 0);
-    const probe = controller.manager.probe.adapter;
+    const [probe] = controller.manager.ownedBy("probe");
     assert.equal(controller.manager.ownerOf(probe), "probe");
     assert.equal(controller.runtime.adapter, null, "the probe is never the conversation's adapter");
     await handshakeChild(probeChild);
@@ -372,7 +372,7 @@ test("T15: a message sent during a check starts its own process; the probe never
     const sending = controller.sendPrompt("While checking");
     const sessionChild = await nextChild(agent, 1);
     assert.ok(controller.manager.processes.size <= controller.manager.maxLiveSessions + 1, "process ceiling: limit + the probe");
-    assert.notEqual(controller.runtime.adapter, controller.manager.probe?.adapter);
+    assert.notEqual(controller.runtime.adapter, controller.manager.ownedBy("probe")[0]);
     await handshakeChild(sessionChild);
     await waitFor(() => sessionChild.count("session/new") > 0, "session/new");
     sessionChild.reply(sessionChild.last("session/new").id, { sessionId: "sess-1" });
