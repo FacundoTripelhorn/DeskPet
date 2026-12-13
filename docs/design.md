@@ -39,7 +39,7 @@ opens a small chat.
 | Workspace locks | `src/app/workspace-locks.mjs` | Canonical identity of a project folder and conflict checks |
 | Conversation runtime | `src/app/conversation-runtime.mjs` | One live conversation: its adapter, turn queue, messages, streaming reply, tools, approvals, unread replies |
 | Turn queue | `src/session/turn-queue.mjs` | Sends one instruction at a time; holds the rest |
-| Conversation store | `src/app/conversation-store.mjs`, `conversation-record.mjs`, `conversation-files.mjs`, `conversation-peek.mjs` | Saved conversations on disk, the History index, migration and recovery, atomic writes |
+| Conversation store | `src/app/conversation-store.mjs`, `conversation-record.mjs`, `conversation-summary.mjs`, `conversation-transcript.mjs`, `conversation-files.mjs`, `conversation-peek.mjs` | Saved conversations on disk, the History index, migration and recovery, atomic writes |
 | Process ownership | `src/app/process-ownership.mjs` | The process ledger and the startup sweep |
 | Cursor adapter | `src/providers/cursor/adapter.mjs`, `events.mjs` | ACP sessions, prompts, cancel, load, list; turns ACP into normalized events |
 | ACP connection | `src/providers/cursor/connection.mjs` | JSON-RPC over the child's stdio, timeouts, process end |
@@ -338,8 +338,9 @@ can be read again in History. It is not Cursor's session store.
   matching cannot catch everything. DeskPet logs no prompts or transcripts and
   has no telemetry.
 - **Format changes** bump `CONVERSATION_VERSION` in `conversation-record.mjs`
-  and add one `migrateConversation` step per version, applied on read. New
-  optional fields that older readers can ignore stay in version 1.
+  and add one `migrateConversation` step (`conversation-transcript.mjs`) per
+  version, applied on read. New optional fields that older readers can ignore
+  stay in version 1.
 
 ### Agent processes
 
