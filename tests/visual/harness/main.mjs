@@ -11,7 +11,7 @@
  * - `createRendererTrust` and the window-plus-entrypoint sender check on every channel;
  * - the content security policy, the denied permission requests, `window.open` and navigation;
  * - `contextIsolation`, `sandbox` and the other `webPreferences`;
- * - window sizes and the panel tail and Quick Bubble placement, from `src/desktop/geometry.mjs`.
+ * - window sizes and the panel tail and Quick Bubble placement, from `src/desktop/window-layout.mjs`.
  *
  * What is different, on purpose:
  * - There is no controller, adapter, conversation store, tray, global shortcut or single-instance
@@ -31,7 +31,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { panelShellLayout, petLayout } from "../../../src/desktop/geometry.mjs";
+import { panelShellLayout, petLayout } from "../../../src/desktop/window-layout.mjs";
 import { createRendererTrust, RENDERER_PAGES } from "../../../src/desktop/renderer-trust.mjs";
 import {
   INVOKE_ROUTES,
@@ -271,15 +271,14 @@ function open(options) {
     size = { width: layout.bounds.width, height: layout.bounds.height };
     layouts.set("panel", { panelTail: layout.tail });
   } else {
-    // geometry.mjs is not type-checked yet (`// @ts-nocheck`), so its `workArea = null` default
-    // reads as "only null"; the options are passed as the plain object main passes.
-    const layout = petLayout(cat, /** @type {any} */ ({
+    // The options are the plain object main passes.
+    const layout = petLayout(cat, {
       // The same two flags main derives from a snapshot before it lays the pet window out.
       bubble: Boolean(/** @type {{ text?: string } | null} */ (snapshot.speechPreview)?.text)
         || /** @type {{ desktop?: boolean } | null} */ (snapshot.needsYou)?.desktop === true,
       quick: snapshot.quickBubbleOpen === true,
       workArea,
-    }));
+    });
     size = { width: layout.bounds.width, height: layout.bounds.height };
     layouts.set("pet", { petLayout: { bubble: layout.bubble ? { ...layout.bubble } : null, quick: layout.quick ? { ...layout.quick } : null } });
   }

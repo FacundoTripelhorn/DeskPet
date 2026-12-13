@@ -72,7 +72,7 @@ Playwright starts Electron on `tests/visual/harness/main.mjs`, not on `dist/main
 - The built preloads (`dist/preload-panel.cjs`, `dist/preload-pet.cjs`) and their `window.deskpetPanel` / `window.deskpetPet` API. Nothing is added to them.
 - `createRendererTrust` from `src/desktop/renderer-trust.mjs`. Every channel checks the sender (window and entrypoint) before it answers.
 - The content security policy, `contextIsolation`, `sandbox`, the denied permission requests, the `window.open` and navigation guards.
-- Window sizes and the placement of the panel tail and the Quick Bubble, from `src/desktop/geometry.mjs`.
+- Window sizes and the placement of the panel tail and the Quick Bubble, from `src/desktop/window-layout.mjs`.
 
 **Different, on purpose**
 
