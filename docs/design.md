@@ -33,7 +33,7 @@ opens a small chat.
 | Component | Path | Responsibility |
 |---|---|---|
 | Electron main | `src/main/index.ts`, `tray.ts` | Windows, CSP and `webPreferences`, IPC wiring, tray, single instance, quit |
-| IPC routes | `src/app/ipc.mjs`, `validate.mjs` | The fixed route table: which window may call what, the action names, payload validation |
+| IPC routes | `src/app/ipc.mjs`, `ipc-actions.mjs`, `validate.mjs` | The fixed route table: which window may call what, the action names, payload validation |
 | Controller | `src/app/controller.mjs` | Presentation: which conversation is shown, panel and bubble state, History browsing, status checks, the snapshot sent to the pages |
 | Session manager | `src/app/session-manager.mjs` | Creates and disposes every Cursor adapter; enforces the session limit and workspace locks; registry of every process it started |
 | Workspace locks | `src/app/workspace-locks.mjs` | Canonical identity of a project folder and conflict checks |
@@ -44,7 +44,7 @@ opens a small chat.
 | Cursor adapter | `src/providers/cursor/adapter.mjs`, `events.mjs` | ACP sessions, prompts, cancel, load, list; turns ACP into normalized events |
 | ACP connection | `src/providers/cursor/connection.mjs` | JSON-RPC over the child's stdio, timeouts, process end |
 | Permissions | `src/providers/cursor/permissions.mjs`, `approvals.mjs` | The rejection policy and one-time approvals |
-| Agent guard | `src/providers/cursor/agent-guard.mjs`, `guarded-process.mjs`, `process-identity.mjs` | A small process between DeskPet and each `agent acp` that ends it if DeskPet dies |
+| Agent guard | `src/providers/cursor/agent-guard.mjs`, `guard-protocol.mjs`, `guarded-process.mjs`, `guard-handle.mjs`, `process-identity.mjs` | A small process between DeskPet and each `agent acp` that ends it if DeskPet dies |
 | Desktop | `src/desktop/` | Window geometry, the position file, show, hide and summon, global shortcuts, renderer URL trust, IPC channel names the preloads and main share |
 | Pages | `src/renderer/`, `src/preload/` | The pet window with the Quick Bubble, and the panel; each with a sandboxed preload |
 

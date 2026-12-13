@@ -101,7 +101,7 @@ test("main and the dispatcher name every action through IpcAction, never as a li
   assert.doesNotMatch(main.slice(main.indexOf("function installPassthrough"), main.indexOf("for (const route of routes)")), literal);
   assert.doesNotMatch(main, /dispatchIpc\(controller, ["'`]/);
   assert.equal([...main.matchAll(/dispatchIpc\(controller, IpcAction\.\w+/g)].length, [...main.matchAll(/dispatchIpc\(/g)].length);
-  const dispatcher = ipc.slice(ipc.indexOf("export async function dispatchIpc"));
+  const dispatcher = ipc.slice(ipc.indexOf("async function routeIpc"));
   assert.doesNotMatch(dispatcher, literal);
   assert.equal([...dispatcher.matchAll(/case IpcAction\.\w+:/g)].length, Object.keys(IpcAction).length, "one case per action");
   assert.doesNotMatch(dispatcher, /case ["'`]/);

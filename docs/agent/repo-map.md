@@ -36,7 +36,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 | JSON-RPC over stdio, timeouts, process end | `src/providers/cursor/connection.mjs` |
 | Finding and launching `agent` | `src/providers/cursor/launch.mjs` |
 | Permission policy and one-time approvals | `src/providers/cursor/permissions.mjs`, `approvals.mjs` |
-| Agent guard and the process it wraps | `src/providers/cursor/agent-guard.mjs`, `guarded-process.mjs`, `process-identity.mjs` |
+| Agent guard and the process it wraps | `src/providers/cursor/agent-guard.mjs`, `guard-protocol.mjs` (the control messages both sides share), `guarded-process.mjs` (startup handshake), `guard-handle.mjs` (exit and kill), `process-identity.mjs` |
 | Test doubles; helpers for the tests against real processes (the process-query warm-up and timings, the ownership tests' temporary ledger folder); a conversation store whose writes fail as a full disk does | `src/app/fake-cursor-agent.mjs`, `concurrent-fixture.mjs`, `process-ownership-fixture.mjs`, `write-failure-fixture.mjs`, `src/providers/cursor/test-fixtures/` (`real-process-query.mjs`) |
 
 ### Sessions and conversations
@@ -56,7 +56,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 
 | What | Where |
 |---|---|
-| Routes, the IPC action names (`IpcAction`), sender checks, payload validation | `src/app/ipc.mjs`, `validate.mjs` |
+| Routes, sender checks, payload validation; the IPC action names (`IpcAction`) | `src/app/ipc.mjs`, `validate.mjs`; `ipc-actions.mjs` |
 | Preloads and the bridge types the pages see | `src/preload/pet.ts`, `panel.ts`, `src/renderer/bridge.ts` |
 | IPC channel names (`IpcChannel`) the preloads and main share, every one of them (pure, so a preload can bundle it) | `src/desktop/ipc-channels.mjs` |
 | Which renderer URLs are trusted | `src/desktop/renderer-trust.mjs` |
