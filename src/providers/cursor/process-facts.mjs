@@ -33,10 +33,10 @@ import { join } from "node:path";
 
 /** The `/proc/<pid>/stat` states of a process that has exited but was not collected yet. */
 const EXITED_STATES = new Set(["Z", "X"]);
-const NO_SUCH_PROCESS = "ESRCH";
-const NO_SUCH_FILE = "ENOENT";
-const LINUX = "linux";
-const WINDOWS = "win32";
+/** The system error codes these checks tell apart. */
+export const SystemError = Object.freeze({ NO_SUCH_PROCESS: "ESRCH", NO_SUCH_FILE: "ENOENT" });
+/** The platforms with a process query; any other answers "unverifiable". */
+export const Platform = Object.freeze({ WINDOWS: "win32", LINUX: "linux" });
 const BOOT_ID_TIMEOUT_MS = 5_000;
 
 export class IdentityUnavailable extends Error {
@@ -82,13 +82,13 @@ export function pidExists(pid, { platform = process.platform, readFile = readFil
   try {
     process.kill(pid, 0);
   } catch (error) {
-    return errorCode(error) !== NO_SUCH_PROCESS;
+    return errorCode(error) !== SystemError.NO_SUCH_PROCESS;
   }
-  if (platform !== LINUX) return true;
+  if (platform !== Platform.LINUX) return true;
   try {
     return !hasExited(parseProcStat(readFile(`/proc/${pid}/stat`, "utf8")));
   } catch (error) {
-    return errorCode(error) !== NO_SUCH_FILE;
+    return errorCode(error) !== SystemError.NO_SUCH_FILE;
   }
 }
 
@@ -98,7 +98,7 @@ export function pidExists(pid, { platform = process.platform, readFile = readFil
  * @param {ReadOptions} [options]
  */
 export function readStartKey(pid, { platform = process.platform, readFile = readFileSync } = {}) {
-  if (platform !== LINUX || !validPid(pid)) return null;
+  if (platform !== Platform.LINUX || !validPid(pid)) return null;
   try {
     const stat = parseProcStat(readFile(`/proc/${pid}/stat`, "utf8"));
     return stat ? stat.startKey : null;
@@ -133,7 +133,7 @@ export function parseProcStat(text) {
  * @returns {Promise<string | null>}
  */
 export function readBootId({ platform = process.platform, spawnImpl = spawn, readFile = readFileSync, timeoutMs = BOOT_ID_TIMEOUT_MS } = {}) {
-  if (platform === LINUX) {
+  if (platform === Platform.LINUX) {
     try {
       const id = readFile("/proc/sys/kernel/random/boot_id", "utf8").trim();
       return Promise.resolve(/^[0-9a-f-]{36}$/i.test(id) ? `linux-${id.toLowerCase()}` : null);
@@ -141,7 +141,7 @@ export function readBootId({ platform = process.platform, spawnImpl = spawn, rea
       return Promise.resolve(null);
     }
   }
-  if (platform !== WINDOWS) return Promise.resolve(null);
+  if (platform !== Platform.WINDOWS) return Promise.resolve(null);
   return new Promise((resolveBoot) => {
     /** @type {import("node:child_process").ChildProcess} */
     let child;

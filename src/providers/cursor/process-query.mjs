@@ -1,7 +1,16 @@
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { IdentityUnavailable, errorCode, hasExited, parseProcStat, systemRoot, validPid } from "./process-facts.mjs";
+import {
+  IdentityUnavailable,
+  Platform,
+  SystemError,
+  errorCode,
+  hasExited,
+  parseProcStat,
+  systemRoot,
+  validPid,
+} from "./process-facts.mjs";
 
 /**
  * One query for specific PIDs and the children of specific parent PIDs: `/proc` on Linux, a
@@ -27,8 +36,6 @@ export const QUERY_TIMEOUT_MS = 8_000;
 /** The most PIDs plus parent PIDs one query may name (callers batch above this). */
 export const MAX_QUERY_PIDS = 64;
 const MAX_QUERY_OUTPUT = 1_000_000;
-const NO_SUCH_PROCESS = "ESRCH";
-const NO_SUCH_FILE = "ENOENT";
 const NOT_READABLE = "-";
 const END_MARKER = "END";
 const RECORD_PREFIX = "P|";
@@ -37,7 +44,6 @@ const FILETIME_UNIX_EPOCH = 116444736000000000n;
 const FILETIME_TICKS_PER_MS = 10000n;
 /** Linux reports start times in clock ticks; the usual USER_HZ is 100, so one tick is 10 ms. */
 const MS_PER_CLOCK_TICK = 10;
-const Platform = Object.freeze({ WINDOWS: "win32", LINUX: "linux" });
 
 /** @param {ReadText} readFile */
 function bootTime(readFile) {
@@ -78,7 +84,7 @@ function linuxQuery({ pids, parentPids }, { readFile = readFileSync, readDir = r
       const createdAt = bootMs == null ? null : bootMs + Number(stat.startKey) * MS_PER_CLOCK_TICK;
       return { pid, ppid: stat.ppid, createdAt, startKey: stat.startKey, commandLine: commandLineOf(readFile, pid) };
     } catch (error) {
-      if (errorCode(error) === NO_SUCH_FILE || errorCode(error) === NO_SUCH_PROCESS) return null;
+      if (errorCode(error) === SystemError.NO_SUCH_FILE || errorCode(error) === SystemError.NO_SUCH_PROCESS) return null;
       throw error;
     }
   };

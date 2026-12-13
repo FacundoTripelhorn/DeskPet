@@ -1,4 +1,4 @@
-import { errorCode, pidExists, readBootId, validPid } from "./process-facts.mjs";
+import { Platform, SystemError, errorCode, pidExists, readBootId, validPid } from "./process-facts.mjs";
 import { queryProcesses } from "./process-query.mjs";
 
 /**
@@ -25,8 +25,6 @@ import { queryProcesses } from "./process-query.mjs";
  */
 export const IDENTITY_SLACK_MS = 2_000;
 export const WIN32_CLOCK_TOLERANCE_MS = 500;
-const WINDOWS = "win32";
-const NO_SUCH_PROCESS = "ESRCH";
 const CONFIRM_MS = 3_000;
 const CONFIRM_POLL_MS = 100;
 
@@ -61,7 +59,7 @@ export const Termination = Object.freeze({ GONE: "gone", UNCONFIRMED: "unconfirm
 
 /** @param {NodeJS.Platform} [platform] */
 export function clockTolerance(platform = process.platform) {
-  return platform === WINDOWS ? WIN32_CLOCK_TOLERANCE_MS : IDENTITY_SLACK_MS;
+  return platform === Platform.WINDOWS ? WIN32_CLOCK_TOLERANCE_MS : IDENTITY_SLACK_MS;
 }
 /** The command line `agent acp` runs with: the Cursor CLI's index.js (Windows) or `agent` with `acp` last. */
 export const AGENT_COMMAND_LINE = /(?:^|\s)"?acp"?\s*$/;
@@ -103,7 +101,7 @@ function kindVerdict(info, expect, { exact, platform }) {
     return info.commandLine.includes(`--deskpet-guard=${expect.token}`) ? Identity.OURS : Identity.GONE;
   }
   if (expect.kind === ProcessKind.AGENT) {
-    if (platform === WINDOWS) {
+    if (platform === Platform.WINDOWS) {
       if (info.commandLine == null) return Identity.UNVERIFIABLE;
       return AGENT_COMMAND_LINE.test(info.commandLine) ? Identity.OURS : Identity.GONE;
     }
@@ -129,7 +127,7 @@ export function classify(record, info, expect = {}) {
   const exact = record.start != null && info.startKey != null;
   const timing = timingVerdict(record, info, { exact, platform, notBefore: expect.notBefore });
   if (timing) return timing;
-  if (platform === WINDOWS && validPid(expect.parentPid) && info.ppid !== expect.parentPid) return Identity.GONE;
+  if (platform === Platform.WINDOWS && validPid(expect.parentPid) && info.ppid !== expect.parentPid) return Identity.GONE;
   return kindVerdict(info, expect, { exact, platform });
 }
 
@@ -162,7 +160,7 @@ export function discoverAgents(guard, children, {
   from = Number.POSITIVE_INFINITY,
   until = Number.NEGATIVE_INFINITY,
 } = {}) {
-  if (platform !== WINDOWS || !Array.isArray(children)) return null;
+  if (platform !== Platform.WINDOWS || !Array.isArray(children)) return null;
   /** @type {ProcessRecord[]} */
   const agents = [];
   let uncertain = 0;
@@ -250,7 +248,7 @@ export async function terminateVerified(record, expect, deps = {}) {
   try {
     ops.kill(record.pid);
   } catch (error) {
-    if (errorCode(error) === NO_SUCH_PROCESS) return Termination.GONE;
+    if (errorCode(error) === SystemError.NO_SUCH_PROCESS) return Termination.GONE;
   }
   const deadline = ops.now() + confirmMs;
   while (ops.now() < deadline) {
