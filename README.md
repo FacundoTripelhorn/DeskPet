@@ -6,7 +6,7 @@ It is a personal project for one developer: one provider (Cursor), no database, 
 
 ## Run on Windows
 
-1. Install [Node.js 22.12 or newer](https://nodejs.org/). The locked Vite and `@vitejs/plugin-react` releases need `^20.19.0 || >=22.12.0`, and DeskPet stays on the Node.js 22 line.
+1. Install [Node.js 22.13 or newer](https://nodejs.org/). ESLint 10 needs `^22.13.0` on the Node.js 22 line, and DeskPet stays on that line.
 2. Install the [Cursor CLI](https://cursor.com/docs/cli/installation) and run `agent login`; `agent status` should show a signed-in account. DeskPet never reads or stores that credential. If a first message says you are not signed in, run `agent login` and press **Check again**: your message stays in the box.
 3. In PowerShell, from this repository:
 
