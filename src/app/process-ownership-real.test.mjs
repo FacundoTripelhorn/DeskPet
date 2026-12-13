@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
-import { pidExists, readStartKey } from "../providers/cursor/process-identity.mjs";
+import { pidExists, readStartKey } from "../providers/cursor/process-facts.mjs";
 import {
   FORCE_SIGNAL,
   ProcessEvent,

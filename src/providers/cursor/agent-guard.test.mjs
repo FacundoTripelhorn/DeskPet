@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ProcessOwnership, readLedger } from "../../app/process-ownership.mjs";
-import { pidExists } from "./process-identity.mjs";
+import { pidExists } from "./process-facts.mjs";
 import { electronForTest } from "./test-fixtures/electron-runtime.mjs";
 
 /**

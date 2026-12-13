@@ -18,7 +18,6 @@ const NOT_TYPE_CLEAN_YET = [
   "src/providers/cursor/adapter.mjs",
   "src/providers/cursor/agent-guard.mjs",
   "src/providers/cursor/connection.mjs",
-  "src/providers/cursor/process-identity.mjs",
 ];
 
 /** A leading underscore marks a name that is unused on purpose, as TypeScript's own checks treat it. */

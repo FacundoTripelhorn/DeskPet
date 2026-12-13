@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { QUERY_TIMEOUT_MS, queryProcesses, systemProcesses } from "../process-identity.mjs";
+import { systemProcesses } from "../process-identity.mjs";
+import { QUERY_TIMEOUT_MS, queryProcesses } from "../process-query.mjs";
 import {
   CallOutcome,
   ProcessEvent,

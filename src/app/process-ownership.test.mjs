@@ -31,7 +31,7 @@ function processTable(rows, { survivors = [], failQuery = false } = {}) {
     query: async ({ pids = [], parentPids = [] }) => {
       table.queries.push({ pids, parentPids });
       if (failQuery) throw new Error("query failed");
-      // The real per-query limit (process-identity.mjs MAX_QUERY_PIDS).
+      // The real per-query limit (process-query.mjs MAX_QUERY_PIDS).
       if (new Set(pids).size + new Set(parentPids).size > 64) throw new Error("Too many processes to query at once.");
       return {
         processes: new Map(pids.filter((pid) => procs.has(pid)).map((pid) => [pid, procs.get(pid)])),
