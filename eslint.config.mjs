@@ -21,7 +21,6 @@ const NOT_TYPE_CLEAN_YET = [
   "src/providers/cursor/adapter.mjs",
   "src/providers/cursor/agent-guard.mjs",
   "src/providers/cursor/connection.mjs",
-  "src/providers/cursor/guarded-process.mjs",
   "src/providers/cursor/process-identity.mjs",
 ];
 
