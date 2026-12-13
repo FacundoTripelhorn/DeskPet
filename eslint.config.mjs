@@ -9,7 +9,6 @@ import tseslint from "typescript-eslint";
  */
 const NOT_TYPE_CLEAN_YET = [
   "src/app/controller.mjs",
-  "src/app/conversation-record.mjs",
   "src/app/conversation-runtime.mjs",
   "src/app/conversation-store.mjs",
   "src/app/fake-cursor-agent.mjs",

@@ -5,12 +5,10 @@ import {
   DEFAULT_TITLE,
   cleanTitle,
   isConversationId,
-  mergeTranscript,
-  migrateConversation,
   normalizeConversation,
-  reviveConversation,
   titleFromText,
 } from "./conversation-record.mjs";
+import { mergeTranscript, migrateConversation, reviveConversation } from "./conversation-transcript.mjs";
 
 test("titles come from the first user message, deterministically and cleanly cut", () => {
   assert.equal(titleFromText("Plan the week"), "Plan the week");

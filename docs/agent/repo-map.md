@@ -47,7 +47,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 | Session limit, workspace locks, process registry, when a process counts as gone | `src/app/session-manager.mjs`, `session-limits.mjs`, `workspace-locks.mjs`, `process-gone.mjs` |
 | Live conversation rows and their status names (the renderer types a row's status from them, checked in `src/renderer/live-status.check.ts`), failed starts kept for a retry, the folder of each start attempt | `src/app/live-rows.mjs`, `live-status.mjs`, `failed-starts.mjs`, `start-attempts.mjs` |
 | One live conversation: queue, messages, approvals | `src/app/conversation-runtime.mjs`, `src/session/turn-queue.mjs` |
-| Saved conversations (format, migration, recovery, atomic writes, the read-only looks at a file while History loads) | `src/app/conversation-store.mjs`, `conversation-record.mjs`, `conversation-files.mjs`, `conversation-peek.mjs` |
+| Saved conversations (format, migration, recovery, atomic writes, the read-only looks at a file while History loads) | `src/app/conversation-store.mjs`, `conversation-record.mjs` (format and validation), `conversation-summary.mjs` (the index), `conversation-transcript.mjs` (migration, merge, revival), `conversation-files.mjs`, `conversation-peek.mjs` |
 | Process ledger and startup sweep | `src/app/process-ownership.mjs` |
 | General chat folder, a session's start context, and the context kinds both sides share | `src/app/general-chat.mjs`, `context-kind.mjs` |
 | Redaction and hidden characters | `src/app/text.mjs`, `hidden-characters.mjs` |
