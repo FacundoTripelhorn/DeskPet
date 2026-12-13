@@ -15,7 +15,6 @@ const NOT_TYPE_CLEAN_YET = [
   "src/app/ipc.mjs",
   "src/app/process-ownership.mjs",
   "src/app/session-manager.mjs",
-  "src/desktop/geometry.mjs",
   "src/desktop/presence.mjs",
   "src/providers/cursor/adapter.mjs",
   "src/providers/cursor/agent-guard.mjs",

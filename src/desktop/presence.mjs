@@ -3,16 +3,14 @@ import { FRAME_WIDTH } from "../pet/catalog.mjs";
 import {
   PET_CAT_TOP,
   bodyRect,
-  defaultCatPosition,
   isReachable,
   nearestReachable,
-  petLayout,
-  relativeIn,
-  resolvePlacement,
   samePoint,
   sameRect,
   visibleArea,
 } from "./geometry.mjs";
+import { defaultCatPosition, relativeIn, resolvePlacement } from "./placement.mjs";
+import { petLayout } from "./window-layout.mjs";
 
 const DISPLAY_EVENTS = ["display-added", "display-removed", "display-metrics-changed"];
 

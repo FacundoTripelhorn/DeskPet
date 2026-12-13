@@ -23,20 +23,24 @@ import {
   QUICK_WIDTH,
   bodyRect,
   containsRect,
-  defaultCatPosition,
   displayMatching,
-  fromRelative,
   isReachable,
   nearestReachable,
+} from "./geometry.mjs";
+import {
+  defaultCatPosition,
+  fromRelative,
+  relativeIn,
+  resolvePlacement,
+} from "./placement.mjs";
+import {
   panelBounds,
   panelShellLayout,
   petLayout,
   quickBubbleLayout,
   quickBubbleRect,
-  relativeIn,
-  resolvePlacement,
   speechBubbleLayout,
-} from "./geometry.mjs";
+} from "./window-layout.mjs";
 
 const display = (id, x, y, width, height, { taskbar = 48, scaleFactor = 1 } = {}) => ({
   id,

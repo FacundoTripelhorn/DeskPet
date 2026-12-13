@@ -66,7 +66,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 
 | What | Where |
 |---|---|
-| Window and bubble geometry, placement on screens | `src/desktop/geometry.mjs` |
+| Window and bubble geometry, placement on screens | `src/desktop/geometry.mjs` (sizes, rectangles, displays), `window-layout.mjs` (bubbles and panel around the cat), `placement.mjs` (first-run and remembered spot) |
 | Show, hide, summon, remembered position | `src/desktop/presence.mjs`, `position-store.mjs` |
 | Global shortcuts | `src/desktop/shortcut.mjs`, `quick-bubble-shortcut.mjs` |
 | Project folder dialog and where it opens | `src/desktop/directory-picker.mjs` |
