@@ -5,15 +5,9 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, r
 import { basename, dirname, join } from "node:path";
 import { agentSpawnSpec } from "../providers/cursor/launch.mjs";
 import { GuardedProcess } from "../providers/cursor/guarded-process.mjs";
-import {
-  MAX_QUERY_PIDS,
-  classify,
-  clockTolerance,
-  discoverAgents,
-  readStartKey,
-  systemProcesses,
-  terminateVerified,
-} from "../providers/cursor/process-identity.mjs";
+import { readStartKey } from "../providers/cursor/process-facts.mjs";
+import { classify, clockTolerance, discoverAgents, systemProcesses, terminateVerified } from "../providers/cursor/process-identity.mjs";
+import { MAX_QUERY_PIDS } from "../providers/cursor/process-query.mjs";
 
 /**
  * Process ownership across runs.

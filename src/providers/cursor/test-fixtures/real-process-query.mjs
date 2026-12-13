@@ -9,7 +9,8 @@
  * designed. A real-process test file therefore warms the query once, in a `before` hook with its
  * own bound, so its tests measure the product, not the runner's cold start.
  */
-import { queryProcesses, systemProcesses } from "../process-identity.mjs";
+import { systemProcesses } from "../process-identity.mjs";
+import { queryProcesses } from "../process-query.mjs";
 
 /**
  * The bound for the warm-up query: the cold start of the first Windows PowerShell on a freshly

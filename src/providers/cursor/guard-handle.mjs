@@ -5,6 +5,7 @@
  */
 import { EventEmitter } from "node:events";
 import { GuardMessage, KillSignal, killSignal, parseGuardReport, transportError } from "./guard-protocol.mjs";
+import { Termination } from "./process-identity.mjs";
 
 /** How long a kill request may wait for the guard's exit report before DeskPet acts itself. */
 export const GUARD_CONTROL_MS = 2_000;
@@ -19,8 +20,6 @@ export const GUARD_LINGER_MS = 2_000;
  */
 
 /** The outcome of `terminateAgent` that confirms the agent is gone. */
-const GONE = "gone";
-const UNCONFIRMED = "unconfirmed";
 /** @type {AgentExit} */
 const UNKNOWN_EXIT = Object.freeze({ code: null, signal: null });
 
@@ -237,17 +236,17 @@ export class GuardHandle extends EventEmitter {
     if (this.settled || this.agentExit) return Promise.resolve();
     if (this.fallbackRun) return this.fallbackRun;
     const run = (async () => {
-      let outcome = UNCONFIRMED;
+      let outcome = /** @type {string} */ (Termination.UNCONFIRMED);
       try {
         outcome = await this.terminateAgent(this.agent, {
           authorizedAt: this.authorizedAt,
           guardExitAt: this.guardExited ? this.guardExitAt : null,
         });
       } catch {
-        outcome = UNCONFIRMED;
+        outcome = Termination.UNCONFIRMED;
       }
       if (this.agentExit || this.settled) return;
-      if (outcome === GONE) {
+      if (outcome === Termination.GONE) {
         this.markAgentExit({ code: null, signal: KillSignal.KILL });
         this.killGuard();
         return;

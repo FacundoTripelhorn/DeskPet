@@ -1,16 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  IDENTITY_SLACK_MS,
-  classify,
-  discoverAgents,
-  parseProcStat,
-  parseWindowsQuery,
-  pidExists,
-  queryProcesses,
-  terminateVerified,
-  windowsQueryScript,
-} from "./process-identity.mjs";
+import { parseProcStat, pidExists } from "./process-facts.mjs";
+import { IDENTITY_SLACK_MS, classify, discoverAgents, terminateVerified } from "./process-identity.mjs";
+import { parseWindowsQuery, queryProcesses, windowsQueryScript } from "./process-query.mjs";
 
 const T = 1_800_000_000_000;
 const TOKEN = "0123456789abcdef0123456789abcdef";

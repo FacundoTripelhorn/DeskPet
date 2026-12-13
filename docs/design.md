@@ -44,7 +44,7 @@ opens a small chat.
 | Cursor adapter | `src/providers/cursor/adapter.mjs`, `events.mjs` | ACP sessions, prompts, cancel, load, list; turns ACP into normalized events |
 | ACP connection | `src/providers/cursor/connection.mjs` | JSON-RPC over the child's stdio, timeouts, process end |
 | Permissions | `src/providers/cursor/permissions.mjs`, `approvals.mjs` | The rejection policy and one-time approvals |
-| Agent guard | `src/providers/cursor/agent-guard.mjs`, `guard-protocol.mjs`, `guarded-process.mjs`, `guard-handle.mjs`, `process-identity.mjs` | A small process between DeskPet and each `agent acp` that ends it if DeskPet dies |
+| Agent guard | `src/providers/cursor/agent-guard.mjs`, `guard-protocol.mjs`, `guarded-process.mjs`, `guard-handle.mjs`, `process-identity.mjs`, `process-facts.mjs`, `process-query.mjs` | A small process between DeskPet and each `agent acp` that ends it if DeskPet dies |
 | Desktop | `src/desktop/` | Window geometry, the position file, show, hide and summon, global shortcuts, renderer URL trust, IPC channel names the preloads and main share |
 | Pages | `src/renderer/`, `src/preload/` | The pet window with the Quick Bubble, and the panel; each with a sandboxed preload |
 
@@ -424,7 +424,7 @@ Sending a message from the panel:
 |---|---|---|---|
 | Cursor Agent CLI (`agent acp`) | Sessions, prompts, streaming, approvals, cancel, `session/load`, `session/list` | `src/providers/cursor/` | Missing CLI, no login or a failed handshake: a fixed message per case, the draft kept, a retry sends once. An unexpected exit fails the turn as disconnected and starts no replacement |
 | Files under `userData` | Conversations (`conversations/`), the process ledger (`cursor-processes.json`), the pet position and hidden state (`pet-position.json`, written once a drag settles), the first-run flag (`first-run.json`), and the General chat working directory (`general-chat/`) | `src/app/`, `src/desktop/` | Unreadable or damaged files are moved aside or ignored and kept, never deleted; the app starts with defaults |
-| Windows process queries | Verifying recorded PIDs | `src/providers/cursor/process-identity.mjs` | Blocked or failing queries terminate nothing and keep Continue refused |
+| Windows process queries | Verifying recorded PIDs | `src/providers/cursor/process-query.mjs`, `process-identity.mjs` | Blocked or failing queries terminate nothing and keep Continue refused |
 | Tray and global shortcuts | Finding Dinosaurio again, the Quick Bubble, History | `src/main/tray.ts`, `src/desktop/shortcut.mjs` | A failed or taken shortcut is logged; the tray still works. Without both, he starts shown |
 
 ### What Cursor's ACP does
