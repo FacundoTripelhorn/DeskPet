@@ -37,6 +37,7 @@
  * command line (process-identity.mjs) and authorizes the start.
  */
 import { spawn } from "node:child_process";
+import { GuardMessage, KillSignal, SPAWN_FAILED, parseGuardCommand } from "./guard-protocol.mjs";
 
 const DEFAULT_GRACE_MS = 5_000;
 const DEFAULT_START_TIMEOUT_MS = 30_000;
@@ -136,8 +137,8 @@ function main() {
     clearTimeout(graceTimer);
     clearTimeout(openTimer);
     const report = agentExit.spawnError
-      ? { t: "spawn-error", code: agentExit.spawnError }
-      : { t: "exit", code: agentExit.code, signal: agentExit.signal };
+      ? { t: GuardMessage.SPAWN_ERROR, code: agentExit.spawnError }
+      : { t: GuardMessage.EXIT, code: agentExit.code, signal: agentExit.signal };
     const flushed = new Promise((resolveFlush) => {
       const timer = setTimeout(resolveFlush, FLUSH_MS);
       try {
@@ -167,12 +168,12 @@ function main() {
     } catch {
       // The agent may have exited between the check and the call.
     }
-    if (signal !== "SIGKILL" && !escalateTimer) {
+    if (signal !== KillSignal.KILL && !escalateTimer) {
       escalateTimer = setTimeout(() => {
         escalateTimer = null;
         if (agentExit) return;
         try {
-          agent.kill("SIGKILL");
+          agent.kill(KillSignal.KILL);
         } catch {
           // Already gone.
         }
@@ -183,7 +184,7 @@ function main() {
   const armGrace = () => {
     // DeskPet stopped writing: give the agent the same grace `AcpConnection.dispose()` gives it.
     if (graceTimer || agentExit || !agent) return;
-    graceTimer = setTimeout(() => terminate("SIGTERM"), options.graceMs);
+    graceTimer = setTimeout(() => terminate(KillSignal.TERM), options.graceMs);
   };
 
   /** Byte-for-byte relay of DeskPet's stdin, with backpressure; only once `open`. */
@@ -226,7 +227,7 @@ function main() {
     if (phase !== "waiting" && phase !== "started") return;
     held.push(chunk);
     heldBytes += chunk.length;
-    if (heldBytes > MAX_HELD_BYTES) terminate("SIGKILL");
+    if (heldBytes > MAX_HELD_BYTES) terminate(KillSignal.KILL);
   });
   process.stdin.on("end", () => {
     stdinEnded = true;
@@ -243,8 +244,8 @@ function main() {
     armGrace();
   });
   // A read or write error on DeskPet's side of the pipes means DeskPet is gone.
-  process.stdin.on("error", () => terminate("SIGKILL"));
-  process.stdout.on("error", () => terminate("SIGKILL"));
+  process.stdin.on("error", () => terminate(KillSignal.KILL));
+  process.stdout.on("error", () => terminate(KillSignal.KILL));
   process.stderr.on("error", () => {});
 
   const start = () => {
@@ -259,17 +260,17 @@ function main() {
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
-      agentExit = { spawnError: typeof error?.code === "string" ? error.code : "spawn-failed" };
+      agentExit = { spawnError: typeof error?.code === "string" ? error.code : SPAWN_FAILED };
       finish();
       return;
     }
 
-    if (agent.pid) send({ t: "spawned", pid: agent.pid, rss: process.memoryUsage().rss });
+    if (agent.pid) send({ t: GuardMessage.SPAWNED, pid: agent.pid, rss: process.memoryUsage().rss });
 
     agent.on("error", (error) => {
       // Only a failed spawn ends the guard here; a failed kill keeps waiting for the exit.
       if (agent.pid || agentExit) return;
-      agentExit = { spawnError: typeof error?.code === "string" ? error.code : "spawn-failed" };
+      agentExit = { spawnError: typeof error?.code === "string" ? error.code : SPAWN_FAILED };
       finish();
     });
 
@@ -301,17 +302,18 @@ function main() {
 
     // DeskPet must record the agent's PID and open the relay; otherwise the agent is ended.
     openTimer = setTimeout(() => {
-      if (phase === "started") terminate("SIGKILL");
+      if (phase === "started") terminate(KillSignal.KILL);
     }, options.openTimeoutMs);
     if (stdinEnded) armGrace();
   };
 
   const startTimer = setTimeout(() => abandon(), options.startTimeoutMs);
 
-  process.on("disconnect", () => terminate("SIGKILL"));
-  process.on("message", (message) => {
-    if (!message || typeof message !== "object") return;
-    if (message.t === "start") {
+  process.on("disconnect", () => terminate(KillSignal.KILL));
+  process.on("message", (raw) => {
+    const message = parseGuardCommand(raw);
+    if (!message) return;
+    if (message.t === GuardMessage.START) {
       if (phase !== "waiting") return;
       // Only the DeskPet that recorded this guard knows its token.
       if (message.token !== options.token) {
@@ -321,25 +323,22 @@ function main() {
       start();
       return;
     }
-    if (message.t === "open") {
-      open();
-      return;
-    }
-    if (message.t === "kill") terminate(message.signal === "SIGKILL" ? "SIGKILL" : "SIGTERM");
+    if (message.t === GuardMessage.OPEN) open();
+    else terminate(message.signal);
   });
 
   const poll = setInterval(() => {
     try {
       process.kill(options.parent, 0);
     } catch (error) {
-      if (error?.code === "ESRCH") terminate("SIGKILL");
+      if (error?.code === "ESRCH") terminate(KillSignal.KILL);
     }
   }, PARENT_POLL_MS);
   poll.unref();
 
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
     try {
-      process.on(signal, () => terminate("SIGKILL"));
+      process.on(signal, () => terminate(KillSignal.KILL));
     } catch {
       // Not every signal can be listened for on every platform.
     }
@@ -349,7 +348,7 @@ function main() {
       abandon();
       return;
     }
-    terminate("SIGKILL");
+    terminate(KillSignal.KILL);
     setTimeout(() => process.exit(70), FATAL_EXIT_MS).unref();
   });
 }
