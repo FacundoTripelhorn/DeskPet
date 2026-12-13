@@ -1,46 +1,31 @@
-// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { SHUTTING_DOWN } from "./controller-messages.mjs";
-import { unsentError } from "./conversation-runtime.mjs";
 import { processGone } from "./process-gone.mjs";
+import { ProcessTracker } from "./process-tracker.mjs";
 import { RECOVERY_PENDING } from "./process-ownership.mjs";
-import { MAX_LIVE_SESSIONS, capacityMessage, restoreCapacityMessage } from "./session-limits.mjs";
-import { WorkspaceLocks } from "./workspace-locks.mjs";
+import { RecoveryGate } from "./recovery-gate.mjs";
+import { MAX_LIVE_SESSIONS } from "./session-limits.mjs";
+import { PREVIOUS_STOPPING, Refusal, refuse, startRefusal } from "./start-refusal.mjs";
+import { PROBE, liveAuth, runProbe, setupInProgress } from "./status-probe.mjs";
+import { WorkspaceLocks, isWorkspaceError } from "./workspace-locks.mjs";
 
 export { CAPACITY_REACHED, MAX_LIVE_SESSIONS, capacityMessage } from "./session-limits.mjs";
-export { processGone };
+export { PREVIOUS_STOPPING, RECOVERY_PENDING, processGone };
 
-/** A slot is still held by a process DeskPet is stopping, or could not confirm stopped. */
-export const PREVIOUS_STOPPING = "DeskPet is still stopping the previous Cursor process. Try again in a moment.";
 
-/** Nothing may start before the startup sweep of earlier runs' processes has finished. */
-export { RECOVERY_PENDING };
-
-function refuse(message) {
-  const error = unsentError(message);
-  error.capacity = true;
-  return error;
-}
-
-/** A start refused before anything is spawned, for a reason other than capacity. */
-function blocked(message, flag) {
-  const error = unsentError(message);
-  error[flag] = true;
-  return error;
-}
+/** @typedef {import("./process-tracker.mjs").TrackedAdapter & import("./status-probe.mjs").AuthAdapter} TrackedAdapter */
+/** @typedef {import("./start-refusal.mjs").ManagedRuntime<TrackedAdapter>} ManagedRuntime */
+/** @typedef {ManagedRuntime | typeof PROBE} Owner */
 
 /**
  * Owns every Cursor adapter DeskPet starts and the lifecycle of the conversations that use them
  * (`docs/design.md`, "Sessions"). It is the only code that constructs or disposes a
  * `CursorAdapter`.
  *
- * - `processes` holds every adapter constructed and not yet confirmed gone: runtime adapters,
- *   handshakes that failed halfway, abandoned restores, the status probe, and any adapter whose
- *   cleanup failed or whose exit was never observed (`unresolved`). Shutdown iterates it, not the
- *   runtime registry, so no bookkeeping gap can orphan a process.
- * - `owners` maps each tracked adapter to its one owner (a runtime, or "probe") for as long as it
- *   is tracked. An adapter is never transferred.
+ * - `tracker` holds every adapter constructed and not yet confirmed gone, with its one owner (a
+ *   runtime, or "probe"): runtime adapters, handshakes that failed halfway, abandoned restores,
+ *   the status probe, and any adapter whose cleanup failed or whose exit was never observed.
  * - `runtimes` maps a DeskPet conversation id to the runtime holding a slot. Its size is the
  *   capacity in use. A runtime keeps its slot while it owns any tracked adapter, so a slot is
  *   freed only once its process is confirmed gone.
@@ -49,16 +34,16 @@ function blocked(message, flag) {
  */
 export class SessionManager {
   /**
-   * @param {object} options
-   * @param {(cwd: string) => CursorAdapter} [options.createAdapter] adapter factory
+   * @param {object} [options]
+   * @param {(cwd: string) => TrackedAdapter} [options.createAdapter] adapter factory
    * @param {number} [options.maxLiveSessions] defaults to `MAX_LIVE_SESSIONS`; a unit test may pass another
-   * @param {object|null} [options.recovery] process ownership: `recover()` sweeps earlier
+   * @param {import("./recovery-gate.mjs").Recovery | null} [options.recovery] process ownership: `recover()` sweeps earlier
    *   runs' processes, `retry()` sweeps the unresolved ones again, `blockedReason()` says why a
    *   restore must wait. Every spawn path waits for `recover()`.
    * @param {WorkspaceLocks | null} [options.locks] writer locks. Tests inject a filesystem; production uses `node:fs`.
    */
   constructor({
-    createAdapter = (cwd) => new CursorAdapter({ cwd }),
+    createAdapter = (cwd) => /** @type {TrackedAdapter} */ (new CursorAdapter({ cwd })),
     maxLiveSessions = MAX_LIVE_SESSIONS,
     recovery = null,
     locks = null,
@@ -66,43 +51,47 @@ export class SessionManager {
     if (!Number.isInteger(maxLiveSessions) || maxLiveSessions < 1) throw new Error("maxLiveSessions must be a positive integer.");
     this.createAdapter = createAdapter;
     this.maxLiveSessions = maxLiveSessions;
-    this.processes = new Set();
-    /** adapter → its owner (a runtime, or the string "probe"), while the adapter is tracked. */
-    this.owners = new Map();
-    /** adapter → its cleanup in flight, resolving to whether the process is confirmed gone. */
-    this.disposing = new Map();
-    /** adapter → why its cleanup is not confirmed. Such an adapter stays tracked and owned. */
-    this.unresolved = new Map();
-    /** runtime → its release in flight. Concurrent releases of one runtime share it. */
+    /** @type {ProcessTracker<Owner>} */
+    this.tracker = new ProcessTracker((owner) => {
+      if (owner !== PROBE) this.dropSlot(owner);
+    });
+    /**
+     * runtime → its release in flight. Concurrent releases of one runtime share it.
+     * @type {Map<ManagedRuntime, Promise<boolean>>}
+     */
     this.releasing = new Map();
+    /** @type {Map<string, ManagedRuntime>} */
     this.runtimes = new Map();
     /** Writer locks keyed by canonical workspace identity (`docs/design.md`, "Workspace locks"). */
     this.locks = locks ?? new WorkspaceLocks();
-    /** `{ adapter, promise }` while a status check runs. At most one exists. */
+    /**
+     * The status check in flight. At most one exists.
+     * @type {Promise<unknown> | null}
+     */
     this.probe = null;
     this.closed = false;
-    this.recovery = recovery;
-    /** False until the startup sweep has finished; nothing is constructed before then. */
-    this.recovered = !recovery;
-    /** The startup sweep, once started (`ensureRecovery`). Never rejects. */
-    this.recoveryGate = recovery ? null : Promise.resolve();
-    /** Serializes session start, restore, replacement and ending, as the controller always did. */
-    this.lock = Promise.resolve();
+    /** The startup sweep, and the queue session start, restore, replacement and ending run in. */
+    this.gate = new RecoveryGate(recovery);
   }
 
-  /**
-   * Start the startup sweep of earlier runs' processes, or join it. main starts it as
-   * soon as DeskPet holds its single-instance lock; every lifecycle step and status check waits
-   * for it anyway, so nothing can spawn, check or restore before it has finished.
-   */
+  /** False until the startup sweep has finished; nothing is constructed before then. */
+  get recovered() {
+    return this.gate.recovered;
+  }
+
+  /** Every adapter constructed and not yet confirmed gone. */
+  get processes() {
+    return this.tracker.processes;
+  }
+
+  /** Adapters whose stop is not confirmed. */
+  get unresolved() {
+    return this.tracker.unresolved;
+  }
+
+  /** Start the startup sweep of earlier runs' processes, or join it. */
   ensureRecovery() {
-    this.recoveryGate ??= Promise.resolve()
-      .then(() => this.recovery.recover())
-      .catch(() => {})
-      .then(() => {
-        this.recovered = true;
-      });
-    return this.recoveryGate;
+    return this.gate.ensure();
   }
 
   /** Live slots in use. */
@@ -110,49 +99,55 @@ export class SessionManager {
     return this.runtimes.size;
   }
 
-  /** Run `fn` after every earlier lifecycle step has finished. */
-  async serialize(fn) {
-    const previous = this.lock;
-    let release = () => {};
-    const gate = new Promise((resolveGate) => {
-      release = resolveGate;
-    });
-    this.lock = gate;
-    try {
-      if (!this.recovered) await this.ensureRecovery();
-      await previous;
-      return await fn();
-    } finally {
-      release();
-    }
+  /**
+   * Run `fn` after every earlier lifecycle step has finished.
+   * @template T
+   * @param {() => T | Promise<T>} fn
+   */
+  serialize(fn) {
+    return this.gate.serialize(fn);
   }
 
-  /** The runtime that owns `adapter`, the string "probe", or null. */
+  /**
+   * The runtime that owns `adapter`, the string "probe", or null.
+   * @param {TrackedAdapter} adapter
+   */
   ownerOf(adapter) {
-    return this.owners.get(adapter) ?? null;
+    return this.tracker.ownerOf(adapter);
   }
 
-  /** Every tracked adapter `owner` still owns (bound, being disposed, or unresolved). */
+  /**
+   * Every tracked adapter `owner` still owns (bound, being disposed, or unresolved).
+   * @param {Owner} owner
+   */
   ownedBy(owner) {
-    const owned = [];
-    for (const [adapter, holder] of this.owners) {
-      if (holder === owner) owned.push(adapter);
-    }
-    return owned;
+    return this.tracker.ownedBy(owner);
   }
 
-  /** A runtime is stopping while a release runs or it still owns a process not confirmed gone. */
+  /**
+   * A runtime is stopping while a release runs or it still owns a process not confirmed gone.
+   * @param {ManagedRuntime} runtime
+   */
   stopping(runtime) {
     return this.releasing.has(runtime) || this.ownedBy(runtime).some((adapter) => adapter !== runtime.adapter);
   }
 
+  /**
+   * @param {string} cwd
+   * @param {Owner} owner
+   */
   construct(cwd, owner) {
     // Defense in depth: every caller already waits for `ensureRecovery()`.
     if (!this.recovered) throw refuse(RECOVERY_PENDING);
     const adapter = this.createAdapter(resolve(cwd));
-    this.processes.add(adapter);
-    this.owners.set(adapter, owner);
+    this.tracker.track(adapter, owner);
     return adapter;
+  }
+
+  /** @returns {import("./start-refusal.mjs").SlotState<ManagedRuntime>} what a start check reads */
+  slotState() {
+    const { closed, recovered, runtimes, maxLiveSessions } = this;
+    return { closed, recovered, runtimes, maxLiveSessions, blockedReason: () => this.gate.blockedReason(), stopping: (held) => this.stopping(held) };
   }
 
   /**
@@ -160,43 +155,23 @@ export class SessionManager {
    * and the slot recorded before any await, so two starts can never both take the last slot.
    * A runtime that still owns a process (bound, being stopped, or not confirmed stopped) never
    * gets a second one.
+   * @param {ManagedRuntime} runtime
+   * @param {string} cwd
+   * @param {{ restoring?: boolean, providerSessionId?: string | null }} [options]
    */
   attach(runtime, cwd, { restoring = false, providerSessionId = null } = {}) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    if (runtime.adapter) throw new Error("This conversation already has a Cursor process.");
-    if (!this.recovered) throw refuse(RECOVERY_PENDING);
-    // A restore may `session/load` a session an earlier run's process still holds.
-    if (restoring) {
-      const blocked = this.recovery?.blockedReason?.() ?? null;
-      if (blocked) throw refuse(blocked);
-    }
-    if (this.stopping(runtime)) throw refuse(PREVIOUS_STOPPING);
+    const refused = startRefusal(this.slotState(), runtime, { restoring, providerSessionId });
+    if (refused) throw refused;
     const id = runtime.conversation.id;
-    const holder = this.runtimes.get(id);
-    if (holder && holder !== runtime) {
-      if (this.stopping(holder)) throw refuse(PREVIOUS_STOPPING);
-      throw new Error("This conversation already has a Cursor session.");
-    }
-    if (!holder && this.runtimes.size >= this.maxLiveSessions) {
-      const draining = [...this.runtimes.values()].some((held) => this.stopping(held));
-      const full = restoring ? restoreCapacityMessage(this.maxLiveSessions) : capacityMessage(this.maxLiveSessions);
-      throw refuse(draining ? PREVIOUS_STOPPING : full);
-    }
-    if (providerSessionId) {
-      for (const held of this.runtimes.values()) {
-        if (held !== runtime && held.conversation.providerSessionId === providerSessionId) {
-          throw blocked("This Cursor session is already open.", "capacity");
-        }
-      }
-    }
     // The lock is taken before the process exists, and dropped only in `dropSlot` (process gone).
     try {
       const title = runtime.conversation.title || "A conversation";
-      this.locks.acquire(runtime, cwd, { title, folder: basename(resolve(cwd)) || "this folder", restoring });
+      this.locks.acquire(runtime, cwd, { title, restoring });
     } catch (error) {
-      if (error?.workspace === true) throw blocked(error.message, "workspace");
+      if (isWorkspaceError(error)) throw refuse(error.message, Refusal.WORKSPACE);
       throw error;
     }
+    /** @type {TrackedAdapter | null} */
     let adapter = null;
     try {
       adapter = this.construct(cwd, runtime);
@@ -217,6 +192,8 @@ export class SessionManager {
    * one release; a later call retries any process still unresolved. Never rejects: resolves to
    * whether every process the runtime owned is confirmed gone. If one is not, the runtime keeps its
    * slot and its process stays tracked (and is retried at quit).
+   * @param {ManagedRuntime} runtime
+   * @returns {Promise<boolean>}
    */
   release(runtime) {
     const inFlight = this.releasing.get(runtime);
@@ -227,20 +204,21 @@ export class SessionManager {
       this.dropSlot(runtime);
       return Promise.resolve(true);
     }
-    const shared = (async () => {
-      try {
-        const results = await Promise.all(owned.map((adapter) => this.disposeAdapter(adapter)));
-        return results.every(Boolean);
-      } finally {
+    // `disposeAdapter` never rejects.
+    const shared = Promise.all(owned.map((adapter) => this.disposeAdapter(adapter)))
+      .then((results) => results.every(Boolean))
+      .finally(() => {
         if (this.releasing.get(runtime) === shared) this.releasing.delete(runtime);
         this.dropSlot(runtime);
-      }
-    })();
+      });
     this.releasing.set(runtime, shared);
     return shared;
   }
 
-  /** Free `runtime`'s slot, but only when it owns no tracked process and no release is running. */
+  /**
+   * Free `runtime`'s slot, but only when it owns no tracked process and no release is running.
+   * @param {ManagedRuntime} runtime
+   */
   dropSlot(runtime) {
     const id = runtime.conversation.id;
     if (this.runtimes.get(id) !== runtime || this.releasing.has(runtime)) return;
@@ -252,66 +230,20 @@ export class SessionManager {
   /**
    * An unexpected exit already means the process is gone (`docs/design.md`, "Session lifecycle"). Forget it, and free
    * the slot and the writer lock, only when the exit was actually observed.
+   * @param {ManagedRuntime} runtime
    */
   noteProcessExit(runtime) {
     for (const adapter of this.ownedBy(runtime)) {
-      if (processGone(adapter)) this.forget(adapter);
+      if (processGone(adapter)) this.tracker.forget(adapter);
     }
   }
 
   /**
-   * Stop one adapter's process. Concurrent callers share one attempt. Never rejects: resolves to
-   * whether the process is confirmed gone (see `processGone`). Only then does the adapter leave
-   * `processes` and `owners`. Otherwise it stays tracked and owned as `unresolved`, its exit is
-   * still watched, and a later call retries the connection's bounded stop sequence (the adapter's
-   * own `dispose()` returns early once `disposed` is set, so a retry goes to the connection).
+   * Stop one adapter's process; see `ProcessTracker.dispose`. Never rejects.
+   * @param {TrackedAdapter} adapter
    */
   disposeAdapter(adapter) {
-    const inFlight = this.disposing.get(adapter);
-    if (inFlight) return inFlight;
-    if (!this.processes.has(adapter)) return Promise.resolve(true);
-    const attempt = (async () => {
-      let failure = null;
-      try {
-        if (!adapter.disposed) await adapter.dispose();
-        else await adapter.connection?.dispose();
-      } catch (error) {
-        failure = error;
-      }
-      if (processGone(adapter)) {
-        this.forget(adapter);
-        return true;
-      }
-      this.unresolved.set(adapter, { owner: this.owners.get(adapter), error: failure });
-      this.watchExit(adapter);
-      return false;
-    })();
-    const shared = attempt.finally(() => {
-      if (this.disposing.get(adapter) === shared) this.disposing.delete(adapter);
-    });
-    this.disposing.set(adapter, shared);
-    return shared;
-  }
-
-  /** An unresolved process that exits later is forgotten then, and its runtime's slot freed. */
-  watchExit(adapter) {
-    const connection = adapter.connection;
-    const exited = typeof connection?.whenAllExited === "function" ? connection.whenAllExited() : connection?.exitPromise;
-    if (!exited || this.unresolved.get(adapter)?.watched) return;
-    this.unresolved.get(adapter).watched = true;
-    exited.then(() => {
-      if (!this.processes.has(adapter) || this.disposing.has(adapter) || !processGone(adapter)) return;
-      this.forget(adapter);
-    }, () => {});
-  }
-
-  /** The process is confirmed gone: drop every record of it, and free its runtime's slot. */
-  forget(adapter) {
-    const owner = this.owners.get(adapter);
-    this.processes.delete(adapter);
-    this.owners.delete(adapter);
-    this.unresolved.delete(adapter);
-    if (owner && owner !== "probe") this.dropSlot(owner);
+    return this.tracker.dispose(adapter);
   }
 
   /**
@@ -319,74 +251,39 @@ export class SessionManager {
    * Resolves to how many are still unresolved.
    */
   async retryUnresolved() {
-    await Promise.all([...this.unresolved.keys()].map((adapter) => this.disposeAdapter(adapter)));
+    await this.tracker.disposeEvery({ unresolvedOnly: true });
     for (const runtime of [...this.runtimes.values()]) this.dropSlot(runtime);
     return this.unresolved.size;
   }
 
-  /**
-   * Sweep earlier runs' unresolved processes again (bounded). A restore calls this before
-   * `attach`, so a sweep that failed at startup (a query timeout, say) does not block Continue
-   * for the rest of the run once it succeeds. Never rejects.
-   */
-  async retryRecovery() {
-    await this.ensureRecovery();
-    if (!this.recovery?.blockedReason?.()) return;
-    try {
-      await this.recovery.retry();
-    } catch {
-      // `blockedReason()` still reports it.
-    }
+  /** Sweep earlier runs' unresolved processes again (bounded). Never rejects. */
+  retryRecovery() {
+    return this.gate.retry();
   }
 
   /** A runtime still in setup or restore reads login itself; a status check must not spawn then. */
   setupInProgress() {
-    for (const runtime of this.runtimes.values()) {
-      if (runtime.lifecycle === "restoring") return true;
-      if (runtime.adapter?.sessionReservation && !runtime.adapter.sessionId) return true;
-    }
-    return false;
+    return setupInProgress(this.runtimes.values());
   }
 
   /** The cached login of a live session, or null when no runtime has one (`docs/design.md`, "Sessions"). */
   liveAuth() {
-    for (const runtime of this.runtimes.values()) {
-      const adapter = runtime.adapter;
-      if (adapter && !adapter.disposed && (adapter.sessionId || adapter.busy || adapter.sessionReservation)) return adapter.auth;
-    }
-    return null;
+    return liveAuth(this.runtimes.values());
   }
 
   /**
-   * "Check again" (`docs/design.md`, "Sessions"): a transient probe that only runs `initialize` and
-   * `authenticate`, is never handed to a runtime, holds no slot, and is always stopped when its
-   * handshake settles. Concurrent checks share the one probe. An earlier probe whose stop was not
-   * confirmed is retried first, so two probe processes never run at once. Resolves with the
-   * adapter's auth.
+   * "Check again": one transient probe (`runProbe`) that concurrent checks share.
+   * @param {string} cwd
+   * @returns {Promise<unknown>}
    */
   checkStatus(cwd) {
     if (this.closed) return Promise.reject(new Error(SHUTTING_DOWN));
-    if (this.probe) return this.probe.promise;
-    const entry = { adapter: null, promise: null };
-    entry.promise = (async () => {
-      // Synchronous up to the spawn once recovered, as before (no extra await).
-      if (!this.recovered) await this.ensureRecovery();
-      for (const stale of this.ownedBy("probe")) {
-        if (!(await this.disposeAdapter(stale))) throw new Error(PREVIOUS_STOPPING);
-      }
-      if (this.closed) throw new Error(SHUTTING_DOWN);
-      const adapter = this.construct(cwd, "probe");
-      entry.adapter = adapter;
-      try {
-        return await adapter.recheckAuth();
-      } finally {
-        await this.disposeAdapter(adapter);
-      }
-    })().finally(() => {
-      if (this.probe === entry) this.probe = null;
+    if (this.probe) return this.probe;
+    const probe = runProbe(this, cwd).finally(() => {
+      if (this.probe === probe) this.probe = null;
     });
-    this.probe = entry;
-    return entry.promise;
+    this.probe = probe;
+    return probe;
   }
 
   /**
@@ -396,7 +293,7 @@ export class SessionManager {
    */
   async disposeAll() {
     this.closed = true;
-    await Promise.all([...this.processes].map((adapter) => this.disposeAdapter(adapter)));
+    await this.tracker.disposeEvery();
     for (const runtime of [...this.runtimes.values()]) this.dropSlot(runtime);
     return { unresolved: this.unresolved.size };
   }

@@ -25,6 +25,15 @@ function workspaceError(message, code) {
   return error;
 }
 
+/**
+ * Whether `error` is a refused start from the writer locks.
+ * @param {unknown} error
+ * @returns {error is WorkspaceError}
+ */
+export function isWorkspaceError(error) {
+  return error instanceof Error && /** @type {WorkspaceError} */ (error).workspace === true;
+}
+
 /** @param {string} directory */
 function stripTrailing(directory) {
   const root = parse(directory).root;
