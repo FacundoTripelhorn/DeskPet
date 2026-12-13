@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { RecoveryGate } from "./recovery-gate.mjs";
 import { PREVIOUS_STOPPING, Refusal, refuse, startRefusal } from "./start-refusal.mjs";
 import { liveAuth, setupInProgress } from "./status-probe.mjs";
+import { WorkspaceLocks, isWorkspaceError } from "./workspace-locks.mjs";
 
 /** @param {string} id */
 const runtime = (id, providerSessionId = null) => ({ adapter: null, conversation: { id, providerSessionId } });
@@ -75,4 +79,23 @@ test("login is read from a live session, and setup blocks a status check", () =>
   assert.equal(setupInProgress([starting]), true);
   assert.equal(setupInProgress([{ adapter: null, lifecycle: "restoring" }]), true);
   assert.equal(setupInProgress([live]), false);
+});
+
+test("isWorkspaceError tells a lock refusal from any other error", () => {
+  const locks = new WorkspaceLocks();
+  const folder = mkdtempSync(join(tmpdir(), "deskpet-lock-"));
+  try {
+    locks.acquire({}, folder);
+    let refused;
+    try {
+      locks.acquire({}, folder);
+    } catch (error) {
+      refused = error;
+    }
+    assert.equal(isWorkspaceError(refused), true);
+    assert.equal(isWorkspaceError(new Error("other")), false);
+    assert.equal(isWorkspaceError({ workspace: true }), false);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

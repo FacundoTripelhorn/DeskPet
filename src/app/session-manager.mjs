@@ -8,7 +8,7 @@ import { RecoveryGate } from "./recovery-gate.mjs";
 import { MAX_LIVE_SESSIONS } from "./session-limits.mjs";
 import { PREVIOUS_STOPPING, Refusal, refuse, startRefusal } from "./start-refusal.mjs";
 import { PROBE, liveAuth, runProbe, setupInProgress } from "./status-probe.mjs";
-import { WorkspaceLocks } from "./workspace-locks.mjs";
+import { WorkspaceLocks, isWorkspaceError } from "./workspace-locks.mjs";
 
 export { CAPACITY_REACHED, MAX_LIVE_SESSIONS, capacityMessage } from "./session-limits.mjs";
 export { PREVIOUS_STOPPING, RECOVERY_PENDING, processGone };
@@ -168,7 +168,7 @@ export class SessionManager {
       const title = runtime.conversation.title || "A conversation";
       this.locks.acquire(runtime, cwd, { title, restoring });
     } catch (error) {
-      if (error instanceof Error && "workspace" in error && error.workspace === true) throw refuse(error.message, Refusal.WORKSPACE);
+      if (isWorkspaceError(error)) throw refuse(error.message, Refusal.WORKSPACE);
       throw error;
     }
     /** @type {TrackedAdapter | null} */
