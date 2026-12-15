@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { SystemError, errorCode } from "../providers/cursor/process-facts.mjs";
 import { CONVERSATION_VERSION, normalizeConversation } from "./conversation-record.mjs";
+import { ConversationStatus } from "./conversation-status.mjs";
 import { parseIndex, summarize } from "./conversation-summary.mjs";
 import { migrateConversation, reviveConversation } from "./conversation-transcript.mjs";
 import { MAX_CONVERSATION_BYTES, MAX_INDEX_BYTES, StoreErrorCode, isTempFile, modifiedTime, moveAside, readJson } from "./conversation-files.mjs";
@@ -15,7 +16,6 @@ import { peekUnread, writtenSince } from "./conversation-peek.mjs";
 /** What `load` found. */
 export const HistoryStatus = Object.freeze({ OK: "ok", EMPTY: "empty", UNREADABLE: "unreadable", RECOVERED: "recovered" });
 const IndexStatus = Object.freeze({ OK: "ok", MISSING: "missing", CORRUPT: "corrupt", INVALID: "invalid" });
-const ACTIVE = "active";
 const FILE_PATTERN = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/i;
 
 /**
@@ -75,7 +75,7 @@ async function takeIndex(store, index, fileIds) {
     // The index is a cache. An unread count is checked against its file, so a count left behind
     // by an index write that failed before quitting cannot show a marker the file does not
     // support. Only conversations with a count are opened.
-    if (summary.status === ACTIVE || (summary.unreadCount ?? 0) > 0) toRead.add(summary.id);
+    if (summary.status === ConversationStatus.ACTIVE || (summary.unreadCount ?? 0) > 0) toRead.add(summary.id);
     else await countLateUnread(store, summary, indexTime);
   }
   return toRead;
