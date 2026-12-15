@@ -1,5 +1,5 @@
 import { basename, isAbsolute } from "node:path";
-import { ConversationStatus, MessageStatus, StepStatus } from "./conversation-status.mjs";
+import { CURSOR_PROVIDER, ConversationStatus, MessageStatus, StepStatus } from "./conversation-status.mjs";
 import { redactForStorage } from "./text.mjs";
 
 export const CONVERSATION_VERSION = 1;
@@ -262,7 +262,7 @@ export function normalizeConversation(input, { redact = false } = {}) {
   if (!value) return null;
   if (value.version !== CONVERSATION_VERSION) return null;
   if (!isConversationId(value.id)) return null;
-  if (value.provider !== "cursor") return null;
+  if (value.provider !== CURSOR_PROVIDER) return null;
   const createdAt = finite(value.createdAt) ? value.createdAt : 0;
   const updatedAt = finite(value.updatedAt) ? Math.max(value.updatedAt, createdAt) : createdAt;
   const rawMessages = Array.isArray(value.messages) ? value.messages : [];
@@ -287,7 +287,7 @@ export function normalizeConversation(input, { redact = false } = {}) {
     id: value.id,
     title,
     titleSource: value.titleSource === "user" ? "user" : "auto",
-    provider: "cursor",
+    provider: CURSOR_PROVIDER,
     providerSessionId,
     context: normalizeContext(value.context),
     createdAt,

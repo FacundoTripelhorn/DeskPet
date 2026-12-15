@@ -1,9 +1,7 @@
 // @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
-import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
-import { DEFAULT_TITLE } from "./conversation-record.mjs";
 import {
   ConversationRuntime,
   DIAGNOSTIC,
@@ -15,14 +13,16 @@ import { mapAuth } from "./auth-status.mjs";
 import { CapacityRefusal } from "./capacity-refusal.mjs";
 import {
   CONVERSATION_ENDED, NOT_ON_SCREEN, RESUME_FAILED, RESUME_IN_PROGRESS, RESUME_MISSING_FOLDER, SHUTTING_DOWN,
-  RESUME_UNSUPPORTED, RESUME_WAITING, SAVE_FAILED, SAVED_NO_SESSION, SAVED_READ_ONLY,
+  RESUME_UNSUPPORTED, SAVE_FAILED, SAVED_READ_ONLY,
 } from "./controller-messages.mjs";
+import { directoryForNewConversation } from "./controller-context.mjs";
+import { selectedConversationId, snapshot, unreadSummary } from "./controller-snapshot.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
 import { contextLabel, ensureGeneralChatDirectory, startContext } from "./general-chat.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
 import { speechPreviewText } from "./messages.mjs";
+import { directoryUsable, resumeAvailability } from "./resume-availability.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
-import { dominantPet } from "./pet-state.mjs";
 import { RECOVERY_PENDING, RECOVERY_UNCONFIRMED } from "./process-ownership.mjs";
 import { CAPACITY_REACHED, PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
 import { Surface } from "./surface.mjs";
@@ -38,35 +38,6 @@ export * from "./controller-messages.mjs";
  * appeared or a panel that was just brought forward. Deny is never delayed.
  */
 export const APPROVAL_ARM_MS = 1_000;
-
-/** Whether a saved conversation can attempt a real `session/load` (not just show local bubbles). */
-export function resumeAvailability(record) {
-  if (!record || record.provider !== "cursor") {
-    return { available: false, state: "unavailable", reason: SAVED_NO_SESSION };
-  }
-  if (typeof record.providerSessionId !== "string" || !record.providerSessionId.trim()) {
-    return { available: false, state: "unavailable", reason: SAVED_NO_SESSION };
-  }
-  const cwd = typeof record.context?.cwd === "string" ? record.context.cwd.trim() : "";
-  if (!cwd) {
-    return { available: false, state: "unavailable", reason: SAVED_NO_SESSION };
-  }
-  if (record.context?.kind === "project" && !directoryUsable(cwd)) {
-    return { available: false, state: "unavailable", reason: RESUME_MISSING_FOLDER };
-  }
-  return { available: true, state: "idle", reason: null };
-}
-
-function directoryUsable(directory) {
-  try {
-    const path = resolve(directory);
-    if (!existsSync(path) || !statSync(path).isDirectory()) return false;
-    accessSync(path, constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const HISTORY_SKIPPED = "Some saved conversations could not be read and were left out of History.";
 const HISTORY_UNREADABLE = "DeskPet could not read its saved conversations.";
@@ -145,6 +116,7 @@ export class DeskPetController {
     this.authSeq = 0;
     this.authApplied = 0;
     this.cli = this.readCli();
+    /** @type {import("./conversation-record.mjs").Conversation | null} */
     this.viewing = null;
     this.viewToken = 0;
     /**
@@ -162,11 +134,13 @@ export class DeskPetController {
      * In-flight or failed Continue in Cursor for a saved conversation.
      * `token` invalidates abandoned resumes when History selection changes.
      */
+    /** @type {import("./resume-availability.mjs").ResumeProgress | null} */
     this.resume = null;
     this.resumeToken = 0;
     this.resumeInit = null;
     /** The runtime an unpromoted Continue is restoring into; never shown until promoted. */
     this.restoreRuntime = null;
+    /** @type {import("./conversation-store.mjs").ConversationStore | null} */
     this.store = options.conversationStore ?? null;
     this.historyLoaded = !this.store;
     this.historyLoading = null;
@@ -347,238 +321,22 @@ export class DeskPetController {
     return () => this.listeners.delete(listener);
   }
 
-  /**
-   * Context a conversation recorded for itself. A draft has none until its session starts.
-   * @returns {{ kind: "project" | "general", directory: string | null, label: string } | null}
-   */
-  ownedContext(runtime = this.runtime) {
-    const recorded = runtime?.conversation?.context;
-    if (!runtime || !recorded) return null;
-    const owned = runtime.conversationStarted()
-      || runtime.lifecycle === "live"
-      || runtime.lifecycle === "disconnected"
-      || runtime.lifecycle === "restoring";
-    if (!owned) return null;
-    if (recorded.kind === "project" && typeof recorded.cwd === "string" && recorded.cwd.trim()) {
-      const directory = resolve(recorded.cwd);
-      return { kind: "project", directory, label: recorded.label || contextLabel(directory) };
-    }
-    if (recorded.kind === "general") {
-      return { kind: "general", directory: null, label: recorded.label || contextLabel(null) };
-    }
-    return null;
-  }
-
-  /** The draft folder, as the snapshot describes it when the draft is what is on screen. */
-  draftContextProjection() {
-    return {
-      projectDirectory: this.projectDirectory,
-      context: {
-        kind: this.projectDirectory ? "project" : "general",
-        label: contextLabel(this.projectDirectory),
-      },
-    };
-  }
-
-  /**
-   * The context the panel shows for the focused conversation. A started conversation uses the
-   * folder it recorded, one that tried to start its attempt's folder, and a draft the draft
-   * folder. Focusing a runtime does not copy that folder onto `projectDirectory`.
-   */
-  shownContext() {
-    const owned = this.ownedContext(this.runtime) ?? this.startAttempts.shownContextOf(this.runtime);
-    if (!owned) return this.draftContextProjection();
-    return {
-      projectDirectory: owned.directory,
-      context: { kind: owned.kind, label: owned.label },
-    };
-  }
-
-  /**
-   * Folder for the next empty draft. New conversation inherits the conversation on screen
-   * (`docs/design.md`, "Focus and the snapshot"). An unstarted draft keeps its own folder.
-   */
+  /** Folder for the next empty draft (controller-context.mjs). */
   directoryForNewConversation() {
-    const owned = this.ownedContext(this.runtime);
-    if (owned) return owned.directory;
-    return this.projectDirectory;
-  }
-
-  /** Dinosaurio's state across every live conversation, or the focused one's while none is live. @returns {string} */
-  summaryPet() {
-    const runtimes = this.trackedRuntimes();
-    const pets = this.liveRows().map((row) => runtimes.find((candidate) => candidate.conversation.id === row.conversationId)?.pet).filter(Boolean);
-    return pets.length > 0 ? dominantPet(pets) : this.runtime.pet;
+    return directoryForNewConversation(this);
   }
 
   snapshot() {
-    const runtime = this.runtime;
-    const active = runtime.activeSession();
-    const shown = this.shownContext();
-    return {
-      cli: { ...this.cli },
-      auth: { ...this.auth },
-      projectDirectory: shown.projectDirectory,
-      context: shown.context,
-      setup: this.shownSetup(),
-      sessions: runtime.sessions.map((session) => ({ ...session })),
-      activeSessionId: active?.deskpetSessionId ?? null,
-      phase: runtime.phase,
-      pet: this.summaryPet(),
-      messages: runtime.messages.map((message) => ({ ...message, ...(message.steps ? { steps: message.steps.map((step) => ({ ...step })) } : {}) })),
-      activity: runtime.activity,
-      speechPreview: this.speechPreview ? { ...this.speechPreview } : null,
-      desktopPreviews: this.desktopPreviews === true,
-      firstRun: { helpDismissed: this.helpDismissed },
-      tools: runtime.tools.map((tool) => ({ ...tool })),
-      permissions: runtime.permissions.map((item) => ({ ...item })),
-      approvals: runtime.approvalsSnapshot(),
-      needsYou: this.needsYouSnapshot(),
-      queued: runtime.queued,
-      queueNote: runtime.queueNote,
-      error: runtime.error,
-      errorKind: runtime.error ? (runtime.statusError ? "status" : "run") : null,
-      panelOpen: this.panelOpen,
-      quickBubbleOpen: this.quickBubbleOpen,
-      petPosition: this.petPosition ? { ...this.petPosition } : null,
-      conversation: {
-        id: runtime.conversation.id,
-        title: runtime.conversation.title,
-        status: runtime.conversationStatus(),
-        live: Boolean(active),
-        saved: Boolean(this.store?.has(runtime.conversation.id)),
-        unreadMessageIds: [...runtime.unread],
-      },
-      viewing: this.viewingSnapshot(),
-      selectedConversationId: this.selectedConversationId(),
-      history: {
-        loaded: this.historyLoaded,
-        items: this.historyItems(Boolean(active)),
-      },
-      unread: this.unreadSummary(),
-      storageNotice: this.saveNotice ?? this.historyNotice,
-      focusedConversationId: runtime.conversation.id,
-      capacity: { used: this.manager.used, limit: this.manager.maxLiveSessions },
-      capacityRefused: this.capacityRefusal.shown(runtime, { viewing: Boolean(this.viewing), used: this.manager.used, limit: this.manager.maxLiveSessions }),
-      live: this.liveRows(),
-    };
+    return snapshot(this);
   }
 
-  /**
-   * Every conversation with unread replies, newest first, and how many replies that is in all.
-   * The active conversation counts from memory; saved ones from the store's list, so nothing
-   * here reads a file. Desktop previews have no say: turning them off hides no unread reply.
-   */
+  /** Every conversation with unread replies (controller-snapshot.mjs). */
   unreadSummary() {
-    const runtime = this.runtime;
-    const liveIds = new Set(
-      this.trackedRuntimes()
-        .filter((candidate) => !candidate.retired)
-        .map((candidate) => candidate.conversation.id),
-    );
-    const rows = [];
-    for (const summary of this.store?.list() ?? []) {
-      if (liveIds.has(summary.id) || !((summary.unreadCount ?? 0) > 0)) continue;
-      rows.push({ id: summary.id, title: summary.title, count: summary.unreadCount, current: false, at: summary.updatedAt });
-    }
-    for (const candidate of this.trackedRuntimes()) {
-      if (candidate.retired || candidate.unread.size === 0) continue;
-      rows.push({
-        id: candidate.conversation.id,
-        title: candidate.conversation.title ?? DEFAULT_TITLE,
-        count: candidate.unread.size,
-        current: candidate === runtime,
-        at: candidate.conversation.updatedAt ?? 0,
-      });
-    }
-    rows.sort((a, b) => b.at - a.at || (a.current === b.current ? 0 : a.current ? -1 : 1));
-    return {
-      total: rows.reduce((sum, row) => sum + row.count, 0),
-      conversations: rows.map(({ at: _at, ...row }) => row),
-    };
-  }
-
-  historyItems(live) {
-    if (!this.store) return [];
-    const runtime = this.runtime;
-    return this.store.list().map((summary) => {
-      const current = summary.id === runtime.conversation.id;
-      const held = this.manager.runtimes.get(summary.id);
-      const running = Boolean(held && held.lifecycle !== "disconnected" && held.lifecycle !== "released" && held.lifecycle !== "draft");
-      return {
-        id: summary.id,
-        title: summary.title,
-        context: { kind: summary.context.kind, label: summary.context.label },
-        createdAt: summary.createdAt,
-        updatedAt: summary.updatedAt,
-        status: current ? (runtime.conversationStatus() ?? summary.status) : summary.status,
-        messageCount: summary.messageCount,
-        current,
-        live: running || (current && live),
-        unread: current ? runtime.unread.size : (summary.unreadCount ?? 0),
-      };
-    });
-  }
-
-  viewingSnapshot() {
-    const record = this.viewing;
-    if (!record) return null;
-    const resume = this.resumeSnapshotFor(record);
-    return {
-      id: record.id,
-      title: record.title,
-      context: { kind: record.context.kind, label: record.context.label },
-      createdAt: record.createdAt,
-      updatedAt: record.updatedAt,
-      status: record.status,
-      readOnly: true,
-      note: resume.note,
-      resume,
-      messages: record.messages.map((message) => ({ ...message })),
-      unreadMessageIds: [...(record.unreadMessageIds ?? [])],
-    };
-  }
-
-  /**
-   * UI-facing Continue state for a saved conversation. Local History stays browsable without
-   * Cursor; `available` means a real `session/load` can be attempted for this record.
-   */
-  resumeSnapshotFor(record) {
-    const progress = this.resume?.conversationId === record.id ? this.resume : null;
-    if (progress?.state === "resuming") {
-      return {
-        available: true,
-        state: "resuming",
-        reason: null,
-        note: RESUME_WAITING,
-      };
-    }
-    const base = resumeAvailability(record);
-    if (progress?.state === "failed") {
-      // Keep Continue when the record is still eligible so the person can retry.
-      return {
-        available: base.available,
-        state: "failed",
-        reason: progress.reason,
-        note: progress.reason || RESUME_FAILED,
-      };
-    }
-    if (progress?.state === "unavailable" || !base.available) {
-      const reason = progress?.reason || base.reason;
-      return { available: false, state: "unavailable", reason, note: reason };
-    }
-    // The restore takes its own slot: a reply in the focused conversation never holds it back.
-    return {
-      available: true,
-      state: "idle",
-      reason: null,
-      note: SAVED_READ_ONLY,
-    };
+    return unreadSummary(this);
   }
 
   selectedConversationId() {
-    if (this.viewing) return this.viewing.id;
-    return this.store?.has(this.runtime.conversation.id) ? this.runtime.conversation.id : null;
+    return selectedConversationId(this);
   }
 
   readCli() {
@@ -1600,20 +1358,6 @@ export class DeskPetController {
     }
     this.publish();
     return this.snapshot();
-  }
-
-  /**
-   * Desktop attention for waiting requests (approved D1 + D2). `count` drives the "!"
-   * badge; `desktop` the "Needs you" bubble, which shows only while neither the panel nor the
-   * Quick Bubble is open (each shows the request itself) and desktop previews are on. Neither can
-   * answer anything: both open the panel.
-   */
-  needsYouSnapshot() {
-    const count = this.trackedRuntimes().reduce((sum, runtime) => sum + runtime.waitingApprovals(), 0);
-    return {
-      count,
-      desktop: count > 0 && !this.panelOpen && !this.quickBubbleOpen && !this.petHidden && this.desktopPreviews === true,
-    };
   }
 
   /**
