@@ -1,8 +1,6 @@
 // @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
-import { resolve } from "node:path";
-import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
-import { ConversationRuntime, unsentError } from "./conversation-runtime.mjs";
+/** @typedef {import("./conversation-runtime.mjs").ConversationRuntime} ConversationRuntime */
 import { AuthReason, notSignedIn } from "./auth-status.mjs";
 import { CapacityRefusal } from "./capacity-refusal.mjs";
 import { SAVE_FAILED, SHUTTING_DOWN } from "./controller-messages.mjs";
@@ -14,17 +12,20 @@ import { acknowledgeSeen, awaitHistoryWrites, markAllRead, markConversationRead,
 import { actOnShown, dismissFailedStart, endSession, runtimeForAction, sendPromptTo } from "./controller-actions.mjs";
 import { answerPermission, reportApprovalsPresented, reviewApprovals } from "./controller-approvals.mjs";
 import { applyAuth, connectionFailure, noteFailure, readCli, refreshStatus } from "./controller-status.mjs";
+import { contextDirectoryFor, createAdapter, createRuntime, focusDraft, focusTarget, trackedRuntimes } from "./controller-runtimes.mjs";
+import { shutdown } from "./controller-shutdown.mjs";
+import {
+  armSpeechPreview, assertQuickBubbleOpen, clearSpeechPreview, notePetOrigin, openUnread, setDesktopPreviews, setPanelOpen, setPetHidden,
+  setQuickBubbleOpen,
+} from "./controller-surfaces.mjs";
 import { closeViewing, deleteConversation, readHistoryOnce, renameConversation, selectConversation } from "./controller-history.mjs";
 import { abandonResume, continueConversation } from "./controller-continue.mjs";
 import { selectedConversationId, snapshot, unreadSummary } from "./controller-snapshot.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
-import { contextLabel } from "./general-chat.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
-import { speechPreviewText } from "./messages.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
 import { SessionManager } from "./session-manager.mjs";
 import { Surface } from "./surface.mjs";
-import { validateMove } from "./validate.mjs";
 
 export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./conversation-runtime.mjs";
 export * from "./controller-messages.mjs";
@@ -166,98 +167,14 @@ export class DeskPetController {
     return this.runtime?.sessionInit ?? null;
   }
 
-  createAdapter(cwd) {
-    const ownership = this.processOwnership;
-    return new CursorAdapter({
-      cwd,
-      spawnImpl: this.spawnImpl ?? (ownership ? (directory) => ownership.spawn(directory) : undefined),
-      timeoutMs: this.timeoutMs,
-      // Commands Cursor describes exactly wait for Allow once or Deny.
-      interactivePermissions: true,
-      ...(Number.isFinite(this.permissionTimeoutMs) ? { permissionTimeoutMs: this.permissionTimeoutMs } : {}),
-      ...(this.permissionTimers ? { setTimer: this.permissionTimers.setTimer, clearTimer: this.permissionTimers.clearTimer } : {}),
-    });
-  }
+  /** @param {string} cwd */
+  createAdapter(cwd) { return createAdapter(this, cwd); }
 
-  /**
-   * A new conversation runtime that reports to this controller only through its hooks.
-   * @param {import("./runtime-records.mjs").LiveConversation | null} [conversation]
-   */
-  createRuntime(conversation = null) {
-    let runtime = null;
-    runtime = new ConversationRuntime({
-      store: this.store,
-      now: this.now,
-      conversation,
-      hooks: {
-        publish: (info) => this.onRuntimeChange(runtime, info),
-        isClosed: () => this.closed,
-        armPreview: (message) => this.armSpeechPreview(message, runtime),
-        clearPreview: () => {
-          if (runtime === this.runtime) this.clearSpeechPreview();
-        },
-        // Nothing on screen can show a request while Dinosaurio is put away or DeskPet quits.
-        shouldDenyApprovals: () => this.petHidden || this.closed,
-        onNewRecord: (id) => {
-          if (!this.viewing && this.runtime?.conversation.id === id) this.store?.setSelected(id);
-        },
-        contextFallback: () => ({
-          kind: this.projectDirectory ? "project" : "general",
-          cwd: null,
-          label: contextLabel(this.projectDirectory),
-        }),
-        noteFailure: (operation, error) => this.noteFailure(operation, error),
-        onDisconnected: (source) => this.noteRuntimeDisconnected(source),
-      },
-    });
-    return runtime;
-  }
-
-  /**
-   * Focused events publish as today. A background runtime publishes only when a page can see the
-   * change; streamed text is coalesced to at most one publish a second (`docs/design.md`, "Focus and the snapshot").
-   */
-  onRuntimeChange(runtime, info) {
-    const focused = !runtime || runtime === this.runtime;
-    const visible = !info || info.visible !== false;
-    if (focused || visible) {
-      const pending = runtime ? this.backgroundTimers.get(runtime) : null;
-      if (pending) {
-        clearTimeout(pending);
-        this.backgroundTimers.delete(runtime);
-      }
-      this.publish();
-      return;
-    }
-    if (!runtime || this.backgroundTimers.has(runtime)) return;
-    const timer = setTimeout(() => {
-      this.backgroundTimers.delete(runtime);
-      if (!this.closed) this.publish();
-    }, 1000);
-    timer.unref?.();
-    this.backgroundTimers.set(runtime, timer);
-  }
-
-  noteRuntimeDisconnected(runtime) {
-    this.manager.noteProcessExit(runtime);
-    if (runtime && !this.disconnectedRuntimes.includes(runtime)) this.disconnectedRuntimes.push(runtime);
-  }
+  /** A new conversation runtime (controller-runtimes.mjs). @param {import("./runtime-records.mjs").LiveConversation | null} [conversation] */
+  createRuntime(conversation = null) { return createRuntime(this, conversation); }
 
   /** Runtimes that can still show a transcript, a request, or an unread reply. */
-  trackedRuntimes() {
-    const list = [];
-    const seen = new Set();
-    const add = (runtime) => {
-      if (!runtime || seen.has(runtime)) return;
-      seen.add(runtime);
-      list.push(runtime);
-    };
-    add(this.runtime);
-    for (const runtime of this.manager.runtimes.values()) add(runtime);
-    for (const runtime of this.disconnectedRuntimes) add(runtime);
-    add(this.restoreRuntime);
-    return list;
-  }
+  trackedRuntimes() { return trackedRuntimes(this); }
 
   /** Stamp or clear the "panel is showing this conversation" epoch (`docs/design.md`, "Approvals"). */
   notePanelShown() {
@@ -278,40 +195,13 @@ export class DeskPetController {
     return this.runtime?.setup ?? null;
   }
 
-  /**
-   * What `select-conversation` can focus: live, disconnected, or a failed start (shown in its own folder).
-   * A restore not yet promoted is never focused: its saved view shows the restore's progress instead.
-   * @param {string} id
-   * @returns {ConversationRuntime | null}
-   */
-  focusTarget(id) {
-    const live = this.manager.runtimes.get(id) ?? this.disconnectedRuntimes.find((runtime) => runtime.conversation.id === id);
-    if (live && live === this.restoreRuntime) return null;
-    return live ?? this.failedStarts.get(id)?.runtime ?? null;
-  }
+  /** @param {string} id */
+  focusTarget(id) { return focusTarget(this, id); }
 
-  /** Move focus to the empty draft. Presentation only: no adapter, queue, or cancel. */
-  focusDraft() {
-    const draft = this.draft;
-    const empty = draft
-      && !draft.conversationStarted()
-      && draft.messages.length === 0
-      && !this.store?.has(draft.conversation.id)
-      && !this.manager.runtimes.has(draft.conversation.id)
-      && !this.startAttempts.contextOf(draft)
-      && (draft.lifecycle === "draft" || draft.lifecycle == null);
-    if (!empty) this.draft = this.createRuntime();
-    if (this.runtime !== this.draft) {
-      this.runtime = this.draft;
-      this.notePanelShown();
-    }
-  }
+  focusDraft() { focusDraft(this); }
 
-  contextDirectoryFor(runtime) {
-    const recorded = runtime?.conversation?.context?.cwd ?? this.startAttempts.contextOf(runtime)?.cwd;
-    if (typeof recorded === "string" && recorded.trim()) return resolve(recorded);
-    return this.contextDirectory();
-  }
+  /** @param {ConversationRuntime} runtime */
+  contextDirectoryFor(runtime) { return contextDirectoryFor(this, runtime); }
 
   liveRows() { return projectLiveRows([...this.manager.runtimes.values(), ...this.disconnectedRuntimes], this.runtime, this.failedStarts.entries()); }
 
@@ -352,81 +242,29 @@ export class DeskPetController {
     }
   }
 
-  setPanelOpen(open) {
-    const next = open === true;
-    const changed = next !== this.panelOpen;
-    this.panelOpen = next;
-    if (this.panelOpen) {
-      // The panel and the Quick Bubble show the same conversation, so only one is ever open.
-      this.quickBubbleOpen = false;
-      this.clearSpeechPreview();
-    }
-    if (changed) this.notePanelShown();
-    this.publish();
-    return this.snapshot();
-  }
+  /** @param {unknown} open */
+  setPanelOpen(open) { return setPanelOpen(this, open); }
 
-  /**
-   * Show or hide the Quick Bubble. This is presentation only, like `panelOpen`:
-   * it does not create a session, start Cursor, cancel a turn, or touch the queue,
-   * so dismissing the bubble can never stop work that is running. It cannot open
-   * while the panel is open or Dinosaurio is put away, and opening it replaces the
-   * short reply preview, because the bubble already shows the reply.
-   */
-  setQuickBubbleOpen(open) {
-    if (this.closed) return this.snapshot();
-    const next = open === true && !this.panelOpen && !this.petHidden;
-    if (next === this.quickBubbleOpen) return this.snapshot();
-    this.quickBubbleOpen = next;
-    if (next) this.clearSpeechPreview();
-    this.publish();
-    return this.snapshot();
-  }
+  /** Show or hide the Quick Bubble (controller-surfaces.mjs). @param {unknown} open */
+  setQuickBubbleOpen(open) { return setQuickBubbleOpen(this, open); }
 
-  /** The pet window may send and stop only through a bubble the person can see. */
-  assertQuickBubbleOpen() {
-    if (!this.quickBubbleOpen) throw unsentError("The Quick Bubble is closed. Click Dinosaurio to open it.");
-  }
+  assertQuickBubbleOpen() { assertQuickBubbleOpen(this); }
 
-  setDesktopPreviews(enabled) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    this.desktopPreviews = enabled === true;
-    if (!this.desktopPreviews) this.clearSpeechPreview();
-    this.publish();
-    return this.snapshot();
-  }
+  /** @param {unknown} enabled */
+  setDesktopPreviews(enabled) { return setDesktopPreviews(this, enabled); }
 
-  /**
-   * The user put Dinosaurio away. Only desktop previews change: a reply that
-   * finishes while he is hidden is not previewed later. The session, any
-   * running turn, and the conversation are untouched.
-   */
-  setPetHidden(hidden) {
-    const next = hidden === true;
-    if (next === this.petHidden) return this.snapshot();
-    this.petHidden = next;
-    if (next) {
-      this.quickBubbleOpen = false;
-      this.clearSpeechPreview();
-      // Nothing on screen can show a waiting request any more, so every one is denied.
-      for (const runtime of this.trackedRuntimes()) runtime.denyApprovals("hidden");
-    }
-    this.publish();
-    return this.snapshot();
-  }
+  /** @param {unknown} hidden */
+  setPetHidden(hidden) { return setPetHidden(this, hidden); }
 
+  /** @param {unknown} position */
   movePet(position) {
-    this.notePetOrigin(position);
+    notePetOrigin(this, position);
     this.publish();
     return this.snapshot();
   }
 
-  notePetOrigin(position) {
-    const next = validateMove(position);
-    const same = this.petPosition?.x === next.x && this.petPosition?.y === next.y;
-    this.petPosition = next;
-    return !same;
-  }
+  /** @param {unknown} position */
+  notePetOrigin(position) { return notePetOrigin(this, position); }
 
   /** A conversation keeps its context once it has, or is getting, a Cursor session. */
   conversationStarted() {
@@ -615,18 +453,8 @@ export class DeskPetController {
   /** @param {number} ms */
   settleHistoryWrites(ms) { return settleHistoryWrites(this, ms); }
 
-  /**
-   * Open the panel on the newest conversation with an unread reply: the tray's route to it,
-   * even while Dinosaurio is hidden. `elsewhere` (the Quick Bubble's "Open") skips the active
-   * conversation, which the bubble itself shows. Opening reads nothing by itself: the reply is
-   * read once the focused panel actually shows it.
-   */
-  async openUnread({ elsewhere = false } = {}) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const target = this.unreadSummary().conversations.find((row) => !elsewhere || !row.current) ?? null;
-    if (target) await this.selectConversation(target.current ? null : target.id);
-    return this.setPanelOpen(true);
-  }
+  /** @param {{ elsewhere?: boolean }} [options] */
+  openUnread(options) { return openUnread(this, options); }
 
   /** Remove only a pending queued message; a drained/started turn cannot be unsent. */
   removeQueuedMessage(id) {
@@ -657,87 +485,11 @@ export class DeskPetController {
     return this.snapshot();
   }
 
-  /**
-   * Quit: write the active conversation first (interrupted when a turn was
-   * still running or queued), stop every Cursor process DeskPet started, then
-   * wait briefly for the write.
-   */
-  async shutdown() {
-    if (this.closed) return this.snapshot();
-    this.closed = true;
-    this.abandonResume("shutdown");
-    this.quickBubbleOpen = false;
-    this.clearSpeechPreview();
-    const runtimes = this.trackedRuntimes();
-    for (const runtime of runtimes) {
-      if (runtime.conversation.status === "active") {
-        const interrupted = runtime.turnInFlight();
-        if (interrupted) runtime.markInterrupted();
-        runtime.conversation.status = interrupted ? "interrupted" : "ended";
-        runtime.touch();
-      }
-    }
-    // A read still being confirmed decides the last copy, so wait for it (bounded, like the
-    // writes below): one that lands is saved read, one that fails stays unread. Writing the last
-    // copy first would let it overwrite a read that succeeded a moment later.
-    // History mark-read / rename are bounded the same way so a stalled disk write cannot hang Quit.
-    for (const runtime of runtimes) await runtime.settleReads(this.shutdownWaitMs);
-    await this.settleHistoryWrites(this.shutdownWaitMs);
-    // A request still waiting is answered before the last copy is written, so it records why.
-    for (const runtime of runtimes) {
-      runtime.denyApprovals("closed");
-      // Anything still unconfirmed after that is not promised: it is saved as unread.
-      runtime.saveActive(true, { settledOnly: true });
-    }
-    // Every process DeskPet started: this conversation's, a restore in flight, a status probe.
-    // One whose exit could not be confirmed stays tracked; it is logged, never reported stopped.
-    const { unresolved } = await this.manager.disposeAll();
-    if (unresolved > 0) {
-      try {
-        this.log(`Cursor shutdown: ${unresolved} process(es) did not confirm exit.`);
-      } catch {
-        // Logging must never change what happens next.
-      }
-    }
-    for (const runtime of runtimes) {
-      for (const session of runtime.sessions) session.active = false;
-    }
-    // Let pending writes (History, and the first-run preference saved when the first
-    // conversation started) reach the disk, for a bounded time so Quit never hangs.
-    const writes = [this.firstRunWrite];
-    if (this.store) writes.push(Promise.resolve().then(() => this.store.close()).catch(() => {}));
-    let timer = null;
-    const late = new Promise((resolveLate) => {
-      timer = setTimeout(resolveLate, this.shutdownWaitMs);
-      timer.unref?.();
-    });
-    await Promise.race([Promise.all(writes), late]).catch(() => {});
-    clearTimeout(timer);
-    this.publish();
-    return this.snapshot();
-  }
+  /** Quit (controller-shutdown.mjs). */
+  shutdown() { return shutdown(this); }
 
-  clearSpeechPreview() {
-    if (this.previewTimer) {
-      clearTimeout(this.previewTimer);
-      this.previewTimer = null;
-    }
-    this.speechPreview = null;
-  }
+  clearSpeechPreview() { clearSpeechPreview(this); }
 
-  armSpeechPreview(message, runtime = this.runtime) {
-    if (runtime && runtime !== this.runtime) return;
-    this.clearSpeechPreview();
-    if (this.panelOpen || this.quickBubbleOpen || this.petHidden || this.desktopPreviews !== true) return;
-    const text = speechPreviewText(message?.content);
-    if (!text) return;
-    this.speechPreview = { messageId: message.id, text, conversationId: runtime?.conversation?.id ?? null };
-    if (!(this.previewMs > 0)) return;
-    this.previewTimer = setTimeout(() => {
-      this.previewTimer = null;
-      this.speechPreview = null;
-      if (!this.closed) this.publish();
-    }, this.previewMs);
-    this.previewTimer.unref?.();
-  }
+  /** @param {{ id: string, content?: unknown } | null | undefined} message @param {ConversationRuntime | null} [runtime] */
+  armSpeechPreview(message, runtime = this.runtime) { armSpeechPreview(this, message, runtime); }
 }
