@@ -957,7 +957,7 @@ test("Mark as read on a background live conversation whose save fails shows Desk
 });
 
 test("the store and the runtime name the read-not-saved message instead of repeating it", () => {
-  for (const file of ["conversation-store.mjs", "conversation-runtime.mjs"]) {
+  for (const file of ["conversation-edits.mjs", "conversation-runtime.mjs"]) {
     const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
     assert.equal(source.includes(READ_NOT_SAVED), false, `${file} repeats the message as a literal`);
     assert.match(source, /import \{[^}]*\bREAD_NOT_SAVED\b[^}]*\} from "\.\/controller-messages\.mjs";/, `${file} imports the name`);
