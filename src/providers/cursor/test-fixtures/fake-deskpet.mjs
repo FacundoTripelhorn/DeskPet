@@ -19,10 +19,12 @@ const ownership = new ProcessOwnership({
   spec: () => ({ command: process.execPath, args: [agentScript, "acp"], env: { ...process.env, STUBBORN_IGNORE_TERM: "1" } }),
 });
 await ownership.recover();
-const child = ownership.spawn(process.cwd());
+// A guard is configured above, so this is always a GuardedProcess.
+const child = /** @type {import("../guarded-process.mjs").GuardedProcess} */ (ownership.spawn(process.cwd()));
+// The test reads the outcome from the line below; errors here are expected when it kills this process.
 child.on("error", () => {});
-child.stdout.resume();
-child.stderr.resume();
+child.stdout?.resume();
+child.stderr?.resume();
 const started = Date.now();
 const wait = setInterval(() => {
   if (child.agent) {
