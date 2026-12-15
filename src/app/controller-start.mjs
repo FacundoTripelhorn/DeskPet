@@ -10,12 +10,13 @@ import { asFields } from "./conversation-record.mjs";
 import { MessageStatus } from "./conversation-status.mjs";
 import { DIAGNOSTIC, unsentError } from "./conversation-runtime.mjs";
 import { startContext } from "./general-chat.mjs";
+import { LiveStatus } from "./live-status.mjs";
 import { Lifecycle } from "./runtime-records.mjs";
 import { asAdapter, asManaged } from "./manager-views.mjs";
 import { CAPACITY_REACHED } from "./session-manager.mjs";
 
-/** The setup stage the panel shows while a start runs; connecting is the lifecycle stage of that name. */
-export const Setup = Object.freeze({ CONNECTING: Lifecycle.CONNECTING, STARTING: "starting" });
+/** The setup stage the panel shows while a start runs, named as the lifecycle and live status name it. */
+export const Setup = Object.freeze({ CONNECTING: Lifecycle.CONNECTING, STARTING: LiveStatus.STARTING });
 const START_FAILURE = "session start";
 const OTHER_FOLDER = "The open Cursor session is bound to a different folder.";
 const CLOSED_BEFORE_USE = "The Cursor session was closed before it could be used.";
