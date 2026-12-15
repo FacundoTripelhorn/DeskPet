@@ -73,9 +73,9 @@ export function defaultCatPosition(workArea) {
  * If its monitor is still there but the spot is not, the same relative spot on
  * that monitor is used. If the monitor is gone, the same relative spot on the
  * nearest remaining monitor is used and the result is marked `displaced`.
- * @param {{ cat: Point, displayId: number, relative: Point }} intent
+ * @param {{ cat: Point, displayId: number | null, relative: Point }} intent
  * @param {Display[]} displays
- * @returns {{ cat: Point, displayId: number, displaced: boolean }}
+ * @returns {{ cat: Point, displayId: number | null, displaced: boolean }}
  */
 export function resolvePlacement(intent, displays) {
   const [first] = displays;

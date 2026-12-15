@@ -14,7 +14,8 @@ import {
 } from "./geometry.mjs";
 import { defaultCatPosition, relativeIn } from "./placement.mjs";
 import { quickBubbleRect } from "./window-layout.mjs";
-import { PetPresence, catFromBounds, watchTopmost } from "./presence.mjs";
+import { PetPresence, catFromBounds } from "./presence.mjs";
+import { watchTopmost } from "./window-watch.mjs";
 
 const display = (id, x, y, width, height, taskbar = 48) => ({
   id,

@@ -22,7 +22,8 @@ import { PROCESS_LEDGER_FILE, ProcessOwnership } from "../app/process-ownership.
 import { CURSOR_INSTALL_GUIDE_URL, IpcAction, dispatchIpc, publicError } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/window-layout.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
-import { PetPresence, watchTopmost } from "../desktop/presence.mjs";
+import { PetPresence } from "../desktop/presence.mjs";
+import { watchTopmost } from "../desktop/window-watch.mjs";
 import { IpcChannel } from "../desktop/ipc-channels.mjs";
 import { createRendererTrust, type RendererPage } from "../desktop/renderer-trust.mjs";
 import { createComposerFocusRequest, createQuickBubbleShortcut } from "../desktop/quick-bubble-shortcut.mjs";
