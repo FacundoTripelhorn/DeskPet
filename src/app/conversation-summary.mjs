@@ -14,6 +14,7 @@ import {
   normalizeContext,
   unreadIdsIn,
 } from "./conversation-record.mjs";
+import { CURSOR_PROVIDER } from "./conversation-status.mjs";
 
 /**
  * @typedef {import("./conversation-record.mjs").Conversation} Conversation
@@ -67,7 +68,7 @@ function unreadCountField(count) {
 export function normalizeSummary(input) {
   const value = asFields(input);
   if (!value) return null;
-  if (!isConversationId(value.id) || value.provider !== "cursor") return null;
+  if (!isConversationId(value.id) || value.provider !== CURSOR_PROVIDER) return null;
   const context = normalizeContext(value.context);
   const createdAt = finite(value.createdAt) ? value.createdAt : 0;
   const { status, messageCount } = value;
@@ -75,7 +76,7 @@ export function normalizeSummary(input) {
     id: value.id,
     title: cleanTitle(value.title) ?? DEFAULT_TITLE,
     titleSource: value.titleSource === "user" ? "user" : "auto",
-    provider: "cursor",
+    provider: CURSOR_PROVIDER,
     context: { kind: context.kind, label: context.label },
     createdAt,
     updatedAt: finite(value.updatedAt) ? Math.max(value.updatedAt, createdAt) : createdAt,

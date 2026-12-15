@@ -4,6 +4,7 @@
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { ContextKind } from "./context-kind.mjs";
+import { CURSOR_PROVIDER } from "./conversation-status.mjs";
 import { RESUME_FAILED, RESUME_MISSING_FOLDER, RESUME_WAITING, SAVED_NO_SESSION, SAVED_READ_ONLY } from "./controller-messages.mjs";
 
 /** Where Continue in Cursor is for one saved conversation (the renderer's `ResumeState`). */
@@ -13,8 +14,6 @@ export const ResumeState = Object.freeze({
   UNAVAILABLE: "unavailable",
   FAILED: "failed",
 });
-
-const CURSOR = "cursor";
 
 /**
  * @typedef {(typeof ResumeState)[keyof typeof ResumeState]} ResumeStateValue
@@ -56,7 +55,7 @@ function unavailable(reason) {
  * @returns {Availability}
  */
 export function resumeAvailability(record) {
-  if (!record || record.provider !== CURSOR) return unavailable(SAVED_NO_SESSION);
+  if (!record || record.provider !== CURSOR_PROVIDER) return unavailable(SAVED_NO_SESSION);
   if (typeof record.providerSessionId !== "string" || !record.providerSessionId.trim()) return unavailable(SAVED_NO_SESSION);
   const cwd = typeof record.context?.cwd === "string" ? record.context.cwd.trim() : "";
   if (!cwd) return unavailable(SAVED_NO_SESSION);

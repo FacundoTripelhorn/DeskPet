@@ -30,3 +30,5 @@ export const StepStatus = Object.freeze({
 });
 /** Whether the title came from the first message or from the person. */
 export const TitleSource = Object.freeze({ USER: "user", AUTO: "auto" });
+/** The only provider a saved conversation can name. */
+export const CURSOR_PROVIDER = "cursor";

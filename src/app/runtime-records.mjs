@@ -4,11 +4,10 @@
  */
 import { randomUUID } from "node:crypto";
 import { CONVERSATION_VERSION, DEFAULT_TITLE, titleFromText } from "./conversation-record.mjs";
-import { ConversationStatus, MessageStatus, TitleSource } from "./conversation-status.mjs";
+import { CURSOR_PROVIDER, ConversationStatus, MessageStatus, TitleSource } from "./conversation-status.mjs";
 import { PanelPhase, PetAnimation } from "./pet-state.mjs";
 import { trimMessages } from "./runtime-messages.mjs";
 
-const PROVIDER = "cursor";
 
 /** Where a runtime is in its life (see the class comment). */
 export const Lifecycle = Object.freeze({
@@ -144,7 +143,7 @@ export function activeRecord(runtime, { settledOnly = false } = {}) {
     id: conversation.id,
     title: conversation.title ?? DEFAULT_TITLE,
     titleSource: conversation.titleSource,
-    provider: PROVIDER,
+    provider: CURSOR_PROVIDER,
     providerSessionId: conversation.providerSessionId,
     context: conversation.context ? { ...conversation.context } : runtime.hooks.contextFallback(),
     createdAt,
