@@ -3,6 +3,7 @@
  * reading it back after a restart.
  */
 import { CONVERSATION_VERSION, asFields, isConversationId } from "./conversation-record.mjs";
+import { ConversationStatus, MessageStatus } from "./conversation-status.mjs";
 
 /**
  * @typedef {import("./conversation-record.mjs").Conversation} Conversation
@@ -80,7 +81,7 @@ export function mergeTranscript(previous, incoming) {
  * @param {StoredMessage} message
  */
 export function inFlight(message) {
-  return message.status === "streaming" || message.status === "pending" || message.status === "queued";
+  return message.status === MessageStatus.STREAMING || message.status === MessageStatus.PENDING || message.status === MessageStatus.QUEUED;
 }
 
 /**
@@ -93,13 +94,13 @@ export function inFlight(message) {
 export function reviveConversation(record) {
   const wasMidTurn = record.messages.some(inFlight);
   const messages = record.messages.map((message) => {
-    if (message.status === "streaming") return { ...message, status: "interrupted" };
-    if (message.status === "pending" || message.status === "queued") return { ...message, status: "unsent" };
+    if (message.status === MessageStatus.STREAMING) return { ...message, status: MessageStatus.INTERRUPTED };
+    if (message.status === MessageStatus.PENDING || message.status === MessageStatus.QUEUED) return { ...message, status: MessageStatus.UNSENT };
     return message;
   });
   let status = record.status;
-  if (status === "active") status = wasMidTurn ? "interrupted" : "ended";
-  else if (wasMidTurn) status = "interrupted";
+  if (status === ConversationStatus.ACTIVE) status = wasMidTurn ? ConversationStatus.INTERRUPTED : ConversationStatus.ENDED;
+  else if (wasMidTurn) status = ConversationStatus.INTERRUPTED;
   const changed = status !== record.status || messages.some((message, index) => message !== record.messages[index]);
   return { record: changed ? { ...record, status, messages } : record, changed };
 }
