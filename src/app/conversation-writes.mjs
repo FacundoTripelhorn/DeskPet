@@ -12,6 +12,7 @@ import { errorCode } from "../providers/cursor/process-facts.mjs";
  */
 
 export const NOT_IN_HISTORY = "That conversation is no longer in History.";
+export const RECORD_UNREADABLE = "DeskPet could not read that saved conversation.";
 /** Passes `confirmSave` makes before it gives up on a conversation that keeps changing. */
 const MAX_CONFIRM_ATTEMPTS = 8;
 

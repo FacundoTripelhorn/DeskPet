@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { draftContextProjection, ownedContext } from "./controller-context.mjs";
 import { abandonResume, whenResumeAbandoned } from "./controller-continue.mjs";
+import { HISTORY_UNREADABLE, canRestoreSelection, readHistoryOnce, selectConversation } from "./controller-history.mjs";
 import { Setup, sendPrompt } from "./controller-start.mjs";
 import { RESUME_FAILED, RESUME_MISSING_FOLDER, RESUME_WAITING, SAVED_NO_SESSION, SAVED_READ_ONLY } from "./controller-messages.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
@@ -107,4 +108,56 @@ test("an empty message, or one while a saved conversation is shown, never starts
   Object.assign(controller, { viewing: { id: "saved" } });
   await assert.rejects(sendPrompt(controller, "hi"), new RegExp(SAVED_READ_ONLY));
   assert.equal(runtime.sessionInit, null);
+});
+
+/** A controller with an untouched draft and a store that has one saved conversation. */
+function historyController({ load = async () => ({ status: "ok", selectedId: "saved" }) } = {}) {
+  const runtime = new ConversationRuntime();
+  const selected = /** @type {(string | null)[]} */ ([]);
+  const store = {
+    skipped: 0,
+    load,
+    has: (/** @type {string} */ id) => id === "saved",
+    read: async (/** @type {string} */ id) => (id === "saved" ? { id, title: "Saved" } : null),
+    setSelected: (/** @type {string | null} */ id) => { selected.push(id); },
+  };
+  const controller = /** @type {import("./controller.mjs").DeskPetController} */ (/** @type {unknown} */ ({
+    closed: false, viewing: null, viewToken: 0, runtime, store, resume: null, sessionInit: null,
+    historyLoading: null, historyLoaded: false, historyNotice: null, disconnectedRuntimes: [],
+    shownSetup: () => null,
+    notePanelShown() {},
+    publish() {},
+    focusTarget: () => null,
+    abandonResume() {},
+    selectedConversationId: () => runtime.conversation.id,
+    snapshot: () => ({ viewing: controller.viewing }),
+  }));
+  return { controller, selected };
+}
+
+test("History loads once and brings the saved selection back onto an untouched draft", async () => {
+  const { controller } = historyController();
+  await Promise.all([readHistoryOnce(controller), readHistoryOnce(controller)]);
+  assert.equal(controller.historyLoaded, true);
+  assert.equal(controller.viewing?.id, "saved");
+  assert.equal(controller.historyNotice, null);
+});
+
+test("History that cannot be read says so with DeskPet's own words and shows nothing", async () => {
+  const { controller } = historyController({ load: async () => { throw new Error("EACCES /secret/path"); } });
+  await readHistoryOnce(controller);
+  assert.equal(controller.historyNotice, HISTORY_UNREADABLE);
+  assert.equal(controller.viewing, null);
+  assert.equal(canRestoreSelection(controller), true);
+});
+
+test("selecting a saved conversation shows it read-only, and null goes back to the current one", async () => {
+  const { controller, selected } = historyController();
+  await selectConversation(controller, "saved");
+  assert.equal(controller.viewing?.id, "saved");
+  assert.equal(canRestoreSelection(controller), false);
+  await selectConversation(controller, null);
+  assert.equal(controller.viewing, null);
+  assert.deepEqual(selected, ["saved", controller.runtime.conversation.id]);
+  await assert.rejects(selectConversation(controller, "gone"), /no longer in History/);
 });
