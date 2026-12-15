@@ -42,7 +42,11 @@ export const PERMISSION_REJECTION_EXPLANATION =
 /**
  * @typedef {import("./runtime-messages.mjs").MessageWindow} MessageWindow
  * @typedef {import("./runtime-messages.mjs").LiveTool} LiveTool
- * @typedef {{ disposed?: boolean, settleAllPermissions(reason: string): void }} ApprovalSource
+ * @typedef {{
+ *   disposed?: boolean,
+ *   settleAllPermissions(reason: string): void,
+ *   answerPermission(answer: { requestId: string, decision: string, fingerprint: string }): import("../providers/cursor/adapter-permissions.mjs").PermissionAnswer,
+ * }} ApprovalSource
  * @typedef {{
  *   requestId: string,
  *   conversationId: string,

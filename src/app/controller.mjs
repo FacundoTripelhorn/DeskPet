@@ -5,10 +5,12 @@ import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { ConversationRuntime, DIAGNOSTIC, unsentError } from "./conversation-runtime.mjs";
 import { mapAuth } from "./auth-status.mjs";
 import { CapacityRefusal } from "./capacity-refusal.mjs";
-import { NOT_ON_SCREEN, SAVE_FAILED, SAVED_READ_ONLY, SHUTTING_DOWN } from "./controller-messages.mjs";
+import { SAVE_FAILED, SHUTTING_DOWN } from "./controller-messages.mjs";
 import { directoryForNewConversation } from "./controller-context.mjs";
 import { createSession, sendPrompt, startSession } from "./controller-start.mjs";
 import { acknowledgeSeen, awaitHistoryWrites, markAllRead, markConversationRead, settleHistoryWrites, trackHistoryWrite } from "./controller-reads.mjs";
+import { actOnShown, dismissFailedStart, endSession, runtimeForAction, sendPromptTo } from "./controller-actions.mjs";
+import { answerPermission, reportApprovalsPresented, reviewApprovals } from "./controller-approvals.mjs";
 import { closeViewing, deleteConversation, readHistoryOnce, renameConversation, selectConversation } from "./controller-history.mjs";
 import { abandonResume, continueConversation } from "./controller-continue.mjs";
 import { selectedConversationId, snapshot, unreadSummary } from "./controller-snapshot.mjs";
@@ -17,7 +19,7 @@ import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
 import { speechPreviewText } from "./messages.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
-import { PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
+import { SessionManager } from "./session-manager.mjs";
 import { Surface } from "./surface.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
 
@@ -29,7 +31,7 @@ export * from "./controller-messages.mjs";
  *, so a click or key meant for something else cannot approve a card that just
  * appeared or a panel that was just brought forward. Deny is never delayed.
  */
-export const APPROVAL_ARM_MS = 1_000;
+export { APPROVAL_ARM_MS } from "./controller-approvals.mjs";
 
 const STORE_CLOSE_MS = 3_000;
 
@@ -707,191 +709,34 @@ export class DeskPetController {
   /** @param {string} id */
   deleteConversation(id) { return deleteConversation(this, id); }
 
-  /**
-   * Show the panel on the conversation whose request waits (tray, Quick Bubble and desktop
-   * "Review"). It leaves a saved conversation being viewed, and answers nothing.
-   */
-  reviewApprovals() {
-    if (this.closed) return this.snapshot();
-    const holder = this.trackedRuntimes().find((runtime) => runtime.waitingApprovals() > 0) ?? null;
-    if (holder && holder !== this.runtime) {
-      this.viewing = null;
-      this.runtime = holder;
-      this.notePanelShown();
-    }
-    if (this.runtime.waitingApprovals() > 0 && this.viewing) {
-      this.viewToken += 1;
-      this.closeViewing();
-    }
-    return this.setPanelOpen(true);
-  }
+  /** Show the panel on the conversation whose request waits (controller-approvals.mjs). */
+  reviewApprovals() { return reviewApprovals(this); }
 
-  /**
-   * The panel reports which approval cards are actually on screen (`docs/design.md`, "Approvals").
-   * Main stamps the receipt time. A report for any other conversation is ignored.
-   */
-  reportApprovalsPresented({ conversationId, requestIds }) {
-    if (this.shownConversation(Surface.PANEL) !== conversationId || this.viewing) return;
-    if (this.runtime.conversation.id !== conversationId) return;
-    const waiting = new Set(this.runtime.approvals.map((approval) => approval.requestId));
-    const shown = new Set((requestIds ?? []).filter((id) => waiting.has(id)));
-    const now = this.now();
-    for (const id of [...this.presentedAt.keys()]) {
-      if (!shown.has(id)) this.presentedAt.delete(id);
-    }
-    for (const id of shown) {
-      if (!this.presentedAt.has(id)) this.presentedAt.set(id, now);
-    }
-  }
+  /** @param {{ conversationId: string, requestIds?: string[] | null }} report */
+  reportApprovalsPresented(report) { reportApprovalsPresented(this, report); }
 
-  /** The conversation a surface is showing, resolved only when `conversationId` is that one. */
-  runtimeForAction(surface, conversationId, { unsent = false } = {}) {
-    const mismatch = this.shownConversation(surface) !== conversationId || this.runtime.conversation.id !== conversationId;
-    if (mismatch) throw unsent ? unsentError(NOT_ON_SCREEN) : new Error(NOT_ON_SCREEN);
-    return this.runtime;
-  }
+  /** @param {string} surface @param {string} conversationId @param {{ unsent?: boolean }} [options] */
+  runtimeForAction(surface, conversationId, { unsent = false } = {}) { return runtimeForAction(this, surface, { conversationId, unsent }); }
 
-  sendPromptTo(surface, conversationId, text) {
-    this.runtimeForAction(surface, conversationId, { unsent: true });
-    if (surface === Surface.PANEL && this.viewing) {
-      throw unsentError(`${SAVED_READ_ONLY} Go back to the current chat or start a new one to send a message.`);
-    }
-    // `sendPrompt` reads `this.runtime`, which the check above just proved is this conversation.
-    return this.sendPrompt(text);
-  }
+  /** @param {string} surface @param {string} conversationId @param {unknown} text */
+  sendPromptTo(surface, conversationId, text) { return sendPromptTo(this, surface, { conversationId, text }); }
 
-  cancelTo(surface, conversationId) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const runtime = this.runtimeForAction(surface, conversationId);
-    runtime.cancel();
-    this.publish();
-    return this.snapshot();
-  }
+  /** Stop the shown conversation's turn. @param {string} surface @param {string} conversationId */
+  cancelTo(surface, conversationId) { return actOnShown(this, surface, { conversationId, change: (runtime) => runtime.cancel() }); }
 
+  /** @param {string} surface @param {string} conversationId @param {string} id */
   removeQueuedTo(surface, conversationId, id) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const runtime = this.runtimeForAction(surface, conversationId);
-    runtime.removeQueuedMessage(id);
-    this.publish();
-    return this.snapshot();
+    return actOnShown(this, surface, { conversationId, change: (runtime) => runtime.removeQueuedMessage(id) });
   }
 
-  /**
-   * End the shown conversation's exact runtime instance (`docs/design.md`, "Focus and the snapshot"). A stale session id
-   * or a confirmation that did not mention a running turn never stops anything.
-   */
-  async endSession({ conversationId, sessionId, stopRunning }) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const runtime = this.runtimeForAction(Surface.PANEL, conversationId);
-    if ((!runtime.adapter && runtime.sessions.length === 0) || sessionId !== runtime.runtimeId) {
-      throw new Error(NOT_ON_SCREEN);
-    }
-    const running = runtime.phase === "working"
-      || runtime.phase === "stalled"
-      || runtime.lifecycle === "connecting"
-      || runtime.lifecycle === "restoring"
-      || runtime.lifecycle === "starting"
-      || Boolean(runtime.adapter?.busy)
-      || Boolean(runtime.adapter?.sessionReservation)
-      || Boolean(runtime.sessionInit);
-    if (running && stopRunning !== true) throw new Error(NOT_ON_SCREEN);
-    runtime.lifecycle = "ending";
-    if (running) {
-      try {
-        if (runtime.activeSession()) runtime.cancel();
-        else runtime.adapter?.cancel("");
-      } catch {
-        // The process may already be gone. Disposal still runs.
-      }
-      const deadline = Date.now() + 5_000;
-      while (runtime.turnInFlight() && Date.now() < deadline) {
-        await new Promise((resolveWait) => {
-          setTimeout(resolveWait, 20);
-        });
-      }
-    }
-    const settled = !runtime.turnInFlight();
-    if (!settled) runtime.markInterrupted();
-    if (runtime.conversation.status === "active") {
-      runtime.conversation.status = settled ? "ended" : "interrupted";
-      runtime.touch();
-    }
-    runtime.endConversation();
-    for (const session of runtime.sessions) session.active = false;
-    await this.manager.release(runtime);
-    this.disconnectedRuntimes = this.disconnectedRuntimes.filter((candidate) => candidate !== runtime);
-    this.publish();
-    return this.snapshot();
-  }
+  /** End the shown conversation's session (controller-actions.mjs). */
+  endSession(request) { return endSession(this, request); }
 
-  /**
-   * Dismiss the Couldn't start conversation the panel shows, without retrying it (`docs/design.md`, "Sessions"), focus-first like
-   * End session (I7). It holds nothing, so nothing is ended, cancelled or released; one still being stopped is refused.
-   * @param {string} conversationId the conversation the panel shows, never a background row
-   * @returns {ReturnType<DeskPetController["snapshot"]>} the snapshot after the draft takes focus
-   */
-  dismissFailedStart(conversationId) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const runtime = this.runtimeForAction(Surface.PANEL, conversationId);
-    if (this.viewing || runtime.sessionInit || !this.failedStarts.get(conversationId)) throw new Error(NOT_ON_SCREEN);
-    if (runtime.adapter || this.manager.runtimes.has(conversationId)) throw new Error(PREVIOUS_STOPPING);
-    this.failedStarts.remove(conversationId);
-    this.focusDraft();
-    this.publish();
-    return this.snapshot();
-  }
+  /** @param {string} conversationId */
+  dismissFailedStart(conversationId) { return dismissFailedStart(this, conversationId); }
 
-  /**
-   * The person answered a card in the panel. The main process has already checked
-   * that the panel sent it; `focused` says whether the panel is visible and focused right now and
-   * `focusedSince` when it last became so. A request is answered only when it is still waiting,
-   * belongs to the conversation the panel shows (never a saved one being viewed), and, for Allow
-   * once, the panel is focused, the card and the focus have both existed for `APPROVAL_ARM_MS`,
-   * and the fingerprint matches. Repeating an answer, or answering one that expired, changes
-   * nothing. Returns `{ ok, snapshot, error? }`.
-   */
-  answerPermission({ conversationId, requestId, decision, fingerprint }, { focused = false, focusedSince = Number.NaN } = {}) {
-    const refuse = (error) => ({ ok: false, error, snapshot: this.snapshot() });
-    if (this.closed) return refuse(SHUTTING_DOWN);
-    const runtime = this.runtime;
-    const approval = runtime.findApproval(requestId);
-    if (!approval) return refuse("This request is no longer waiting.");
-    if (approval.conversationId !== conversationId || approval.conversationId !== runtime.conversation.id
-      || this.shownConversation(Surface.PANEL) !== conversationId) {
-      return refuse("This request belongs to another conversation.");
-    }
-    if (decision === "allow") {
-      const now = this.now();
-      if (focused !== true) return refuse("Bring the panel forward to allow this.");
-      const presented = this.presentedAt.get(requestId);
-      // C1–C4: the latest of these epochs must be APPROVAL_ARM_MS ago. No renderer clock is read.
-      if (this.panelShownAt == null || presented == null) {
-        return refuse("Allow once isn't ready yet. Try again in a moment.");
-      }
-      const armedAt = Math.max(approval.createdAt, this.panelShownAt, Number(focusedSince), presented);
-      if (!(now - armedAt >= APPROVAL_ARM_MS)) {
-        return refuse("Allow once isn't ready yet. Try again in a moment.");
-      }
-    }
-    const adapter = approval.adapter;
-    const result = adapter && !adapter.disposed
-      ? adapter.answerPermission({ requestId, decision, fingerprint })
-      : { ok: false, reason: "closed" };
-    if (result.reason === "unknown" || result.reason === "closed") {
-      // The adapter no longer has it: it was answered elsewhere, or its process is gone.
-      runtime.forgetApproval(requestId);
-      this.publish();
-      return refuse("This request is no longer waiting.");
-    }
-    this.publish();
-    const allowed = decision === "allow" && result.decision === "allow-once";
-    if (decision === "allow" && !allowed) {
-      return refuse(result.reason === "changed"
-        ? "The request changed after it was shown, so DeskPet denied it."
-        : "This request could not be allowed. Nothing was run.");
-    }
-    return { ok: true, snapshot: this.snapshot() };
-  }
+  /** The person answered a card in the panel (controller-approvals.mjs). */
+  answerPermission(reply, focus = {}) { return answerPermission(this, reply, focus); }
 
   /**
    * The conversation a surface is really showing, or null when it shows none. The panel shows
