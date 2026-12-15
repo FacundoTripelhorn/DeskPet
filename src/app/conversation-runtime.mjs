@@ -3,108 +3,15 @@ import { randomUUID } from "node:crypto";
 import { TurnQueue } from "../session/turn-queue.mjs";
 import { READ_NOT_SAVED } from "./controller-messages.mjs";
 import { CONVERSATION_VERSION, DEFAULT_TITLE, MAX_UNREAD, isReadableReply, titleFromText } from "./conversation-record.mjs";
-import { visibleCharacters } from "./hidden-characters.mjs";
 import { activityLabel } from "./messages.mjs";
 import { panelPhaseForEvent, petAnimationForEvent } from "./pet-state.mjs";
-import { redactTranscript, sanitizeUserText, streamingAssistantText, userInstructionText } from "./text.mjs";
+import * as approvals from "./runtime-approvals.mjs";
+import { DIAGNOSTIC, fromProvider, stopReasonText, unsentError } from "./runtime-diagnostics.mjs";
+import * as live from "./runtime-messages.mjs";
+import { sanitizeUserText } from "./text.mjs";
 
-const MAX_MESSAGE = 100_000;
-/** Live panel window only. The store keeps the complete transcript. */
-const MAX_MESSAGES = 80;
-const MAX_TOOLS = 40;
-const MAX_PERMISSIONS = 8;
-/** A command longer than this is shortened in step titles and desktop hints, never on the card. */
-const MAX_STEP_COMMAND = 160;
-
-/**
- * Step and permission titles come from Cursor. Hidden characters (a bidi override, a zero-width
- * space) are written as visible ⟨U+XXXX⟩ markers first, so a title cannot read differently from
- * what it names, then the usual redaction and single-line clean-up apply.
- */
-function stepText(value) {
-  return sanitizeUserText(visibleCharacters(value));
-}
-
-/** What a decision step says after the command, by the adapter's reason. */
-const APPROVAL_OUTCOME = Object.freeze({
-  denied: "you said no",
-  stopped: "stopped",
-  expired: "no answer in 10 min",
-  disconnected: "Cursor disconnected",
-  hidden: "Dinosaurio was put away",
-  changed: "the request changed after it was shown",
-  ended: "the reply ended first",
-  closed: "DeskPet closed",
-});
-
-/** Why a permission was rejected without asking (the automatic path), by reason. */
-const AUTOMATIC_OUTCOME = Object.freeze({
-  "not-command": "DeskPet only asks about commands",
-  unverified: "DeskPet couldn't see exactly what it was",
-  "too-long": "too long to show in full",
-  "too-many": "too many requests at once",
-  "no-options": "Cursor offered no one-time choice",
-  "other-session": "it wasn't for this conversation",
-});
-
-export const PERMISSION_REJECTION_EXPLANATION =
-  "DeskPet rejected this permission. Shell commands, writes, and other tool requests are not approved automatically, and allow-always is never selected. Only a command Cursor describes exactly waits for Allow once or Deny. Some agent reads and searches still run without asking, so the selected folder is not a confinement boundary.";
-
-export function permissionExplanation(decision, reason = "") {
-  if (decision === "allow-once") {
-    return "You allowed this command once. DeskPet sent Cursor's one-time option; a new request asks again. The selected folder is not a confinement boundary.";
-  }
-  if (reason && Object.hasOwn(APPROVAL_OUTCOME, reason)) {
-    return `DeskPet did not allow this command (${APPROVAL_OUTCOME[reason]}). Nothing is approved automatically, and allow-always is never selected.`;
-  }
-  if (reason && Object.hasOwn(AUTOMATIC_OUTCOME, reason)) {
-    return `DeskPet rejected this without asking: ${AUTOMATIC_OUTCOME[reason]}. Only commands Cursor describes exactly can be allowed once. Some agent reads and searches still run without asking, so the selected folder is not a confinement boundary.`;
-  }
-  if (decision === "reject") return PERMISSION_REJECTION_EXPLANATION;
-  if (decision === "cancelled" || decision === "cancelled-no-reject-option") {
-    return "DeskPet cancelled this permission request instead of approving it. Some agent reads and searches can still run without asking, so the selected folder is not a confinement boundary.";
-  }
-  return "DeskPet did not grant this permission. Nothing is approved automatically, and the selected folder is not a confinement boundary.";
-}
-
-/**
- * What the panel says when Cursor, the operating system or the launcher fails.
- * Their own error text never reaches the renderer: it can name files, folders,
- * a user name or an account, and no pattern can reliably remove all of that.
- * Each operation shows one of these fixed messages instead, and the main-process
- * log gets only the kind of failure and a system error code (see `noteFailure`).
- */
-export const DIAGNOSTIC = Object.freeze({
-  cliLaunch: "Cursor CLI could not be launched.",
-  cliCheck: "Cursor CLI could not be checked.",
-  unreachable: "Cursor could not be reached.",
-  notLoggedIn: "Cursor CLI is not logged in. Run agent login, then check again.",
-  terminalLogin: "Cursor needs you to run agent login in a terminal.",
-  sessionStart: "Could not start a Cursor conversation.",
-  send: "Could not send the message.",
-  stalled: "The Cursor turn stalled. The session is still open. Cancel to stop the turn.",
-  turnFailed: "The Cursor turn failed.",
-  disconnected: "Cursor disconnected.",
-});
-
-/** Known ACP stop reasons get a plain explanation; anything else is a generic failure. */
-const STOP_REASON_TEXT = Object.freeze({
-  max_tokens: "The reply reached Cursor's length limit.",
-  max_turn_requests: "Cursor stopped after too many steps in one turn.",
-  refusal: "Cursor declined to continue this request.",
-});
-
-/** An error that carries text from Cursor or the OS rather than from DeskPet. */
-export function fromProvider(error) {
-  return error?.rpcError === true || error?.transportError === true;
-}
-
-/** The message never reached Cursor, so the renderer may put the draft back. */
-export function unsentError(message) {
-  const error = new Error(message);
-  error.unsent = true;
-  return error;
-}
+export { PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./runtime-approvals.mjs";
+export { DIAGNOSTIC, fromProvider, unsentError } from "./runtime-diagnostics.mjs";
 
 /**
  * The conversation the composer talks to. It becomes a saved record once its
@@ -122,10 +29,6 @@ export function draftConversation() {
     providerSessionId: null,
     context: null,
   };
-}
-
-function inFlightMessage(message) {
-  return message.status === "streaming" || message.status === "pending" || message.status === "queued";
 }
 
 /** Load-time events of a restore that has not been promoted yet; they must not drive turn UI. */
@@ -279,7 +182,7 @@ export class ConversationRuntime {
     return Boolean(this.adapter?.busy)
       || this.phase === "working"
       || this.phase === "stalled"
-      || this.messages.some(inFlightMessage);
+      || live.hasMessageInFlight(this);
   }
 
   sessionBusy() {
@@ -351,7 +254,7 @@ export class ConversationRuntime {
       ...message,
       ...(message.steps ? { steps: message.steps.map((step) => ({ ...step })) } : {}),
     }));
-    this.trimMessages();
+    live.trimMessages(this);
     this.unread = new Set(source.unreadMessageIds ?? []);
     this.readPending.clear();
     this.removedMessageIds.clear();
@@ -401,7 +304,7 @@ export class ConversationRuntime {
       this.removeMessage(pending.id);
       pending.status = status;
       this.messages.push(pending);
-      this.trimMessages();
+      live.trimMessages(this);
     } else {
       message = this.pushUserMessage(text, status);
     }
@@ -459,22 +362,11 @@ export class ConversationRuntime {
 
   /** Waiting requests of this conversation, as the panel shows them. */
   approvalsSnapshot() {
-    return this.approvals
-      .filter((approval) => approval.conversationId === this.conversation.id)
-      .map((approval) => ({
-        requestId: approval.requestId,
-        conversationId: approval.conversationId,
-        messageId: approval.messageId,
-        command: approval.command,
-        details: approval.details.map(([name, text]) => [name, text]),
-        fingerprint: approval.fingerprint,
-        createdAt: approval.createdAt,
-        expiresAt: approval.expiresAt,
-      }));
+    return approvals.approvalsSnapshot(this);
   }
 
   waitingApprovals() {
-    return this.approvals.filter((approval) => approval.conversationId === this.conversation.id).length;
+    return approvals.waitingApprovals(this);
   }
 
   findApproval(requestId) {
@@ -485,72 +377,9 @@ export class ConversationRuntime {
     this.approvals = this.approvals.filter((entry) => entry.requestId !== requestId);
   }
 
-  /**
-   * The adapter holds a request for the person. It belongs to this conversation and to the
-   * adapter that raised it, and to the reply being written. If nothing can show it (Dinosaurio
-   * put away, DeskPet quitting) it is denied at once.
-   */
-  holdApproval(event, source) {
-    const requestId = typeof event.requestId === "string" ? event.requestId : "";
-    if (!requestId || !source || this.approvals.some((approval) => approval.requestId === requestId)) return;
-    const details = Array.isArray(event.details)
-      ? event.details.filter((entry) => Array.isArray(entry) && entry.length === 2).map(([name, text]) => [String(name), String(text)])
-      : [];
-    const createdAt = this.now();
-    const approval = {
-      requestId,
-      conversationId: this.conversation.id,
-      messageId: this.beginAssistant().id,
-      adapter: source,
-      command: String(event.command ?? ""),
-      details,
-      fingerprint: String(event.fingerprint ?? ""),
-      createdAt,
-      expiresAt: createdAt + (Number.isFinite(event.timeoutMs) ? event.timeoutMs : 0),
-    };
-    this.approvals.push(approval);
-    if (this.hooks.shouldDenyApprovals()) queueMicrotask(() => this.denyApprovals("hidden"));
-  }
-
-  /** The adapter answered a held request: drop it and record what happened on its reply. */
-  recordApproval(event) {
-    const at = this.approvals.findIndex((approval) => approval.requestId === event.requestId);
-    const approval = at >= 0 ? this.approvals.splice(at, 1)[0] : null;
-    const allowed = event.decision === "allow-once";
-    const reason = typeof event.reason === "string" ? event.reason : "";
-    const raw = stepText(approval?.command ?? event.command ?? "") || "a command";
-    const command = raw.length > MAX_STEP_COMMAND ? `${raw.slice(0, MAX_STEP_COMMAND - 1)}…` : raw;
-    const outcome = APPROVAL_OUTCOME[reason] ?? "not allowed";
-    this.permissions.push({
-      title: command,
-      kind: "execute",
-      decision: String(event.decision || ""),
-      explanation: permissionExplanation(event.decision, reason),
-    });
-    if (this.permissions.length > MAX_PERMISSIONS) this.permissions.shift();
-    const reply = (approval && this.messages.find((message) => message.id === approval.messageId)) ?? this.streamingAssistant();
-    if (reply) {
-      reply.steps ??= [];
-      reply.steps.push({
-        id: `permission-${event.requestId}`,
-        title: allowed ? `Allowed once · ${command}` : `Didn't run ${command} · ${outcome}`,
-        kind: "execute",
-        status: allowed ? "allowed" : reason === "expired" ? "expired" : "denied",
-      });
-      if (reply.steps.length > MAX_TOOLS) reply.steps.shift();
-      this.touch();
-      this.persist(true);
-    }
-    this.activity = this.approvals.length ? "Waiting for permission" : this.activityFromTools();
-  }
-
   /** Deny every waiting request of this conversation for one reason. */
   denyApprovals(reason) {
-    for (const adapter of new Set(this.approvals.map((approval) => approval.adapter))) {
-      if (adapter && !adapter.disposed) adapter.settleAllPermissions(reason);
-    }
-    // A request whose adapter is already gone cannot be answered any more; forget it.
-    this.approvals = this.approvals.filter((approval) => approval.adapter && !approval.adapter.disposed);
+    approvals.denyApprovals(this, reason);
   }
 
   // ---- unread ------------------------------------------------------------------
@@ -736,28 +565,7 @@ export class ConversationRuntime {
 
   /** The turn never finished. Its partial reply stays, and nothing waiting is sent later. */
   markInterrupted() {
-    const streaming = this.streamingAssistant();
-    if (streaming) {
-      streaming.content = redactTranscript(this.assistantRaw);
-      if (streaming.content.length > MAX_MESSAGE) streaming.content = streaming.content.slice(streaming.content.length - MAX_MESSAGE);
-      streaming.status = "interrupted";
-      if (streaming.steps) streaming.steps = streaming.steps.map((step) => ({
-        ...step,
-        status: step.status === "in_progress" ? "updated" : step.status,
-      }));
-      this.assistantRaw = "";
-    }
-    this.markWaitingUnsent();
-  }
-
-  markWaitingUnsent() {
-    for (const message of this.messages) {
-      if (message.role === "user" && message.status === "queued") message.status = "unsent";
-    }
-  }
-
-  oldestQueued() {
-    return this.messages.find((message) => message.role === "user" && message.status === "queued") ?? null;
+    live.markInterrupted(this);
   }
 
   // ---- provider events -----------------------------------------------------------------------
@@ -794,61 +602,23 @@ export class ConversationRuntime {
         break;
       case "tool_started":
       case "tool_updated":
-        this.upsertTool(event);
+        live.upsertTool(this, event);
         this.activity = activityLabel(event);
         this.persist(false);
         break;
       case "permission_requested":
-        this.activity = activityLabel(event);
-        if (event.interactive === true) {
-          this.holdApproval(event, source);
-          break;
-        }
-        this.pendingPermission = {
-          title: stepText(event.title || "Tool"),
-          kind: sanitizeUserText(event.kind || ""),
-          decision: String(event.decision || ""),
-        };
+        approvals.noteRequest(this, event, source);
         break;
-      case "permission_decided": {
-        if (event.interactive === true) {
-          this.recordApproval(event);
-          break;
-        }
-        const pending = this.pendingPermission;
-        this.pendingPermission = null;
-        const reason = typeof event.reason === "string" ? event.reason : "";
-        this.permissions.push({
-          title: pending?.title || "Tool",
-          kind: pending?.kind || "",
-          decision: String(event.decision || pending?.decision || ""),
-          explanation: permissionExplanation(event.decision || pending?.decision, reason),
-        });
-        if (this.permissions.length > MAX_PERMISSIONS) this.permissions.shift();
-        // Persist only the actual denied decision, not the request payload.
-        const reply = this.streamingAssistant();
-        if (reply) {
-          const title = stepText(pending?.title || "Tool") || "Tool";
-          reply.steps ??= [];
-          reply.steps.push({
-            id: `permission-${reply.steps.length}`,
-            title: Object.hasOwn(AUTOMATIC_OUTCOME, reason) ? `Didn't run ${title} · ${AUTOMATIC_OUTCOME[reason]}` : title,
-            kind: sanitizeUserText(pending?.kind || ""),
-            status: "denied",
-          });
-          if (reply.steps.length > MAX_TOOLS) reply.steps.shift();
-          this.persist(false);
-        }
-        this.activity = this.activityFromTools();
+      case "permission_decided":
+        approvals.noteDecision(this, event);
         break;
-      }
       case "run_started": {
         this.tools = [];
         this.activity = null;
         // Queued instructions go out in order, so this turn belongs to the oldest one.
-        const sent = this.oldestQueued();
+        const sent = live.oldestQueued(this);
         if (sent) sent.status = "complete";
-        this.beginAssistant();
+        live.beginAssistant(this);
         this.queued = this.queue?.pending.length ?? 0;
         if (this.queued === 0) this.queueNote = null;
         this.error = null;
@@ -866,7 +636,7 @@ export class ConversationRuntime {
         this.queueNote = event.reason === "cancelled"
           ? "The queued prompt was discarded because the turn was cancelled."
           : "The queued prompt was discarded because the turn did not finish normally.";
-        const dropped = this.oldestQueued();
+        const dropped = live.oldestQueued(this);
         if (dropped) dropped.status = "unsent";
         this.touch();
         this.persist(true);
@@ -904,7 +674,7 @@ export class ConversationRuntime {
       case "run_failed":
         this.finishAssistant("error");
         this.activity = null;
-        this.noteRunError(Object.hasOwn(STOP_REASON_TEXT, event.stopReason ?? "") ? STOP_REASON_TEXT[event.stopReason] : DIAGNOSTIC.turnFailed);
+        this.noteRunError(stopReasonText(event.stopReason));
         this.touch();
         this.persist(true);
         break;
@@ -916,7 +686,7 @@ export class ConversationRuntime {
         this.noteRunError(DIAGNOSTIC.disconnected);
         this.queued = 0;
         if (!this.hooks.isClosed() && this.conversation.status === "active") {
-          this.markWaitingUnsent();
+          live.markWaitingUnsent(this);
           this.conversation.status = wasInFlight ? "interrupted" : "ended";
           this.touch();
           this.persist(true);
@@ -933,124 +703,22 @@ export class ConversationRuntime {
   // ---- messages ------------------------------------------------------------------------------
 
   pushUserMessage(text, status = "complete") {
-    const message = {
-      id: randomUUID(),
-      role: "user",
-      createdAt: Date.now(),
-      content: userInstructionText(text),
-      status,
-    };
-    this.messages.push(message);
-    this.trimMessages();
-    return message;
+    return live.pushUserMessage(this, text, status);
   }
 
   removeMessage(id) {
-    const index = this.messages.findIndex((message) => message.id === id);
-    if (index !== -1) this.messages.splice(index, 1);
+    live.removeMessage(this, id);
   }
 
   streamingAssistant() {
-    for (let index = this.messages.length - 1; index >= 0; index -= 1) {
-      const message = this.messages[index];
-      if (message.role === "assistant" && message.status === "streaming") return message;
-    }
-    return null;
-  }
-
-  beginAssistant() {
-    const existing = this.streamingAssistant();
-    if (existing) return existing;
-    this.assistantRaw = "";
-    const message = {
-      id: randomUUID(),
-      role: "assistant",
-      createdAt: Date.now(),
-      content: "",
-      status: "streaming",
-    };
-    this.messages.push(message);
-    this.trimMessages();
-    return message;
+    return live.streamingAssistant(this);
   }
 
   appendAssistantDelta(text) {
-    const piece = String(text ?? "").replaceAll("\u0000", "");
-    if (!piece) return;
-    const message = this.streamingAssistant() ?? this.beginAssistant();
-    this.assistantRaw = `${this.assistantRaw}${piece}`;
-    if (this.assistantRaw.length > MAX_MESSAGE) {
-      this.assistantRaw = this.assistantRaw.slice(this.assistantRaw.length - MAX_MESSAGE);
-    }
-    message.content = streamingAssistantText(this.assistantRaw);
+    live.appendAssistantDelta(this, text);
   }
 
   finishAssistant(status) {
-    const message = this.streamingAssistant();
-    if (!message) {
-      this.assistantRaw = "";
-      return null;
-    }
-    message.content = redactTranscript(this.assistantRaw);
-    if (message.content.length > MAX_MESSAGE) {
-      message.content = message.content.slice(message.content.length - MAX_MESSAGE);
-    }
-    this.assistantRaw = "";
-    message.status = status;
-    // Missing tool-finish events are not evidence of successful operations.
-    if (message.steps) message.steps = message.steps.map((step) => ({
-      ...step,
-      status: step.status === "in_progress" ? "updated" : step.status,
-    }));
-    return message;
-  }
-
-  /** Drop older rows from the live panel only. Persisted history is not trimmed. */
-  trimMessages() {
-    if (this.messages.length > MAX_MESSAGES) {
-      this.messages.splice(0, this.messages.length - MAX_MESSAGES);
-    }
-  }
-
-  activityFromTools() {
-    const tool = this.tools.at(-1);
-    if (!tool) return null;
-    return activityLabel({ type: "tool_started", kind: tool.kind, title: tool.title });
-  }
-
-  upsertTool(event) {
-    const id = sanitizeUserText(event.toolCallId || "") || `tool-${this.tools.length + 1}`;
-    const index = this.tools.findIndex((tool) => tool.id === id);
-    const previous = index === -1 ? null : this.tools[index];
-
-    // ACP tool_call_update commonly provides only id + status. Do not erase
-    // the earlier call title/kind with placeholder values during that update.
-    const incomingTitle = stepText(event.title || "");
-    const incomingKind = sanitizeUserText(event.kind || "");
-    const incomingStatus = sanitizeUserText(event.status || "");
-    const merged = {
-      id,
-      title: incomingTitle || previous?.title || incomingKind || "Tool",
-      kind: incomingKind || previous?.kind || "",
-      status: incomingStatus || previous?.status || "",
-    };
-    if (index === -1) this.tools.push(merged);
-    else this.tools[index] = merged;
-    if (this.tools.length > MAX_TOOLS) this.tools.splice(0, this.tools.length - MAX_TOOLS);
-
-    // Events are attached to their streaming assistant reply, not a global list.
-    const reply = this.streamingAssistant();
-    if (!reply) return;
-    reply.steps ??= [];
-    const raw = merged.status.toLowerCase();
-    const status = raw === "completed" || raw === "complete" || raw === "success" ? "completed"
-      : raw === "in_progress" || raw === "running" || raw === "pending" ? "in_progress"
-        : raw === "failed" || raw === "error" ? "error"
-          : raw === "cancelled" ? "cancelled" : "updated";
-    const step = { id, title: merged.title, kind: merged.kind, status };
-    const at = reply.steps.findIndex((entry) => entry.id === id);
-    if (at < 0) reply.steps.push(step);
-    else reply.steps[at] = step;
-    if (reply.steps.length > MAX_TOOLS) reply.steps.splice(0, reply.steps.length - MAX_TOOLS);
+    return live.finishAssistant(this, status);
   }
 }

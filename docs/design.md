@@ -37,7 +37,7 @@ opens a small chat.
 | Controller | `src/app/controller.mjs` | Presentation: which conversation is shown, panel and bubble state, History browsing, status checks, the snapshot sent to the pages |
 | Session manager | `src/app/session-manager.mjs`, `process-tracker.mjs`, `start-refusal.mjs`, `recovery-gate.mjs`, `status-probe.mjs` | Creates and disposes every Cursor adapter; enforces the session limit and workspace locks; registry of every process it started |
 | Workspace locks | `src/app/workspace-locks.mjs` | Canonical identity of a project folder and conflict checks |
-| Conversation runtime | `src/app/conversation-runtime.mjs` | One live conversation: its adapter, turn queue, messages, streaming reply, tools, approvals, unread replies |
+| Conversation runtime | `src/app/conversation-runtime.mjs`, `runtime-messages.mjs`, `runtime-approvals.mjs`, `runtime-diagnostics.mjs` | One live conversation: its adapter, turn queue, messages, streaming reply, tools, approvals, unread replies |
 | Turn queue | `src/session/turn-queue.mjs` | Sends one instruction at a time; holds the rest |
 | Conversation store | `src/app/conversation-store.mjs`, `conversation-load.mjs`, `conversation-writes.mjs`, `conversation-edits.mjs`, `conversation-record.mjs`, `conversation-summary.mjs`, `conversation-transcript.mjs`, `conversation-files.mjs`, `conversation-peek.mjs` | Saved conversations on disk, the History index, migration and recovery, atomic writes |
 | Process ownership | `src/app/process-ownership.mjs`, `process-ledger.mjs`, `process-sweep.mjs`, `process-spawn.mjs`, `ledger-evidence.mjs` | The process ledger and the startup sweep |
