@@ -42,6 +42,9 @@ export function speechPreviewText(content) {
   return `${cut}…`;
 }
 
+/** The activity line while a request waits for the person. */
+export const WAITING_FOR_PERMISSION = "Waiting for permission";
+
 /**
  * Compact activity line from a normalized event.
  * Tool and permission events are real session events. Silence stays unlabeled.
@@ -49,7 +52,7 @@ export function speechPreviewText(content) {
  */
 export function activityLabel(event) {
   if (!event) return null;
-  if (event.type === "permission_requested") return "Waiting for permission";
+  if (event.type === "permission_requested") return WAITING_FOR_PERMISSION;
   if (event.type !== "tool_started" && event.type !== "tool_updated") return null;
   const kind = String(event.kind || "").toLowerCase();
   if (kind === "read" || kind === "search") return "Reading files";

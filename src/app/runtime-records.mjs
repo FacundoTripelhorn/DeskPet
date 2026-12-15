@@ -4,10 +4,10 @@
  */
 import { randomUUID } from "node:crypto";
 import { CONVERSATION_VERSION, DEFAULT_TITLE, titleFromText } from "./conversation-record.mjs";
+import { ConversationStatus, MessageStatus, TitleSource } from "./conversation-status.mjs";
+import { PanelPhase, PetAnimation } from "./pet-state.mjs";
 import { trimMessages } from "./runtime-messages.mjs";
 
-const IDLE = "idle";
-const ACTIVE = "active";
 const PROVIDER = "cursor";
 
 /** Where a runtime is in its life (see the class comment). */
@@ -49,7 +49,7 @@ export function draftConversation() {
   return {
     id: randomUUID(),
     title: null,
-    titleSource: "auto",
+    titleSource: TitleSource.AUTO,
     createdAt: null,
     updatedAt: null,
     status: null,
@@ -76,8 +76,8 @@ function bindSession(runtime, { providerSessionId, cwd }) {
   runtime.queueNote = null;
   runtime.error = null;
   runtime.statusError = false;
-  runtime.phase = IDLE;
-  runtime.pet = IDLE;
+  runtime.phase = PanelPhase.IDLE;
+  runtime.pet = PetAnimation.IDLE;
   runtime.lifecycle = Lifecycle.LIVE;
   return session;
 }
@@ -90,7 +90,7 @@ function bindSession(runtime, { providerSessionId, cwd }) {
 export function markSessionStarted(runtime, { providerSessionId, cwd, context }) {
   runtime.conversation.providerSessionId = providerSessionId;
   runtime.conversation.context = context;
-  runtime.conversation.status = ACTIVE;
+  runtime.conversation.status = ConversationStatus.ACTIVE;
   return bindSession(runtime, { providerSessionId, cwd });
 }
 
@@ -107,7 +107,7 @@ export function promoteFromRecord(runtime, source, { providerSessionId, cwd }) {
     titleSource: source.titleSource,
     createdAt: source.createdAt,
     updatedAt: source.updatedAt,
-    status: ACTIVE,
+    status: ConversationStatus.ACTIVE,
     providerSessionId,
     context: { kind: source.context.kind, cwd, label: source.context.label },
   };
@@ -136,7 +136,7 @@ export function promoteFromRecord(runtime, source, { providerSessionId, cwd }) {
  */
 export function activeRecord(runtime, { settledOnly = false } = {}) {
   const conversation = runtime.conversation;
-  const messages = runtime.messages.filter((message) => message.status !== "pending");
+  const messages = runtime.messages.filter((message) => message.status !== MessageStatus.PENDING);
   const { createdAt, status } = conversation;
   if (!createdAt || !status || messages.length === 0) return null;
   return {
@@ -181,7 +181,7 @@ export function saveActive(runtime, immediate, options = {}) {
 export function noteConversationMessage(runtime, message) {
   const conversation = runtime.conversation;
   if (!conversation.createdAt) conversation.createdAt = message.createdAt;
-  if (!conversation.title && conversation.titleSource === "auto") conversation.title = titleFromText(message.content);
+  if (!conversation.title && conversation.titleSource === TitleSource.AUTO) conversation.title = titleFromText(message.content);
   runtime.touch();
 }
 
@@ -190,8 +190,8 @@ export function noteConversationMessage(runtime, message) {
  * @param {Runtime} runtime
  */
 export function endConversation(runtime) {
-  if (runtime.conversation.status === ACTIVE) {
-    runtime.conversation.status = "ended";
+  if (runtime.conversation.status === ConversationStatus.ACTIVE) {
+    runtime.conversation.status = ConversationStatus.ENDED;
     runtime.touch();
   }
   // A read still being confirmed is saved as unread; commitActiveRead settles it (or not) later.

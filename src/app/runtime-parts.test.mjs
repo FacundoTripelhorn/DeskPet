@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
-import { MAX_UNREAD } from "./conversation-record.mjs";
+import { CONVERSATION_STATUSES, MAX_UNREAD } from "./conversation-record.mjs";
+import { ConversationStatus } from "./conversation-status.mjs";
+import { WAITING_FOR_PERMISSION as TOOL_ACTIVITY, activityLabel } from "./messages.mjs";
+import { PET_ANIMATIONS, PetAnimation } from "./pet-state.mjs";
 import { noteDecision, noteRequest, permissionExplanation } from "./runtime-approvals.mjs";
 import { DIAGNOSTIC, fromProvider, stopReasonText, unsentError } from "./runtime-diagnostics.mjs";
 import { applyEvent } from "./runtime-events.mjs";
@@ -145,4 +148,10 @@ test("only a message still waiting in the queue can be taken back", () => {
   const sent = pushUserMessage(runtime, "already sent");
   assert.throws(() => removeQueuedMessage(runtime, sent.id), /no longer waiting/);
   assert.equal(runtime.messages.length, 1);
+});
+
+test("saved statuses and the panel's names come from one definition", () => {
+  assert.deepEqual([...CONVERSATION_STATUSES], Object.values(ConversationStatus));
+  assert.deepEqual(PET_ANIMATIONS, Object.values(PetAnimation));
+  assert.equal(TOOL_ACTIVITY, activityLabel({ type: "permission_requested" }));
 });

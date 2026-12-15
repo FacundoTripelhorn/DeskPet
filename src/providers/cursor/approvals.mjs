@@ -20,6 +20,17 @@ import { createHash } from "node:crypto";
  */
 
 /** At most this many requests wait at once; more are rejected automatically. */
+/** Why a permission request was rejected without asking the person. */
+export const Rejection = Object.freeze({
+  OTHER_SESSION: "other-session",
+  NOT_COMMAND: "not-command",
+  UNVERIFIED: "unverified",
+  TOO_LONG: "too-long",
+  TOO_MANY: "too-many",
+  NO_OPTIONS: "no-options",
+});
+/** The one tool kind the person can be asked about. */
+export const EXECUTE = "execute";
 export const MAX_PENDING = 4;
 /** The structured command, as JSON, larger than this is not shown, so it is not answerable. */
 export const MAX_SERIALIZED = 16_384;
@@ -80,33 +91,33 @@ function otherFields(rawInput) {
  */
 export function answerableRequest(params, observed, { session, busy, pending }) {
   if (!busy || typeof session !== "string" || !session || params?.sessionId !== session) {
-    return { ok: false, reason: "other-session" };
+    return { ok: false, reason: Rejection.OTHER_SESSION };
   }
   const toolCall = params?.toolCall;
   if (!plainObject(toolCall) || typeof toolCall.toolCallId !== "string" || !toolCall.toolCallId) {
-    return { ok: false, reason: "unverified" };
+    return { ok: false, reason: Rejection.UNVERIFIED };
   }
   const allow = option(params?.options, "allow_once");
   const reject = option(params?.options, "reject_once");
-  if (!allow || !reject) return { ok: false, reason: "no-options" };
+  if (!allow || !reject) return { ok: false, reason: Rejection.NO_OPTIONS };
   // The request's own kind, when present, and the tool call's must both say "execute".
-  if (toolCall.kind != null && toolCall.kind !== "execute") return { ok: false, reason: "not-command" };
-  if (!observed) return { ok: false, reason: toolCall.kind === "execute" ? "unverified" : "not-command" };
-  if (observed.kind !== "execute") return { ok: false, reason: "not-command" };
-  if (observed.conflict || !observed.hasCommand || !plainObject(observed.rawInput)) return { ok: false, reason: "unverified" };
+  if (toolCall.kind != null && toolCall.kind !== EXECUTE) return { ok: false, reason: Rejection.NOT_COMMAND };
+  if (!observed) return { ok: false, reason: toolCall.kind === EXECUTE ? Rejection.UNVERIFIED : Rejection.NOT_COMMAND };
+  if (observed.kind !== EXECUTE) return { ok: false, reason: Rejection.NOT_COMMAND };
+  if (observed.conflict || !observed.hasCommand || !plainObject(observed.rawInput)) return { ok: false, reason: Rejection.UNVERIFIED };
   const command = observed.rawInput.command;
-  if (typeof command !== "string" || !command.trim()) return { ok: false, reason: "unverified" };
-  if (observed.serialized.length > MAX_SERIALIZED) return { ok: false, reason: "too-long" };
+  if (typeof command !== "string" || !command.trim()) return { ok: false, reason: Rejection.UNVERIFIED };
+  if (observed.serialized.length > MAX_SERIALIZED) return { ok: false, reason: Rejection.TOO_LONG };
   if (toolCall.rawInput != null) {
     let serialized = "";
     try {
       serialized = JSON.stringify(toolCall.rawInput);
     } catch {
-      return { ok: false, reason: "unverified" };
+      return { ok: false, reason: Rejection.UNVERIFIED };
     }
-    if (serialized !== observed.serialized) return { ok: false, reason: "unverified" };
+    if (serialized !== observed.serialized) return { ok: false, reason: Rejection.UNVERIFIED };
   }
-  if (pending >= MAX_PENDING) return { ok: false, reason: "too-many" };
+  if (pending >= MAX_PENDING) return { ok: false, reason: Rejection.TOO_MANY };
   return {
     ok: true,
     toolCallId: toolCall.toolCallId,
@@ -125,5 +136,5 @@ export function answerableRequest(params, observed, { session, busy, pending }) 
  * @returns {string}
  */
 export function requestFingerprint({ requestId, sessionId, toolCallId, serialized }) {
-  return createHash("sha256").update(JSON.stringify([requestId, sessionId, toolCallId, "execute", serialized])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([requestId, sessionId, toolCallId, EXECUTE, serialized])).digest("hex");
 }

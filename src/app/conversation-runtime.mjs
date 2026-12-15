@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { TurnQueue } from "../session/turn-queue.mjs";
+import { ConversationStatus } from "./conversation-status.mjs";
+import { PanelPhase, PetAnimation } from "./pet-state.mjs";
 import * as approvals from "./runtime-approvals.mjs";
 import { applyEvent } from "./runtime-events.mjs";
 import { withDefaults } from "./runtime-hooks.mjs";
@@ -13,10 +15,6 @@ export { PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./runti
 export { DIAGNOSTIC, fromProvider, unsentError } from "./runtime-diagnostics.mjs";
 export { Lifecycle, draftConversation } from "./runtime-records.mjs";
 
-const IDLE = "idle";
-const WORKING = "working";
-const STALLED = "stalled";
-const ACTIVE = "active";
 
 /**
  * @typedef {import("../providers/cursor/adapter.mjs").CursorAdapter} RuntimeAdapter
@@ -69,8 +67,8 @@ export class ConversationRuntime {
     /** @type {(() => unknown) | null} */ this.unsubscribe = null;
     this.conversation = conversation ?? records.draftConversation();
     /** @type {RuntimeSession[]} */ this.sessions = [];
-    /** @type {string} */ this.phase = IDLE;
-    /** @type {string} */ this.pet = IDLE;
+    /** @type {string} */ this.phase = PanelPhase.IDLE;
+    /** @type {string} */ this.pet = PetAnimation.IDLE;
     /** @type {LiveMessage[]} */ this.messages = [];
     /** @type {Set<string>} */ this.removedMessageIds = new Set();
     /**
@@ -137,7 +135,7 @@ export class ConversationRuntime {
   // ---- status ------------------------------------------------------------------------------
 
   conversationStatus() {
-    if (this.sessions.some((session) => session.active)) return ACTIVE;
+    if (this.sessions.some((session) => session.active)) return ConversationStatus.ACTIVE;
     return this.conversation.status;
   }
 
@@ -153,11 +151,11 @@ export class ConversationRuntime {
   }
 
   turnInFlight() {
-    return Boolean(this.adapter?.busy) || this.phase === WORKING || this.phase === STALLED || live.hasMessageInFlight(this);
+    return Boolean(this.adapter?.busy) || this.phase === PanelPhase.WORKING || this.phase === PanelPhase.STALLED || live.hasMessageInFlight(this);
   }
 
   sessionBusy() {
-    return Boolean(this.adapter?.sessionId || this.adapter?.busy || this.adapter?.sessionReservation || this.phase === WORKING);
+    return Boolean(this.adapter?.sessionId || this.adapter?.busy || this.adapter?.sessionReservation || this.phase === PanelPhase.WORKING);
   }
 
   /** @param {string} reason */

@@ -4,6 +4,8 @@
  * transcript.
  */
 import { randomUUID } from "node:crypto";
+import { ProviderEvent } from "../providers/cursor/adapter-events.mjs";
+import { MessageStatus, Role, StepStatus } from "./conversation-status.mjs";
 import { inFlight } from "./conversation-transcript.mjs";
 import { visibleCharacters } from "./hidden-characters.mjs";
 import { activityLabel } from "./messages.mjs";
@@ -14,21 +16,17 @@ export const MAX_MESSAGE = 100_000;
 const MAX_MESSAGES = 80;
 export const MAX_TOOLS = 40;
 
-/** A step whose finish event never came is not evidence that it succeeded. */
-const UNFINISHED_STEP = "in_progress";
-const UNCONFIRMED_STEP = "updated";
-
-/** How a tool's status from Cursor reads as a step; anything else is `UNCONFIRMED_STEP`. */
+/** How a tool's status from Cursor reads as a step; anything else is `StepStatus.UPDATED`. */
 const TOOL_STEP_STATUS = Object.freeze({
-  completed: "completed",
-  complete: "completed",
-  success: "completed",
-  in_progress: UNFINISHED_STEP,
-  running: UNFINISHED_STEP,
-  pending: UNFINISHED_STEP,
-  failed: "error",
-  error: "error",
-  cancelled: "cancelled",
+  completed: StepStatus.COMPLETED,
+  complete: StepStatus.COMPLETED,
+  success: StepStatus.COMPLETED,
+  in_progress: StepStatus.IN_PROGRESS,
+  running: StepStatus.IN_PROGRESS,
+  pending: StepStatus.IN_PROGRESS,
+  failed: StepStatus.ERROR,
+  error: StepStatus.ERROR,
+  cancelled: StepStatus.CANCELLED,
 });
 
 /**
@@ -54,11 +52,11 @@ export function stepText(value) {
  * @param {string} text
  * @param {string} [status]
  */
-export function pushUserMessage(window, text, status = "complete") {
+export function pushUserMessage(window, text, status = MessageStatus.COMPLETE) {
   /** @type {LiveMessage} */
   const message = {
     id: randomUUID(),
-    role: "user",
+    role: Role.USER,
     createdAt: Date.now(),
     content: userInstructionText(text),
     status,
@@ -81,7 +79,7 @@ export function removeMessage(window, id) {
 export function streamingAssistant(window) {
   for (let index = window.messages.length - 1; index >= 0; index -= 1) {
     const message = window.messages[index];
-    if (message.role === "assistant" && message.status === "streaming") return message;
+    if (message.role === Role.ASSISTANT && message.status === MessageStatus.STREAMING) return message;
   }
   return null;
 }
@@ -94,10 +92,10 @@ export function beginAssistant(window) {
   /** @type {LiveMessage} */
   const message = {
     id: randomUUID(),
-    role: "assistant",
+    role: Role.ASSISTANT,
     createdAt: Date.now(),
     content: "",
-    status: "streaming",
+    status: MessageStatus.STREAMING,
   };
   window.messages.push(message);
   trimMessages(window);
@@ -131,7 +129,8 @@ function settleReply(window, message) {
   window.assistantRaw = "";
   if (message.steps) message.steps = message.steps.map((step) => ({
     ...step,
-    status: step.status === UNFINISHED_STEP ? UNCONFIRMED_STEP : step.status,
+    // A step whose finish event never came is not evidence that it succeeded.
+    status: step.status === StepStatus.IN_PROGRESS ? StepStatus.UPDATED : step.status,
   }));
 }
 
@@ -158,7 +157,7 @@ export function markInterrupted(window) {
   const streaming = streamingAssistant(window);
   if (streaming) {
     settleReply(window, streaming);
-    streaming.status = "interrupted";
+    streaming.status = MessageStatus.INTERRUPTED;
   }
   markWaitingUnsent(window);
 }
@@ -166,13 +165,13 @@ export function markInterrupted(window) {
 /** @param {MessageWindow} window */
 export function markWaitingUnsent(window) {
   for (const message of window.messages) {
-    if (message.role === "user" && message.status === "queued") message.status = "unsent";
+    if (message.role === Role.USER && message.status === MessageStatus.QUEUED) message.status = MessageStatus.UNSENT;
   }
 }
 
 /** @param {MessageWindow} window */
 export function oldestQueued(window) {
-  return window.messages.find((message) => message.role === "user" && message.status === "queued") ?? null;
+  return window.messages.find((message) => message.role === Role.USER && message.status === MessageStatus.QUEUED) ?? null;
 }
 
 /** @param {MessageWindow} window */
@@ -205,7 +204,7 @@ export function pushStep(reply, step) {
 export function activityFromTools(tools) {
   const tool = tools.at(-1);
   if (!tool) return null;
-  return activityLabel({ type: "tool_started", kind: tool.kind, title: tool.title });
+  return activityLabel({ type: ProviderEvent.TOOL_STARTED, kind: tool.kind, title: tool.title });
 }
 
 /**
@@ -242,7 +241,7 @@ export function upsertTool(window, event) {
 /** @param {string} status */
 function toolStepStatus(status) {
   const raw = status.toLowerCase();
-  return Object.hasOwn(TOOL_STEP_STATUS, raw) ? TOOL_STEP_STATUS[/** @type {keyof typeof TOOL_STEP_STATUS} */ (raw)] : UNCONFIRMED_STEP;
+  return Object.hasOwn(TOOL_STEP_STATUS, raw) ? TOOL_STEP_STATUS[/** @type {keyof typeof TOOL_STEP_STATUS} */ (raw)] : StepStatus.UPDATED;
 }
 
 /**

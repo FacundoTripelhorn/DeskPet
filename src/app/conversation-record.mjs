@@ -1,4 +1,5 @@
 import { basename, isAbsolute } from "node:path";
+import { ConversationStatus, MessageStatus, StepStatus } from "./conversation-status.mjs";
 import { redactForStorage } from "./text.mjs";
 
 export const CONVERSATION_VERSION = 1;
@@ -12,11 +13,12 @@ const MAX_ID = 128;
 const MAX_LABEL = 200;
 const MAX_PATH = 4096;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** The statuses a saved conversation can have; anything else reads as ended. */
-export const CONVERSATION_STATUSES = new Set(["active", "ended", "interrupted"]);
-const USER_STATUSES = new Set(["pending", "queued", "complete", "unsent"]);
-const ASSISTANT_STATUSES = new Set(["streaming", "complete", "cancelled", "error", "interrupted"]);
-const STEP_STATUSES = new Set(["in_progress", "completed", "denied", "error", "updated", "cancelled", "allowed", "expired"]);
+/** The statuses a saved conversation can have; anything else reads as ended. @type {Set<string>} */
+export const CONVERSATION_STATUSES = new Set(Object.values(ConversationStatus));
+const { PENDING, QUEUED, COMPLETE, UNSENT, STREAMING, CANCELLED, ERROR, INTERRUPTED } = MessageStatus;
+const USER_STATUSES = new Set([PENDING, QUEUED, COMPLETE, UNSENT]);
+const ASSISTANT_STATUSES = new Set([STREAMING, COMPLETE, CANCELLED, ERROR, INTERRUPTED]);
+const STEP_STATUSES = /** @type {Set<string>} */ (new Set(Object.values(StepStatus)));
 const MAX_STEPS = 40;
 /** Unread replies kept per conversation. The newest are kept if there are more. */
 export const MAX_UNREAD = 100;

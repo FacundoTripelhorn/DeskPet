@@ -3,7 +3,9 @@
  * written, tools, permissions, the queue, the end of a turn, and a disconnect.
  */
 import { ProviderEvent } from "../providers/cursor/adapter.mjs";
+import { DiscardReason } from "../session/turn-queue.mjs";
 import { isReadableReply } from "./conversation-record.mjs";
+import { ConversationStatus, MessageStatus } from "./conversation-status.mjs";
 import { activityLabel } from "./messages.mjs";
 import { panelPhaseForEvent, petAnimationForEvent } from "./pet-state.mjs";
 import { noteDecision, noteRequest } from "./runtime-approvals.mjs";
@@ -13,34 +15,23 @@ import { QUEUED_NOTE } from "./runtime-prompts.mjs";
 import { noteUnread } from "./runtime-reads.mjs";
 import { Lifecycle } from "./runtime-records.mjs";
 
-/** Event types the adapter maps from `session/update` and the turn queue emits. */
-const StreamEvent = Object.freeze({
-  ASSISTANT_DELTA: "assistant_delta",
-  TOOL_STARTED: "tool_started",
-  TOOL_UPDATED: "tool_updated",
-  HISTORY_REPLAY: "history_replay",
-  INSTRUCTION_QUEUED: "instruction_queued",
-  INSTRUCTION_DISCARDED: "instruction_discarded",
-});
-
 /** Load-time events of a restore that has not been promoted yet; they must not drive turn UI. */
 /** @type {Set<string>} */
 const RESTORE_NOISE = new Set([
-  StreamEvent.ASSISTANT_DELTA,
+  ProviderEvent.ASSISTANT_DELTA,
   ProviderEvent.RUN_STARTED,
   ProviderEvent.RUN_COMPLETED,
   ProviderEvent.RUN_FAILED,
-  StreamEvent.TOOL_STARTED,
-  StreamEvent.TOOL_UPDATED,
+  ProviderEvent.TOOL_STARTED,
+  ProviderEvent.TOOL_UPDATED,
   ProviderEvent.PERMISSION_REQUESTED,
   ProviderEvent.PERMISSION_DECIDED,
 ]);
 
 /** Streamed text and tool updates are not in a background snapshot (`docs/design.md`, "Focus and the snapshot"). */
 /** @type {Set<string>} */
-const NOT_IN_BACKGROUND = new Set([StreamEvent.ASSISTANT_DELTA, StreamEvent.TOOL_STARTED, StreamEvent.TOOL_UPDATED]);
+const NOT_IN_BACKGROUND = new Set([ProviderEvent.ASSISTANT_DELTA, ProviderEvent.TOOL_STARTED, ProviderEvent.TOOL_UPDATED]);
 
-const CANCELLED = "cancelled";
 
 /**
  * @typedef {import("./conversation-runtime.mjs").ConversationRuntime} Runtime
@@ -71,14 +62,14 @@ function saveNow(runtime) {
 
 /** @type {Record<string, EventHandler>} */
 const HANDLERS = {
-  [StreamEvent.ASSISTANT_DELTA](runtime, event) {
+  [ProviderEvent.ASSISTANT_DELTA](runtime, event) {
     if (typeof event.text !== "string" || !event.text) return;
     appendAssistantDelta(runtime, event.text);
     runtime.touch();
     runtime.persist(false);
   },
-  [StreamEvent.TOOL_STARTED]: onTool,
-  [StreamEvent.TOOL_UPDATED]: onTool,
+  [ProviderEvent.TOOL_STARTED]: onTool,
+  [ProviderEvent.TOOL_UPDATED]: onTool,
   [ProviderEvent.PERMISSION_REQUESTED](runtime, event, { source }) {
     noteRequest(runtime, event, source);
   },
@@ -90,7 +81,7 @@ const HANDLERS = {
     runtime.activity = null;
     // Queued instructions go out in order, so this turn belongs to the oldest one.
     const sent = oldestQueued(runtime);
-    if (sent) sent.status = "complete";
+    if (sent) sent.status = MessageStatus.COMPLETE;
     beginAssistant(runtime);
     runtime.queued = runtime.queue?.pending.length ?? 0;
     if (runtime.queued === 0) runtime.queueNote = null;
@@ -99,17 +90,17 @@ const HANDLERS = {
     runtime.touch();
     runtime.persist(false);
   },
-  [StreamEvent.INSTRUCTION_QUEUED](runtime, event) {
+  [ProviderEvent.INSTRUCTION_QUEUED](runtime, event) {
     runtime.queued = Number(event.position) || runtime.queued;
     runtime.queueNote = QUEUED_NOTE;
   },
-  [StreamEvent.INSTRUCTION_DISCARDED](runtime, event) {
+  [ProviderEvent.INSTRUCTION_DISCARDED](runtime, event) {
     runtime.queued = 0;
-    runtime.queueNote = event.reason === CANCELLED
+    runtime.queueNote = event.reason === DiscardReason.CANCELLED
       ? "The queued prompt was discarded because the turn was cancelled."
       : "The queued prompt was discarded because the turn did not finish normally.";
     const dropped = oldestQueued(runtime);
-    if (dropped) dropped.status = "unsent";
+    if (dropped) dropped.status = MessageStatus.UNSENT;
     saveNow(runtime);
   },
   [ProviderEvent.RUN_STALLED](runtime) {
@@ -121,7 +112,7 @@ const HANDLERS = {
     runtime.statusError = false;
   },
   [ProviderEvent.RUN_COMPLETED](runtime) {
-    const finished = endTurn(runtime, "complete");
+    const finished = endTurn(runtime, MessageStatus.COMPLETE);
     // The one place a reply becomes unread. Partial text never does, and a repeated
     // completion without a streaming reply finishes nothing, so it adds nothing.
     if (finished && isReadableReply(finished)) noteUnread(runtime, finished.id);
@@ -129,11 +120,11 @@ const HANDLERS = {
     saveNow(runtime);
   },
   [ProviderEvent.RUN_CANCELLED](runtime) {
-    endTurn(runtime, CANCELLED);
+    endTurn(runtime, MessageStatus.CANCELLED);
     saveNow(runtime);
   },
   [ProviderEvent.RUN_FAILED](runtime, event) {
-    finishAssistant(runtime, "error");
+    finishAssistant(runtime, MessageStatus.ERROR);
     runtime.activity = null;
     runtime.noteRunError(stopReasonText(event.stopReason));
     saveNow(runtime);
@@ -150,15 +141,15 @@ function onTool(runtime, event) {
 
 /** @type {EventHandler} */
 function onDisconnected(runtime, _event, { wasInFlight }) {
-  finishAssistant(runtime, "error");
+  finishAssistant(runtime, MessageStatus.ERROR);
   runtime.activity = null;
   for (const session of runtime.sessions) session.active = false;
   if (runtime.lifecycle === Lifecycle.LIVE) runtime.lifecycle = Lifecycle.DISCONNECTED;
   runtime.noteRunError(DIAGNOSTIC.disconnected);
   runtime.queued = 0;
-  if (!runtime.hooks.isClosed() && runtime.conversation.status === "active") {
+  if (!runtime.hooks.isClosed() && runtime.conversation.status === ConversationStatus.ACTIVE) {
     markWaitingUnsent(runtime);
-    runtime.conversation.status = wasInFlight ? "interrupted" : "ended";
+    runtime.conversation.status = wasInFlight ? ConversationStatus.INTERRUPTED : ConversationStatus.ENDED;
     saveNow(runtime);
   }
   runtime.hooks.onDisconnected(runtime);
@@ -194,7 +185,7 @@ export function applyEvent(runtime, event, source) {
   const shaped = event ?? { type: "" };
   if (!concernsRuntime(runtime, shaped, source)) return;
   // Provider replay during session/load must not append bubbles, mark unread, or look like a turn.
-  if (shaped.type === StreamEvent.HISTORY_REPLAY) {
+  if (shaped.type === ProviderEvent.HISTORY_REPLAY) {
     runtime.hooks.publish();
     return;
   }

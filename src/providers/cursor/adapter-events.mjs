@@ -1,7 +1,7 @@
 /**
  * The adapter's normalized event stream: a bounded buffer that listeners and async iterators
- * read. Raw ACP never leaves the adapter; these are the event types it emits itself
- * (`events.mjs` maps `session/update` into the rest).
+ * read. Raw ACP never leaves the adapter; `ProviderEvent` names every event type a listener can
+ * get: the adapter's own, the ones `events.mjs` maps from `session/update`, and the turn queue's.
  */
 
 export const ProviderEvent = Object.freeze({
@@ -14,6 +14,12 @@ export const ProviderEvent = Object.freeze({
   PERMISSION_REQUESTED: "permission_requested",
   PERMISSION_DECIDED: "permission_decided",
   PROVIDER_DISCONNECTED: "provider_disconnected",
+  ASSISTANT_DELTA: "assistant_delta",
+  TOOL_STARTED: "tool_started",
+  TOOL_UPDATED: "tool_updated",
+  HISTORY_REPLAY: "history_replay",
+  INSTRUCTION_QUEUED: "instruction_queued",
+  INSTRUCTION_DISCARDED: "instruction_discarded",
 });
 
 const MAX_BUFFERED_EVENTS = 200;

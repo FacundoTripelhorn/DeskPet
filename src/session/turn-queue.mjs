@@ -5,6 +5,9 @@
  */
 const continueQueuedTurn = Symbol("continueQueuedTurn");
 
+/** Why the waiting instructions were dropped. */
+export const DiscardReason = Object.freeze({ CANCELLED: "cancelled", FAILED: "failed" });
+
 /**
  * The adapter surface the queue uses (`CursorAdapter` in the app).
  * @typedef {object} QueueAdapter
@@ -65,7 +68,7 @@ export class TurnQueue {
       const stopReason = result?.stopReason;
       const cancelled = stopReason === "cancelled" || this.adapter.cancelRequested === true;
       if (!failed && stopReason === "end_turn" && !cancelled) this.drainNext();
-      else this.discardPending(cancelled ? "cancelled" : "failed");
+      else this.discardPending(cancelled ? DiscardReason.CANCELLED : DiscardReason.FAILED);
     }
   }
 

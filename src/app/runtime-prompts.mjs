@@ -3,14 +3,14 @@
  * message that is still waiting.
  */
 import { asFields } from "./conversation-record.mjs";
+import { MessageStatus, Role } from "./conversation-status.mjs";
 import { DIAGNOSTIC, fromProvider, unsentError } from "./runtime-diagnostics.mjs";
 import { pushUserMessage, removeMessage, trimMessages } from "./runtime-messages.mjs";
 import { noteConversationMessage } from "./runtime-records.mjs";
 import { sanitizeUserText } from "./text.mjs";
 
 export const QUEUED_NOTE = "Waiting to send. Mid-turn steering is not available.";
-const QUEUED = "queued";
-const COMPLETE = "complete";
+const { QUEUED, COMPLETE } = MessageStatus;
 const PROMPT_FAILURE = "prompt";
 
 /**
@@ -111,7 +111,7 @@ export async function submitPrompt(runtime, session, { text, pending }) {
  */
 export function removeQueuedMessage(runtime, id) {
   const queue = runtime.queue;
-  const message = runtime.messages.find((row) => row.id === id && row.role === "user" && row.status === QUEUED);
+  const message = runtime.messages.find((row) => row.id === id && row.role === Role.USER && row.status === QUEUED);
   if (!message || !queue?.removePending(id)) {
     throw new Error("This message is no longer waiting to send.");
   }

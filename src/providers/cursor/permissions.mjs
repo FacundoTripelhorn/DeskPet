@@ -1,3 +1,11 @@
+/** What DeskPet answered to a permission request. */
+export const Decision = Object.freeze({
+  ALLOW_ONCE: "allow-once",
+  REJECT: "reject",
+  CANCELLED: "cancelled",
+  CANCELLED_NO_REJECT_OPTION: "cancelled-no-reject-option",
+});
+
 /**
  * Remember structured tool input for diagnostics.
  * It is not authorization: the agent resolves the executable, and DeskPet cannot
@@ -79,12 +87,12 @@ export function decidePermission(params, policy = {}) {
   const rejectOption = permissionOption(options, "reject_once");
 
   if (policy.manualAllowOnce === true && allowOption) {
-    return { outcome: { outcome: "selected", optionId: allowOption.optionId }, decision: "allow-once" };
+    return { outcome: { outcome: "selected", optionId: allowOption.optionId }, decision: Decision.ALLOW_ONCE };
   }
 
   if (rejectOption) {
-    return { outcome: { outcome: "selected", optionId: rejectOption.optionId }, decision: "reject" };
+    return { outcome: { outcome: "selected", optionId: rejectOption.optionId }, decision: Decision.REJECT };
   }
 
-  return { outcome: { outcome: "cancelled" }, decision: "cancelled-no-reject-option", alsoCancel: true };
+  return { outcome: { outcome: "cancelled" }, decision: Decision.CANCELLED_NO_REJECT_OPTION, alsoCancel: true };
 }
