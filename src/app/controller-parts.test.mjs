@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { draftContextProjection, ownedContext } from "./controller-context.mjs";
+import { abandonResume, whenResumeAbandoned } from "./controller-continue.mjs";
 import { RESUME_FAILED, RESUME_MISSING_FOLDER, RESUME_WAITING, SAVED_NO_SESSION, SAVED_READ_ONLY } from "./controller-messages.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { GENERAL_CHAT_LABEL } from "./general-chat.mjs";
@@ -38,4 +39,24 @@ test("a draft owns no context, and the draft folder decides the shown kind", () 
   assert.equal(ownedContext(null), null);
   assert.deepEqual(draftContextProjection(null), { projectDirectory: null, context: { kind: "general", label: GENERAL_CHAT_LABEL } });
   assert.equal(draftContextProjection("/work/app").context.kind, "project");
+});
+
+test("abandoning Continue wakes every wait on it, and a settled wait leaves nothing behind", async () => {
+  const controller = /** @type {import("./controller.mjs").DeskPetController} */ (/** @type {unknown} */ ({
+    resume: { conversationId: "c1", state: ResumeState.RESUMING, reason: null },
+    resumeInit: Promise.resolve(),
+    resumeToken: 1,
+    resumeWaiters: new Set(),
+    restoreRuntime: null,
+    closed: false,
+  }));
+  const settled = whenResumeAbandoned(controller, 1);
+  settled.dispose();
+  assert.equal(controller.resumeWaiters.size, 0);
+  const waiting = whenResumeAbandoned(controller, 1);
+  assert.equal(controller.resumeWaiters.size, 1);
+  abandonResume(controller);
+  await waiting.promise;
+  assert.deepEqual([controller.resumeToken, controller.resume, controller.resumeWaiters.size], [2, null, 0]);
+  await whenResumeAbandoned(controller, 1).promise;
 });

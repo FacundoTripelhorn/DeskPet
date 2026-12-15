@@ -2,7 +2,7 @@ import { DIAGNOSTIC } from "./conversation-runtime.mjs";
 
 /**
  * Cursor's login status as the snapshot carries it: a fixed DeskPet reason, never Cursor's own text.
- * @param {{ authenticated?: boolean, method?: string, reason?: string } | null | undefined} auth
+ * @param {{ authenticated?: boolean, method?: string | null, reason?: string } | null | undefined} auth
  */
 export function mapAuth(auth) {
   const method = auth?.method === "cursor_login" ? "cursor_login" : null;
