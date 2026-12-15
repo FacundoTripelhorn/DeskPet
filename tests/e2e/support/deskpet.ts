@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { AGENT_DIR_ENV, POLL_MS, canonical, endProcess, installFakeAgent, isRunning, runningAgents, until } from "./agents";
+import { AGENT_DIR_ENV, canonical, endProcess, installFakeAgent, isRunning, runningAgents, until } from "./agents";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "..", "..", "..");
@@ -21,19 +21,8 @@ const PATH_VARIABLE = /^path$/i;
 /** DeskPet, Cursor, Electron and Node switches of the caller never reach the app. */
 const CALLER_SWITCHES = /^(DESKPET_|CURSOR_|ELECTRON_|NODE_OPTIONS$)/i;
 const OPEN_ATTEMPTS = 5;
-/** How long one click on Dinosaurio may take to show the bubble or the panel. */
-const CLICK_RESULT_MS = 5_000;
+const SETTLE_MS = 400;
 const QUIT_MS = 15_000;
-
-/** Whether `predicate` holds within `ms`. Not holding is an answer, not a failure: the caller decides. */
-async function settles(predicate: () => Promise<boolean>, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    if (await predicate()) return true;
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-  }
-  return predicate();
-}
 
 export interface Profile {
   /** Holds everything below; removed after the test. */
@@ -114,19 +103,12 @@ export class DeskPet {
       .some((window) => window.webContents.getURL().endsWith(page) && window.isVisible()), PAGE.PANEL);
   }
 
-  /**
-   * Click Dinosaurio: the first click opens the Quick Bubble, the next one the panel. Each click
-   * waits for its own result before the next one, because a click while the panel is still
-   * opening would close it again.
-   */
+  /** Click Dinosaurio: the first click opens the Quick Bubble, the next one the panel. */
   async openPanel(): Promise<void> {
     const cat = this.pet.locator("canvas.dino");
-    const bubble = this.pet.locator(".quick-bubble");
     for (let attempt = 0; attempt < OPEN_ATTEMPTS && !(await this.panelVisible()); attempt += 1) {
-      const bubbleShown = await bubble.isVisible();
       await cat.click();
-      // With the bubble shown, this click opens the panel; otherwise it opens the bubble.
-      await settles(async () => (await this.panelVisible()) || (!bubbleShown && (await bubble.isVisible())), CLICK_RESULT_MS);
+      await this.pet.waitForTimeout(SETTLE_MS);
     }
     await expect.poll(() => this.panelVisible(), { message: "the panel opens" }).toBe(true);
     const gotIt = this.panel.getByRole("button", { name: "Got it" });

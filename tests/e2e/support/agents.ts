@@ -23,7 +23,7 @@ const WINDOWS = "win32";
 const PID_FILE = /^(\d+)\.json$/;
 /** `process.kill(pid, 0)` throws this when the process exists but may not be signalled. */
 const NOT_PERMITTED = "EPERM";
-export const POLL_MS = 100;
+const POLL_MS = 100;
 
 export interface AgentProcess {
   pid: number;
