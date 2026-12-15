@@ -8,8 +8,9 @@ import { CapacityRefusal } from "./capacity-refusal.mjs";
 import { NOT_ON_SCREEN, SAVE_FAILED, SAVED_READ_ONLY, SHUTTING_DOWN } from "./controller-messages.mjs";
 import { directoryForNewConversation } from "./controller-context.mjs";
 import { createSession, sendPrompt, startSession } from "./controller-start.mjs";
+import { acknowledgeSeen, awaitHistoryWrites, markAllRead, markConversationRead, settleHistoryWrites, trackHistoryWrite } from "./controller-reads.mjs";
 import { closeViewing, deleteConversation, readHistoryOnce, renameConversation, selectConversation } from "./controller-history.mjs";
-import { abandonResume, continueConversation, whenResumeAbandoned } from "./controller-continue.mjs";
+import { abandonResume, continueConversation } from "./controller-continue.mjs";
 import { selectedConversationId, snapshot, unreadSummary } from "./controller-snapshot.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
 import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
@@ -18,7 +19,6 @@ import { speechPreviewText } from "./messages.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
 import { PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
 import { Surface } from "./surface.mjs";
-import { NOT_IN_HISTORY } from "./conversation-writes.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
 
 export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./conversation-runtime.mjs";
@@ -905,161 +905,22 @@ export class DeskPetController {
     return null;
   }
 
-  /**
-   * A focused surface reports that the end of these replies is on screen. Only
-   * replies of the conversation that surface shows right now are cleared; anything else in the
-   * report is ignored, so a late report after switching conversations, closing the panel, or a
-   * background window can never mark a reply read. Repeating a report changes nothing.
-   * Reports are passive, so a failed save is shown as the usual storage notice, not thrown.
-   */
-  async acknowledgeSeen(surface, conversationId, messageIds) {
-    if (this.closed) return this.snapshot();
-    if (this.shownConversation(surface) !== conversationId) return this.snapshot();
-    if (conversationId === this.runtime.conversation.id) {
-      try {
-        await this.runtime.commitActiveRead(messageIds);
-      } catch {
-        // Still unread on disk, so it stays unread here. The store raised the save notice.
-      }
-      return this.snapshot();
-    }
-    const viewing = this.viewing;
-    if (!this.store || viewing?.id !== conversationId) return this.snapshot();
-    const unread = new Set(viewing.unreadMessageIds ?? []);
-    const seen = messageIds.filter((id) => unread.has(id));
-    if (seen.length === 0) return this.snapshot();
-    try {
-      await this.trackHistoryWrite(conversationId, this.store.markRead(conversationId, seen));
-      this.applyStoredRead(conversationId, seen);
-    } catch {
-      // Still unread on disk, so it stays unread here. The store raised the save notice. Nothing
-      // a page shows changed, so nothing is published: a page re-checks on its own triggers.
-      return this.snapshot();
-    }
-    if (!this.closed) this.publish();
-    return this.snapshot();
-  }
+  /** A focused surface reports these replies seen (controller-reads.mjs). */
+  acknowledgeSeen(surface, conversationId, messageIds) { return acknowledgeSeen(this, surface, { conversationId, messageIds }); }
 
-  /** The person's explicit "Mark as read" for one conversation. */
-  async markConversationRead(id) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    if (id === this.runtime.conversation.id) {
-      await this.runtime.commitActiveRead([...this.runtime.unread]);
-      return this.snapshot();
-    }
-    const background = this.trackedRuntimes().find((candidate) => !candidate.retired && candidate.conversation.id === id);
-    if (background) {
-      await background.commitActiveRead([...background.unread]);
-      this.applyStoredRead(id, null);
-      this.publish();
-      return this.snapshot();
-    }
-    if (!this.store?.has(id)) throw new Error(NOT_IN_HISTORY);
-    await this.trackHistoryWrite(id, this.store.markRead(id, null));
-    this.applyStoredRead(id, null);
-    this.publish();
-    return this.snapshot();
-  }
+  /** @param {string} id */
+  markConversationRead(id) { return markConversationRead(this, id); }
 
-  /** The person's explicit "Mark all as read". A conversation that fails to save stays unread. */
-  async markAllRead() {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    let failed = false;
-    try {
-      await this.runtime.commitActiveRead([...this.runtime.unread]);
-    } catch {
-      failed = true;
-    }
-    for (const row of this.unreadSummary().conversations) {
-      if (row.current) continue;
-      try {
-        const background = this.trackedRuntimes().find((candidate) => !candidate.retired && candidate.conversation.id === row.id);
-        if (background) await background.commitActiveRead([...background.unread]);
-        else await this.trackHistoryWrite(row.id, this.store.markRead(row.id, null));
-        this.applyStoredRead(row.id, null);
-      } catch {
-        failed = true;
-      }
-    }
-    this.publish();
-    if (failed) throw new Error("DeskPet could not mark every reply as read.");
-    return this.snapshot();
-  }
+  markAllRead() { return markAllRead(this); }
 
-  /**
-   * Remember an in-flight History write (mark-read / rename) so Continue can wait before promoting.
-   * Chains with any prior pending write for the same id. Callers still see the real outcome via `await run`.
-   */
-  trackHistoryWrite(id, run) {
-    const previous = this.historyWritePending.get(id) ?? Promise.resolve();
-    const settled = previous
-      .catch(() => undefined)
-      .then(() => Promise.resolve(run).then(() => undefined, () => undefined));
-    this.historyWritePending.set(id, settled);
-    settled.finally(() => {
-      if (this.historyWritePending.get(id) === settled) this.historyWritePending.delete(id);
-    });
-    return run;
-  }
+  /** @template T @param {string} id @param {Promise<T>} run */
+  trackHistoryWrite(id, run) { return trackHistoryWrite(this, id, run); }
 
-  /**
-   * Wait for in-flight History writes for `id` before Continue promotes.
-   * When `token` is set, abandon (or a bound deadline) interrupts the wait so the lifecycle lock
-   * cannot be held indefinitely after the user navigates away from a stalled mark-read/rename.
-   */
   /** @param {string} id @param {{ token?: number | null, ms?: number }} [options] */
-  async awaitHistoryWrites(id, { token = null, ms = this.shutdownWaitMs } = {}) {
-    const pending = this.historyWritePending.get(id);
-    if (!pending) return;
-    if (token == null) {
-      await pending;
-      return;
-    }
-    let timer = null;
-    const abandon = whenResumeAbandoned(this, token);
-    try {
-      const deadline = new Promise((resolveLate) => {
-        timer = setTimeout(resolveLate, ms);
-        timer.unref?.();
-      });
-      const outcome = await Promise.race([
-        pending.then(() => "done"),
-        abandon.promise.then(() => "abandoned"),
-        deadline.then(() => "timeout"),
-      ]);
-      if (outcome === "done" && token === this.resumeToken && !this.closed) return;
-      throw new Error("Cursor session resume was cancelled.");
-    } finally {
-      clearTimeout(timer);
-      abandon.dispose();
-    }
-  }
+  awaitHistoryWrites(id, options) { return awaitHistoryWrites(this, id, options); }
 
-  /** Wait, at most `ms`, for History mark-read / rename writes. Never rejects; Quit must not hang. */
-  async settleHistoryWrites(ms) {
-    const inFlight = [...this.historyWritePending.values()];
-    if (inFlight.length === 0) return;
-    let timer = null;
-    const late = new Promise((resolveLate) => {
-      timer = setTimeout(resolveLate, ms);
-      timer.unref?.();
-    });
-    await Promise.race([Promise.all(inFlight), late]);
-    clearTimeout(timer);
-  }
-
-  applyStoredRead(id, messageIds) {
-    // A background runtime keeps its own unread set. Clearing only the focused one would let
-    // its next save put the reply back (`docs/design.md`, "Focus and the snapshot").
-    for (const runtime of this.trackedRuntimes()) {
-      if (!runtime.retired && runtime.conversation.id === id) runtime.applyStoredRead(messageIds);
-    }
-    if (this.viewing?.id !== id) return;
-    const drop = messageIds ? new Set(messageIds) : null;
-    const remaining = drop ? (this.viewing.unreadMessageIds ?? []).filter((messageId) => !drop.has(messageId)) : [];
-    const { unreadMessageIds: _old, ...rest } = this.viewing;
-    this.viewing = remaining.length ? { ...rest, unreadMessageIds: remaining } : rest;
-  }
+  /** @param {number} ms */
+  settleHistoryWrites(ms) { return settleHistoryWrites(this, ms); }
 
   /**
    * Open the panel on the newest conversation with an unread reply: the tray's route to it,
