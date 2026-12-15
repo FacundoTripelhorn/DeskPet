@@ -11,7 +11,7 @@ const continueQueuedTurn = Symbol("continueQueuedTurn");
  * @property {{ steering?: boolean }} capabilities
  * @property {boolean} busy
  * @property {boolean} [cancelRequested]
- * @property {(event: Record<string, unknown>) => void} emit
+ * @property {(event: { type: string, [field: string]: unknown }) => void} emit
  * @property {(request: { sessionId: string, text: string }) => Promise<{ stopReason?: string } | undefined>} send
  */
 

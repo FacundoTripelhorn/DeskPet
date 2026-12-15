@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ConversationRuntime } from "./conversation-runtime.mjs";
+import { MAX_UNREAD } from "./conversation-record.mjs";
 import { noteDecision, noteRequest, permissionExplanation } from "./runtime-approvals.mjs";
 import { DIAGNOSTIC, fromProvider, stopReasonText, unsentError } from "./runtime-diagnostics.mjs";
+import { applyEvent } from "./runtime-events.mjs";
 import {
   MAX_TOOLS,
   beginAssistant,
@@ -10,6 +13,9 @@ import {
   pushUserMessage,
   upsertTool,
 } from "./runtime-messages.mjs";
+import { removeQueuedMessage } from "./runtime-prompts.mjs";
+import { noteUnread } from "./runtime-reads.mjs";
+import { activeRecord } from "./runtime-records.mjs";
 
 /** @returns {import("./runtime-messages.mjs").MessageWindow & { tools: import("./runtime-messages.mjs").LiveTool[] }} */
 function emptyWindow() {
@@ -94,4 +100,49 @@ test("a request rejected without asking leaves only its decision on the reply", 
   assert.equal(host.permissions[0].explanation, permissionExplanation("reject", "too-long"));
   assert.deepEqual(saves, [false]);
   assert.equal(host.activity, null);
+});
+
+test("a reply read again moves to the end, and only the newest unread replies are kept", () => {
+  const runtime = new ConversationRuntime();
+  for (let index = 0; index < MAX_UNREAD; index += 1) noteUnread(runtime, `r${index}`);
+  noteUnread(runtime, "r0");
+  noteUnread(runtime, "new");
+  assert.equal(runtime.unread.size, MAX_UNREAD);
+  assert.equal(runtime.unread.has("r1"), false);
+  assert.deepEqual([...runtime.unread].slice(-2), ["r0", "new"]);
+});
+
+test("an event that names another provider session, or replays history, changes nothing", () => {
+  /** @type {unknown[]} */
+  const published = [];
+  const runtime = new ConversationRuntime({ hooks: { publish: (update) => { published.push(update); } } });
+  runtime.conversation.providerSessionId = "mine";
+  applyEvent(runtime, { type: "assistant_delta", sessionId: "other", text: "not mine" }, null);
+  assert.deepEqual(runtime.messages, []);
+  assert.deepEqual(published, []);
+  applyEvent(runtime, { type: "history_replay", sessionId: "mine", text: "old" }, null);
+  assert.deepEqual(runtime.messages, []);
+  assert.deepEqual(published, [undefined]);
+  applyEvent(runtime, { type: "assistant_delta", sessionId: "mine", text: "hello" }, null);
+  assert.equal(runtime.messages[0]?.content, "hello");
+  assert.deepEqual(published.at(-1), { visible: false, runtime });
+});
+
+test("the last copy of a leaving conversation keeps a read that is still being confirmed unread", () => {
+  const runtime = new ConversationRuntime();
+  assert.equal(activeRecord(runtime), null, "nothing to save before the first message");
+  runtime.conversation.createdAt = 1;
+  runtime.conversation.status = "active";
+  pushUserMessage(runtime, "hi");
+  noteUnread(runtime, "a1");
+  runtime.readPending.set("a1", null);
+  assert.deepEqual(activeRecord(runtime)?.unreadMessageIds, []);
+  assert.deepEqual(activeRecord(runtime, { settledOnly: true })?.unreadMessageIds, ["a1"]);
+});
+
+test("only a message still waiting in the queue can be taken back", () => {
+  const runtime = new ConversationRuntime();
+  const sent = pushUserMessage(runtime, "already sent");
+  assert.throws(() => removeQueuedMessage(runtime, sent.id), /no longer waiting/);
+  assert.equal(runtime.messages.length, 1);
 });

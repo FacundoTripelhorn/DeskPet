@@ -36,7 +36,7 @@ const TOOL_STEP_STATUS = Object.freeze({
  * @typedef {import("./conversation-record.mjs").StoredStep} Step
  * @typedef {{ id: string, title: string, kind: string, status: string }} LiveTool
  * @typedef {{ messages: LiveMessage[], assistantRaw: string }} MessageWindow
- * @typedef {{ toolCallId?: unknown, title?: unknown, kind?: unknown, status?: unknown }} ToolEvent
+ * @typedef {{ toolCallId?: unknown, title?: unknown, kind?: unknown, status?: unknown, [field: string]: unknown }} ToolEvent
  */
 
 /**
