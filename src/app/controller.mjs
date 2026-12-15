@@ -2,31 +2,20 @@
 import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
-import {
-  ConversationRuntime,
-  DIAGNOSTIC,
-  draftConversation,
-  fromProvider,
-  unsentError,
-} from "./conversation-runtime.mjs";
+import { ConversationRuntime, DIAGNOSTIC, unsentError } from "./conversation-runtime.mjs";
 import { mapAuth } from "./auth-status.mjs";
 import { CapacityRefusal } from "./capacity-refusal.mjs";
-import {
-  CONVERSATION_ENDED, NOT_ON_SCREEN, RESUME_FAILED, RESUME_IN_PROGRESS, RESUME_MISSING_FOLDER, SHUTTING_DOWN,
-  RESUME_UNSUPPORTED, SAVE_FAILED, SAVED_READ_ONLY,
-} from "./controller-messages.mjs";
+import { CONVERSATION_ENDED, NOT_ON_SCREEN, SAVE_FAILED, SAVED_READ_ONLY, SHUTTING_DOWN } from "./controller-messages.mjs";
 import { directoryForNewConversation } from "./controller-context.mjs";
+import { abandonResume, continueConversation, whenResumeAbandoned } from "./controller-continue.mjs";
 import { selectedConversationId, snapshot, unreadSummary } from "./controller-snapshot.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
 import { contextLabel, ensureGeneralChatDirectory, startContext } from "./general-chat.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
 import { speechPreviewText } from "./messages.mjs";
-import { directoryUsable, resumeAvailability } from "./resume-availability.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
-import { RECOVERY_PENDING, RECOVERY_UNCONFIRMED } from "./process-ownership.mjs";
 import { CAPACITY_REACHED, PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
 import { Surface } from "./surface.mjs";
-import { sanitizeUserText } from "./text.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
 
 export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./conversation-runtime.mjs";
@@ -183,7 +172,10 @@ export class DeskPetController {
     });
   }
 
-  /** A new conversation runtime that reports to this controller only through its hooks. */
+  /**
+   * A new conversation runtime that reports to this controller only through its hooks.
+   * @param {import("./runtime-records.mjs").LiveConversation | null} [conversation]
+   */
   createRuntime(conversation = null) {
     let runtime = null;
     runtime = new ConversationRuntime({
@@ -998,305 +990,14 @@ export class DeskPetController {
     if (had) this.notePanelShown();
   }
 
-  /**
-   * Drop a pending Continue so History selection can move on. Invalidates the resume token,
-   * clears Connecting/Restoring UI state, and cancels an in-flight `session/load` reservation.
-   * The continue attempt stops its own restore runtime once it settles. Never promotes the
-   * abandoned provider session.
-   */
+  /** Drop a pending Continue so History selection can move on (controller-continue.mjs). */
   abandonResume(_reason = "") {
-    if (!this.resume && !this.resumeInit) return;
-    this.resumeToken += 1;
-    const adapter = this.restoreRuntime?.adapter;
-    if (adapter && !adapter.disposed && adapter.sessionReservation && !adapter.sessionId) {
-      try {
-        adapter.cancel("");
-      } catch {
-        // Reservation cancel is best-effort; the attempt releases its runtime when it settles.
-      }
-    }
-    this.resume = null;
-    this.resumeInit = null;
-    // Unblock Continue waits (e.g. stalled History writes) so the lifecycle lock is released.
-    this.wakeResumeWaiters();
+    abandonResume(this);
   }
 
-  wakeResumeWaiters() {
-    if (this.resumeWaiters.size === 0) return;
-    const waiters = [...this.resumeWaiters];
-    this.resumeWaiters.clear();
-    for (const wake of waiters) wake();
-  }
-
-  /**
-   * Resolves when `resumeToken` no longer matches `token`, or DeskPet is closed.
-   * Call `dispose()` once the wait settles for any reason so the callback cannot linger
-   * after a successful History write or a timeout (abandon already removes via wake).
-   */
-  whenResumeAbandoned(token) {
-    let wake = null;
-    const promise = new Promise((resolve) => {
-      if (token !== this.resumeToken || this.closed) {
-        resolve();
-        return;
-      }
-      wake = () => {
-        this.resumeWaiters.delete(wake);
-        wake = null;
-        resolve();
-      };
-      this.resumeWaiters.add(wake);
-    });
-    return {
-      promise,
-      dispose: () => {
-        if (!wake) return;
-        this.resumeWaiters.delete(wake);
-        wake = null;
-      },
-    };
-  }
-
-  /**
-   * Continue a saved DeskPet conversation by calling Cursor `session/load` with its original
-   * provider session id and cwd. Local History alone never implies provider continuity.
-   * Never falls back to `session/new`.
-   */
+  /** Continue a saved conversation in Cursor with `session/load` (controller-continue.mjs). */
   continueConversation(id) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    if (this.resumeInit && this.resume?.conversationId === id) return this.resumeInit;
-    if (this.resumeInit) throw new Error(RESUME_IN_PROGRESS);
-    // The restore takes a free slot of its own; a reply in the focused conversation keeps running.
-    // Box so runContinue can recognize *this* attempt after abandon+retry replaces resumeInit.
-    const attempt = { promise: null };
-    const pending = this.runContinue(id, attempt).finally(() => {
-      if (this.resumeInit === pending) this.resumeInit = null;
-    });
-    attempt.promise = pending;
-    this.resumeInit = pending;
-    return pending;
-  }
-
-  /**
-   * The restore runs in its own runtime with its own Cursor process, in a free slot, and leaves
-   * every other conversation be. The restored runtime is shown only after `session/load`
-   * succeeded and the saved record was read again; an attempt that fails or is abandoned stops
-   * its own runtime before the lifecycle lock is released, so a retry always starts from a free slot.
-   */
-  async runContinue(id, attempt = null) {
-    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
-    const existing = [...this.manager.runtimes.values()].find((runtime) => runtime.conversation.id === id && runtime.activeSession());
-    if (existing) {
-      this.runtime = existing;
-      this.viewing = null;
-      this.resume = null;
-      this.notePanelShown();
-      this.publish();
-      return this.snapshot();
-    }
-    if (id === this.runtime.conversation.id && this.runtime.activeSession()) {
-      this.closeViewing();
-      this.resume = null;
-      this.publish();
-      return this.snapshot();
-    }
-    const token = ++this.resumeToken;
-    const viewToken = this.viewToken;
-    let record = this.viewing?.id === id ? this.viewing : null;
-    if (!record) {
-      record = await this.store.read(id);
-      if (token !== this.resumeToken || this.closed) return this.snapshot();
-      if (!record) throw new Error("DeskPet could not read that saved conversation.");
-      this.viewing = record;
-      this.store.setSelected(id);
-      this.notePanelShown();
-    }
-
-    const eligibility = resumeAvailability(record);
-    if (!eligibility.available) {
-      this.resume = { conversationId: id, state: "unavailable", reason: eligibility.reason };
-      this.publish();
-      throw new Error(eligibility.reason);
-    }
-
-    const cwd = resolve(record.context.cwd);
-    const providerSessionId = record.providerSessionId;
-    if (record.context.kind === "project" && !directoryUsable(cwd)) {
-      this.resume = { conversationId: id, state: "unavailable", reason: RESUME_MISSING_FOLDER };
-      this.publish();
-      throw new Error(RESUME_MISSING_FOLDER);
-    }
-    if (record.context.kind === "general") {
-      try {
-        ensureGeneralChatDirectory(cwd);
-      } catch {
-        this.resume = { conversationId: id, state: "unavailable", reason: RESUME_MISSING_FOLDER };
-        this.publish();
-        throw new Error(RESUME_MISSING_FOLDER);
-      }
-    }
-
-    this.resume = { conversationId: id, state: "resuming", reason: null };
-    this.publish();
-
-    try {
-      await this.manager.serialize(async () => {
-        let restoring = null;
-        try {
-          if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
-          // Never `session/load` while a process of an earlier run may still hold the session.
-          await this.manager.retryRecovery();
-          if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
-          const blocked = this.processOwnership?.blockedReason?.() ?? null;
-          if (blocked) throw new Error(blocked);
-          if (this.viewToken !== viewToken && this.viewing?.id !== id) {
-            throw new Error("Cursor session resume was cancelled.");
-          }
-
-          this.cli = this.readCli();
-          if (!this.cli.available) {
-            this.setAuthNow(this.cliMissingAuth());
-            const failure = new Error(this.cli.detail);
-            failure.statusError = true;
-            throw failure;
-          }
-
-          if (this.manager.unresolved.size > 0) await this.manager.retryUnresolved();
-          restoring = this.createRuntime({ ...draftConversation(), id });
-          this.restoreRuntime = restoring;
-          const adapter = this.manager.attach(restoring, cwd, { restoring: true, providerSessionId });
-          const seq = ++this.authSeq;
-          if (token !== this.resumeToken || this.closed) throw new Error("Cursor session resume was cancelled.");
-          const recheck = (this.auth.checked && !this.auth.authenticated) || adapter.auth?.authenticated !== true;
-          let status;
-          try {
-            status = recheck ? await adapter.recheckAuth() : await adapter.getAuthStatus();
-          } catch (error) {
-            throw this.connectionFailure(error);
-          }
-          const auth = mapAuth(status);
-          this.applyAuth(seq, auth);
-          if (!auth.authenticated) {
-            const failure = new Error(auth.reason || DIAGNOSTIC.notLoggedIn);
-            failure.statusError = true;
-            throw failure;
-          }
-          // Abandon during authenticate cannot cancel a reservation yet — recheck before load.
-          if (token !== this.resumeToken || this.closed || restoring.adapter !== adapter) {
-            throw new Error("Cursor session resume was cancelled.");
-          }
-          if (adapter.capabilities.resume !== true) {
-            this.resume = { conversationId: id, state: "unavailable", reason: RESUME_UNSUPPORTED };
-            throw new Error(RESUME_UNSUPPORTED);
-          }
-          try {
-            await adapter.resumeSession({ cwd, sessionId: providerSessionId });
-          } catch (error) {
-            if (error?.transportError === true && !this.closed) throw this.connectionFailure(error);
-            throw error;
-          }
-          if (token !== this.resumeToken || this.closed || restoring.adapter !== adapter) {
-            throw new Error("Cursor session resume was cancelled.");
-          }
-          if (adapter.sessionId !== providerSessionId) {
-            throw new Error(RESUME_FAILED);
-          }
-
-          // Only after a successful load: promote the saved conversation to the writable active one.
-          // Mark-as-read / rename still writing must finish first, or we would re-persist stale fields.
-          // Interruptible: abandon must not leave the lifecycle lock stuck on a stalled History write.
-          await this.awaitHistoryWrites(id, { token });
-          const fresh = await this.store.read(id);
-          // History may have navigated away, shut down, or removed this conversation during the read.
-          if (token !== this.resumeToken || this.closed || restoring.adapter !== adapter) {
-            throw new Error("Cursor session resume was cancelled.");
-          }
-          // Cursor may have exited while the transcript read was pending — do not promote a dead session.
-          if (adapter.disconnected || adapter.disposed || adapter.connection?.dead) {
-            throw this.connectionFailure(new Error("agent acp exited"));
-          }
-          if (adapter.sessionId !== providerSessionId) {
-            throw new Error(RESUME_FAILED);
-          }
-          if (!fresh) {
-            // The local copy was removed while session/load ran — never revive it from memory.
-            throw new Error("Cursor session resume was cancelled.");
-          }
-          // Focus follows only if the person is still on this conversation.
-          const follow = this.viewing?.id === id || this.runtime.conversation.id === id;
-          // session/load already used the saved cwd. Focusing the restored runtime does not
-          // rewrite the draft folder, and the runtime keeps the cwd it recorded.
-          restoring.promoteFromRecord(fresh, { providerSessionId, cwd: resolve(fresh.context.cwd) });
-          this.restoreRuntime = null;
-          if (follow) {
-            this.runtime = restoring;
-            this.clearSpeechPreview();
-            // Invalidate in-flight History selections so a late store.read cannot reinstall a
-            // read-only view of the conversation that just became the live active one.
-            this.viewToken += 1;
-            this.viewing = null;
-            this.store.setSelected(id);
-            // Viewing the saved row cleared the panel epoch. The restored chat is on screen now.
-            this.notePanelShown();
-          }
-          this.resume = null;
-          void this.markHelpSeen();
-          restoring.persist(true);
-          this.publish();
-        } catch (error) {
-          // Never promoted: stop this attempt's own process before the lock lets a retry in.
-          if (restoring && this.runtime !== restoring) {
-            if (this.restoreRuntime === restoring) this.restoreRuntime = null;
-            await this.manager.release(restoring);
-          }
-          throw error;
-        }
-      });
-      return this.snapshot();
-    } catch (error) {
-      const ownAttempt = attempt?.promise ?? null;
-      const stillMine = Boolean(ownAttempt) && this.resumeInit === ownAttempt;
-      // Selection abandoned this attempt: never promote. Do not clear a newer retry's resume UI.
-      if (token !== this.resumeToken) {
-        if (stillMine && this.resume?.conversationId === id) this.resume = null;
-        else if (!this.resumeInit && this.resume?.conversationId === id) this.resume = null;
-        this.publish();
-        return this.snapshot();
-      }
-      const cancelled = /cancelled|shutting down/i.test(String(error?.message ?? ""));
-      if (cancelled) {
-        if (stillMine && this.resume?.conversationId === id) this.resume = null;
-        this.publish();
-        throw error;
-      }
-      const status = error?.statusError === true;
-      const message = status || error?.capacity === true || error?.workspace === true
-        ? error.message
-        : (error?.message === RESUME_UNSUPPORTED || error?.message === RESUME_MISSING_FOLDER
-          || error?.message === RECOVERY_UNCONFIRMED || error?.message === RECOVERY_PENDING)
-          ? error.message
-          : (fromProvider(error) || error?.transportError === true)
-            ? RESUME_FAILED
-            : (sanitizeUserText(error?.message) || RESUME_FAILED);
-      if (!stillMine) {
-        this.publish();
-        throw new Error(message);
-      }
-      if (status) this.runtime.noteStatusError(message);
-      else if (fromProvider(error) || error?.transportError === true) this.noteFailure("session resume", error);
-      this.resume = {
-        conversationId: id,
-        state: message === RESUME_UNSUPPORTED || message === RESUME_MISSING_FOLDER ? "unavailable" : "failed",
-        reason: message,
-      };
-      // Keep viewing the local transcript; never invent a different provider session.
-      if (this.viewing?.id !== id && this.store?.has(id)) {
-        const kept = await this.store.read(id).catch(() => null);
-        if (kept && token === this.resumeToken) this.viewing = kept;
-      }
-      this.publish();
-      throw new Error(message);
-    }
+    return continueConversation(this, id);
   }
 
   async renameConversation(id, title) {
@@ -1660,6 +1361,7 @@ export class DeskPetController {
    * When `token` is set, abandon (or a bound deadline) interrupts the wait so the lifecycle lock
    * cannot be held indefinitely after the user navigates away from a stalled mark-read/rename.
    */
+  /** @param {string} id @param {{ token?: number | null, ms?: number }} [options] */
   async awaitHistoryWrites(id, { token = null, ms = this.shutdownWaitMs } = {}) {
     const pending = this.historyWritePending.get(id);
     if (!pending) return;
@@ -1668,7 +1370,7 @@ export class DeskPetController {
       return;
     }
     let timer = null;
-    const abandon = this.whenResumeAbandoned(token);
+    const abandon = whenResumeAbandoned(this, token);
     try {
       const deadline = new Promise((resolveLate) => {
         timer = setTimeout(resolveLate, ms);

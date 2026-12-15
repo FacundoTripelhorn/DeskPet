@@ -14,7 +14,7 @@ import { processGone } from "./process-gone.mjs";
  *   connection?: (NonNullable<import("./process-gone.mjs").AdapterProcess["connection"]> & {
  *     dispose?: () => Promise<unknown>,
  *     whenAllExited?: () => Promise<unknown>,
- *     exitPromise?: Promise<unknown>,
+ *     exitPromise?: Promise<unknown> | null,
  *   }) | null,
  * }} TrackedAdapter
  */
