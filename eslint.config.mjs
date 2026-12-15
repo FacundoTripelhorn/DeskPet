@@ -12,7 +12,6 @@ const NOT_TYPE_CLEAN_YET = [
   "src/app/conversation-runtime.mjs",
   "src/app/process-ownership.mjs",
   "src/providers/cursor/adapter.mjs",
-  "src/providers/cursor/agent-guard.mjs",
   "src/providers/cursor/connection.mjs",
 ];
 
