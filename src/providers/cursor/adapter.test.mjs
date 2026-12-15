@@ -620,9 +620,9 @@ test("event buffer stays bounded", () => {
     },
   });
   for (let index = 0; index < 500; index += 1) adapter.emit({ type: "assistant_delta", text: String(index) });
-  assert.equal(adapter.eventBuffer.length, 200);
-  assert.equal(adapter.bufferStart, 300);
-  assert.equal(adapter.eventBuffer.at(-1).text, "499");
+  assert.equal(adapter.stream.buffer.length, 200);
+  assert.equal(adapter.stream.start, 300);
+  assert.equal(adapter.stream.buffer.at(-1).text, "499");
 });
 
 test("adapter rejects shell permissions even when the tool id matches", async () => {

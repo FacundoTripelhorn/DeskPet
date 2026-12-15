@@ -32,7 +32,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 
 | What | Where |
 |---|---|
-| Adapter: sessions, prompts, cancel, load, list, normalized events | `src/providers/cursor/adapter.mjs`, `events.mjs` |
+| Adapter: sessions, prompts, cancel, load, list, normalized events | `src/providers/cursor/adapter.mjs`, `adapter-sessions.mjs` (open, restore, list, prompt), `adapter-protocol.mjs` (handshake and the agent's own messages), `adapter-permissions.mjs` (permission requests), `adapter-events.mjs` (the event stream), `events.mjs` |
 | JSON-RPC over stdio, timeouts, process end | `src/providers/cursor/connection.mjs`, `acp-request.mjs` (one waiting request and its timer), `acp-child.mjs` (listeners on the agent process), `acp-stop.mjs` (bounded stop waits), `acp-errors.mjs` (failure kinds and redaction) |
 | Finding and launching `agent` | `src/providers/cursor/launch.mjs` |
 | Permission policy and one-time approvals | `src/providers/cursor/permissions.mjs`, `approvals.mjs` |
