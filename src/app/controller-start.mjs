@@ -9,6 +9,7 @@ import { CONVERSATION_ENDED, SEND_IN_SAVED, SHUTTING_DOWN } from "./controller-m
 import { asFields } from "./conversation-record.mjs";
 import { MessageStatus } from "./conversation-status.mjs";
 import { DIAGNOSTIC, unsentError } from "./conversation-runtime.mjs";
+import { Operation } from "./controller-status.mjs";
 import { startContext } from "./general-chat.mjs";
 import { LiveStatus } from "./live-status.mjs";
 import { Lifecycle } from "./runtime-records.mjs";
@@ -17,7 +18,6 @@ import { CAPACITY_REACHED } from "./session-manager.mjs";
 
 /** The setup stage the panel shows while a start runs, named as the lifecycle and live status name it. */
 export const Setup = Object.freeze({ CONNECTING: Lifecycle.CONNECTING, STARTING: LiveStatus.STARTING });
-const START_FAILURE = "session start";
 const OTHER_FOLDER = "The open Cursor session is bound to a different folder.";
 const CLOSED_BEFORE_USE = "The Cursor session was closed before it could be used.";
 
@@ -152,7 +152,7 @@ function noteStartError(controller, runtime, { status, message, error }) {
     runtime.noteStatusError(message);
     return;
   }
-  controller.noteFailure(START_FAILURE, error);
+  controller.noteFailure(Operation.SESSION_START, error);
   runtime.noteRunError(message);
 }
 
