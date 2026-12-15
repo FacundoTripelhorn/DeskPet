@@ -33,7 +33,9 @@ const CANCELLING = new Set([Settle.STOPPED, Settle.CLOSED, Settle.ENDED]);
 /**
  * @typedef {import("./adapter.mjs").CursorAdapter} CursorAdapter
  * @typedef {typeof Settle[keyof typeof Settle]} SettleReason
- * @typedef {{ id?: number | string | null, params?: Record<string, any> }} PermissionMessage
+ * The raw `session/request_permission` params: nothing in them is trusted until checked.
+ * @typedef {{ sessionId?: unknown, toolCall?: { toolCallId?: unknown, title?: unknown, kind?: unknown } | null, options?: unknown }} PermissionParams
+ * @typedef {{ id?: number | string | null, params?: PermissionParams }} PermissionMessage
  * @typedef {{
  *   requestId: string, rpcId: number | string, generation: number, sessionId: string, toolCallId: string,
  *   command: string, details: Array<[string, string]>, serialized: string, allowOptionId: string,
@@ -72,11 +74,11 @@ function holdPermission(adapter, rpcId, { request, title }) {
 
 /**
  * The automatic path: answer at once, and report it.
- * @param {CursorAdapter} adapter @param {number | string} rpcId @param {{ params: Record<string, any>, restoring: boolean, reason: string }} request
+ * @param {CursorAdapter} adapter @param {number | string} rpcId @param {{ params: PermissionParams, restoring: boolean, reason: string }} request
  */
 function decideNow(adapter, rpcId, { params, restoring, reason }) {
   const decision = decidePermission(params, { cancelRequested: adapter.cancelRequested || restoring });
-  const sessionId = params.sessionId ?? adapter.sessionId;
+  const sessionId = typeof params.sessionId === "string" ? params.sessionId : adapter.sessionId;
   try {
     adapter.connection.respond(rpcId, { outcome: decision.outcome });
   } catch (error) {

@@ -36,10 +36,14 @@ const CLIENT_INFO = Object.freeze({ name: "deskpet-cursor-adapter", title: "Desk
  * @typedef {import("./adapter.mjs").CursorAdapter} CursorAdapter
  * @typedef {import("./acp-request.mjs").RpcMessage} RpcMessage
  * @typedef {{ authenticated: boolean, method: string | null, reason?: string }} AuthState
+ * The raw ACP payloads this module reads; every field is checked before use.
+ * @typedef {{ protocolVersion?: unknown, agentCapabilities?: Record<string, unknown> | null, authMethods?: unknown }} InitializeResult
+ * @typedef {{ sessionId?: unknown, update?: Record<string, unknown> | null }} SessionUpdateParams
  */
 
 /** @param {CursorAdapter} adapter @param {unknown} authMethods @returns {Promise<AuthState>} */
 async function authenticate(adapter, authMethods) {
+  /** @type {Array<{ id?: unknown, type?: unknown } | null>} */
   const methods = Array.isArray(authMethods) ? authMethods : [];
   const method = methods.find((entry) => entry?.id === CURSOR_LOGIN);
   if (!method) return { authenticated: false, method: null };
@@ -58,7 +62,7 @@ async function authenticate(adapter, authMethods) {
 
 /** @param {CursorAdapter} adapter */
 export async function handshake(adapter) {
-  const result = /** @type {Record<string, any> | null} */ (await adapter.connection.request(Method.INITIALIZE, {
+  const result = /** @type {InitializeResult | null} */ (await adapter.connection.request(Method.INITIALIZE, {
     protocolVersion: PROTOCOL_VERSION,
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     clientInfo: CLIENT_INFO,
@@ -89,7 +93,7 @@ export function onAgentMessage(adapter, message) {
   if (adapter.busy && message?.method && adapter.connection.noteActivity()) {
     adapter.emit({ type: ProviderEvent.RUN_RESUMED, sessionId: adapter.sessionId });
   }
-  const params = /** @type {Record<string, any>} */ (message.params ?? {});
+  const params = /** @type {SessionUpdateParams & import("./adapter-permissions.mjs").PermissionParams} */ (message.params ?? {});
   if (message.method === Method.SESSION_UPDATE) {
     // Only the open session's tool calls can describe a permission in it.
     if (adapter.sessionId && params.sessionId === adapter.sessionId) rememberToolCall(adapter.observedTools, params.update);
