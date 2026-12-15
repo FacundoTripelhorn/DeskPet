@@ -5,16 +5,17 @@ import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 import { ConversationRuntime, DIAGNOSTIC, unsentError } from "./conversation-runtime.mjs";
 import { mapAuth } from "./auth-status.mjs";
 import { CapacityRefusal } from "./capacity-refusal.mjs";
-import { CONVERSATION_ENDED, NOT_ON_SCREEN, SAVE_FAILED, SAVED_READ_ONLY, SHUTTING_DOWN } from "./controller-messages.mjs";
+import { NOT_ON_SCREEN, SAVE_FAILED, SAVED_READ_ONLY, SHUTTING_DOWN } from "./controller-messages.mjs";
 import { directoryForNewConversation } from "./controller-context.mjs";
+import { createSession, sendPrompt, startSession } from "./controller-start.mjs";
 import { abandonResume, continueConversation, whenResumeAbandoned } from "./controller-continue.mjs";
 import { selectedConversationId, snapshot, unreadSummary } from "./controller-snapshot.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
-import { contextLabel, ensureGeneralChatDirectory, startContext } from "./general-chat.mjs";
+import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
 import { speechPreviewText } from "./messages.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
-import { CAPACITY_REACHED, PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
+import { PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
 import { Surface } from "./surface.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
 
@@ -649,218 +650,13 @@ export class DeskPetController {
   }
 
   /** Open the conversation's Cursor session without sending a message. */
-  async createSession() {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const runtime = this.runtime;
-    if (runtime.activeSession() || runtime.adapter?.sessionId) {
-      throw new Error(CAPACITY_REACHED);
-    }
-    if (runtime.sessions.length > 0) throw new Error(CONVERSATION_ENDED);
-    await this.startSession();
-    return this.snapshot();
-  }
+  createSession() { return createSession(this); }
 
-  /**
-   * Every caller during setup shares one pending init, so concurrent first
-   * messages, a retry click, or createSession cannot open a second session.
-   * The directory is captured now. The slot is reserved inside the lifecycle
-   * lock, after the startup sweep and after any process that is still
-   * stopping, and before auth or session/new. Two starts therefore cannot
-   * both take the last slot, and a start during the sweep waits instead of
-   * failing (`docs/design.md`, "Sessions").
-   */
-  startSession(runtime = this.runtime) {
-    if (runtime.sessionInit) return runtime.sessionInit;
-    this.capacityRefusal.noteAttempt(runtime);
-    const cwd = this.contextDirectoryFor(runtime);
-    // Visible immediately, before the lifecycle lock yields. A failed reservation clears it.
-    runtime.setup = "connecting";
-    this.publish();
-    const context = this.startAttempts.contextOf(runtime) ?? startContext(runtime.conversation?.context, cwd, this.projectDirectory);
-    let pending;
-    pending = this.manager.serialize(async () => {
-      if (runtime.adapter || this.closed) return;
-      // A process whose stop was never confirmed still holds its slot. Retry it before
-      // refusing, so the next message can take the slot once the process is actually gone.
-      if (this.manager.unresolved.size > 0) await this.manager.retryUnresolved();
-      if (this.manager.releasing.size > 0) await Promise.all([...this.manager.releasing.values()]);
-      if (runtime.adapter || this.closed) return;
-      this.cli = this.readCli();
-      if (!this.cli.available) {
-        this.setAuthNow(this.cliMissingAuth());
-        runtime.noteStatusError(this.cli.detail);
-        const failure = unsentError(this.cli.detail);
-        failure.statusError = true;
-        throw failure;
-      }
-      try {
-        this.manager.attach(runtime, cwd);
-      } catch (error) {
-        throw this.recordStartFailure(runtime, error);
-      }
-      this.startAttempts.begin(runtime, context);
-    }).then(() => this.initSession(runtime, { cwd, context }), (error) => {
-      if (runtime.setup === "connecting") runtime.setup = null;
-      this.publish();
-      throw error;
-    }).finally(() => {
-      if (runtime.sessionInit === pending) runtime.sessionInit = null;
-    });
-    runtime.sessionInit = pending;
-    return pending;
-  }
+  /** @param {ConversationRuntime} [runtime] */
+  startSession(runtime = this.runtime) { return startSession(this, runtime); }
 
-  /** A start that never reached init still has to show DeskPet's own message. */
-  recordStartFailure(runtime, error) {
-    const status = error?.statusError === true;
-    const known = status || error?.capacity === true || error?.workspace === true;
-    const message = known ? error.message : DIAGNOSTIC.sessionStart;
-    if (status) runtime.noteStatusError(message);
-    else {
-      this.noteFailure("session start", error);
-      runtime.noteRunError(message);
-    }
-    const failure = unsentError(message);
-    if (status) failure.statusError = true;
-    if (error?.capacity === true) failure.capacity = true;
-    if (error?.workspace === true) failure.workspace = true;
-    this.capacityRefusal.noteFailure(runtime, error, this.manager.maxLiveSessions);
-    return failure;
-  }
-
-  async initSession(runtime = this.runtime, start = null) {
-    const cwd = start?.cwd ?? this.contextDirectoryFor(runtime);
-    const context = start?.context ?? startContext(null, cwd, this.projectDirectory);
-    runtime.setup = "connecting";
-    this.publish();
-    try {
-      this.cli = this.readCli();
-      if (!this.cli.available) {
-        this.setAuthNow(this.cliMissingAuth());
-        const failure = new Error(this.cli.detail);
-        failure.statusError = true;
-        throw failure;
-      }
-      const seq = ++this.authSeq;
-      const { adapter, auth } = await this.manager.serialize(async () => {
-        let opened = runtime.adapter;
-        // The process this start attached is used in its folder; one in another folder is stopped
-        // first (the context changed). A process with a session never reaches here.
-        if (opened && (opened.disposed || resolve(opened.cwd) !== resolve(cwd))) {
-          if (runtime.hasBoundSlot()) throw new Error("The open Cursor session is bound to a different folder.");
-          await this.manager.release(runtime);
-          opened = null;
-        }
-        if (!opened) {
-          // A process whose stop was never confirmed still holds its slot; try stopping it again.
-          if (this.manager.unresolved.size > 0) await this.manager.retryUnresolved();
-          opened = this.manager.attach(runtime, cwd);
-        }
-        // A cached failed login would never change, so read it again after `agent login`.
-        const recheck = (this.auth.checked && !this.auth.authenticated) || opened.auth?.authenticated !== true;
-        let status;
-        try {
-          status = recheck ? await opened.recheckAuth() : await opened.getAuthStatus();
-        } catch (error) {
-          throw this.connectionFailure(error);
-        }
-        const mapped = mapAuth(status);
-        this.applyAuth(seq, mapped);
-        return { adapter: opened, auth: mapped };
-      });
-      if (!auth.authenticated) {
-        const failure = new Error(auth.reason || "Cursor CLI is not logged in. Run agent login, then check again.");
-        failure.statusError = true;
-        throw failure;
-      }
-      if (this.closed) throw new Error(SHUTTING_DOWN);
-      runtime.setup = "starting";
-      this.publish();
-      let created;
-      try {
-        created = await adapter.createSession({ cwd });
-      } catch (error) {
-        // Cursor exiting or not answering is a connection problem. The agent
-        // refusing session/new, or a cancelled start, stays a run error.
-        if (error?.transportError === true && !this.closed) throw this.connectionFailure(error);
-        throw error;
-      }
-      if (this.closed || runtime.adapter !== adapter) {
-        throw new Error("The Cursor session was closed before it could be used.");
-      }
-      const session = runtime.markSessionStarted({
-        providerSessionId: created.sessionId,
-        cwd,
-        context,
-      });
-      runtime.setup = null;
-      // A conversation that really started means the help did its job.
-      void this.markHelpSeen();
-      this.publish();
-      return session;
-    } catch (error) {
-      throw this.failedStart(runtime, error, context);
-    }
-  }
-
-  /**
-   * Record why a start failed and return the unsent error for the caller.
-   * @param {ConversationRuntime} runtime
-   * @param {{ message?: string, statusError?: boolean, capacity?: boolean } | null | undefined} error
-   *   what the start threw
-   * @param {import("./general-chat.mjs").StartContext} context where the start was made
-   * @returns {Error}
-   */
-  failedStart(runtime, error, context) {
-    runtime.setup = null;
-    // Status errors already carry one of DeskPet's fixed messages.
-    const status = error?.statusError === true;
-    // Capacity refusals carry one of the manager's fixed DeskPet messages.
-    const message = status || error?.capacity === true ? error.message : DIAGNOSTIC.sessionStart;
-    if (status) runtime.noteStatusError(message);
-    else {
-      this.noteFailure("session start", error);
-      runtime.noteRunError(message);
-    }
-    // A failed start keeps no process: its slot and writer lock would stay taken once focus moves
-    // on (`docs/design.md`, "Sessions"). A retry starts a fresh one. Never rejects.
-    if (!runtime.activeSession()) {
-      // Keep it reachable from Active now, or its unsent text is lost once focus moves on. A draft
-      // too: New chat no longer reuses it (`focusDraft`), so it keeps its own folder.
-      this.failedStarts.add(runtime, context);
-      void this.manager.release(runtime).then(() => this.publish());
-    }
-    this.publish();
-    return unsentError(message);
-  }
-
-  /**
-   * Send one validated message. With no session yet, the message waits in the
-   * conversation as `pending` while the session starts, then goes to Cursor
-   * exactly once. If setup fails it is removed again and nothing was sent.
-   */
-  async sendPrompt(text) {
-    if (this.closed) throw unsentError(SHUTTING_DOWN);
-    if (typeof text !== "string" || !text.trim()) throw unsentError("Prompt text is empty.");
-    // A saved conversation is read-only; a message must never look like it continues one.
-    if (this.viewing) throw unsentError(`${SAVED_READ_ONLY} Go back to the current chat or start a new one to send a message.`);
-    const runtime = this.runtime;
-    const session = runtime.activeSession();
-    if (session && runtime.adapter?.sessionId) return this.submitPrompt(runtime, session, text, null);
-    if (runtime.sessions.length > 0) throw unsentError(CONVERSATION_ENDED);
-    const pending = runtime.pushUserMessage(text, "pending");
-    this.clearSpeechPreview();
-    this.publish();
-    let opened;
-    try {
-      opened = await this.startSession(runtime);
-    } catch (error) {
-      runtime.removeMessage(pending.id);
-      this.publish();
-      throw error;
-    }
-    return this.submitPrompt(runtime, opened, text, pending);
-  }
+  /** @param {unknown} text */
+  sendPrompt(text) { return sendPrompt(this, text); }
 
   async submitPrompt(runtime, session, text, pending) {
     await runtime.submitPrompt(session, text, pending);

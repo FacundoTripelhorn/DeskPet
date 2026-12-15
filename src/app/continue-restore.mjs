@@ -7,6 +7,7 @@ import { mapAuth } from "./auth-status.mjs";
 import { RESUME_FAILED, RESUME_UNSUPPORTED } from "./controller-messages.mjs";
 import { asFields } from "./conversation-record.mjs";
 import { DIAGNOSTIC, draftConversation } from "./conversation-runtime.mjs";
+import { asAdapter, asManaged } from "./manager-views.mjs";
 import { ResumeState } from "./resume-availability.mjs";
 
 export const RESUME_CANCELLED = "Cursor session resume was cancelled.";
@@ -15,7 +16,6 @@ export const RESUME_CANCELLED = "Cursor session resume was cancelled.";
  * @typedef {import("./controller.mjs").DeskPetController} Controller
  * @typedef {import("./conversation-runtime.mjs").ConversationRuntime} ConversationRuntime
  * @typedef {import("./conversation-runtime.mjs").RuntimeAdapter} RuntimeAdapter
- * @typedef {import("./session-manager.mjs").ManagedRuntime} ManagedRuntime
  * @typedef {{ promise: Promise<unknown> | null }} Attempt
  * @typedef {{
  *   id: string,
@@ -26,20 +26,6 @@ export const RESUME_CANCELLED = "Cursor session resume was cancelled.";
  *   attempt: Attempt | null,
  * }} Restore
  */
-
-/*
- * The session manager declares only the narrow shapes it reads of a runtime and its adapter;
- * the controller holds the app's own classes. These two convert between the views of one object.
- */
-/** @param {ConversationRuntime} runtime @returns {ManagedRuntime} */
-function asManaged(runtime) {
-  return /** @type {ManagedRuntime} */ (/** @type {unknown} */ (runtime));
-}
-
-/** @param {ManagedRuntime} runtime @returns {ConversationRuntime} */
-export function asApp(runtime) {
-  return /** @type {ConversationRuntime} */ (/** @type {unknown} */ (runtime));
-}
 
 /** @param {string} message @param {{ statusError?: boolean }} [fields] */
 export function failure(message, fields = {}) {
@@ -71,7 +57,7 @@ export async function restoreInLock(controller, restore) {
     restoring = controller.createRuntime({ ...draftConversation(), id: restore.id });
     controller.restoreRuntime = restoring;
     const attached = controller.manager.attach(asManaged(restoring), restore.cwd, { restoring: true, providerSessionId: restore.providerSessionId });
-    const adapter = /** @type {RuntimeAdapter} */ (/** @type {unknown} */ (attached));
+    const adapter = asAdapter(attached);
     const bound = { runtime: restoring, adapter };
     await authenticate(controller, restore, adapter);
     assertCurrent(controller, restore.token, bound);
