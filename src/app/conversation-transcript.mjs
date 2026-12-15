@@ -75,8 +75,11 @@ export function mergeTranscript(previous, incoming) {
   return { ...incoming, ...removal, messages: merged };
 }
 
-/** @param {StoredMessage} message */
-function inFlight(message) {
+/**
+ * A message whose turn has not ended: a reply still streaming, or a message waiting to be sent.
+ * @param {StoredMessage} message
+ */
+export function inFlight(message) {
   return message.status === "streaming" || message.status === "pending" || message.status === "queued";
 }
 
