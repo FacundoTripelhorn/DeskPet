@@ -4,8 +4,10 @@ import { dirname } from "node:path";
 export const FIRST_RUN_FILE = "first-run.json";
 
 const MAX_FILE_BYTES = 1024;
+/** The only record format DeskPet writes and reads. */
+export const FIRST_RUN_VERSION = 1;
 
-/** @typedef {{ version: 1, helpDismissed: boolean }} FirstRunRecord */
+/** @typedef {{ version: typeof FIRST_RUN_VERSION, helpDismissed: boolean }} FirstRunRecord */
 
 /**
  * Validates the saved first-run record. Anything unexpected returns null, and the
@@ -18,8 +20,8 @@ const MAX_FILE_BYTES = 1024;
 export function parseFirstRunRecord(value) {
   if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
   const fields = /** @type {Record<string, unknown>} */ (value);
-  if (fields.version !== 1) return null;
-  return { version: 1, helpDismissed: fields.helpDismissed === true };
+  if (fields.version !== FIRST_RUN_VERSION) return null;
+  return { version: FIRST_RUN_VERSION, helpDismissed: fields.helpDismissed === true };
 }
 
 /**

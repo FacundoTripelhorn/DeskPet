@@ -1,9 +1,8 @@
-// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
 /** @typedef {import("./conversation-runtime.mjs").ConversationRuntime} ConversationRuntime */
 import { AuthReason, notSignedIn } from "./auth-status.mjs";
 import { CapacityRefusal } from "./capacity-refusal.mjs";
-import { SAVE_FAILED, SHUTTING_DOWN } from "./controller-messages.mjs";
+import { SHUTTING_DOWN } from "./controller-messages.mjs";
 import {
   assertContextChangeAllowed, contextDirectory, directoryForNewConversation, setProjectDirectory, switchContext, useGeneralChat,
 } from "./controller-context.mjs";
@@ -14,17 +13,19 @@ import { answerPermission, reportApprovalsPresented, reviewApprovals } from "./c
 import { applyAuth, connectionFailure, noteFailure, readCli, refreshStatus } from "./controller-status.mjs";
 import { contextDirectoryFor, createAdapter, createRuntime, focusDraft, focusTarget, trackedRuntimes } from "./controller-runtimes.mjs";
 import { shutdown } from "./controller-shutdown.mjs";
+import { dismissFirstRunHelp, loadFirstRun, markHelpSeen } from "./controller-first-run.mjs";
 import {
   armSpeechPreview, assertQuickBubbleOpen, clearSpeechPreview, notePetOrigin, openUnread, setDesktopPreviews, setPanelOpen, setPetHidden,
   setQuickBubbleOpen,
 } from "./controller-surfaces.mjs";
-import { closeViewing, deleteConversation, readHistoryOnce, renameConversation, selectConversation } from "./controller-history.mjs";
+import { closeViewing, deleteConversation, readHistoryOnce, renameConversation, selectConversation, watchSaves } from "./controller-history.mjs";
 import { abandonResume, continueConversation } from "./controller-continue.mjs";
 import { selectedConversationId, snapshot, unreadSummary } from "./controller-snapshot.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
 import { SessionManager } from "./session-manager.mjs";
+import { asApp } from "./manager-views.mjs";
 import { Surface } from "./surface.mjs";
 
 export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./conversation-runtime.mjs";
@@ -37,7 +38,13 @@ export * from "./controller-messages.mjs";
  */
 export { APPROVAL_ARM_MS } from "./controller-approvals.mjs";
 
-const STORE_CLOSE_MS = 3_000;
+import { PREVIEW_MS, STORE_CLOSE_MS } from "./controller-options.mjs";
+
+/**
+ * @typedef {import("./controller-options.mjs").ControllerOptions} ControllerOptions
+ * @typedef {import("./auth-status.mjs").AuthStatus} AuthStatus
+ * @typedef {{ messageId: string, text: string, conversationId: string | null }} SpeechPreview
+ */
 
 /**
  * Cursor sessions for the desktop app: up to `maxLiveSessions` live at once, one of them focused.
@@ -61,92 +68,101 @@ export class DeskPetController {
   failedStarts = new FailedStarts();
   startAttempts = new StartAttempts();
   capacityRefusal = new CapacityRefusal();
+  closed = false;
+  listeners = new Set();
+  /**
+   * The draft's folder. `null` is General chat. A live conversation does not read or write this:
+   * its folder is `conversation.context`, recorded when the session starts or is restored.
+   * Only an explicit context switch, a pre-session pick, or New conversation (which adopts the
+   * conversation that was on screen) changes it. Focusing another runtime does not.
+   */
+  /** @type {string | null} */
+  projectDirectory = null;
+  /** In-flight History writes (mark-read / rename) that Continue must wait on before promote. */
+  historyWritePending = new Map();
+  /** Wake callbacks for Continue waits that must unblock when `abandonResume` runs. */
+  resumeWaiters = new Set();
+  /** @type {SpeechPreview | null} */
+  speechPreview = null;
+  /** The latest first-run write, so shutdown can wait for it. Never rejects. */
+  firstRunWrite = Promise.resolve();
+  helpDismissed = true;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  previewTimer = null;
+  panelOpen = false;
+  /** Quick Bubble visibility. UI state only: it never starts or stops Cursor. */
+  quickBubbleOpen = false;
+  petHidden = false;
+  /** @type {{ x: number, y: number } | null} */
+  petPosition = null;
+  /** @type {import("./auth-status.mjs").AuthStatus} */
+  auth = { checked: false, authenticated: false, method: null, reasonCode: null, reason: null };
+  /**
+   * Every handshake (status probe, session start, restore) takes the next `authSeq` when it
+   * starts; its login result is applied only if it is newer than `authApplied`, so a slow
+   * probe cannot overwrite what a newer handshake reported (`docs/design.md`, "Sessions").
+   */
+  authSeq = 0;
+  authApplied = 0;
+  /** @type {import("./conversation-record.mjs").Conversation | null} */
+  viewing = null;
+  viewToken = 0;
+  /**
+   * Allow-once arming (`docs/design.md`, "Approvals"). Every timestamp is this clock. `panelShownAt` is when
+   * the panel began showing the current focused conversation. `presentedAt` is when main received
+   * the panel's report that that specific card is on screen. The renderer never sends a time.
+   */
+  /** @type {number | null} */
+  panelShownAt = null;
+  presentedAt = new Map();
+  /** Disconnected runtimes kept in `live[]` until the person opens them. They hold no slot. @type {ConversationRuntime[]} */
+  disconnectedRuntimes = [];
+  /** Coalesced publishes for background transcripts (at most one a second). */
+  backgroundTimers = new Map();
+  /**
+   * In-flight or failed Continue in Cursor for a saved conversation.
+   * `token` invalidates abandoned resumes when History selection changes.
+   */
+  /** @type {import("./resume-availability.mjs").ResumeProgress | null} */
+  resume = null;
+  resumeToken = 0;
+  /** @type {Promise<unknown> | null} */
+  resumeInit = null;
+  /** The runtime an unpromoted Continue is restoring into; never shown until promoted. @type {ConversationRuntime | null} */
+  restoreRuntime = null;
+  /** @type {Promise<void> | null} */
+  historyLoading = null;
+  /** @type {string | null} */
+  historyNotice = null;
+  /** @type {string | null} */
+  saveNotice = null;
+
+  /** @param {ControllerOptions} [options] */
   constructor(options = {}) {
     this.resolveLaunch = options.resolveLaunch ?? resolveAgentLaunch;
     this.spawnImpl = options.spawnImpl;
     this.timeoutMs = options.timeoutMs;
     /** Absolute path, or a function returning one, for conversations without a project. */
     this.generalChatDirectory = options.generalChatDirectory ?? null;
-    this.closed = false;
-    this.listeners = new Set();
-    /**
-     * The draft's folder. `null` is General chat. A live conversation does not read or write this:
-     * its folder is `conversation.context`, recorded when the session starts or is restored.
-     * Only an explicit context switch, a pre-session pick, or New conversation (which adopts the
-     * conversation that was on screen) changes it. Focusing another runtime does not.
-     */
-    this.projectDirectory = null;
-    /** In-flight History writes (mark-read / rename) that Continue must wait on before promote. */
-    this.historyWritePending = new Map();
-    /** Wake callbacks for Continue waits that must unblock when `abandonResume` runs. */
-    this.resumeWaiters = new Set();
-    this.speechPreview = null;
     this.desktopPreviews = options.desktopPreviews !== false;
     /**
      * Optional first-run help. It stays hidden until a stored preference says it is
      * still wanted, so a missing store or a failed load never shows help by surprise.
      */
     this.firstRunStore = options.firstRunStore ?? null;
-    /** The latest first-run write, so shutdown can wait for it. Never rejects. */
-    this.firstRunWrite = Promise.resolve();
-    this.shutdownWaitMs = Number.isFinite(options.shutdownWaitMs) ? options.shutdownWaitMs : STORE_CLOSE_MS;
+    /** @type {number} */
+    this.shutdownWaitMs = typeof options.shutdownWaitMs === "number" && Number.isFinite(options.shutdownWaitMs) ? options.shutdownWaitMs : STORE_CLOSE_MS;
     /** Main-process log for failure kinds and codes only; never message text. */
     this.log = typeof options.log === "function" ? options.log : () => {};
-    this.helpDismissed = true;
-    this.previewMs = options.previewMs ?? 8_000;
-    this.previewTimer = null;
+    this.previewMs = options.previewMs ?? PREVIEW_MS;
     this.now = typeof options.now === "function" ? options.now : Date.now;
     this.permissionTimeoutMs = options.permissionTimeoutMs;
     this.permissionTimers = options.permissionTimers ?? null;
-    this.panelOpen = false;
-    /** Quick Bubble visibility. UI state only: it never starts or stops Cursor. */
-    this.quickBubbleOpen = false;
-    this.petHidden = false;
-    this.petPosition = null;
-    /** @type {import("./auth-status.mjs").AuthStatus} */
-    this.auth = { checked: false, authenticated: false, method: null, reasonCode: null, reason: null };
-    /**
-     * Every handshake (status probe, session start, restore) takes the next `authSeq` when it
-     * starts; its login result is applied only if it is newer than `authApplied`, so a slow
-     * probe cannot overwrite what a newer handshake reported (`docs/design.md`, "Sessions").
-     */
-    this.authSeq = 0;
-    this.authApplied = 0;
     this.cli = this.readCli();
-    /** @type {import("./conversation-record.mjs").Conversation | null} */
-    this.viewing = null;
-    this.viewToken = 0;
-    /**
-     * Allow-once arming (`docs/design.md`, "Approvals"). Every timestamp is this clock. `panelShownAt` is when
-     * the panel began showing the current focused conversation. `presentedAt` is when main received
-     * the panel's report that that specific card is on screen. The renderer never sends a time.
-     */
-    this.panelShownAt = null;
-    this.presentedAt = new Map();
-    /** Disconnected runtimes kept in `live[]` until the person opens them. They hold no slot. */
-    this.disconnectedRuntimes = [];
-    /** Coalesced publishes for background transcripts (at most one a second). */
-    this.backgroundTimers = new Map();
-    /**
-     * In-flight or failed Continue in Cursor for a saved conversation.
-     * `token` invalidates abandoned resumes when History selection changes.
-     */
-    /** @type {import("./resume-availability.mjs").ResumeProgress | null} */
-    this.resume = null;
-    this.resumeToken = 0;
-    this.resumeInit = null;
-    /** The runtime an unpromoted Continue is restoring into; never shown until promoted. */
-    this.restoreRuntime = null;
     /** @type {import("./conversation-store.mjs").ConversationStore | null} */
     this.store = options.conversationStore ?? null;
     this.historyLoaded = !this.store;
-    this.historyLoading = null;
-    this.historyNotice = null;
-    this.saveNotice = null;
-    if (this.store) {
-      this.store.onWriteError = () => this.noteSaveFailed();
-      this.store.onWriteOk = () => this.noteSaveOk();
-    }
+    watchSaves(this);
     /**
      * Records every Cursor process in a ledger, starts it through the lifetime guard,
      * and sweeps survivors of an earlier run before anything can spawn, check or restore.
@@ -203,8 +219,13 @@ export class DeskPetController {
   /** @param {ConversationRuntime} runtime */
   contextDirectoryFor(runtime) { return contextDirectoryFor(this, runtime); }
 
-  liveRows() { return projectLiveRows([...this.manager.runtimes.values(), ...this.disconnectedRuntimes], this.runtime, this.failedStarts.entries()); }
+  liveRows() {
+    const runtimes = [...this.manager.runtimes.values()].map(asApp);
+    const failed = this.failedStarts.entries().map(({ runtime, context }) => ({ runtime: asApp(runtime), context }));
+    return projectLiveRows([...runtimes, ...this.disconnectedRuntimes], this.runtime, failed);
+  }
 
+  /** @param {(snapshot: ReturnType<DeskPetController["snapshot"]>) => void} listener */
   subscribe(listener) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -294,7 +315,7 @@ export class DeskPetController {
     return this.manager.ensureRecovery();
   }
 
-  /** A login state known right now, without a handshake (CLI missing). */
+  /** A login state known right now, without a handshake (CLI missing). @param {AuthStatus} auth */
   setAuthNow(auth) {
     this.applyAuth(++this.authSeq, auth);
   }
@@ -310,32 +331,11 @@ export class DeskPetController {
   /** Cursor could not be reached: a status problem. @param {unknown} error */
   connectionFailure(error) { return connectionFailure(this, error); }
 
-  /** Read the stored first-run preference. Nothing here starts Cursor. */
-  async loadFirstRun() {
-    if (!this.firstRunStore) return this.snapshot();
-    const { record } = await this.firstRunStore.load();
-    this.helpDismissed = record ? record.helpDismissed : false;
-    this.publish();
-    return this.snapshot();
-  }
+  loadFirstRun() { return loadFirstRun(this); }
 
-  /** Remember that the optional help is no longer needed. Safe to repeat. */
-  markHelpSeen() {
-    if (this.helpDismissed) return Promise.resolve();
-    this.helpDismissed = true;
-    if (!this.firstRunStore) return Promise.resolve();
-    this.firstRunWrite = this.firstRunStore.save({ version: 1, helpDismissed: true }).then(() => undefined, () => undefined);
-    return this.firstRunWrite;
-  }
+  markHelpSeen() { return markHelpSeen(this); }
 
-  /** The panel's own dismiss control. It changes only the help, never the conversation. */
-  async dismissFirstRunHelp() {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const saved = this.markHelpSeen();
-    this.publish();
-    await saved;
-    return this.snapshot();
-  }
+  dismissFirstRunHelp() { return dismissFirstRunHelp(this); }
 
   /** Open the conversation's Cursor session without sending a message. */
   createSession() { return createSession(this); }
@@ -346,6 +346,12 @@ export class DeskPetController {
   /** @param {unknown} text */
   sendPrompt(text) { return sendPrompt(this, text); }
 
+  /**
+   * @param {ConversationRuntime} runtime
+   * @param {import("./runtime-records.mjs").RuntimeSession} session
+   * @param {string} text
+   * @param {import("./runtime-messages.mjs").LiveMessage | null} pending
+   */
   async submitPrompt(runtime, session, text, pending) {
     await runtime.submitPrompt(session, text, pending);
     return this.snapshot();
@@ -384,7 +390,7 @@ export class DeskPetController {
     abandonResume(this);
   }
 
-  /** Continue a saved conversation in Cursor with `session/load` (controller-continue.mjs). */
+  /** Continue a saved conversation in Cursor with `session/load` (controller-continue.mjs). @param {string} id */
   continueConversation(id) {
     return continueConversation(this, id);
   }
@@ -415,13 +421,17 @@ export class DeskPetController {
     return actOnShown(this, surface, { conversationId, change: (runtime) => runtime.removeQueuedMessage(id) });
   }
 
-  /** End the shown conversation's session (controller-actions.mjs). */
+  /** End the shown conversation's session (controller-actions.mjs). @param {{ conversationId: string, sessionId: string, stopRunning?: boolean }} request */
   endSession(request) { return endSession(this, request); }
 
   /** @param {string} conversationId */
   dismissFailedStart(conversationId) { return dismissFailedStart(this, conversationId); }
 
   /** The person answered a card in the panel (controller-approvals.mjs). */
+  /**
+   * @param {import("./controller-approvals.mjs").PermissionReply} reply
+   * @param {import("./controller-approvals.mjs").PanelFocus} [focus]
+   */
   answerPermission(reply, focus = {}) { return answerPermission(this, reply, focus); }
 
   /**
@@ -430,13 +440,14 @@ export class DeskPetController {
    * Quick Bubble always shows the active conversation, and only while it is open. Whether the
    * window is focused and visible is checked by the main process before this is asked.
    */
+  /** @param {string} surface @returns {string | null} */
   shownConversation(surface) {
     if (surface === Surface.PANEL) return this.panelOpen ? (this.viewing?.id ?? this.runtime.conversation.id) : null;
     if (surface === Surface.QUICK) return this.quickBubbleOpen && !this.petHidden ? this.runtime.conversation.id : null;
     return null;
   }
 
-  /** A focused surface reports these replies seen (controller-reads.mjs). */
+  /** A focused surface reports these replies seen (controller-reads.mjs). @param {string} surface @param {string} conversationId @param {string[]} messageIds */
   acknowledgeSeen(surface, conversationId, messageIds) { return acknowledgeSeen(this, surface, { conversationId, messageIds }); }
 
   /** @param {string} id */
@@ -456,26 +467,12 @@ export class DeskPetController {
   /** @param {{ elsewhere?: boolean }} [options] */
   openUnread(options) { return openUnread(this, options); }
 
-  /** Remove only a pending queued message; a drained/started turn cannot be unsent. */
+  /** Remove only a pending queued message; a drained/started turn cannot be unsent. @param {string} id */
   removeQueuedMessage(id) {
     if (this.closed) throw new Error(SHUTTING_DOWN);
     this.runtime.removeQueuedMessage(id);
     this.publish();
     return this.snapshot();
-  }
-
-  noteSaveFailed() {
-    // Publish only when the notice appears: a write that keeps failing changes nothing a page
-    // shows, and a publish would make pages re-check and retry for no reason.
-    if (this.saveNotice === SAVE_FAILED) return;
-    this.saveNotice = SAVE_FAILED;
-    this.publish();
-  }
-
-  noteSaveOk() {
-    if (!this.saveNotice) return;
-    this.saveNotice = null;
-    this.publish();
   }
 
   cancel() {

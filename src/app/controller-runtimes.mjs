@@ -8,7 +8,7 @@ import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { ContextKind } from "./context-kind.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { contextLabel } from "./general-chat.mjs";
-import { asManaged } from "./manager-views.mjs";
+import { asApp, asManaged } from "./manager-views.mjs";
 import { Lifecycle } from "./runtime-records.mjs";
 
 /** A background runtime's streamed text publishes at most this often. */
@@ -16,6 +16,7 @@ export const BACKGROUND_PUBLISH_MS = 1_000;
 
 /**
  * @typedef {import("./controller.mjs").DeskPetController} Controller
+ * @typedef {import("../providers/cursor/adapter.mjs").AdapterOptions} AdapterOptions
  * @typedef {import("./runtime-records.mjs").LiveConversation} LiveConversation
  * @typedef {{ visible?: boolean } | null | undefined} ChangeInfo
  */
@@ -31,7 +32,8 @@ export function createAdapter(controller, cwd) {
   const timers = controller.permissionTimers;
   return new CursorAdapter({
     cwd,
-    spawnImpl: controller.spawnImpl ?? (ownership ? (/** @type {string} */ directory) => ownership.spawn(directory) : undefined),
+    spawnImpl: /** @type {AdapterOptions["spawnImpl"]} */ (controller.spawnImpl
+      ?? (ownership ? (/** @type {string} */ directory) => ownership.spawn(directory) : undefined)),
     timeoutMs: controller.timeoutMs,
     interactivePermissions: true,
     ...(Number.isFinite(controller.permissionTimeoutMs) ? { permissionTimeoutMs: controller.permissionTimeoutMs } : {}),
@@ -138,10 +140,12 @@ export function trackedRuntimes(controller) {
  * @returns {ConversationRuntime | null}
  */
 export function focusTarget(controller, id) {
-  const live = controller.manager.runtimes.get(id)
+  const managed = controller.manager.runtimes.get(id);
+  const live = (managed ? asApp(managed) : null)
     ?? controller.disconnectedRuntimes.find((runtime) => runtime.conversation.id === id);
   if (live && live === controller.restoreRuntime) return null;
-  return live ?? controller.failedStarts.get(id)?.runtime ?? null;
+  const failed = controller.failedStarts.get(id)?.runtime;
+  return live ?? (failed ? asApp(failed) : null);
 }
 
 /**

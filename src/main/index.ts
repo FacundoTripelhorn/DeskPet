@@ -208,7 +208,9 @@ function sendPetLayout(layout: PetLayout): void {
   }
 }
 
-controller.subscribe((snapshot: Snapshot) => broadcast(snapshot));
+// The controller's snapshot and the pages' `Snapshot` are declared separately, and nothing checks
+// yet that they match: the pages' type is the contract they read.
+controller.subscribe((snapshot) => broadcast(snapshot as unknown as Snapshot));
 
 function preloadPath(name: "preload-pet.cjs" | "preload-panel.cjs"): string {
   return path.join(here, name);

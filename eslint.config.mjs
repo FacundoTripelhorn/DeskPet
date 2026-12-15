@@ -2,15 +2,6 @@
 // TypeScript and JavaScript file we write. Run it with `just check`; `just fix` applies autofixes.
 import tseslint from "typescript-eslint";
 
-/**
- * JS core files that still opt out of `checkJs` with a first-line `// @ts-nocheck`
- * (`tsconfig.core.json`). Only these may keep it: remove a file from this list in the change
- * that makes it type-clean, and never add one.
- */
-const NOT_TYPE_CLEAN_YET = [
-  "src/app/controller.mjs",
-];
-
 /** A leading underscore marks a name that is unused on purpose, as TypeScript's own checks treat it. */
 const UNUSED_ON_PURPOSE = "^_";
 
@@ -26,10 +17,6 @@ export default tseslint.config(
         destructuredArrayIgnorePattern: UNUSED_ON_PURPOSE,
       }],
     },
-  },
-  {
-    files: NOT_TYPE_CLEAN_YET,
-    rules: { "@typescript-eslint/ban-ts-comment": ["error", { "ts-nocheck": "allow-with-description" }] },
   },
   {
     // CommonJS files (the stand-in agent the end-to-end tests run) load modules with require().

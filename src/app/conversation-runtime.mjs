@@ -58,7 +58,7 @@ export class ConversationRuntime {
     /** @type {string} */ this.lifecycle = Lifecycle.DRAFT;
     /** In-flight session start for this runtime only. @type {Promise<unknown> | null} */
     this.sessionInit = null;
-    /** "connecting" | "starting" while this runtime's own setup runs. @type {string | null} */
+    /** The stage while this runtime's own setup runs. @type {import("./controller-start.mjs").SetupStage | null} */
     this.setup = null;
     /** True once the controller no longer shows this as its current conversation. */
     this.retired = false;
