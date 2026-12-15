@@ -5,7 +5,7 @@
  */
 import { resolve } from "node:path";
 import { mapAuth } from "./auth-status.mjs";
-import { CONVERSATION_ENDED, SAVED_READ_ONLY, SHUTTING_DOWN } from "./controller-messages.mjs";
+import { CONVERSATION_ENDED, SEND_IN_SAVED, SHUTTING_DOWN } from "./controller-messages.mjs";
 import { asFields } from "./conversation-record.mjs";
 import { MessageStatus } from "./conversation-status.mjs";
 import { DIAGNOSTIC, unsentError } from "./conversation-runtime.mjs";
@@ -276,7 +276,7 @@ export async function sendPrompt(controller, text) {
   if (controller.closed) throw unsentError(SHUTTING_DOWN);
   if (typeof text !== "string" || !text.trim()) throw unsentError("Prompt text is empty.");
   // A saved conversation is read-only; a message must never look like it continues one.
-  if (controller.viewing) throw unsentError(`${SAVED_READ_ONLY} Go back to the current chat or start a new one to send a message.`);
+  if (controller.viewing) throw unsentError(SEND_IN_SAVED);
   const runtime = controller.runtime;
   const session = runtime.activeSession();
   if (session && runtime.adapter?.sessionId) return controller.submitPrompt(runtime, session, text, null);
