@@ -10,7 +10,8 @@ import {
 } from "./controller-messages.mjs";
 import { asFields } from "./conversation-record.mjs";
 import { fromProvider } from "./conversation-runtime.mjs";
-import { asApp, restoreInLock } from "./continue-restore.mjs";
+import { restoreInLock } from "./continue-restore.mjs";
+import { asApp } from "./manager-views.mjs";
 import { ensureGeneralChatDirectory } from "./general-chat.mjs";
 import { RECOVERY_PENDING, RECOVERY_UNCONFIRMED } from "./process-ownership.mjs";
 import { ResumeState, directoryUsable, resumeAvailability } from "./resume-availability.mjs";

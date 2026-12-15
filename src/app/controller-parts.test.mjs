@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { draftContextProjection, ownedContext } from "./controller-context.mjs";
 import { abandonResume, whenResumeAbandoned } from "./controller-continue.mjs";
+import { Setup, sendPrompt } from "./controller-start.mjs";
 import { RESUME_FAILED, RESUME_MISSING_FOLDER, RESUME_WAITING, SAVED_NO_SESSION, SAVED_READ_ONLY } from "./controller-messages.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { GENERAL_CHAT_LABEL } from "./general-chat.mjs";
@@ -59,4 +60,51 @@ test("abandoning Continue wakes every wait on it, and a settled wait leaves noth
   await waiting.promise;
   assert.deepEqual([controller.resumeToken, controller.resume, controller.resumeWaiters.size], [2, null, 0]);
   await whenResumeAbandoned(controller, 1).promise;
+});
+
+test("setup stages are the two the panel knows", () => {
+  assert.deepEqual(Object.values(Setup), ["connecting", "starting"]);
+});
+
+/** A controller whose Cursor CLI is missing, with only what a start reads. */
+function noCliController() {
+  const runtime = new ConversationRuntime();
+  const shown = { auth: null, published: 0 };
+  const controller = /** @type {import("./controller.mjs").DeskPetController} */ (/** @type {unknown} */ ({
+    closed: false,
+    viewing: null,
+    runtime,
+    projectDirectory: null,
+    manager: { serialize: (/** @type {() => unknown} */ work) => Promise.resolve().then(work), unresolved: new Set(), releasing: new Map(), maxLiveSessions: 2 },
+    capacityRefusal: { noteAttempt() {}, noteFailure() {} },
+    startAttempts: { contextOf: () => null, begin() {} },
+    contextDirectoryFor: () => "/work/app",
+    readCli: () => ({ available: false, detail: "Cursor CLI was not found." }),
+    cliMissingAuth: () => ({ checked: true, authenticated: false }),
+    setAuthNow: (/** @type {unknown} */ auth) => { shown.auth = auth; },
+    clearSpeechPreview() {},
+    publish: () => { shown.published += 1; },
+  }));
+  return { controller, runtime, shown };
+}
+
+test("a start without the Cursor CLI sends nothing, keeps no pending message and says why", async () => {
+  const { controller, runtime, shown } = noCliController();
+  await assert.rejects(sendPrompt(controller, "hello"), (error) => {
+    assert.equal(error.message, "Cursor CLI was not found.");
+    assert.equal(error.statusError, true);
+    return true;
+  });
+  assert.equal(runtime.messages.length, 0);
+  assert.equal(runtime.setup, null);
+  assert.equal(runtime.sessionInit, null);
+  assert.deepEqual(shown.auth, { checked: true, authenticated: false });
+});
+
+test("an empty message, or one while a saved conversation is shown, never starts anything", async () => {
+  const { controller, runtime } = noCliController();
+  await assert.rejects(sendPrompt(controller, "  "), /empty/);
+  Object.assign(controller, { viewing: { id: "saved" } });
+  await assert.rejects(sendPrompt(controller, "hi"), new RegExp(SAVED_READ_ONLY));
+  assert.equal(runtime.sessionInit, null);
 });
