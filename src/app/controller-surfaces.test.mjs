@@ -9,10 +9,14 @@ import { ConversationStatus } from "./conversation-status.mjs";
 const REPLY_ID = "reply";
 const REPLY_TEXT = "Done: the tests pass.";
 const NO_WAIT_MS = 0;
+const FOCUSED_ID = "focused";
+const LIVE_ID = "live";
+/** What the fake runtime records as Quit reaches each step. */
+const Step = Object.freeze({ INTERRUPTED: "interrupted", READS: "reads", SAVED: "saved" });
 
 /** @param {Record<string, unknown>} fields */
 function stubController(fields = {}) {
-  const runtime = { conversation: { id: "focused" } };
+  const runtime = { conversation: { id: FOCUSED_ID } };
   const counts = { published: 0 };
   const controller = /** @type {import("./controller.mjs").DeskPetController} */ (/** @type {unknown} */ ({
     closed: false,
@@ -72,8 +76,8 @@ test("a background runtime's change publishes later, once, and a focused one at 
 
 test("each runtime is tracked once, focused first", () => {
   const { controller, runtime } = stubController();
-  const live = { conversation: { id: "live" } };
-  controller.manager.runtimes.set("live", live);
+  const live = { conversation: { id: LIVE_ID } };
+  controller.manager.runtimes.set(LIVE_ID, live);
   controller.disconnectedRuntimes = [live, runtime];
   assert.deepEqual(trackedRuntimes(controller), [runtime, live]);
 });
@@ -85,11 +89,11 @@ test("Quit ends an active conversation as interrupted when a turn still runs, an
     conversation,
     sessions: [{ active: true }],
     turnInFlight: () => true,
-    markInterrupted: () => steps.push("interrupted"),
+    markInterrupted: () => steps.push(Step.INTERRUPTED),
     touch() {},
-    settleReads: async () => steps.push("reads"),
+    settleReads: async () => steps.push(Step.READS),
     denyApprovals: (/** @type {string} */ reason) => steps.push(reason),
-    saveActive: () => steps.push("saved"),
+    saveActive: () => steps.push(Step.SAVED),
   };
   const { controller } = stubController({
     shutdownWaitMs: NO_WAIT_MS,
@@ -104,6 +108,6 @@ test("Quit ends an active conversation as interrupted when a turn still runs, an
   await shutdown(controller);
   await shutdown(controller);
   assert.equal(conversation.status, ConversationStatus.INTERRUPTED);
-  assert.deepEqual(steps, ["interrupted", "reads", Settle.CLOSED, "saved"]);
+  assert.deepEqual(steps, [Step.INTERRUPTED, Step.READS, Settle.CLOSED, Step.SAVED]);
   assert.equal(runtime.sessions[0].active, false);
 });
