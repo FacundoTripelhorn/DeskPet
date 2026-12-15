@@ -44,7 +44,7 @@ opens a small chat.
 | Cursor adapter | `src/providers/cursor/adapter.mjs`, `events.mjs` | ACP sessions, prompts, cancel, load, list; turns ACP into normalized events |
 | ACP connection | `src/providers/cursor/connection.mjs` | JSON-RPC over the child's stdio, timeouts, process end |
 | Permissions | `src/providers/cursor/permissions.mjs`, `approvals.mjs` | The rejection policy and one-time approvals |
-| Agent guard | `src/providers/cursor/agent-guard.mjs`, `guard-protocol.mjs`, `guarded-process.mjs`, `guard-handle.mjs`, `process-identity.mjs`, `process-facts.mjs`, `process-query.mjs` | A small process between DeskPet and each `agent acp` that ends it if DeskPet dies |
+| Agent guard | `src/providers/cursor/agent-guard.mjs`, `guard-options.mjs`, `guard-runner.mjs`, `guard-protocol.mjs`, `guarded-process.mjs`, `guard-handle.mjs`, `process-identity.mjs`, `process-facts.mjs`, `process-query.mjs` | A small process between DeskPet and each `agent acp` that ends it if DeskPet dies |
 | Desktop | `src/desktop/` | Window geometry, the position file, show, hide and summon, global shortcuts, renderer URL trust, IPC channel names the preloads and main share |
 | Pages | `src/renderer/`, `src/preload/` | The pet window with the Quick Bubble, and the panel; each with a sandboxed preload |
 
