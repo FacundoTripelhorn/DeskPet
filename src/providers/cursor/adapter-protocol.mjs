@@ -26,7 +26,9 @@ export const Method = Object.freeze({
 const IGNORED_NOTIFICATIONS = new Set(["cursor/update_todos", "cursor/task", "cursor/generate_image"]);
 const PROTOCOL_VERSION = 1;
 const HANDSHAKE_TIMEOUT_MS = 60_000;
-const CURSOR_LOGIN = "cursor_login";
+/** The one login method DeskPet uses, and the reason it gives when that login must run in a terminal. */
+export const CURSOR_LOGIN = "cursor_login";
+export const TERMINAL_LOGIN_REQUIRED = "terminal-login-required";
 const TERMINAL_AUTH = "terminal";
 /** JSON-RPC "method not found". */
 const METHOD_NOT_FOUND = -32601;
@@ -47,7 +49,7 @@ async function authenticate(adapter, authMethods) {
   const methods = Array.isArray(authMethods) ? authMethods : [];
   const method = methods.find((entry) => entry?.id === CURSOR_LOGIN);
   if (!method) return { authenticated: false, method: null };
-  if (method.type === TERMINAL_AUTH) return { authenticated: false, method: CURSOR_LOGIN, reason: "terminal-login-required" };
+  if (method.type === TERMINAL_AUTH) return { authenticated: false, method: CURSOR_LOGIN, reason: TERMINAL_LOGIN_REQUIRED };
   try {
     await adapter.connection.request(Method.AUTHENTICATE, { methodId: CURSOR_LOGIN }, HANDSHAKE_TIMEOUT_MS);
     return { authenticated: true, method: CURSOR_LOGIN };

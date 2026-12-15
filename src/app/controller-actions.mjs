@@ -5,6 +5,7 @@
  * snapshot").
  */
 import { NOT_ON_SCREEN, SEND_IN_SAVED, SHUTTING_DOWN } from "./controller-messages.mjs";
+import { Operation } from "./controller-status.mjs";
 import { ConversationStatus } from "./conversation-status.mjs";
 import { unsentError } from "./conversation-runtime.mjs";
 import { asManaged } from "./manager-views.mjs";
@@ -16,7 +17,6 @@ import { Surface } from "./surface.mjs";
 /** How long End session waits for a stopped turn to settle before it marks it interrupted. */
 const END_SETTLE_MS = 5_000;
 const END_POLL_MS = 20;
-const END_FAILURE = "end session";
 /** Cancelling with no session: the adapter's own reason text, which nobody is shown. */
 const NO_REASON = "";
 /** @type {Set<string>} */
@@ -92,7 +92,7 @@ async function stopRunning(controller, runtime) {
     else runtime.adapter?.cancel(NO_REASON);
   } catch (error) {
     // The process may already be gone; disposal still runs and the turn is marked below.
-    controller.noteFailure(END_FAILURE, error);
+    controller.noteFailure(Operation.END_SESSION, error);
   }
   const deadline = Date.now() + END_SETTLE_MS;
   while (runtime.turnInFlight() && Date.now() < deadline) {

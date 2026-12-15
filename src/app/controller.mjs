@@ -2,26 +2,29 @@
 import { resolve } from "node:path";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { resolveAgentLaunch } from "../providers/cursor/launch.mjs";
-import { ConversationRuntime, DIAGNOSTIC, unsentError } from "./conversation-runtime.mjs";
-import { mapAuth } from "./auth-status.mjs";
+import { ConversationRuntime, unsentError } from "./conversation-runtime.mjs";
+import { AuthReason, notSignedIn } from "./auth-status.mjs";
 import { CapacityRefusal } from "./capacity-refusal.mjs";
 import { SAVE_FAILED, SHUTTING_DOWN } from "./controller-messages.mjs";
-import { directoryForNewConversation } from "./controller-context.mjs";
+import {
+  assertContextChangeAllowed, contextDirectory, directoryForNewConversation, setProjectDirectory, switchContext, useGeneralChat,
+} from "./controller-context.mjs";
 import { createSession, sendPrompt, startSession } from "./controller-start.mjs";
 import { acknowledgeSeen, awaitHistoryWrites, markAllRead, markConversationRead, settleHistoryWrites, trackHistoryWrite } from "./controller-reads.mjs";
 import { actOnShown, dismissFailedStart, endSession, runtimeForAction, sendPromptTo } from "./controller-actions.mjs";
 import { answerPermission, reportApprovalsPresented, reviewApprovals } from "./controller-approvals.mjs";
+import { applyAuth, connectionFailure, noteFailure, readCli, refreshStatus } from "./controller-status.mjs";
 import { closeViewing, deleteConversation, readHistoryOnce, renameConversation, selectConversation } from "./controller-history.mjs";
 import { abandonResume, continueConversation } from "./controller-continue.mjs";
 import { selectedConversationId, snapshot, unreadSummary } from "./controller-snapshot.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
-import { contextLabel, ensureGeneralChatDirectory } from "./general-chat.mjs";
+import { contextLabel } from "./general-chat.mjs";
 import { liveRows as projectLiveRows } from "./live-rows.mjs";
 import { speechPreviewText } from "./messages.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
 import { SessionManager } from "./session-manager.mjs";
 import { Surface } from "./surface.mjs";
-import { validateDirectory, validateMove } from "./validate.mjs";
+import { validateMove } from "./validate.mjs";
 
 export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./conversation-runtime.mjs";
 export * from "./controller-messages.mjs";
@@ -99,6 +102,7 @@ export class DeskPetController {
     this.quickBubbleOpen = false;
     this.petHidden = false;
     this.petPosition = null;
+    /** @type {import("./auth-status.mjs").AuthStatus} */
     this.auth = { checked: false, authenticated: false, method: null, reasonCode: null, reason: null };
     /**
      * Every handshake (status probe, session start, restore) takes the next `authSeq` when it
@@ -334,27 +338,8 @@ export class DeskPetController {
     return selectedConversationId(this);
   }
 
-  readCli() {
-    try {
-      const launch = this.resolveLaunch();
-      const note = typeof launch?.note === "string" ? launch.note : "";
-      const version = /windows-wrapper-resolution:([0-9][^\s]*)/.exec(note);
-      return {
-        available: true,
-        detail: version ? `Cursor CLI is available (${version[1]}).` : "Cursor CLI is available.",
-      };
-    } catch (error) {
-      const message = String(error?.message ?? "");
-      // The launcher's own messages name install folders, which can include a user name.
-      const detail = /not found on PATH/i.test(message)
-        ? "Cursor CLI (agent) was not found on PATH."
-        : /Refusing to install software/i.test(message)
-          ? "Cursor CLI was found, but its install looks incomplete."
-          : DIAGNOSTIC.cliLaunch;
-      if (detail === DIAGNOSTIC.cliLaunch) this.noteFailure("CLI launch", error);
-      return { available: false, detail };
-    }
-  }
+  /** Whether the Cursor CLI can be launched (controller-status.mjs). */
+  readCli() { return readCli(this); }
 
   publish() {
     const snapshot = this.snapshot();
@@ -448,80 +433,20 @@ export class DeskPetController {
     return this.runtime.conversationStarted() || Boolean(this.sessionInit);
   }
 
-  assertContextChangeAllowed() {
-    if (this.conversationStarted()) {
-      throw new Error("This conversation already uses Cursor. Start a new conversation to change between General chat and a project.");
-    }
-  }
+  assertContextChangeAllowed() { assertContextChangeAllowed(this); }
 
-  async setProjectDirectory(directory) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const next = validateDirectory(directory);
-    this.assertContextChangeAllowed();
-    this.projectDirectory = next;
-    const adapter = this.runtime.adapter;
-    if (adapter && !adapter.disposed && resolve(adapter.cwd) !== next) {
-      await this.manager.serialize(() => this.releaseHandshake());
-    }
-    this.publish();
-    return this.snapshot();
-  }
+  /** @param {unknown} directory */
+  setProjectDirectory(directory) { return setProjectDirectory(this, directory); }
 
-  /**
-   * Stop the current conversation's handshake-only process (it never opened a session) so the
-   * next start gets a fresh one. A process bound to a session is never touched here.
-   */
-  async releaseHandshake() {
-    const runtime = this.runtime;
-    if (!runtime.adapter || runtime.hasBoundSlot()) return;
-    await this.manager.release(runtime);
-  }
+  useGeneralChat() { return useGeneralChat(this); }
 
-  /** Go back to General chat before the conversation has a session. */
-  useGeneralChat() {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    this.assertContextChangeAllowed();
-    this.projectDirectory = null;
-    this.publish();
-    return this.snapshot();
-  }
+  /** @param {unknown} directory */
+  switchContext(directory) { return switchContext(this, directory); }
 
-  /**
-   * Context switch: focus a draft in the other context. A live conversation keeps its own folder
-   * and keeps running; nothing is cancelled, ended or replaced (`docs/design.md`, "Focus and the snapshot").
-   * Only main-process-selected directories are accepted by the IPC boundary.
-   */
-  async switchContext(directory) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const next = directory == null ? null : validateDirectory(directory);
-    if (next === this.projectDirectory && !this.viewing && this.runtime === this.draft) return this.snapshot();
-    this.abandonResume("context switch");
-    this.projectDirectory = next;
-    this.focusDraft();
-    if (this.viewing) this.closeViewing();
-    this.publish();
-    return this.snapshot();
-  }
+  contextDirectory() { return contextDirectory(this); }
 
-  /**
-   * The working directory for the current conversation: the selected project,
-   * or the general-chat folder under userData. Never a temp dir or the app folder.
-   */
-  contextDirectory() {
-    if (this.projectDirectory) return validateDirectory(this.projectDirectory);
-    const configured = typeof this.generalChatDirectory === "function"
-      ? this.generalChatDirectory()
-      : this.generalChatDirectory;
-    return ensureGeneralChatDirectory(configured);
-  }
-
-  /** Apply a login result if its handshake started after the last one applied (§6.3). */
-  applyAuth(seq, auth) {
-    if (seq <= this.authApplied) return false;
-    this.authApplied = seq;
-    this.auth = auth;
-    return true;
-  }
+  /** @param {number} seq @param {import("./auth-status.mjs").AuthStatus} auth */
+  applyAuth(seq, auth) { return applyAuth(this, seq, auth); }
 
   /**
    * Start the startup sweep of an earlier run's Cursor processes. Lifecycle steps and
@@ -536,93 +461,16 @@ export class DeskPetController {
     this.applyAuth(++this.authSeq, auth);
   }
 
-  cliMissingAuth() {
-    return {
-      checked: true,
-      authenticated: false,
-      method: null,
-      reasonCode: "cli-missing",
-      reason: this.cli.detail,
-    };
-  }
+  cliMissingAuth() { return notSignedIn(AuthReason.CLI_MISSING, this.cli.detail); }
 
-  /**
-   * "Check again". With a live session, its cached login is reported; while a session is being
-   * set up or restored, that setup reads login itself. Otherwise a transient probe owned by the
-   * manager runs `initialize` + `authenticate` and is disposed: it is never reused by the next
-   * conversation (`docs/design.md`, "Sessions").
-   */
-  async refreshStatus() {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    this.cli = this.readCli();
-    if (!this.cli.available) {
-      this.setAuthNow(this.cliMissingAuth());
-      this.runtime.noteStatusError(this.cli.detail);
-      this.publish();
-      return this.snapshot();
-    }
-    const seq = ++this.authSeq;
-    try {
-      let next = null;
-      // A first message or a restore is already connecting; it reads login itself.
-      if (!this.sessionInit && !this.resumeInit && !this.manager.setupInProgress()) {
-        const live = this.manager.liveAuth();
-        next = live ? mapAuth(live) : mapAuth(await this.manager.checkStatus(this.contextDirectory()));
-      }
-      if (this.closed) throw new Error(SHUTTING_DOWN);
-      if (next && this.applyAuth(seq, next)) {
-        // A check that still finds no login must keep saying so.
-        if (next.authenticated) this.runtime.clearStatusError();
-        else this.runtime.noteStatusError(next.reason);
-      }
-    } catch (error) {
-      if (this.closed) throw new Error(SHUTTING_DOWN);
-      // Cursor could not be reached, which says nothing about whether you are signed in.
-      const failed = {
-        checked: true,
-        authenticated: false,
-        method: null,
-        reasonCode: "connection-failed",
-        reason: DIAGNOSTIC.cliCheck,
-      };
-      this.noteFailure("status check", error);
-      if (this.applyAuth(seq, failed)) this.runtime.noteStatusError(failed.reason);
-    }
-    this.publish();
-    return this.snapshot();
-  }
+  /** "Check again" (controller-status.mjs). */
+  refreshStatus() { return refreshStatus(this); }
 
-  /**
-   * Log that an operation failed, without its message: only whether Cursor
-   * answered with an error or the connection failed, and a system code such as
-   * ENOENT when there is one.
-   */
-  noteFailure(operation, error) {
-    const kind = error?.rpcError === true ? "Cursor returned an error"
-      : error?.transportError === true ? "connection failed"
-        : "failed";
-    const code = typeof error?.code === "string" && /^E[A-Z0-9_]{1,30}$/.test(error.code) ? ` (${error.code})` : "";
-    try {
-      this.log(`Cursor ${operation}: ${kind}${code}.`);
-    } catch {
-      // Logging must never change what happens next.
-    }
-  }
+  /** Log a failure's kind and code, never its message. @param {string} operation @param {unknown} error */
+  noteFailure(operation, error) { noteFailure(this, operation, error); }
 
-  /**
-   * Cursor could not be reached or did not finish its handshake. Like a failed
-   * status check, this is a status problem: "Check again" can clear it, and it
-   * says nothing about whether you are signed in.
-   */
-  connectionFailure(error) {
-    const reason = DIAGNOSTIC.unreachable;
-    this.noteFailure("connection", error);
-    // An observation made now, like the old direct write: it is newer than any result so far.
-    this.applyAuth(++this.authSeq, { checked: true, authenticated: false, method: null, reasonCode: "connection-failed", reason });
-    const failure = new Error(reason);
-    failure.statusError = true;
-    return failure;
-  }
+  /** Cursor could not be reached: a status problem. @param {unknown} error */
+  connectionFailure(error) { return connectionFailure(this, error); }
 
   /** Read the stored first-run preference. Nothing here starts Cursor. */
   async loadFirstRun() {
