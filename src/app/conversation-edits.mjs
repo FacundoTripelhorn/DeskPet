@@ -1,9 +1,10 @@
 import { SystemError, errorCode } from "../providers/cursor/process-facts.mjs";
 import { READ_NOT_SAVED } from "./controller-messages.mjs";
 import { normalizeConversation } from "./conversation-record.mjs";
+import { TitleSource } from "./conversation-status.mjs";
 import { summarize } from "./conversation-summary.mjs";
 import { readConversationFile } from "./conversation-load.mjs";
-import { writeConversation, writeIndex } from "./conversation-writes.mjs";
+import { RECORD_UNREADABLE, writeConversation, writeIndex } from "./conversation-writes.mjs";
 
 /**
  * The person's own edits to a saved conversation, for `ConversationStore`: rename, mark as read
@@ -11,8 +12,6 @@ import { writeConversation, writeIndex } from "./conversation-writes.mjs";
  * the file), so an older copy can never undo it.
  */
 
-const UNREADABLE = "DeskPet could not read that saved conversation.";
-const TITLE_FROM_USER = "user";
 
 /**
  * @typedef {import("./conversation-store.mjs").ConversationStore} ConversationStore
@@ -37,7 +36,7 @@ async function unreadable(store) {
   store.indexDirty = true;
   // The rejection below already tells the person; a failed index write is retried with the next save.
   await writeIndex(store).catch(() => {});
-  throw new Error(UNREADABLE);
+  throw new Error(RECORD_UNREADABLE);
 }
 
 /** The index is a cache: a failed write is retried with the next save. @param {ConversationStore} store @param {unknown} error */
@@ -54,7 +53,7 @@ export function renameConversation(store, id, title) {
     store.pending.delete(id);
     const copy = currentCopy(store, id, waiting);
     const current = copy instanceof Promise ? await copy : copy ?? await unreadable(store);
-    const next = { ...current, title, titleSource: TITLE_FROM_USER };
+    const next = { ...current, title, titleSource: TitleSource.USER };
     let written = false;
     try {
       await writeConversation(store, next);

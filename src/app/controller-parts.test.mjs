@@ -5,11 +5,17 @@ import { join } from "node:path";
 import test from "node:test";
 import { draftContextProjection, ownedContext } from "./controller-context.mjs";
 import { abandonResume, whenResumeAbandoned } from "./controller-continue.mjs";
+import { HISTORY_UNREADABLE, canRestoreSelection, readHistoryOnce, selectConversation } from "./controller-history.mjs";
 import { Setup, sendPrompt } from "./controller-start.mjs";
 import { RESUME_FAILED, RESUME_MISSING_FOLDER, RESUME_WAITING, SAVED_NO_SESSION, SAVED_READ_ONLY } from "./controller-messages.mjs";
+import { HistoryStatus } from "./conversation-load.mjs";
 import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { GENERAL_CHAT_LABEL } from "./general-chat.mjs";
 import { ResumeState, resumeAvailability, resumeSnapshotFor } from "./resume-availability.mjs";
+
+const SAVED_ID = "saved";
+const SAVED_TITLE = "Saved";
+const MISSING_ID = "gone";
 
 /** @param {{ kind: string, cwd: string }} context */
 function saved(context) {
@@ -104,7 +110,59 @@ test("a start without the Cursor CLI sends nothing, keeps no pending message and
 test("an empty message, or one while a saved conversation is shown, never starts anything", async () => {
   const { controller, runtime } = noCliController();
   await assert.rejects(sendPrompt(controller, "  "), /empty/);
-  Object.assign(controller, { viewing: { id: "saved" } });
+  Object.assign(controller, { viewing: { id: SAVED_ID } });
   await assert.rejects(sendPrompt(controller, "hi"), new RegExp(SAVED_READ_ONLY));
   assert.equal(runtime.sessionInit, null);
+});
+
+/** A controller with an untouched draft and a store that has one saved conversation. */
+function historyController({ load = async () => ({ status: HistoryStatus.OK, selectedId: SAVED_ID }) } = {}) {
+  const runtime = new ConversationRuntime();
+  const selected = /** @type {(string | null)[]} */ ([]);
+  const store = {
+    skipped: 0,
+    load,
+    has: (/** @type {string} */ id) => id === SAVED_ID,
+    read: async (/** @type {string} */ id) => (id === SAVED_ID ? { id, title: SAVED_TITLE } : null),
+    setSelected: (/** @type {string | null} */ id) => { selected.push(id); },
+  };
+  const controller = /** @type {import("./controller.mjs").DeskPetController} */ (/** @type {unknown} */ ({
+    closed: false, viewing: null, viewToken: 0, runtime, store, resume: null, sessionInit: null,
+    historyLoading: null, historyLoaded: false, historyNotice: null, disconnectedRuntimes: [],
+    shownSetup: () => null,
+    notePanelShown() {},
+    publish() {},
+    focusTarget: () => null,
+    abandonResume() {},
+    selectedConversationId: () => runtime.conversation.id,
+    snapshot: () => ({ viewing: controller.viewing }),
+  }));
+  return { controller, selected };
+}
+
+test("History loads once and brings the saved selection back onto an untouched draft", async () => {
+  const { controller } = historyController();
+  await Promise.all([readHistoryOnce(controller), readHistoryOnce(controller)]);
+  assert.equal(controller.historyLoaded, true);
+  assert.equal(controller.viewing?.id, SAVED_ID);
+  assert.equal(controller.historyNotice, null);
+});
+
+test("History that cannot be read says so with DeskPet's own words and shows nothing", async () => {
+  const { controller } = historyController({ load: async () => { throw new Error("EACCES /secret/path"); } });
+  await readHistoryOnce(controller);
+  assert.equal(controller.historyNotice, HISTORY_UNREADABLE);
+  assert.equal(controller.viewing, null);
+  assert.equal(canRestoreSelection(controller), true);
+});
+
+test("selecting a saved conversation shows it read-only, and null goes back to the current one", async () => {
+  const { controller, selected } = historyController();
+  await selectConversation(controller, SAVED_ID);
+  assert.equal(controller.viewing?.id, SAVED_ID);
+  assert.equal(canRestoreSelection(controller), false);
+  await selectConversation(controller, null);
+  assert.equal(controller.viewing, null);
+  assert.deepEqual(selected, [SAVED_ID, controller.runtime.conversation.id]);
+  await assert.rejects(selectConversation(controller, MISSING_ID), /no longer in History/);
 });

@@ -11,14 +11,13 @@ import {
 import { asFields } from "./conversation-record.mjs";
 import { fromProvider } from "./conversation-runtime.mjs";
 import { restoreInLock } from "./continue-restore.mjs";
+import { NOT_IN_HISTORY, RECORD_UNREADABLE } from "./conversation-writes.mjs";
 import { asApp } from "./manager-views.mjs";
 import { ensureGeneralChatDirectory } from "./general-chat.mjs";
 import { RECOVERY_PENDING, RECOVERY_UNCONFIRMED } from "./process-ownership.mjs";
 import { ResumeState, directoryUsable, resumeAvailability } from "./resume-availability.mjs";
 import { sanitizeUserText } from "./text.mjs";
 
-const NOT_IN_HISTORY = "That conversation is no longer in History.";
-const NOT_READABLE = "DeskPet could not read that saved conversation.";
 /** Messages of DeskPet's own that a failed Continue shows as they are. */
 const SHOWN_AS_IS = new Set([RESUME_UNSUPPORTED, RESUME_MISSING_FOLDER, RECOVERY_UNCONFIRMED, RECOVERY_PENDING]);
 /** These leave Continue unavailable for the record; anything else can be retried. */
@@ -152,7 +151,7 @@ async function readToRestore(controller, id, token) {
   if (!store) throw new Error(NOT_IN_HISTORY);
   const record = await store.read(id);
   if (token !== controller.resumeToken || controller.closed) return null;
-  if (!record) throw new Error(NOT_READABLE);
+  if (!record) throw new Error(RECORD_UNREADABLE);
   controller.viewing = record;
   store.setSelected(id);
   controller.notePanelShown();

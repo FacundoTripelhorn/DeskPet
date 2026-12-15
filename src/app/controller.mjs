@@ -8,6 +8,7 @@ import { CapacityRefusal } from "./capacity-refusal.mjs";
 import { NOT_ON_SCREEN, SAVE_FAILED, SAVED_READ_ONLY, SHUTTING_DOWN } from "./controller-messages.mjs";
 import { directoryForNewConversation } from "./controller-context.mjs";
 import { createSession, sendPrompt, startSession } from "./controller-start.mjs";
+import { closeViewing, deleteConversation, readHistoryOnce, renameConversation, selectConversation } from "./controller-history.mjs";
 import { abandonResume, continueConversation, whenResumeAbandoned } from "./controller-continue.mjs";
 import { selectedConversationId, snapshot, unreadSummary } from "./controller-snapshot.mjs";
 import { FailedStarts } from "./failed-starts.mjs";
@@ -17,6 +18,7 @@ import { speechPreviewText } from "./messages.mjs";
 import { StartAttempts } from "./start-attempts.mjs";
 import { PREVIOUS_STOPPING, SessionManager } from "./session-manager.mjs";
 import { Surface } from "./surface.mjs";
+import { NOT_IN_HISTORY } from "./conversation-writes.mjs";
 import { validateDirectory, validateMove } from "./validate.mjs";
 
 export { DIAGNOSTIC, PERMISSION_REJECTION_EXPLANATION, permissionExplanation } from "./conversation-runtime.mjs";
@@ -29,8 +31,6 @@ export * from "./controller-messages.mjs";
  */
 export const APPROVAL_ARM_MS = 1_000;
 
-const HISTORY_SKIPPED = "Some saved conversations could not be read and were left out of History.";
-const HISTORY_UNREADABLE = "DeskPet could not read its saved conversations.";
 const STORE_CLOSE_MS = 3_000;
 
 /**
@@ -680,111 +680,16 @@ export class DeskPetController {
     return this.snapshot();
   }
 
-  /**
-   * Load History once. No Cursor process is started. The previous selection
-   * is shown again, read-only, only when the user has not started typing a
-   * new conversation in the meantime.
-   */
+  /** Load History once (controller-history.mjs). No Cursor process is started. */
   async loadHistory() {
-    if (this.store) await this.readHistoryOnce();
+    if (this.store) await readHistoryOnce(this);
     return this.snapshot();
   }
 
-  readHistoryOnce() {
-    if (this.historyLoading) return this.historyLoading;
-    this.historyLoading = (async () => {
-      let result = null;
-      try {
-        result = await this.store.load();
-      } catch {
-        result = { status: "unreadable", selectedId: null };
-      }
-      this.historyLoaded = true;
-      if (result.status === "unreadable") this.historyNotice = HISTORY_UNREADABLE;
-      else if ((this.store.skipped ?? 0) > 0) this.historyNotice = HISTORY_SKIPPED;
-      const selected = result.selectedId;
-      if (selected && selected !== this.runtime.conversation.id && this.canRestoreSelection()) {
-        const token = ++this.viewToken;
-        const record = await this.store.read(selected);
-        if (record && token === this.viewToken && this.canRestoreSelection()) {
-          this.viewing = record;
-          this.notePanelShown();
-        }
-      }
-      if (!this.closed) this.publish();
-    })();
-    return this.historyLoading;
-  }
+  /** @param {string | null} id a saved or live conversation, or `null` for the focused one */
+  selectConversation(id) { return selectConversation(this, id); }
 
-  canRestoreSelection() {
-    return !this.closed
-      && !this.viewing
-      && this.runtime.messages.length === 0
-      && this.runtime.sessions.length === 0
-      && !this.sessionInit
-      && !this.shownSetup();
-  }
-
-  /**
-   * Show a saved conversation, or `null` for the active one. This never
-   * touches the Cursor session: a running turn keeps running and streaming
-   * into the active conversation while another one is on screen.
-   * Selecting away from a pending Continue abandons that restore attempt.
-   */
-  async selectConversation(id) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    if (id && id !== this.runtime.conversation.id) {
-      const live = this.focusTarget(id);
-      if (live) {
-        // Presentation only (I11). Opening a disconnected row drops it from Active now.
-        this.viewToken += 1;
-        if (this.resume && this.resume.conversationId !== id) this.abandonResume("selection changed");
-        this.viewing = null;
-        this.runtime = live;
-        if (live.lifecycle === "disconnected") {
-          this.disconnectedRuntimes = this.disconnectedRuntimes.filter((runtime) => runtime !== live);
-        }
-        this.notePanelShown();
-        this.store?.setSelected(id);
-        this.publish();
-        return this.snapshot();
-      }
-    }
-    if (id === null || id === this.runtime.conversation.id) {
-      this.viewToken += 1;
-      this.abandonResume("selection changed");
-      this.closeViewing();
-      this.publish();
-      return this.snapshot();
-    }
-    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
-    const token = ++this.viewToken;
-    if (this.resume && this.resume.conversationId !== id) this.abandonResume("selection changed");
-    const record = await this.store.read(id);
-    if (token !== this.viewToken || this.closed) return this.snapshot();
-    // Continue may have promoted this id while the History read was still pending.
-    if (id === this.runtime.conversation.id) {
-      this.closeViewing();
-      this.publish();
-      return this.snapshot();
-    }
-    if (!record) {
-      this.publish();
-      throw new Error("DeskPet could not read that saved conversation.");
-    }
-    this.viewing = record;
-    this.store.setSelected(id);
-    this.notePanelShown();
-    this.publish();
-    return this.snapshot();
-  }
-
-  closeViewing() {
-    const had = this.viewing != null;
-    this.viewing = null;
-    this.store?.setSelected(this.selectedConversationId());
-    if (had) this.notePanelShown();
-  }
+  closeViewing() { closeViewing(this); }
 
   /** Drop a pending Continue so History selection can move on (controller-continue.mjs). */
   abandonResume(_reason = "") {
@@ -796,66 +701,11 @@ export class DeskPetController {
     return continueConversation(this, id);
   }
 
-  async renameConversation(id, title) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
-    const live = this.trackedRuntimes().find((runtime) => runtime.conversation.id === id && (runtime === this.runtime || this.manager.runtimes.has(id)));
-    if (live) {
-      live.conversation.title = title;
-      live.conversation.titleSource = "user";
-      live.saveActive(true);
-    } else {
-      await this.trackHistoryWrite(id, this.store.rename(id, title));
-      // Continue may have promoted this row while the rename was still writing.
-      if (this.runtime.conversation.id === id) {
-        this.runtime.conversation.title = title;
-        this.runtime.conversation.titleSource = "user";
-        this.runtime.saveActive(true);
-      }
-    }
-    if (this.viewing?.id === id) this.viewing = { ...this.viewing, title, titleSource: "user" };
-    this.publish();
-    return this.snapshot();
-  }
+  /** @param {string} id @param {string} title */
+  renameConversation(id, title) { return renameConversation(this, id, title); }
 
-  /**
-   * Remove DeskPet's local copy of a saved conversation. The Cursor session,
-   * project folders, and other conversations are not touched. The current
-   * conversation is refused so a later autosave cannot bring it back.
-   */
-  async deleteConversation(id) {
-    if (this.closed) throw new Error(SHUTTING_DOWN);
-    const held = this.manager.runtimes.get(id);
-    // An in-flight Continue owns a runtime before it is promoted. Removing that
-    // saved conversation must still cancel the restore (it is not the current chat).
-    const unpromotedRestore = held != null && held === this.restoreRuntime && held !== this.runtime;
-    if (
-      !unpromotedRestore
-      && (id === this.runtime.conversation.id || held)
-    ) {
-      throw new Error("This is the current conversation. Start a new conversation first, then remove this one.");
-    }
-    // A process that already exited is not the current conversation once another one is focused.
-    // Drop it so a later save cannot put the History row back.
-    this.disconnectedRuntimes = this.disconnectedRuntimes.filter((runtime) => {
-      if (runtime.conversation.id !== id || runtime === this.runtime) return true;
-      runtime.retired = true;
-      return false;
-    });
-    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
-    // Removing the conversation being restored must cancel promotion; otherwise a late
-    // session/load would recreate the deleted History entry from the in-memory record.
-    if (this.resume?.conversationId === id) {
-      this.abandonResume("conversation removed");
-    }
-    await this.store.remove(id);
-    if (this.viewing?.id === id) {
-      this.viewToken += 1;
-      this.closeViewing();
-    }
-    this.publish();
-    return this.snapshot();
-  }
+  /** @param {string} id */
+  deleteConversation(id) { return deleteConversation(this, id); }
 
   /**
    * Show the panel on the conversation whose request waits (tray, Quick Bubble and desktop
@@ -1104,7 +954,7 @@ export class DeskPetController {
       this.publish();
       return this.snapshot();
     }
-    if (!this.store?.has(id)) throw new Error("That conversation is no longer in History.");
+    if (!this.store?.has(id)) throw new Error(NOT_IN_HISTORY);
     await this.trackHistoryWrite(id, this.store.markRead(id, null));
     this.applyStoredRead(id, null);
     this.publish();
