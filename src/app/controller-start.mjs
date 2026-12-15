@@ -29,6 +29,7 @@ const CLOSED_BEFORE_USE = "The Cursor session was closed before it could be used
  * @typedef {import("./general-chat.mjs").StartContext} StartContext
  * @typedef {Error & { unsent?: boolean, statusError?: boolean, capacity?: boolean, workspace?: boolean }} StartError
  * @typedef {{ cwd: string, context: StartContext }} Start
+ * @typedef {(typeof Setup)[keyof typeof Setup]} SetupStage
  */
 
 /** @param {string} message @returns {StartError} */

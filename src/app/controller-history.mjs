@@ -3,7 +3,7 @@
  * person's rename and remove. None of it starts, cancels or ends a Cursor session: a running
  * turn keeps running while another conversation is on screen.
  */
-import { SHUTTING_DOWN } from "./controller-messages.mjs";
+import { SAVE_FAILED, SHUTTING_DOWN } from "./controller-messages.mjs";
 import { TitleSource } from "./conversation-status.mjs";
 import { HistoryStatus } from "./conversation-load.mjs";
 import { NOT_IN_HISTORY, RECORD_UNREADABLE } from "./conversation-writes.mjs";
@@ -226,4 +226,25 @@ export async function deleteConversation(controller, id) {
   }
   controller.publish();
   return controller.snapshot();
+}
+
+/**
+ * Show the "could not save" notice while the store's writes fail, and clear it when one
+ * succeeds. It publishes only when the notice changes: a write that keeps failing changes
+ * nothing a page shows, and a publish would make pages re-check and retry for no reason.
+ * @param {Controller} controller
+ */
+export function watchSaves(controller) {
+  const store = controller.store;
+  if (!store) return;
+  store.onWriteError = () => {
+    if (controller.saveNotice === SAVE_FAILED) return;
+    controller.saveNotice = SAVE_FAILED;
+    controller.publish();
+  };
+  store.onWriteOk = () => {
+    if (!controller.saveNotice) return;
+    controller.saveNotice = null;
+    controller.publish();
+  };
 }

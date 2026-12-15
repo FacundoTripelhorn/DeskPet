@@ -14,7 +14,11 @@ export function asManaged(runtime) {
   return /** @type {ManagedRuntime} */ (/** @type {unknown} */ (runtime));
 }
 
-/** @param {ManagedRuntime} runtime @returns {ConversationRuntime} */
+/**
+ * A runtime the manager, or a failed start, holds, as the app's class.
+ * @param {ManagedRuntime | import("./failed-starts.mjs").StartRuntime} runtime
+ * @returns {ConversationRuntime}
+ */
 export function asApp(runtime) {
   return /** @type {ConversationRuntime} */ (/** @type {unknown} */ (runtime));
 }
