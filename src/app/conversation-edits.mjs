@@ -21,12 +21,19 @@ const TITLE_FROM_USER = "user";
  */
 
 /**
- * The newest copy to edit, or a rejection after the index is rewritten without it.
+ * The newest copy to edit, or a rejection after the index is rewritten without it. A waiting copy
+ * is taken synchronously: an await before the caller takes it out of `pending` would let a newer
+ * save land there first, and that save would then be dropped.
  * @param {ConversationStore} store @param {string} id @param {Fields | undefined} waiting
+ * @returns {Conversation | null | Promise<Conversation>}
  */
-async function currentCopy(store, id, waiting) {
-  const current = waiting ? normalizeConversation(waiting) : await readConversationFile(store, id);
-  if (current) return current;
+function currentCopy(store, id, waiting) {
+  if (waiting) return normalizeConversation(waiting);
+  return readConversationFile(store, id).then((read) => read ?? unreadable(store));
+}
+
+/** @param {ConversationStore} store @returns {Promise<never>} */
+async function unreadable(store) {
   store.indexDirty = true;
   // The rejection below already tells the person; a failed index write is retried with the next save.
   await writeIndex(store).catch(() => {});
@@ -45,7 +52,8 @@ export function renameConversation(store, id, title) {
   return store.enqueue(async () => {
     const waiting = store.pending.get(id);
     store.pending.delete(id);
-    const current = await currentCopy(store, id, waiting);
+    const copy = currentCopy(store, id, waiting);
+    const current = copy instanceof Promise ? await copy : copy ?? await unreadable(store);
     const next = { ...current, title, titleSource: TITLE_FROM_USER };
     let written = false;
     try {
@@ -94,7 +102,8 @@ export function markConversationRead(store, id, messageIds) {
   const drop = Array.isArray(messageIds) ? new Set(messageIds) : null;
   return store.enqueue(async () => {
     const waiting = store.pending.get(id);
-    const current = await currentCopy(store, id, waiting);
+    const copy = currentCopy(store, id, waiting);
+    const current = copy instanceof Promise ? await copy : copy ?? await unreadable(store);
     const before = current.unreadMessageIds ?? [];
     const remaining = drop ? before.filter((messageId) => !drop.has(messageId)) : [];
     if (remaining.length === before.length) {

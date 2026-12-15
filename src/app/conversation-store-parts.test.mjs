@@ -41,3 +41,33 @@ test("edits to a conversation that is not in History are refused before anything
     await assert.rejects(edit, { message: NOT_IN_HISTORY });
   }
 });
+
+function conversation(id, messages, unreadMessageIds) {
+  return {
+    version: CONVERSATION_VERSION, id, title: "Plan", titleSource: "auto", provider: "cursor", providerSessionId: null,
+    context: { kind: "general", cwd: null, label: "General chat" }, createdAt: 1_000, updatedAt: 1_000 + messages.length,
+    status: "ended", messages, unreadMessageIds,
+  };
+}
+
+const reply = (id, at) => ({ id, role: "assistant", createdAt: at, content: `Reply ${id}`, status: "complete" });
+
+test("a save that arrives while a waiting copy is marked read is kept, whenever it lands", async () => {
+  for (let hops = 0; hops < 6; hops += 1) {
+    const store = new ConversationStore({ directory: tempDir(), delayMs: 60_000 });
+    await store.load();
+    const id = randomUUID();
+    const first = [{ id: "u1", role: "user", createdAt: 1_000, content: "Hi", status: "complete" }, reply("r1", 1_001)];
+    await store.save(conversation(id, first, []), { immediate: true });
+    void store.save(conversation(id, first, ["r1"]));
+    const marked = store.markRead(id, null);
+    let hop = Promise.resolve();
+    for (let index = 0; index < hops; index += 1) hop = hop.then(() => {});
+    await hop;
+    void store.save(conversation(id, [...first, reply("r2", 1_002)], ["r1", "r2"]));
+    await marked;
+    await store.flush();
+    const saved = await store.read(id);
+    assert.deepEqual(saved?.messages.map((message) => message.id), ["u1", "r1", "r2"], `after ${hops} hops`);
+  }
+});
