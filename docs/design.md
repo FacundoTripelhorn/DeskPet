@@ -42,7 +42,7 @@ opens a small chat.
 | Conversation store | `src/app/conversation-store.mjs`, `conversation-load.mjs`, `conversation-writes.mjs`, `conversation-edits.mjs`, `conversation-record.mjs`, `conversation-summary.mjs`, `conversation-transcript.mjs`, `conversation-files.mjs`, `conversation-peek.mjs` | Saved conversations on disk, the History index, migration and recovery, atomic writes |
 | Process ownership | `src/app/process-ownership.mjs` | The process ledger and the startup sweep |
 | Cursor adapter | `src/providers/cursor/adapter.mjs`, `events.mjs` | ACP sessions, prompts, cancel, load, list; turns ACP into normalized events |
-| ACP connection | `src/providers/cursor/connection.mjs` | JSON-RPC over the child's stdio, timeouts, process end |
+| ACP connection | `src/providers/cursor/connection.mjs`, `acp-request.mjs`, `acp-child.mjs`, `acp-stop.mjs`, `acp-errors.mjs` | JSON-RPC over the child's stdio, timeouts, process end |
 | Permissions | `src/providers/cursor/permissions.mjs`, `approvals.mjs` | The rejection policy and one-time approvals |
 | Agent guard | `src/providers/cursor/agent-guard.mjs`, `guard-options.mjs`, `guard-runner.mjs`, `guard-protocol.mjs`, `guarded-process.mjs`, `guard-handle.mjs`, `process-identity.mjs`, `process-facts.mjs`, `process-query.mjs` | A small process between DeskPet and each `agent acp` that ends it if DeskPet dies |
 | Desktop | `src/desktop/` | Window geometry, the position file, show, hide and summon, global shortcuts, renderer URL trust, IPC channel names the preloads and main share |

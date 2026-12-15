@@ -1,4 +1,4 @@
-import { redact } from "../providers/cursor/connection.mjs";
+import { redact } from "../providers/cursor/acp-errors.mjs";
 
 // The lookbehind starts a match only at the beginning of a run, so a long run
 // without "@" is scanned once instead of once per character.
