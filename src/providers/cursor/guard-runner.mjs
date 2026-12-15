@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { GuardMessage, KillSignal, SPAWN_FAILED } from "./guard-protocol.mjs";
-import { errorCode } from "./process-facts.mjs";
+import { SystemError, errorCode } from "./process-facts.mjs";
 
 /**
  * The guard's state machine (agent-guard.mjs explains the handshake and when the agent is ended):
@@ -21,7 +21,6 @@ const FLUSH_MS = 1_000;
 const FATAL_EXIT_MS = 10_000;
 /** Held stdin bytes before `open`; DeskPet only writes a handshake request in that time. */
 const MAX_HELD_BYTES = 8 * 1024 * 1024;
-const NO_SUCH_PROCESS = "ESRCH";
 
 /**
  * @typedef {typeof Phase[keyof typeof Phase]} PhaseName
@@ -278,7 +277,7 @@ export class GuardRunner {
     try {
       process.kill(this.options.parent, 0);
     } catch (error) {
-      if (errorCode(error) === NO_SUCH_PROCESS) this.terminate(KillSignal.KILL);
+      if (errorCode(error) === SystemError.NO_SUCH_PROCESS) this.terminate(KillSignal.KILL);
     }
   }
 
