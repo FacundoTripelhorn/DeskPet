@@ -9,7 +9,6 @@ import tseslint from "typescript-eslint";
  */
 const NOT_TYPE_CLEAN_YET = [
   "src/app/controller.mjs",
-  "src/app/conversation-runtime.mjs",
 ];
 
 /** A leading underscore marks a name that is unused on purpose, as TypeScript's own checks treat it. */

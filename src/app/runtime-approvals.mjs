@@ -2,40 +2,38 @@
  * Permission requests of one conversation: the commands waiting for the person, what each
  * decision says on the reply, and the requests DeskPet rejected without asking.
  */
-import { activityLabel } from "./messages.mjs";
+import { Settle } from "../providers/cursor/adapter-permissions.mjs";
+import { EXECUTE, Rejection } from "../providers/cursor/approvals.mjs";
+import { Decision } from "../providers/cursor/permissions.mjs";
+import { StepStatus } from "./conversation-status.mjs";
+import { WAITING_FOR_PERMISSION, activityLabel } from "./messages.mjs";
 import { activityFromTools, beginAssistant, pushStep, stepText, streamingAssistant } from "./runtime-messages.mjs";
 import { sanitizeUserText } from "./text.mjs";
 
 const MAX_PERMISSIONS = 8;
 /** A command longer than this is shortened in step titles and desktop hints, never on the card. */
 const MAX_STEP_COMMAND = 160;
-const ALLOW_ONCE = "allow-once";
-const EXECUTE = "execute";
-const WAITING_FOR_PERMISSION = "Waiting for permission";
-/** Why every waiting request is denied when nothing can show it. */
-const NOT_SHOWN = "hidden";
-const EXPIRED = "expired";
 
 /** What a decision step says after the command, by the adapter's reason. */
 const APPROVAL_OUTCOME = Object.freeze({
-  denied: "you said no",
-  stopped: "stopped",
-  [EXPIRED]: "no answer in 10 min",
-  disconnected: "Cursor disconnected",
-  [NOT_SHOWN]: "Dinosaurio was put away",
-  changed: "the request changed after it was shown",
-  ended: "the reply ended first",
-  closed: "DeskPet closed",
+  [Settle.DENIED]: "you said no",
+  [Settle.STOPPED]: "stopped",
+  [Settle.EXPIRED]: "no answer in 10 min",
+  [Settle.DISCONNECTED]: "Cursor disconnected",
+  [Settle.HIDDEN]: "Dinosaurio was put away",
+  [Settle.CHANGED]: "the request changed after it was shown",
+  [Settle.ENDED]: "the reply ended first",
+  [Settle.CLOSED]: "DeskPet closed",
 });
 
 /** Why a permission was rejected without asking (the automatic path), by reason. */
 const AUTOMATIC_OUTCOME = Object.freeze({
-  "not-command": "DeskPet only asks about commands",
-  unverified: "DeskPet couldn't see exactly what it was",
-  "too-long": "too long to show in full",
-  "too-many": "too many requests at once",
-  "no-options": "Cursor offered no one-time choice",
-  "other-session": "it wasn't for this conversation",
+  [Rejection.NOT_COMMAND]: "DeskPet only asks about commands",
+  [Rejection.UNVERIFIED]: "DeskPet couldn't see exactly what it was",
+  [Rejection.TOO_LONG]: "too long to show in full",
+  [Rejection.TOO_MANY]: "too many requests at once",
+  [Rejection.NO_OPTIONS]: "Cursor offered no one-time choice",
+  [Rejection.OTHER_SESSION]: "it wasn't for this conversation",
 });
 
 export const PERMISSION_REJECTION_EXPLANATION =
@@ -87,7 +85,7 @@ function outcome(table, reason) {
  * @param {string} [reason]
  */
 export function permissionExplanation(decision, reason = "") {
-  if (decision === ALLOW_ONCE) {
+  if (decision === Decision.ALLOW_ONCE) {
     return "You allowed this command once. DeskPet sent Cursor's one-time option; a new request asks again. The selected folder is not a confinement boundary.";
   }
   const asked = outcome(APPROVAL_OUTCOME, reason);
@@ -98,8 +96,8 @@ export function permissionExplanation(decision, reason = "") {
   if (automatic) {
     return `DeskPet rejected this without asking: ${automatic}. Only commands Cursor describes exactly can be allowed once. Some agent reads and searches still run without asking, so the selected folder is not a confinement boundary.`;
   }
-  if (decision === "reject") return PERMISSION_REJECTION_EXPLANATION;
-  if (decision === "cancelled" || decision === "cancelled-no-reject-option") {
+  if (decision === Decision.REJECT) return PERMISSION_REJECTION_EXPLANATION;
+  if (decision === Decision.CANCELLED || decision === Decision.CANCELLED_NO_REJECT_OPTION) {
     return "DeskPet cancelled this permission request instead of approving it. Some agent reads and searches can still run without asking, so the selected folder is not a confinement boundary.";
   }
   return "DeskPet did not grant this permission. Nothing is approved automatically, and the selected folder is not a confinement boundary.";
@@ -175,7 +173,7 @@ export function holdApproval(host, event, source) {
     createdAt,
     expiresAt: createdAt + timeoutMs,
   });
-  if (host.hooks.shouldDenyApprovals()) queueMicrotask(() => denyApprovals(host, NOT_SHOWN));
+  if (host.hooks.shouldDenyApprovals()) queueMicrotask(() => denyApprovals(host, Settle.HIDDEN));
 }
 
 /**
@@ -186,7 +184,7 @@ export function holdApproval(host, event, source) {
 export function recordApproval(host, event) {
   const at = host.approvals.findIndex((approval) => approval.requestId === event.requestId);
   const approval = at >= 0 ? host.approvals.splice(at, 1)[0] : null;
-  const allowed = event.decision === ALLOW_ONCE;
+  const allowed = event.decision === Decision.ALLOW_ONCE;
   const reason = reasonOf(event.reason);
   const raw = stepText(approval?.command ?? event.command ?? "") || "a command";
   const command = raw.length > MAX_STEP_COMMAND ? `${raw.slice(0, MAX_STEP_COMMAND - 1)}…` : raw;
@@ -202,7 +200,7 @@ export function recordApproval(host, event) {
       id: `permission-${String(event.requestId)}`,
       title: allowed ? `Allowed once · ${command}` : `Didn't run ${command} · ${outcome(APPROVAL_OUTCOME, reason) ?? "not allowed"}`,
       kind: EXECUTE,
-      status: allowed ? "allowed" : reason === EXPIRED ? EXPIRED : "denied",
+      status: allowed ? StepStatus.ALLOWED : reason === Settle.EXPIRED ? StepStatus.EXPIRED : StepStatus.DENIED,
     });
     host.touch();
     host.persist(true);
@@ -270,7 +268,7 @@ export function noteDecision(host, event) {
       id: `permission-${reply.steps?.length ?? 0}`,
       title: automatic ? `Didn't run ${title} · ${automatic}` : title,
       kind: sanitizeUserText(pending?.kind || ""),
-      status: "denied",
+      status: StepStatus.DENIED,
     });
     host.persist(false);
   }

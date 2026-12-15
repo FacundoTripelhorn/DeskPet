@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ProviderEvent } from "./adapter-events.mjs";
-import { answerableRequest, requestFingerprint } from "./approvals.mjs";
-import { decidePermission } from "./permissions.mjs";
+import { EXECUTE, answerableRequest, requestFingerprint } from "./approvals.mjs";
+import { Decision, decidePermission } from "./permissions.mjs";
 
 /**
  * `session/request_permission` for `CursorAdapter`. Every request is rejected unless a person
@@ -19,13 +19,11 @@ export const Settle = Object.freeze({
   ENDED: "ended",
   DISCONNECTED: "disconnected",
   UNKNOWN: "unknown",
+  /** Nothing can show the request: Dinosaurio was put away or DeskPet is quitting. */
+  HIDDEN: "hidden",
 });
 const ALLOW = "allow";
-const ALLOW_ONCE = "allow-once";
-const REJECT = "reject";
-const CANCELLED = "cancelled";
 const SELECTED = "selected";
-const EXECUTE = "execute";
 /** Answers that end a request as ACP requires for a cancelled turn. */
 /** @type {Set<SettleReason>} */
 const CANCELLING = new Set([Settle.STOPPED, Settle.CLOSED, Settle.ENDED]);
@@ -155,7 +153,7 @@ export function settleAllPermissions(adapter, reason) {
 
 /** @param {HeldPermission} entry @param {SettleReason} reason */
 function outcomeFor(entry, reason) {
-  if (CANCELLING.has(reason)) return { outcome: CANCELLED };
+  if (CANCELLING.has(reason)) return { outcome: Decision.CANCELLED };
   if (reason === Settle.DISCONNECTED) return null;
   return { outcome: SELECTED, optionId: reason === Settle.ALLOWED ? entry.allowOptionId : entry.rejectOptionId };
 }
@@ -183,7 +181,7 @@ export function settlePermission(adapter, requestId, reason) {
       // The process is gone; it cannot run what was never approved.
     }
   }
-  const decision = allow && delivered ? ALLOW_ONCE : outcome?.outcome === CANCELLED ? CANCELLED : REJECT;
+  const decision = allow && delivered ? Decision.ALLOW_ONCE : outcome?.outcome === Decision.CANCELLED ? Decision.CANCELLED : Decision.REJECT;
   const finalReason = allow && !delivered ? Settle.DISCONNECTED : reason;
   adapter.emit({
     type: ProviderEvent.PERMISSION_DECIDED, sessionId: entry.sessionId, interactive: true, requestId, decision,

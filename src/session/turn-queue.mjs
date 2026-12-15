@@ -5,13 +5,16 @@
  */
 const continueQueuedTurn = Symbol("continueQueuedTurn");
 
+/** Why the waiting instructions were dropped. */
+export const DiscardReason = Object.freeze({ CANCELLED: "cancelled", FAILED: "failed" });
+
 /**
  * The adapter surface the queue uses (`CursorAdapter` in the app).
  * @typedef {object} QueueAdapter
  * @property {{ steering?: boolean }} capabilities
  * @property {boolean} busy
  * @property {boolean} [cancelRequested]
- * @property {(event: Record<string, unknown>) => void} emit
+ * @property {(event: { type: string, [field: string]: unknown }) => void} emit
  * @property {(request: { sessionId: string, text: string }) => Promise<{ stopReason?: string } | undefined>} send
  */
 
@@ -65,7 +68,7 @@ export class TurnQueue {
       const stopReason = result?.stopReason;
       const cancelled = stopReason === "cancelled" || this.adapter.cancelRequested === true;
       if (!failed && stopReason === "end_turn" && !cancelled) this.drainNext();
-      else this.discardPending(cancelled ? "cancelled" : "failed");
+      else this.discardPending(cancelled ? DiscardReason.CANCELLED : DiscardReason.FAILED);
     }
   }
 
