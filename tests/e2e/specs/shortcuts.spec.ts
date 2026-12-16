@@ -2,7 +2,9 @@
  * Settings' Keyboard shortcuts in the real app: a recorded chord replaces the old one at once,
  * leaves nothing behind, and survives a restart; Reset brings the default back.
  */
+import { IpcChannel } from "../../../src/desktop/ipc-channels.mjs";
 import { DEFAULT_SUMMON_SHORTCUT } from "../../../src/desktop/shortcut.mjs";
+import { PanelView } from "../../../src/renderer/panel-view.mjs";
 import { DeskPet, expect, test } from "../support/deskpet";
 
 const SETTINGS_REGION = "Settings and diagnostics";
@@ -10,6 +12,7 @@ const SUMMON_NAME = "Show or hide Dinosaurio";
 const NEW_CHORD = "CommandOrControl+Alt+K";
 const NEW_KEYS = "Control+Alt+K";
 const NEW_LABEL = "Ctrl+Alt+K";
+const PANEL_PAGE = "panel.html";
 
 async function openShortcuts(deskpet: DeskPet) {
   await deskpet.openPanel();
@@ -56,4 +59,18 @@ test("the recorder closes when main turns the shortcuts back on by itself", asyn
   await deskpet.panel.evaluate(() => (window as unknown as { deskpetPanel: { setShortcutRecording(on: boolean): Promise<unknown> } }).deskpetPanel.setShortcutRecording(false));
   await expect(shortcuts.locator(".shortcut-recorder"), "a chord pressed now would run, so the recorder is gone").toHaveCount(0);
   expect(await registered(deskpet, DEFAULT_SUMMON_SHORTCUT)).toBe(true);
+});
+
+test("leaving Settings while recording turns the shortcuts back on at once", async ({ deskpet }) => {
+  const shortcuts = await openShortcuts(deskpet);
+  await shortcuts.getByRole("button", { name: `Change ${SUMMON_NAME}` }).click();
+  await expect(shortcuts.locator(".shortcut-recorder")).toBeVisible();
+  await expect.poll(() => registered(deskpet, DEFAULT_SUMMON_SHORTCUT)).toBe(false);
+  // Main switches the panel to History, as the tray or a shortcut can, with no click on the page.
+  await deskpet.app.evaluate(({ BrowserWindow }, [page, channel, view]) => {
+    const panel = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().endsWith(page));
+    panel?.webContents.send(channel, view);
+  }, [PANEL_PAGE, IpcChannel.OPEN_VIEW, PanelView.HISTORY]);
+  await expect(shortcuts).toHaveCount(0);
+  await expect.poll(() => registered(deskpet, DEFAULT_SUMMON_SHORTCUT), { message: "not after the 30-second limit, but now", timeout: 5_000 }).toBe(true);
 });

@@ -95,6 +95,13 @@ export function ShortcutSettings({ shortcuts, onChange, onRecording }: Props) {
     // so the recorder must not stay open.
     if (held.current) stop(false);
   }, [shortcuts.recording]);
+  // Settings can be replaced with no blur (main opens History or a conversation): end the
+  // recording then too, so the shortcuts do not stay off until the time limit.
+  const latestOnRecording = useRef(onRecording);
+  latestOnRecording.current = onRecording;
+  useEffect(() => () => {
+    if (active.current) latestOnRecording.current(false);
+  }, []);
   const notice = shortcuts.notice;
   if (shortcuts.items.length === 0) return null;
   return (
