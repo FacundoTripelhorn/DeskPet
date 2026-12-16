@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ShortcutChange, ShortcutSource, isModifierCode } from "../desktop/accelerator.mjs";
 import { CANCEL_CODE, SHORTCUT_NAMES, shortcutProblemText, shortcutStatusText } from "./shortcut-settings.mjs";
 import type { ShortcutRequest, ShortcutsState } from "./types";
@@ -76,12 +76,25 @@ function ShortcutRow({ item, recording, onStart, onCancel, onChange }: RowProps)
 export function ShortcutSettings({ shortcuts, onChange, onRecording }: Props) {
   const [recording, setRecording] = useState<ShortcutItem["action"] | null>(null);
   const active = useRef(false);
+  // Set once main reports the shortcuts held off for this recorder.
+  const held = useRef(false);
   const stop = (sendStop: boolean) => {
     if (!active.current) return;
     active.current = false;
+    held.current = false;
     setRecording(null);
     if (sendStop) onRecording(false);
   };
+  useEffect(() => {
+    if (!active.current) return;
+    if (shortcuts.recording) {
+      held.current = true;
+      return;
+    }
+    // The shortcuts came back on (the time limit ran out): a chord pressed now would run,
+    // so the recorder must not stay open.
+    if (held.current) stop(false);
+  }, [shortcuts.recording]);
   const notice = shortcuts.notice;
   if (shortcuts.items.length === 0) return null;
   return (

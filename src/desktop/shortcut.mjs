@@ -1,4 +1,4 @@
-import { acceleratorLabel } from "./accelerator.mjs";
+import { acceleratorLabel, isAcceleratorText } from "./accelerator.mjs";
 
 // Defaults use the neutral primary modifier: Ctrl on Windows, Cmd on macOS.
 export const DEFAULT_SUMMON_SHORTCUT = "CommandOrControl+Alt+Shift+D";
@@ -25,7 +25,6 @@ export const ShortcutReason = Object.freeze({
 export const QUICK_BUBBLE_SHORTCUT_ENV = "DESKPET_QUICK_BUBBLE_SHORTCUT";
 
 const DISABLED = /^(off|none|disabled?|false)$/i;
-const ACCELERATOR = /^[\x21-\x7e]{1,64}$/;
 
 /**
  * @typedef {Record<string, string | undefined>} Env
@@ -49,7 +48,7 @@ function shortcutSetting(env, key, fallback) {
   if (raw == null) return { accelerator: fallback, source: EnvSetting.DEFAULT };
   const value = String(raw).trim();
   if (value === "" || DISABLED.test(value)) return { accelerator: null, source: EnvSetting.DISABLED };
-  if (!ACCELERATOR.test(value)) return { accelerator: fallback, source: EnvSetting.INVALID };
+  if (!isAcceleratorText(value)) return { accelerator: fallback, source: EnvSetting.INVALID };
   return { accelerator: value, source: EnvSetting.ENV };
 }
 

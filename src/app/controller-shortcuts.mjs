@@ -110,10 +110,11 @@ export function setShortcutRecording(controller, payload) {
 }
 
 /**
- * The shortcuts part of the snapshot: each action as it really is, and the last refusal.
+ * The shortcuts part of the snapshot: each action as it really is, whether they are held
+ * off for recording (the panel ends its recorder when they come back), and the last refusal.
  * @param {Controller} controller
  */
 export function shortcutsSnapshot(controller) {
   const prefs = controller.prefs;
-  return { items: prefs.shortcuts?.views() ?? [], notice: prefs.shortcutNotice };
+  return { items: prefs.shortcuts?.views() ?? [], recording: prefs.shortcuts?.suspended ?? false, notice: prefs.shortcutNotice };
 }

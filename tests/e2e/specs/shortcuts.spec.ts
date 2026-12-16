@@ -46,3 +46,14 @@ test("a recorded shortcut replaces the old one at once and survives a restart", 
     await restarted.quit();
   }
 });
+
+test("the recorder closes when main turns the shortcuts back on by itself", async ({ deskpet }) => {
+  const shortcuts = await openShortcuts(deskpet);
+  await shortcuts.getByRole("button", { name: `Change ${SUMMON_NAME}` }).click();
+  await expect(shortcuts.locator(".shortcut-recorder")).toBeVisible();
+  await expect.poll(() => registered(deskpet, DEFAULT_SUMMON_SHORTCUT)).toBe(false);
+  // Stands in for the recording time limit running out in main.
+  await deskpet.panel.evaluate(() => (window as unknown as { deskpetPanel: { setShortcutRecording(on: boolean): Promise<unknown> } }).deskpetPanel.setShortcutRecording(false));
+  await expect(shortcuts.locator(".shortcut-recorder"), "a chord pressed now would run, so the recorder is gone").toHaveCount(0);
+  expect(await registered(deskpet, DEFAULT_SUMMON_SHORTCUT)).toBe(true);
+});

@@ -17,6 +17,7 @@ export const SETTINGS_FIXTURE: { settings: SettingsState; shortcuts: ShortcutsSt
       { action: ShortcutAction.HISTORY, accelerator: null, label: "", source: ShortcutSource.SAVED, registered: false, problem: null, editable: true },
       { action: ShortcutAction.QUICK_BUBBLE, accelerator: DEFAULT_QUICK_BUBBLE_SHORTCUT, label: "Ctrl+Alt+Shift+B", source: ShortcutSource.DEFAULT, registered: false, problem: ShortcutProblem.UNAVAILABLE, editable: true },
     ],
+    recording: false,
     notice: null,
   },
 };

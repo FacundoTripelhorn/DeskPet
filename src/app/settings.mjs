@@ -4,7 +4,7 @@
  * panel can share the same names.
  */
 
-import { ShortcutAction } from "../desktop/accelerator.mjs";
+import { ShortcutAction, isAcceleratorText } from "../desktop/accelerator.mjs";
 
 /** The saved settings file under Electron's `userData`. */
 export const SETTINGS_FILE = "settings.json";
@@ -81,8 +81,6 @@ const VALID = {
 
 /** @type {Set<string>} */
 const SHORTCUT_ACTIONS = new Set(Object.values(ShortcutAction));
-const MAX_ACCELERATOR = 64;
-const PRINTABLE = /^[\x21-\x7e]+$/;
 
 /**
  * Saved shortcuts: a known action to a chord, or to null for off. Only the shape is checked
@@ -96,7 +94,7 @@ function parseShortcuts(value) {
   const shortcuts = {};
   for (const [action, chord] of Object.entries(value)) {
     if (!SHORTCUT_ACTIONS.has(action)) return null;
-    if (chord !== null && (typeof chord !== "string" || chord.length > MAX_ACCELERATOR || !PRINTABLE.test(chord))) return null;
+    if (chord !== null && !isAcceleratorText(chord)) return null;
     shortcuts[action] = chord;
   }
   return shortcuts;

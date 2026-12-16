@@ -16,7 +16,7 @@ const PRESS_K = Object.freeze({ code: "KeyK", ctrlKey: true, altKey: true, shift
 const PRESS_COPY = Object.freeze({ code: "KeyC", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false });
 const PREVIOUS_VERSION = 1;
 
-function setup({ fileText = /** @type {string | null} */ (null) } = {}) {
+function setup({ fileText = /** @type {string | null} */ (null), setTimer = /** @type {((fn: () => void, ms: number) => ReturnType<typeof setTimeout>) | undefined} */ (undefined) } = {}) {
   const file = join(mkdtempSync(join(tmpdir(), "deskpet-shortcuts-")), SETTINGS_FILE);
   if (fileText !== null) writeFileSync(file, fileText);
   const active = new Set();
@@ -29,6 +29,7 @@ function setup({ fileText = /** @type {string | null} */ (null) } = {}) {
   const registry = new ShortcutRegistry({
     globalShortcut,
     platform: Platform.WINDOWS,
+    ...(setTimer ? { setTimer, clearTimer: noop } : {}),
     handlers: { [ShortcutAction.SUMMON]: noop, [ShortcutAction.HISTORY]: noop, [ShortcutAction.QUICK_BUBBLE]: noop },
   });
   const controller = new DeskPetController({
@@ -92,6 +93,26 @@ test("recording holds the shortcuts off and a refused chord brings them back", a
   await dispatchIpc(controller, IpcAction.SET_SHORTCUT_RECORDING, { recording: true });
   await dispatchIpc(controller, IpcAction.SET_SHORTCUT_RECORDING, { recording: false });
   assert.equal(active.size, 3);
+});
+
+test("the snapshot says when recording ends on its own, so the panel closes its recorder", async () => {
+  /** @type {(() => void) | null} */
+  let expire = null;
+  const { controller, active } = setup({ setTimer: (fn) => { expire = fn; return setTimeout(() => {}, 0); } });
+  const registry = /** @type {ShortcutRegistry} */ (controller.prefs.shortcuts);
+  registry.onChange = () => controller.publish();
+  await started(controller);
+  assert.equal(controller.snapshot().shortcuts.recording, false);
+  /** @type {boolean[]} */
+  const published = [];
+  controller.subscribe((state) => published.push(state.shortcuts.recording));
+  await dispatchIpc(controller, IpcAction.SET_SHORTCUT_RECORDING, { recording: true });
+  assert.equal(controller.snapshot().shortcuts.recording, true);
+  assert.ok(expire, "recording has a time limit");
+  /** @type {() => void} */ (expire)();
+  assert.equal(active.size, 3, "the shortcuts are back on");
+  assert.equal(controller.snapshot().shortcuts.recording, false);
+  assert.equal(published.at(-1), false, "the panel hears that recording ended");
 });
 
 test("the shortcut IPC accepts only an action, a change and a key press", async () => {

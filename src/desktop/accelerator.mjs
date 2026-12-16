@@ -138,6 +138,20 @@ export function acceleratorFromPress(press, platform) {
   return checkAccelerator([...parts, key].join("+"), platform);
 }
 
+/** The longest chord text accepted anywhere: from the panel, the environment or settings.json. */
+export const MAX_ACCELERATOR_LENGTH = 64;
+const PRINTABLE = /^[\x21-\x7e]+$/;
+
+/**
+ * Whether a value can be chord text at all: printable ASCII, not empty, not too long.
+ * Every way a chord comes in checks this first.
+ * @param {unknown} value
+ * @returns {value is string}
+ */
+export function isAcceleratorText(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_ACCELERATOR_LENGTH && PRINTABLE.test(value);
+}
+
 /**
  * Normalizes and checks a chord: one or more of CommandOrControl, Alt and Shift (at least
  * CommandOrControl or Alt), then one letter, digit or F1–F24, and not reserved here.
@@ -146,7 +160,7 @@ export function acceleratorFromPress(press, platform) {
  * @returns {ChordResult}
  */
 export function checkAccelerator(accelerator, platform) {
-  if (typeof accelerator !== "string" || accelerator.length === 0 || accelerator.length > 64) {
+  if (!isAcceleratorText(accelerator)) {
     return { ok: false, problem: ShortcutProblem.INVALID };
   }
   const parts = accelerator.split("+").map((part) => part.trim());

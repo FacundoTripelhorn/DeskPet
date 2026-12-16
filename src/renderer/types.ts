@@ -13,6 +13,8 @@ export type SettingsPatch = Partial<Omit<Settings, "shortcuts">>;
 /** Each global shortcut as it really is, and why the last change was refused. */
 export interface ShortcutsState {
   items: ShortcutView[];
+  /** Main holds the shortcuts off for the recorder. False again once they are back on. */
+  recording: boolean;
   notice: { action: string; problem: string } | null;
 }
 /** One key press from the recorder, as physical key and modifiers. Main builds the chord. */

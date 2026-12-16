@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Platform, ShortcutProblem, acceleratorFromPress, acceleratorLabel, checkAccelerator, isModifierCode } from "./accelerator.mjs";
+import { Platform, ShortcutProblem, acceleratorFromPress, MAX_ACCELERATOR_LENGTH, acceleratorLabel, checkAccelerator, isAcceleratorText, isModifierCode } from "./accelerator.mjs";
 
 const NONE = Object.freeze({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false });
 /** @param {string} code @param {Partial<typeof NONE>} mods */
@@ -47,4 +47,14 @@ test("saved or environment chords are normalized, so spelling does not hide a du
   assert.deepEqual(checkAccelerator("", Platform.WINDOWS), { ok: false, problem: ShortcutProblem.INVALID });
   assert.equal(isModifierCode("ShiftLeft"), true);
   assert.equal(isModifierCode("KeyA"), false);
+});
+
+test("one length and character check guards every way a chord comes in", () => {
+  const longest = `Alt+${"F".repeat(MAX_ACCELERATOR_LENGTH - "Alt+".length)}`;
+  assert.equal(isAcceleratorText(longest), true);
+  assert.equal(isAcceleratorText(`${longest}1`), false);
+  assert.equal(isAcceleratorText(""), false);
+  assert.equal(isAcceleratorText("Alt+\u00e9"), false);
+  assert.equal(isAcceleratorText(42), false);
+  assert.deepEqual(checkAccelerator(`${longest}1`, Platform.WINDOWS), { ok: false, problem: ShortcutProblem.INVALID });
 });
