@@ -37,7 +37,7 @@ const ROUTE_ACTIONS = Object.freeze({
   "deskpet:dismiss-failed-start": "dismiss-failed-start",
   "deskpet:end-session": "end-session",
   "deskpet:close-panel": "set-panel-open",
-  "deskpet:set-desktop-previews": "set-desktop-previews",
+  "deskpet:update-settings": "update-settings",
   "deskpet:mark-seen": "mark-seen",
   "deskpet:answer-permission": "answer-permission",
   "deskpet:mark-read": "mark-conversation-read",

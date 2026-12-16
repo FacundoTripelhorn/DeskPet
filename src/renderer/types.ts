@@ -1,4 +1,12 @@
 import type { LiveStatusValue } from "../app/live-status.mjs";
+import type { Settings, SettingsNotice } from "../app/settings.mjs";
+
+/** The preferences in the snapshot, and why a change may apply only until DeskPet closes. */
+export interface SettingsState extends Settings {
+  notice: typeof SettingsNotice[keyof typeof SettingsNotice] | null;
+}
+/** A change the panel asks main to apply and save. */
+export type SettingsPatch = Partial<Settings>;
 
 export type PetAnimation = "idle" | "working" | "waiting" | "completed" | "error";
 export type PanelPhase = "idle" | "working" | "completed" | "cancelled" | "disconnected" | "error" | "stalled";
@@ -149,7 +157,8 @@ export interface Snapshot {
   messages: ChatMessage[];
   activity: string | null;
   speechPreview: SpeechPreview | null;
-  desktopPreviews: boolean;
+  /** The person's preferences, and why a change may apply only until DeskPet closes. */
+  settings: SettingsState;
   /** Optional welcome help. Hidden once dismissed, and after a conversation really starts. */
   firstRun: { helpDismissed: boolean };
   tools: Array<{ id: string; title: string; kind: string; status: string }>;

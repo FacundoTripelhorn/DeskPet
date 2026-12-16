@@ -3,10 +3,12 @@ import test from "node:test";
 import {
   EscapeStep,
   INITIAL_PANEL_VIEW,
+  OPEN_VIEW_ACTION,
   PanelAction,
   PanelView,
   coversChat,
   escapeStep,
+  isOpenableView,
   panelViewReducer,
 } from "./panel-view.mjs";
 
@@ -121,4 +123,14 @@ test("only History and Settings cover the chat", () => {
   assert.equal(coversChat(PanelView.CHAT), false);
   assert.equal(coversChat(PanelView.HISTORY), true);
   assert.equal(coversChat(PanelView.SETTINGS), true);
+});
+
+test("main can open History or Settings by name, and nothing else", () => {
+  assert.equal(run(INITIAL_PANEL_VIEW, OPEN_VIEW_ACTION[PanelView.SETTINGS]).view, PanelView.SETTINGS);
+  assert.equal(run(INITIAL_PANEL_VIEW, OPEN_VIEW_ACTION[PanelView.HISTORY]).view, PanelView.HISTORY);
+  const settings = run(INITIAL_PANEL_VIEW, PanelAction.OPEN_SETTINGS);
+  assert.equal(run(settings, PanelAction.OPEN_SETTINGS), settings, "opening Settings twice keeps it open");
+  assert.equal(isOpenableView(PanelView.SETTINGS), true);
+  assert.equal(isOpenableView(PanelView.HISTORY), true);
+  for (const other of [PanelView.CHAT, "panel", null, undefined, 1, {}]) assert.equal(isOpenableView(other), false);
 });

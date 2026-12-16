@@ -204,17 +204,6 @@ export function validateOpen(payload) {
   return payload.open;
 }
 
-/** @param {any} payload Untrusted renderer input, checked at runtime. */
-export function validatePreviews(payload) {
-  if (payload == null || typeof payload !== "object" || Array.isArray(payload)) {
-    throw new Error("Preview payload must be an object.");
-  }
-  const keys = Object.keys(payload);
-  if (keys.length !== 1 || keys[0] !== "enabled") throw new Error("Preview payload only accepts enabled.");
-  if (typeof payload.enabled !== "boolean") throw new Error("Preview enabled must be a boolean.");
-  return payload.enabled;
-}
-
 /** @param {unknown} input */
 export function validateDirectory(input) {
   if (typeof input !== "string") throw new Error("Project directory must be a string.");

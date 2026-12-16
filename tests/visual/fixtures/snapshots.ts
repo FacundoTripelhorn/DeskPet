@@ -14,6 +14,7 @@ import type {
   PendingApproval,
   SessionRecord,
 } from "../../../src/renderer/types";
+import { DEFAULT_SETTINGS } from "../../../src/app/settings.mjs";
 import { LiveStatus, type FixtureSnapshot } from "./live-rows";
 
 /** The clock every test page shows: Thursday 12 March 2026, 15:00 UTC. */
@@ -72,7 +73,7 @@ export function snapshot(overrides: Partial<FixtureSnapshot> = {}): FixtureSnaps
     messages: [],
     activity: null,
     speechPreview: null,
-    desktopPreviews: true,
+    settings: { ...DEFAULT_SETTINGS, notice: null },
     firstRun: { helpDismissed: true },
     tools: [],
     permissions: [],

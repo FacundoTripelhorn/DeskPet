@@ -720,7 +720,7 @@ test("a closed panel previews only the real completed response", async () => {
     assert.equal(done.speechPreview.text.includes("Dinosaurio"), false);
     await waitFor(() => controller.snapshot().speechPreview == null);
 
-    controller.setDesktopPreviews(false);
+    await controller.updateSettings({ desktopPreviews: false });
     const again = controller.sendPrompt("And now?");
     await waitFor(() => countMethod(agent, "session/prompt") === 2);
     agent.notify("session/update", {

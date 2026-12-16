@@ -1,12 +1,16 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import { IpcChannel } from "../desktop/ipc-channels.mjs";
+import type { SettingsPatch } from "../renderer/types";
+import { isOpenableView, type OpenableView } from "../renderer/panel-view.mjs";
 
-// Main can open the panel before React subscribes, so hold the one-shot intent.
-let openHistoryPending = false;
-const historyListeners = new Set<() => void>();
-ipcRenderer.on(IpcChannel.OPEN_HISTORY, () => {
-  if (historyListeners.size === 0) openHistoryPending = true;
-  for (const callback of historyListeners) callback();
+// Main can open the panel before React subscribes, so hold the one-shot intent. Only
+// History and Settings can be asked for; anything else is ignored.
+let openViewPending: OpenableView | null = null;
+const viewListeners = new Set<(view: OpenableView) => void>();
+ipcRenderer.on(IpcChannel.OPEN_VIEW, (_event: IpcRendererEvent, view: unknown) => {
+  if (!isOpenableView(view)) return;
+  if (viewListeners.size === 0) openViewPending = view;
+  for (const callback of viewListeners) callback(view);
 });
 
 contextBridge.exposeInMainWorld("deskpetPanel", {
@@ -42,14 +46,15 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     ipcRenderer.on(IpcChannel.PANEL_LAYOUT, listener);
     return () => ipcRenderer.removeListener(IpcChannel.PANEL_LAYOUT, listener);
   },
-  onOpenHistory: (callback: () => void) => {
+  onOpenView: (callback: (view: OpenableView) => void) => {
     if (typeof callback !== "function") return () => undefined;
-    historyListeners.add(callback);
-    if (openHistoryPending) {
-      openHistoryPending = false;
-      callback();
+    viewListeners.add(callback);
+    if (openViewPending) {
+      const view = openViewPending;
+      openViewPending = null;
+      callback(view);
     }
-    return () => historyListeners.delete(callback);
+    return () => viewListeners.delete(callback);
   },
   refreshStatus: () => ipcRenderer.invoke(IpcChannel.REFRESH_STATUS),
   pickDirectory: () => ipcRenderer.invoke(IpcChannel.PICK_DIRECTORY),
@@ -84,7 +89,7 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     });
   },
   closePanel: () => ipcRenderer.invoke(IpcChannel.CLOSE_PANEL, { open: false }),
-  setDesktopPreviews: (enabled: boolean) => ipcRenderer.invoke(IpcChannel.SET_DESKTOP_PREVIEWS, { enabled }),
+  updateSettings: (patch: SettingsPatch) => ipcRenderer.invoke(IpcChannel.UPDATE_SETTINGS, patch),
   // Unread replies: ids only. Whether the panel is focused is main's own check.
   markSeen: (payload: { conversationId?: unknown; messageIds?: unknown }) => ipcRenderer.invoke(IpcChannel.MARK_SEEN, {
     conversationId: payload?.conversationId,

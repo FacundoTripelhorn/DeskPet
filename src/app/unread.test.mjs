@@ -202,7 +202,7 @@ test("an expired or disabled desktop preview never clears unread state", async (
   try {
     await waitFor(() => controller.snapshot().speechPreview === null, "preview expired");
     assert.deepEqual(controller.snapshot().conversation.unreadMessageIds, [replyId], "the marker outlives the preview");
-    controller.setDesktopPreviews(false);
+    await controller.updateSettings({ desktopPreviews: false });
     assert.equal(controller.snapshot().unread.total, 1, "turning previews off hides no unread reply");
     assert.equal(controller.snapshot().unread.conversations[0].id, id);
   } finally {
