@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Platform, ShortcutProblem, acceleratorFromPress, MAX_ACCELERATOR_LENGTH, MAX_KEY_CODE_LENGTH, acceleratorLabel, checkAccelerator, isAcceleratorText, isModifierCode } from "./accelerator.mjs";
+import { EnvSetting, ShortcutReason } from "./shortcut.mjs";
+import { Platform, ShortcutProblem, ShortcutSource, acceleratorFromPress, MAX_ACCELERATOR_LENGTH, MAX_KEY_CODE_LENGTH, acceleratorLabel, checkAccelerator, isAcceleratorText, isModifierCode } from "./accelerator.mjs";
 
 const NONE = Object.freeze({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false });
 /** @param {string} code @param {Partial<typeof NONE>} mods */
@@ -57,4 +58,13 @@ test("one length and character check guards every way a chord comes in", () => {
   assert.equal(isAcceleratorText("Alt+\u00e9"), false);
   assert.equal(isAcceleratorText(42), false);
   assert.deepEqual(checkAccelerator(`${longest}1`, Platform.WINDOWS), { ok: false, problem: ShortcutProblem.INVALID });
+});
+
+test("shortcut states shared with Settings have one value each", () => {
+  assert.equal(EnvSetting.DEFAULT, ShortcutSource.DEFAULT);
+  assert.equal(EnvSetting.ENV, ShortcutSource.ENV);
+  assert.equal(EnvSetting.INVALID, ShortcutProblem.INVALID);
+  assert.equal(ShortcutReason.INVALID, ShortcutProblem.INVALID);
+  assert.equal(ShortcutReason.UNAVAILABLE, ShortcutProblem.UNAVAILABLE);
+  assert.equal(ShortcutReason.DISABLED, EnvSetting.DISABLED);
 });

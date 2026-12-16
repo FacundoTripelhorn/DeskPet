@@ -1,4 +1,4 @@
-import { acceleratorLabel, isAcceleratorText } from "./accelerator.mjs";
+import { ShortcutProblem, ShortcutSource, acceleratorLabel, isAcceleratorText } from "./accelerator.mjs";
 
 // Defaults use the neutral primary modifier: Ctrl on Windows, Cmd on macOS.
 export const DEFAULT_SUMMON_SHORTCUT = "CommandOrControl+Alt+Shift+D";
@@ -7,19 +7,22 @@ export const DEFAULT_HISTORY_SHORTCUT = "CommandOrControl+Alt+Shift+H";
 export const HISTORY_SHORTCUT_ENV = "DESKPET_HISTORY_SHORTCUT";
 export const DEFAULT_QUICK_BUBBLE_SHORTCUT = "CommandOrControl+Alt+Shift+B";
 
-/** Where an environment shortcut setting came from. */
+/** A shortcut deliberately turned off. Its one name; the enums below reuse it. */
+const SHORTCUT_DISABLED = "disabled";
+
+/** Where an environment shortcut setting came from. Shared states reuse their canonical names. */
 export const EnvSetting = Object.freeze({
-  DEFAULT: "default",
-  ENV: "env",
-  DISABLED: "disabled",
-  INVALID: "invalid",
+  DEFAULT: ShortcutSource.DEFAULT,
+  ENV: ShortcutSource.ENV,
+  DISABLED: SHORTCUT_DISABLED,
+  INVALID: ShortcutProblem.INVALID,
 });
 
-/** Why a shortcut is not registered. */
+/** Why a shortcut is not registered. Shared states reuse their canonical names. */
 export const ShortcutReason = Object.freeze({
-  DISABLED: "disabled",
-  INVALID: "invalid",
-  UNAVAILABLE: "unavailable",
+  DISABLED: SHORTCUT_DISABLED,
+  INVALID: ShortcutProblem.INVALID,
+  UNAVAILABLE: ShortcutProblem.UNAVAILABLE,
   CONFLICT: "conflict",
 });
 export const QUICK_BUBBLE_SHORTCUT_ENV = "DESKPET_QUICK_BUBBLE_SHORTCUT";
