@@ -29,7 +29,7 @@ test("compact composer leaves diagnostics outside the permanent reading layout",
 });
 
 test("settings preserves real controls, CLI diagnostics and security warnings", () => {
-  assert.match(settings, /<SettingsPreferences settings=\{snapshot\.settings\} onChange=\{onSettings\} \/>/);
+  assert.match(settings, /<SettingsPreferences settings=\{snapshot\.settings\} onChange=\{\(patch\) => void api\?\.updateSettings\(patch\)\} \/>/);
   assert.match(settings, /\{snapshot\.cli\.detail\}/);
   assert.match(settings, /\{loginLabel\(snapshot\)\}/);
   assert.match(settings, /onCheck/);
@@ -126,4 +126,15 @@ test("only the main process's theme module sets Electron's theme source", () => 
   const themeModule = readFileSync(path.join(here, "..", "main", "theme.ts"), "utf8");
   assert.match(themeModule, /nativeTheme\.themeSource = source/);
   assert.match(themeModule, /THEME_SOURCE/);
+});
+
+test("the shortcut recorder sends a key press, never a chord, and keeps it from the panel's own keys", () => {
+  const recorder = readFileSync(path.join(here, "ShortcutSettings.tsx"), "utf8");
+  const words = readFileSync(path.join(here, "shortcut-settings.mjs"), "utf8");
+  assert.match(recorder, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);/);
+  assert.match(recorder, /press: \{ code, ctrlKey, altKey, shiftKey, metaKey \}/);
+  assert.doesNotMatch(recorder, /accelerator:/, "the page never names a chord to register");
+  for (const file of [recorder, words]) {
+    assert.doesNotMatch(file, /shortcut-registry|desktop\/shortcut\.mjs|process\./, "only pure helpers cross into the page");
+  }
 });

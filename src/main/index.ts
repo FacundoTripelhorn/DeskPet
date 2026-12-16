@@ -18,8 +18,6 @@ import { DeskPetController } from "../app/controller.mjs";
 import { CONVERSATIONS_FOLDER, ConversationStore } from "../app/conversation-store.mjs";
 import { generalChatDirectory } from "../app/general-chat.mjs";
 import { FIRST_RUN_FILE, FirstRunStore } from "../app/first-run-store.mjs";
-import { SETTINGS_FILE } from "../app/settings.mjs";
-import { SettingsStore } from "../app/settings-store.mjs";
 import { PROCESS_LEDGER_FILE, ProcessOwnership } from "../app/process-ownership.mjs";
 import { CURSOR_INSTALL_GUIDE_URL, IpcAction, dispatchIpc, publicError } from "../app/ipc.mjs";
 import { panelShellLayout } from "../desktop/window-layout.mjs";
@@ -29,13 +27,12 @@ import { watchTopmost } from "../desktop/window-watch.mjs";
 import { IpcChannel } from "../desktop/ipc-channels.mjs";
 import { createRendererTrust, type RendererPage } from "../desktop/renderer-trust.mjs";
 import { createComposerFocusRequest, createQuickBubbleShortcut } from "../desktop/quick-bubble-shortcut.mjs";
-import { shortcutLabel } from "../desktop/shortcut.mjs";
 import { createDirectoryPicker } from "../desktop/directory-picker.mjs";
 import type { PetLayout, Snapshot } from "../renderer/types";
 import { PanelView, type OpenableView } from "../renderer/panel-view.mjs";
 import { createDeskPetTray, type DeskPetTray } from "./tray";
-import { applyThemeSource } from "./theme";
-import { NO_SHORTCUTS, anyShortcutRegistered, installShortcuts, releaseShortcuts, type ShortcutStates } from "./shortcuts";
+import { settingsOptions } from "./settings";
+import { createShortcutRegistry, trayShortcuts } from "./shortcuts";
 
 const DEV_URL = "http://127.0.0.1:5173/";
 const PANEL_WIDTH = 380;
@@ -126,15 +123,25 @@ const processOwnership = new ProcessOwnership({
     : { runtime: process.execPath, script: path.join(here, "agent-guard.cjs"), runAsNode: true },
   log: (message: string) => console.info(`DeskPet processes: ${message}`),
 });
+// Registered in start(), once the saved settings are read. Handlers run only after that.
+const shortcutRegistry = createShortcutRegistry({
+  summon: () => void toggleFromShortcut(),
+  openHistory: () => void openPanelView(PanelView.HISTORY, "history-shortcut"),
+  toggleQuickBubble: () => void quickBubbleShortcut.press(),
+}, {
+  log: presenceLog,
+  // A shortcut changed, came back after recording, or failed: the tray and the panel follow.
+  onChange: () => {
+    tray?.setShortcuts(trayShortcuts(shortcutRegistry));
+    if (!quitting) controller.publish();
+  },
+});
 const controller = new DeskPetController({
   generalChatDirectory: () => generalChatDirectory(app.getPath("userData")),
   conversationStore,
   firstRunStore,
-  settingsStore: new SettingsStore({
-    file: path.join(app.getPath("userData"), SETTINGS_FILE),
-    log: (message: string) => console.info(`DeskPet settings: ${message}`),
-  }),
-  applyTheme: applyThemeSource,
+  ...settingsOptions(app.getPath("userData")),
+  shortcutRegistry,
   processOwnership,
   log: (message: string) => console.info(`DeskPet Cursor: ${message}`),
 });
@@ -142,7 +149,6 @@ let petWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
 let presence: PetPresence | null = null;
 let tray: DeskPetTray | null = null;
-let shortcuts: ShortcutStates = NO_SHORTCUTS;
 let openViewPending: OpenableView | null = null;
 /**
  * Whether the panel's composer holds unsent text. The panel reports a boolean only; the text
@@ -579,6 +585,9 @@ function installHandlers(): void {
       windows: () => [panelWindow],
       run: (payload) => dispatchIpc(controller, IpcAction.UPDATE_SETTINGS, payload),
     },
+    // Settings' Keyboard shortcuts: an action name and a key press, never an accelerator string.
+    { channel: IpcChannel.CHANGE_SHORTCUT, windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, IpcAction.CHANGE_SHORTCUT, payload) },
+    { channel: IpcChannel.SET_SHORTCUT_RECORDING, windows: () => [panelWindow], run: (payload) => dispatchIpc(controller, IpcAction.SET_SHORTCUT_RECORDING, payload) },
     {
       // The panel says the end of these replies is on screen. Only the panel's own
       // window, and only while main sees it visible and focused, can make that count.
@@ -854,8 +863,6 @@ function resetPetPosition(): void {
 
 function installTray(): void {
   if (tray && !tray.tray.isDestroyed()) return;
-  const accelerator = shortcuts.summon?.registered ? shortcuts.summon.accelerator : null;
-  const quickAccelerator = shortcuts.quick?.registered ? shortcuts.quick.accelerator : null;
   try {
     tray = createDeskPetTray({
       summon: () => void summonPet("tray"),
@@ -870,10 +877,7 @@ function installTray(): void {
       },
       resetPosition: () => resetPetPosition(),
       quit: () => void quitApp(),
-    }, {
-      summon: { accelerator, label: shortcutLabel(accelerator) },
-      quickBubble: { accelerator: quickAccelerator, label: shortcutLabel(quickAccelerator) },
-    }, presence?.isHidden() ?? false);
+    }, trayShortcuts(shortcutRegistry), presence?.isHidden() ?? false);
     // History may have loaded before the tray existed; later snapshots keep it current.
     tray.setUnread((controller.snapshot().unread?.total ?? 0) > 0);
     tray.setNeedsYou((controller.snapshot().approvals?.length ?? 0) > 0);
@@ -885,8 +889,7 @@ function installTray(): void {
 
 async function releaseDesktopPresence(): Promise<void> {
   quickBubbleShortcut.dispose();
-  releaseShortcuts(shortcuts);
-  shortcuts = NO_SHORTCUTS;
+  shortcutRegistry.release();
   tray?.destroy();
   tray = null;
   petTopmost?.dispose();
@@ -958,13 +961,9 @@ async function start(): Promise<void> {
   if (cat) controller.movePet(cat);
   presence.attach();
   presenceLog(`Always-on-top level ${TOPMOST_LEVEL}; saved position ${saved.status}; hidden=${presence.isHidden()}.`);
-  shortcuts = installShortcuts({
-    summon: () => void toggleFromShortcut(),
-    openHistory: () => void openPanelView(PanelView.HISTORY, "history-shortcut"),
-    toggleQuickBubble: () => void quickBubbleShortcut.press(),
-  }, presenceLog);
+  shortcutRegistry.start(controller.prefs.settings.shortcuts);
   installTray();
-  if (presence.isHidden() && !tray && !anyShortcutRegistered(shortcuts)) {
+  if (presence.isHidden() && !tray && !shortcutRegistry.anyRegistered()) {
     presence.forgetHidden("there is no tray icon or shortcut to bring him back");
   }
   await Promise.all([loadPage(petWindow, "pet"), loadPage(panelWindow, "panel")]);

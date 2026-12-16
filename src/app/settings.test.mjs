@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ShortcutAction } from "../desktop/accelerator.mjs";
 import {
   DEFAULT_SETTINGS,
   PREVIEW_SECONDS,
@@ -11,12 +12,13 @@ import {
   validateSettingsPatch,
 } from "./settings.mjs";
 
-const SAVED = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.NIGHT, desktopPreviews: false, previewSeconds: PREVIEW_SECONDS[0] });
+const SAVED = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.NIGHT, desktopPreviews: false, previewSeconds: PREVIEW_SECONDS[0], shortcuts: { [ShortcutAction.SUMMON]: "CommandOrControl+Alt+K", [ShortcutAction.HISTORY]: null } });
+const PREVIOUS_VERSION = 1;
 const UNLISTED_SECONDS = 9;
 const NEWER_VERSION = SETTINGS_VERSION + 1;
 
 test("the defaults follow Windows, show previews, and keep the eight-second preview", () => {
-  assert.deepEqual(DEFAULT_SETTINGS, { theme: Theme.SYSTEM, desktopPreviews: true, previewSeconds: 8 });
+  assert.deepEqual(DEFAULT_SETTINGS, { theme: Theme.SYSTEM, desktopPreviews: true, previewSeconds: 8, shortcuts: {} });
   assert.ok(PREVIEW_SECONDS.includes(DEFAULT_SETTINGS.previewSeconds));
 });
 
@@ -27,6 +29,8 @@ test("every theme maps to one Electron theme source", () => {
 test("a saved record is read only when every field is valid", () => {
   assert.deepEqual(parseSettingsRecord(SAVED), SAVED);
   assert.deepEqual(parseSettingsRecord({ ...SAVED, extra: "ignored" }), SAVED, "unknown fields are dropped");
+  const { shortcuts: _shortcuts, ...previous } = SAVED;
+  assert.deepEqual(parseSettingsRecord({ ...previous, version: PREVIOUS_VERSION }), { ...SAVED, shortcuts: {} }, "a file from before shortcuts still loads");
   for (const bad of [
     null,
     [],
@@ -36,6 +40,10 @@ test("a saved record is read only when every field is valid", () => {
     { ...SAVED, desktopPreviews: "yes" },
     { ...SAVED, previewSeconds: UNLISTED_SECONDS },
     { version: SETTINGS_VERSION, theme: Theme.DAY },
+    { ...SAVED, shortcuts: { quit: "CommandOrControl+Q" } },
+    { ...SAVED, shortcuts: { [ShortcutAction.SUMMON]: 5 } },
+    { ...SAVED, shortcuts: { [ShortcutAction.SUMMON]: "Ctrl + Alt" } },
+    { ...SAVED, shortcuts: null },
   ]) {
     assert.equal(parseSettingsRecord(bad), null);
   }

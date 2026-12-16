@@ -24,6 +24,8 @@ export const IpcAction = Object.freeze({
   QUICK_SEND_PROMPT: "quick-send-prompt",
   QUICK_CANCEL: "quick-cancel",
   UPDATE_SETTINGS: "update-settings",
+  CHANGE_SHORTCUT: "change-shortcut",
+  SET_SHORTCUT_RECORDING: "set-shortcut-recording",
   MARK_SEEN: "mark-seen",
   QUICK_MARK_SEEN: "quick-mark-seen",
   MARK_CONVERSATION_READ: "mark-conversation-read",

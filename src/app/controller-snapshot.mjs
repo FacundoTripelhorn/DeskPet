@@ -7,6 +7,7 @@ import { DEFAULT_TITLE } from "./conversation-record.mjs";
 import { Lifecycle } from "./conversation-runtime.mjs";
 import { dominantPet } from "./pet-state.mjs";
 import { settingsSnapshot } from "./controller-settings.mjs";
+import { shortcutsSnapshot } from "./controller-shortcuts.mjs";
 import { resumeSnapshotFor } from "./resume-availability.mjs";
 
 /** A held runtime in one of these has no process running for it. */
@@ -195,6 +196,7 @@ export function snapshot(controller) {
     pet: summaryPet(controller),
     speechPreview: controller.speechPreview ? { ...controller.speechPreview } : null,
     settings: settingsSnapshot(controller),
+    shortcuts: shortcutsSnapshot(controller),
     firstRun: { helpDismissed: controller.helpDismissed },
     needsYou: needsYouSnapshot(controller),
     panelOpen: controller.panelOpen,

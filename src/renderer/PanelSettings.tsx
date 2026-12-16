@@ -1,18 +1,21 @@
-import type { SettingsPatch, Snapshot } from "./types";
+import type { Snapshot } from "./types";
+import type { PanelBridge } from "./bridge";
 import { loginLabel } from "./panel-settings.mjs";
 import { SettingsPreferences } from "./SettingsPreferences";
+import { ShortcutSettings } from "./ShortcutSettings";
 
 interface Props {
   snapshot: Snapshot;
   checking: boolean;
   onCheck(): void;
   onClose(): void;
-  onSettings(patch: SettingsPatch): void;
+  /** Preferences and shortcuts go straight to main, which checks every change. */
+  api: PanelBridge | undefined;
 }
 
 /** Secondary screen: preferences, diagnostics and safety information.
  * Only working preferences, and deliberately no ACP permission controls. */
-export function PanelSettings({ snapshot, checking, onCheck, onClose, onSettings }: Props) {
+export function PanelSettings({ snapshot, checking, onCheck, onClose, api }: Props) {
   const active = snapshot.sessions.some((session) => session.active);
   const ended = snapshot.sessions.length > 0 && !active;
   const hasActivity = snapshot.tools.length > 0 || snapshot.permissions.length > 0;
@@ -24,7 +27,12 @@ export function PanelSettings({ snapshot, checking, onCheck, onClose, onSettings
         <button type="button" className="small" onClick={onClose}>Back to chat</button>
       </div>
 
-      <SettingsPreferences settings={snapshot.settings} onChange={onSettings} />
+      <SettingsPreferences settings={snapshot.settings} onChange={(patch) => void api?.updateSettings(patch)} />
+      <ShortcutSettings
+        shortcuts={snapshot.shortcuts}
+        onChange={(request) => void api?.changeShortcut(request)}
+        onRecording={(recording) => void api?.setShortcutRecording(recording)}
+      />
 
       <section className="settings-group" aria-label="Cursor diagnostics">
         <h3>Cursor connection</h3>

@@ -70,6 +70,8 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * @property {SnapshotAction} snapshot
  * @property {SnapshotAction} switchContext
  * @property {SnapshotAction} updateSettings
+ * @property {SnapshotAction} changeShortcut
+ * @property {SnapshotAction} setShortcutRecording
  * @property {SnapshotAction} useGeneralChat
  * @property {CheckAction} assertContextChangeAllowed
  * @property {CheckAction} assertQuickBubbleOpen
@@ -217,6 +219,10 @@ async function routeIpc(request) {
       return controller.cancelTo(Surface.QUICK, validateCancel(payload));
     case IpcAction.UPDATE_SETTINGS:
       return controller.updateSettings(payload);
+    case IpcAction.CHANGE_SHORTCUT:
+      return controller.changeShortcut(payload);
+    case IpcAction.SET_SHORTCUT_RECORDING:
+      return controller.setShortcutRecording(payload);
     case IpcAction.MARK_SEEN:
     case IpcAction.QUICK_MARK_SEEN: {
       const { conversationId, messageIds } = validateSeen(payload);

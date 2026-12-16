@@ -26,7 +26,7 @@ const PINNED = Object.freeze({
     "deskpet:list-conversations", "deskpet:select-conversation", "deskpet:continue-conversation",
     "deskpet:rename-conversation", "deskpet:delete-conversation", "deskpet:send-prompt", "deskpet:cancel",
     "deskpet:remove-queued", "deskpet:dismiss-failed-start", "deskpet:end-session", "deskpet:close-panel",
-    "deskpet:update-settings", "deskpet:mark-seen", "deskpet:answer-permission", "deskpet:mark-read",
+    "deskpet:update-settings", "deskpet:change-shortcut", "deskpet:set-shortcut-recording", "deskpet:mark-seen", "deskpet:answer-permission", "deskpet:mark-read",
     "deskpet:mark-all-read", "deskpet:dismiss-first-run-help", "deskpet:open-install-guide", "deskpet:open-panel",
     "deskpet:pet-close-panel", "deskpet:set-quick-bubble", "deskpet:quick-send", "deskpet:quick-cancel",
     "deskpet:quick-mark-seen", "deskpet:open-unread", "deskpet:review-request", "deskpet:move-pet", "deskpet:quit",

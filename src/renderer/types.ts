@@ -1,12 +1,34 @@
 import type { LiveStatusValue } from "../app/live-status.mjs";
 import type { Settings, SettingsNotice } from "../app/settings.mjs";
+import type { ShortcutView } from "../desktop/shortcut-registry.mjs";
+import type { ShortcutChange } from "../desktop/accelerator.mjs";
 
 /** The preferences in the snapshot, and why a change may apply only until DeskPet closes. */
-export interface SettingsState extends Settings {
+export interface SettingsState extends Omit<Settings, "shortcuts"> {
   notice: typeof SettingsNotice[keyof typeof SettingsNotice] | null;
 }
 /** A change the panel asks main to apply and save. */
-export type SettingsPatch = Partial<Settings>;
+export type SettingsPatch = Partial<Omit<Settings, "shortcuts">>;
+
+/** Each global shortcut as it really is, and why the last change was refused. */
+export interface ShortcutsState {
+  items: ShortcutView[];
+  notice: { action: string; problem: string } | null;
+}
+/** One key press from the recorder, as physical key and modifiers. Main builds the chord. */
+export interface KeyPress {
+  code: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  metaKey: boolean;
+}
+/** A change to one shortcut: a recorded press, off, or back to the default. */
+export interface ShortcutRequest {
+  action: ShortcutView["action"];
+  change: typeof ShortcutChange[keyof typeof ShortcutChange];
+  press?: KeyPress;
+}
 
 export type PetAnimation = "idle" | "working" | "waiting" | "completed" | "error";
 export type PanelPhase = "idle" | "working" | "completed" | "cancelled" | "disconnected" | "error" | "stalled";
@@ -159,6 +181,7 @@ export interface Snapshot {
   speechPreview: SpeechPreview | null;
   /** The person's preferences, and why a change may apply only until DeskPet closes. */
   settings: SettingsState;
+  shortcuts: ShortcutsState;
   /** Optional welcome help. Hidden once dismissed, and after a conversation really starts. */
   firstRun: { helpDismissed: boolean };
   tools: Array<{ id: string; title: string; kind: string; status: string }>;

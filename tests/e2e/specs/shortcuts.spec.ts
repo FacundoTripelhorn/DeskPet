@@ -1,0 +1,48 @@
+/**
+ * Settings' Keyboard shortcuts in the real app: a recorded chord replaces the old one at once,
+ * leaves nothing behind, and survives a restart; Reset brings the default back.
+ */
+import { DEFAULT_SUMMON_SHORTCUT } from "../../../src/desktop/shortcut.mjs";
+import { DeskPet, expect, test } from "../support/deskpet";
+
+const SETTINGS_REGION = "Settings and diagnostics";
+const SUMMON_NAME = "Show or hide Dinosaurio";
+const NEW_CHORD = "CommandOrControl+Alt+K";
+const NEW_KEYS = "Control+Alt+K";
+const NEW_LABEL = "Ctrl+Alt+K";
+
+async function openShortcuts(deskpet: DeskPet) {
+  await deskpet.openPanel();
+  const button = deskpet.panel.getByRole("button", { name: SETTINGS_REGION });
+  if (await button.getAttribute("aria-expanded") !== "true") await button.click();
+  return deskpet.panel.getByRole("region", { name: "Keyboard shortcuts" });
+}
+
+function registered(deskpet: DeskPet, accelerator: string): Promise<boolean> {
+  return deskpet.app.evaluate(({ globalShortcut }, chord) => globalShortcut.isRegistered(chord), accelerator);
+}
+
+test("a recorded shortcut replaces the old one at once and survives a restart", async ({ deskpet, profile }) => {
+  expect(await registered(deskpet, DEFAULT_SUMMON_SHORTCUT), "the default registers at start").toBe(true);
+  const shortcuts = await openShortcuts(deskpet);
+  await shortcuts.getByRole("button", { name: `Change ${SUMMON_NAME}` }).click();
+  await expect.poll(() => registered(deskpet, DEFAULT_SUMMON_SHORTCUT), { message: "recording holds the shortcuts off" }).toBe(false);
+  await deskpet.panel.keyboard.press(NEW_KEYS);
+
+  await expect(shortcuts.locator(".shortcut-row").filter({ hasText: SUMMON_NAME }).locator("kbd")).toHaveText(NEW_LABEL);
+  await expect.poll(() => registered(deskpet, NEW_CHORD)).toBe(true);
+  expect(await registered(deskpet, DEFAULT_SUMMON_SHORTCUT), "the old chord is gone").toBe(false);
+  expect(await deskpet.panelVisible(), "the chord did not run as an app action").toBe(true);
+
+  await deskpet.quit();
+  const restarted = await DeskPet.launch(profile);
+  try {
+    expect(await registered(restarted, NEW_CHORD), "the saved chord registers at start").toBe(true);
+    const again = await openShortcuts(restarted);
+    await again.getByRole("button", { name: `Reset ${SUMMON_NAME} to default` }).click();
+    await expect.poll(() => registered(restarted, DEFAULT_SUMMON_SHORTCUT)).toBe(true);
+    expect(await registered(restarted, NEW_CHORD)).toBe(false);
+  } finally {
+    await restarted.quit();
+  }
+});

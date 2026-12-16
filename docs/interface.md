@@ -447,6 +447,14 @@ Settings & diagnostics opens over the conversation from the header or the tray's
 - A saved file DeskPet cannot read (damaged, from a newer version) is kept as it is and never overwritten. The defaults apply, and a notice says changes last until DeskPet closes. A change that cannot be written also applies for this run and says so.
 - A preview going away, or previews being off, never marks a reply read (6.14).
 
+**Keyboard shortcuts.** One row for each global shortcut (Show or hide Dinosaurio, Open History, Quick Bubble) with the chord that is really active and a state line: Active, Active (default), Off, Not active (another app or DeskPet shortcut uses it), or set by an environment variable. Its buttons are **Change**, **Turn off** and **Reset**; panel-only keys such as Ctrl+K are not listed.
+
+- **Change** records the next key press. Every global shortcut is held off while recording, so the chord reaches the panel and never runs; Esc or leaving the recorder cancels, and they come back on their own after 30 seconds. The page sends the physical key and modifiers only; main builds and checks the chord.
+- A chord needs Ctrl or Alt (Cmd or Option on macOS) with a letter, digit or F1–F24; the Windows key is not offered. Everyday chords (Ctrl+A, C, S, V, X, Y, Z and Alt+F4 on Windows) and a chord another DeskPet shortcut uses are refused before anything registers.
+- The new chord registers before the old one is let go. If Windows or another app owns it, the change is refused with a notice and the old chord keeps working. Nothing is registered twice or left behind.
+- Precedence is environment variable, then saved setting, then default. A shortcut set by `DESKPET_*_SHORTCUT` shows as not editable. Saved chords use the neutral `CommandOrControl` modifier and the reserved list is per platform, so macOS needs its list, not a new format.
+- The tray stays the way back if the summon shortcut is off or fails, and its hints and tooltip follow each change.
+
 ## 7. Dinosaurio in the interface
 
 ### 7.1 Design-reference sheet
@@ -511,11 +519,11 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Shift+Enter | composer | New line |
 | Esc | in order | Closes the tray menu, then an open overlay, then stops a running reply (denying a waiting permission), then closes the panel |
 | Esc | Quick Bubble | Hides it. Never stops a running reply; **Stop** does |
-| Ctrl+Alt+Shift+B | global (if not already reserved by another app) | Opens the Quick Bubble focused, summoning Dinosaurio if needed; pressed again, hides it like Esc. From the panel, switches to the bubble unless the panel holds unsent text. Change or disable with `DESKPET_QUICK_BUBBLE_SHORTCUT` |
+| Ctrl+Alt+Shift+B | global (if not already reserved by another app) | Opens the Quick Bubble focused, summoning Dinosaurio if needed; pressed again, hides it like Esc. From the panel, switches to the bubble unless the panel holds unsent text. Change, turn off or reset in Settings (6.16), or with `DESKPET_QUICK_BUBBLE_SHORTCUT` |
 | Esc | Needs you bubble | Hides it only |
 | Ctrl+K | focused conversation panel | Opens the existing History view; never intercepts Ctrl+K in other applications |
-| Ctrl+Alt+Shift+H | global (if not already reserved by another app) | Shows Dinosaurio and opens the panel directly in History, even when hidden; can be changed or disabled with `DESKPET_HISTORY_SHORTCUT` |
-| Ctrl+Alt+Shift+D | global (if not already reserved by another app) | Shows Dinosaurio if he is hidden, minimized or off screen, and hides him if he is shown (a covered Dinosaurio counts as shown); can be changed or disabled with `DESKPET_SUMMON_SHORTCUT` |
+| Ctrl+Alt+Shift+H | global (if not already reserved by another app) | Shows Dinosaurio and opens the panel directly in History, even when hidden; change, turn off or reset in Settings (6.16), or with `DESKPET_HISTORY_SHORTCUT` |
+| Ctrl+Alt+Shift+D | global (if not already reserved by another app) | Shows Dinosaurio if he is hidden, minimized or off screen, and hides him if he is shown (a covered Dinosaurio counts as shown); change, turn off or reset in Settings (6.16), or with `DESKPET_SUMMON_SHORTCUT` |
 | ↑ ↓ Enter | history | Move and open |
 | Tab | panel | Header buttons → messages (Copy, folds, permission buttons) → context chip → text area → send |
 
@@ -665,5 +673,5 @@ In the prototype, Codex and Claude Code are only example names and their capabil
 - Dedicated attention and done poses, if the art gets them (7.2). Whether the header portrait should blink now and then (that would be motion outside the pet, section 9).
 - What Cursor does when a permission request is left unanswered for a long time. Not tested with the real agent; DeskPet denies after 10 minutes, and the card makes no promise about how long Cursor waits.
 - Opening links from replies (needs a main-process call and an allow rule).
-- Settings panel contents still to come: shortcuts, Dinosaurio size, and which agents are shown.
+- Settings panel contents still to come: Dinosaurio size, and which agents are shown.
 - With several agents: whether a read-only conversation may share a busy folder.

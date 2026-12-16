@@ -31,6 +31,8 @@ export const IpcChannel = Object.freeze({
   END_SESSION: "deskpet:end-session",
   CLOSE_PANEL: "deskpet:close-panel",
   UPDATE_SETTINGS: "deskpet:update-settings",
+  CHANGE_SHORTCUT: "deskpet:change-shortcut",
+  SET_SHORTCUT_RECORDING: "deskpet:set-shortcut-recording",
   MARK_SEEN: "deskpet:mark-seen",
   ANSWER_PERMISSION: "deskpet:answer-permission",
   MARK_READ: "deskpet:mark-read",

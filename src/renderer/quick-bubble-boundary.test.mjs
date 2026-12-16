@@ -14,7 +14,7 @@ const main = withIpcLiterals(read("src", "main", "index.ts"));
 const petPreload = withIpcLiterals(read("src", "preload", "pet.ts"));
 const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const bubble = read("src", "renderer", "QuickBubble.tsx");
-const shortcuts = read("src", "main", "shortcuts.ts");
+const shortcuts = read("src", "desktop", "shortcut-registry.mjs");
 const petMain = read("src", "renderer", "pet-main.tsx");
 const css = readRendererStyles();
 
@@ -208,13 +208,11 @@ test("the panel reports only whether it holds a draft, and only the panel may re
 });
 
 test("the Quick Bubble shortcut is registered after the others, never over them, and unregistered on quit", () => {
-  const install = shortcuts.slice(shortcuts.indexOf("function installShortcuts"), shortcuts.indexOf("function releaseShortcuts"));
-  assert.ok(install.indexOf("registerQuickBubbleShortcut") > install.indexOf("registerHistoryShortcut"));
-  assert.match(install, /reserved: \[setting\.accelerator, historySetting\.accelerator\]/);
-  assert.match(shortcuts.slice(shortcuts.indexOf("function releaseShortcuts")), /unregisterSummonShortcut\(globalShortcut, states\.quick\)/);
+  // Order and duplicate refusal are exercised in shortcut-registry.test.mjs; this pins the wiring.
+  assert.match(shortcuts, /const ORDER = \[ShortcutAction\.SUMMON, ShortcutAction\.HISTORY, ShortcutAction\.QUICK_BUBBLE\]/);
   const release = main.slice(main.indexOf("async function releaseDesktopPresence"), main.indexOf("async function quitApp"));
   assert.match(release, /quickBubbleShortcut\.dispose\(\)/);
-  assert.match(release, /releaseShortcuts\(shortcuts\)/);
+  assert.match(release, /shortcutRegistry\.release\(\)/);
   assert.match(main, /globalShortcut\.unregisterAll\(\)/, "will-quit still clears everything");
 });
 

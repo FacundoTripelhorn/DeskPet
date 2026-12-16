@@ -9,7 +9,7 @@ import { SettingsStore } from "./settings-store.mjs";
 
 const MS_PER_SECOND = 1000;
 const SHORT_SECONDS = PREVIEW_SECONDS[0];
-const SAVED = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.NIGHT, desktopPreviews: false, previewSeconds: SHORT_SECONDS });
+const SAVED = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.NIGHT, desktopPreviews: false, previewSeconds: SHORT_SECONDS, shortcuts: {} });
 const CORRUPT_TEXT = "{not json";
 
 function setup({ fileText = /** @type {string | null} */ (null), fs = undefined } = {}) {
@@ -27,14 +27,15 @@ function setup({ fileText = /** @type {string | null} */ (null), fs = undefined 
 test("with no saved file, the defaults apply and System theme is set once", async () => {
   const { controller, themes } = setup();
   await controller.loadSettings();
-  assert.deepEqual(controller.snapshot().settings, { ...DEFAULT_SETTINGS, notice: null });
+  const { shortcuts: _shortcuts, ...defaults } = DEFAULT_SETTINGS;
+  assert.deepEqual(controller.snapshot().settings, { ...defaults, notice: null });
   assert.deepEqual(themes, [THEME_SOURCE[Theme.SYSTEM]]);
 });
 
 test("saved settings apply at start: theme, previews and their duration", async () => {
   const { controller, themes } = setup({ fileText: JSON.stringify(SAVED) });
   await controller.loadSettings();
-  const { version: _version, ...saved } = SAVED;
+  const { version: _version, shortcuts: _shortcuts, ...saved } = SAVED;
   assert.deepEqual(controller.snapshot().settings, { ...saved, notice: null });
   assert.deepEqual(themes, [THEME_SOURCE[Theme.NIGHT]]);
   assert.equal(controller.prefs.previewMs, SHORT_SECONDS * MS_PER_SECOND);
@@ -49,7 +50,7 @@ test("a change applies at once, sets the theme only when it changed, and is save
   assert.deepEqual(themes, [THEME_SOURCE[Theme.SYSTEM], THEME_SOURCE[Theme.DAY]]);
   assert.equal(controller.prefs.previewMs, SHORT_SECONDS * MS_PER_SECOND);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
-    version: SETTINGS_VERSION, theme: Theme.DAY, desktopPreviews: true, previewSeconds: SHORT_SECONDS,
+    version: SETTINGS_VERSION, theme: Theme.DAY, desktopPreviews: true, previewSeconds: SHORT_SECONDS, shortcuts: {},
   });
   await controller.updateSettings({ theme: Theme.SYSTEM });
   assert.equal(themes.at(-1), THEME_SOURCE[Theme.SYSTEM], "choosing System again follows Windows");
