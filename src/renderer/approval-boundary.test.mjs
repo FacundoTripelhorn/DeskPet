@@ -27,6 +27,8 @@ const main = withIpcLiterals(read("src", "main", "index.ts"));
 const petPreload = withIpcLiterals(read("src", "preload", "pet.ts"));
 const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const petMain = read("src", "renderer", "pet-main.tsx");
+const desktopBubble = read("src", "renderer", "DesktopBubble.tsx");
+const desktopRule = read("src", "renderer", "desktop-bubble.mjs");
 const panelMain = read("src", "renderer", "panel-main.tsx");
 const approvalCards = read("src", "renderer", "use-approval-cards.ts");
 const panelCommands = read("src", "renderer", "use-panel-commands.ts");
@@ -185,15 +187,15 @@ test("the Quick Bubble and the desktop only point to the panel (approved Q1, D1,
   assert.match(bubble, /onClick=\{\(\) => void bridge\.reviewRequest\(\)\}>Review</);
   // No surface shows Cursor's command raw, not even in a native tooltip.
   assert.match(bubble, /title=\{visibleCharacters\(needs\.command\)\}/);
-  for (const source of [bubble, petMain, card, panelMain]) {
+  for (const source of [bubble, petMain, desktopBubble, card, panelMain]) {
     assert.doesNotMatch(source, /title=\{[^}]*\.command\}/);
   }
   assert.equal(visibleCharacters("a\u202eb\u200bc"), "a⟨U+202E⟩b⟨U+200B⟩c");
   assert.ok(bubble.indexOf('className="qb-unread qb-needs"') < bubble.indexOf('className="qb-thread"'), "it is the first row");
-  assert.match(petMain, /className="speech-bubble speech-needs"/);
+  assert.match(desktopBubble, /className="speech-bubble speech-needs" onClick=\{act\(onReview\)\}/);
   assert.match(petMain, /onReview=\{\(\) => void api\.reviewRequest\(\)\}/);
-  assert.match(petMain, />Open to answer ›</);
-  assert.match(petMain, /const needsBubble = snapshot\?\.needsYou\?\.desktop === true && !quickOpen/);
+  assert.match(desktopBubble, />Open to answer ›</);
+  assert.match(desktopRule, /if \(snapshot\.needsYou\?\.desktop === true && !quickOpen\) \{/);
   // The badge stays decoration in the state colour; passthrough still comes only from bubbles.
   assert.match(css, /\.pet-badge\.pet-badge-needs \{\s+background: var\(--dp-state\);/);
   assert.match(petMain, /closest\("\.speech-bubble, \.quick-bubble"\)/);

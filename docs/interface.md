@@ -318,11 +318,11 @@ One at a time, highest priority first:
 | Bubble | When | Content | Click |
 |---|---|---|---|
 | Needs you | A command waits for approval, the panel and the Quick Bubble are closed, and desktop previews are on | "**Needs you** · Run `{command}`?" for the focused conversation's request, or "**Needs you** · in another conversation" with no command (6.15); then "Open to answer ›". No buttons | Opens the panel on the waiting request (6.5). It answers nothing |
-| Problem | Disconnected or failed while the panel is closed | Warning icon, "Cursor stopped.", "DeskPet kept this conversation locally. Click to reconnect. Cursor will not resume this session." | Reconnects and opens the panel |
-| Hello | First launch | Neutral face, "Hi, I'm Dinosaurio. Click me to talk." | Opens the Quick Bubble |
-| Reply ready | A reply finished while the panel is closed (existing preview) | Happy face, the first line of the reply (code removed), "Click to read" | Opens the panel |
+| Problem | The focused conversation's turn ended disconnected or failed, the panel and the Quick Bubble are closed, desktop previews are on, and neither has shown that problem yet | Warning icon, "Cursor stopped." (failed: "The reply did not finish."), "DeskPet kept this conversation locally. Open it to see what happened.", "Open ›" | Opens the panel. It starts nothing: the panel's next message is what starts a new Cursor session |
+| Hello | First launch: the welcome help is still on, nothing has been said and History is empty, until the panel or the Quick Bubble has opened once; desktop previews on | "Hi, I'm Dinosaurio. Click me to talk." | Opens the Quick Bubble, as a click on him does |
+| Reply ready | A reply finished while the panel is closed (existing preview) | The first line of the reply (code removed), "Click to read" | Opens the panel |
 
-No desktop bubble answers a request. The Needs you bubble has no Esc or close of its own: it goes when the panel or the Quick Bubble opens, desktop previews are turned off, or no request waits. Desktop previews keep their existing off switch.
+No desktop bubble answers a request or starts Cursor. The page picks the one to show from the snapshot (`src/renderer/desktop-bubble.mjs`); what it remembers (a problem the panel already showed, hello's turn) lives in the pet page only and resets when DeskPet restarts. The faces wait for the production portraits (7.3). The Needs you bubble has no Esc or close of its own: it goes when the panel or the Quick Bubble opens, desktop previews are turned off, or no request waits. Desktop previews keep their existing off switch.
 
 A Reply ready preview is a notification: it expires on its own, and clicking it opens the panel. Neither its expiry nor turning previews off says anything about whether the reply was read; that is the unread state in 6.14.
 
