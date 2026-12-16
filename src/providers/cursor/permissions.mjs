@@ -1,3 +1,5 @@
+import { AcpOutcome, OptionKind } from "./approvals.mjs";
+
 /** What DeskPet answered to a permission request. */
 export const Decision = Object.freeze({
   ALLOW_ONCE: "allow-once",
@@ -77,22 +79,22 @@ function permissionOption(options, kind) {
  */
 export function decidePermission(params, policy = {}) {
   if (policy.cancelRequested === true) {
-    return { outcome: { outcome: "cancelled" }, decision: "cancelled" };
+    return { outcome: { outcome: AcpOutcome.CANCELLED }, decision: Decision.CANCELLED };
   }
 
   const options = Array.isArray(params?.options) ? params.options : [];
-  const allowOption = permissionOption(options, "allow_once");
+  const allowOption = permissionOption(options, OptionKind.ALLOW_ONCE);
   // Only one-time options are ever selected (docs/design.md, Approvals): reject_always would change Cursor's own
   // policy for later requests. Without reject_once the request is cancelled instead.
-  const rejectOption = permissionOption(options, "reject_once");
+  const rejectOption = permissionOption(options, OptionKind.REJECT_ONCE);
 
   if (policy.manualAllowOnce === true && allowOption) {
-    return { outcome: { outcome: "selected", optionId: allowOption.optionId }, decision: Decision.ALLOW_ONCE };
+    return { outcome: { outcome: AcpOutcome.SELECTED, optionId: allowOption.optionId }, decision: Decision.ALLOW_ONCE };
   }
 
   if (rejectOption) {
-    return { outcome: { outcome: "selected", optionId: rejectOption.optionId }, decision: Decision.REJECT };
+    return { outcome: { outcome: AcpOutcome.SELECTED, optionId: rejectOption.optionId }, decision: Decision.REJECT };
   }
 
-  return { outcome: { outcome: "cancelled" }, decision: Decision.CANCELLED_NO_REJECT_OPTION, alsoCancel: true };
+  return { outcome: { outcome: AcpOutcome.CANCELLED }, decision: Decision.CANCELLED_NO_REJECT_OPTION, alsoCancel: true };
 }

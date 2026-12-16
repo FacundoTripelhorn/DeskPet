@@ -1,4 +1,5 @@
 import { SHUTTING_DOWN } from "./controller-messages.mjs";
+import { Lifecycle } from "./runtime-records.mjs";
 import { PREVIOUS_STOPPING } from "./start-refusal.mjs";
 
 /**
@@ -8,7 +9,6 @@ import { PREVIOUS_STOPPING } from "./start-refusal.mjs";
 
 /** Who owns the status check's adapter. */
 export const PROBE = "probe";
-const RESTORING = "restoring";
 
 /**
  * An adapter, as far as login status needs it.
@@ -23,7 +23,7 @@ const RESTORING = "restoring";
  */
 export function setupInProgress(runtimes) {
   for (const runtime of runtimes) {
-    if (runtime.lifecycle === RESTORING) return true;
+    if (runtime.lifecycle === Lifecycle.RESTORING) return true;
     if (runtime.adapter?.sessionReservation && !runtime.adapter.sessionId) return true;
   }
   return false;

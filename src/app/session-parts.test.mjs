@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { RecoveryGate } from "./recovery-gate.mjs";
 import { PREVIOUS_STOPPING, Refusal, refuse, startRefusal } from "./start-refusal.mjs";
+import { Lifecycle } from "./runtime-records.mjs";
 import { liveAuth, setupInProgress } from "./status-probe.mjs";
 import { WorkspaceLocks, isWorkspaceError } from "./workspace-locks.mjs";
 
@@ -77,7 +78,7 @@ test("login is read from a live session, and setup blocks a status check", () =>
   assert.deepEqual(liveAuth([ended, live]), { authenticated: true });
   assert.equal(liveAuth([ended, { adapter: null }]), null);
   assert.equal(setupInProgress([starting]), true);
-  assert.equal(setupInProgress([{ adapter: null, lifecycle: "restoring" }]), true);
+  assert.equal(setupInProgress([{ adapter: null, lifecycle: Lifecycle.RESTORING }]), true);
   assert.equal(setupInProgress([live]), false);
 });
 

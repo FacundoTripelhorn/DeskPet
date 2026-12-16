@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { CursorAdapter } from "./adapter.mjs";
+import { AcpOutcome, OptionKind } from "./approvals.mjs";
 import { applyEvent } from "./events.mjs";
 import { decidePermission, rememberToolCall } from "./permissions.mjs";
 import { TurnQueue } from "../../session/turn-queue.mjs";
@@ -1265,3 +1266,11 @@ function waitFor(predicate) {
     }, 10);
   });
 }
+
+test("the permission outcomes and option kinds keep ACP's own spelling", () => {
+  // These are wire values defined by ACP; spelling them here is the point of the test.
+  assert.deepEqual({ ...AcpOutcome }, { SELECTED: "selected", CANCELLED: "cancelled" });
+  assert.deepEqual({ ...OptionKind }, { ALLOW_ONCE: "allow_once", REJECT_ONCE: "reject_once" });
+  const cancelled = decidePermission({ options: [] }, {});
+  assert.deepEqual(cancelled.outcome, { outcome: AcpOutcome.CANCELLED });
+});

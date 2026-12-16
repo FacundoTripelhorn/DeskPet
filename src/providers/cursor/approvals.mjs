@@ -31,6 +31,10 @@ export const Rejection = Object.freeze({
 });
 /** The one tool kind the person can be asked about. */
 export const EXECUTE = "execute";
+/** How ACP answers a permission request: one option picked, or the request cancelled. */
+export const AcpOutcome = Object.freeze({ SELECTED: "selected", CANCELLED: "cancelled" });
+/** The only option kinds DeskPet ever picks: one-time, never "always". */
+export const OptionKind = Object.freeze({ ALLOW_ONCE: "allow_once", REJECT_ONCE: "reject_once" });
 export const MAX_PENDING = 4;
 /** The structured command, as JSON, larger than this is not shown, so it is not answerable. */
 export const MAX_SERIALIZED = 16_384;
@@ -97,8 +101,8 @@ export function answerableRequest(params, observed, { session, busy, pending }) 
   if (!plainObject(toolCall) || typeof toolCall.toolCallId !== "string" || !toolCall.toolCallId) {
     return { ok: false, reason: Rejection.UNVERIFIED };
   }
-  const allow = option(params?.options, "allow_once");
-  const reject = option(params?.options, "reject_once");
+  const allow = option(params?.options, OptionKind.ALLOW_ONCE);
+  const reject = option(params?.options, OptionKind.REJECT_ONCE);
   if (!allow || !reject) return { ok: false, reason: Rejection.NO_OPTIONS };
   // The request's own kind, when present, and the tool call's must both say "execute".
   if (toolCall.kind != null && toolCall.kind !== EXECUTE) return { ok: false, reason: Rejection.NOT_COMMAND };
