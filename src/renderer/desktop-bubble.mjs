@@ -93,19 +93,31 @@ export function desktopBubble(snapshot, { quickOpen, problemSeen, helloSeen }) {
 }
 
 /**
- * What the page remembers after a snapshot: the panel or the Quick Bubble showing a problem puts
- * its bubble away,
- * and opening either once puts hello away for good.
+ * Whether a desktop bubble may show for this snapshot, before what the pet page already showed:
+ * main asks for the bubble's edge-aware placement whenever this is true. Placement only moves the
+ * bubble inside the pet window, so asking for one that the page then keeps hidden costs nothing.
+ * @param {BubbleSnapshot | null | undefined} snapshot
+ */
+export function desktopBubbleMayShow(snapshot) {
+  const quickOpen = snapshot?.quickBubbleOpen === true;
+  return desktopBubble(snapshot, { quickOpen, problemSeen: null, helloSeen: false }) !== null;
+}
+
+/**
+ * What the page remembers after a snapshot: a problem's bubble goes away once the person saw that
+ * conversation, in the Quick Bubble or in the panel's chat (not while the panel shows another,
+ * saved conversation). Opening either once puts hello away for good.
  * @param {BubbleSnapshot | null | undefined} snapshot
  * @param {BubbleMemory} memory
  * @returns {BubbleMemory}
  */
 export function rememberBubbles(snapshot, memory) {
   const shown = snapshot?.panelOpen === true || memory.quickOpen;
+  const chatShown = (snapshot?.panelOpen === true && !snapshot?.viewing) || memory.quickOpen;
   const key = problemKey(snapshot);
   return {
     quickOpen: memory.quickOpen,
-    problemSeen: shown && key !== null ? key : memory.problemSeen,
+    problemSeen: chatShown && key !== null ? key : memory.problemSeen,
     helloSeen: memory.helloSeen || shown,
   };
 }

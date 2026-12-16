@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PanelPhase } from "../app/pet-state.mjs";
-import { DesktopBubbleKind, desktopBubble, problemKey, rememberBubbles } from "./desktop-bubble.mjs";
+import { DesktopBubbleKind, desktopBubble, desktopBubbleMayShow, problemKey, rememberBubbles } from "./desktop-bubble.mjs";
 
 const CONVERSATION = "c0de0000-0000-4000-8000-000000000001";
 const COMMAND = "npm test";
 const REPLY = "The cache keeps tide tables for ten minutes.";
 const fresh = { quickOpen: false, problemSeen: null, helloSeen: false };
+const SAVED_CONVERSATION = { id: "c0de0000-0000-4000-8000-000000000002" };
 
 /** A quiet desktop: panel and Quick Bubble closed, previews on, an ordinary conversation. */
 function snapshot(overrides = {}) {
@@ -81,6 +82,25 @@ test("a disconnected or failed turn shows its problem until the panel or the Qui
   for (const phase of [PanelPhase.IDLE, PanelPhase.WORKING, PanelPhase.COMPLETED, PanelPhase.CANCELLED, PanelPhase.STALLED]) {
     assert.equal(problemKey(snapshot({ phase })), null, phase);
   }
+});
+
+test("a problem stays while the panel shows another, saved conversation", () => {
+  const failed = snapshot({ phase: PanelPhase.DISCONNECTED });
+  const elsewhere = rememberBubbles({ ...failed, panelOpen: true, viewing: SAVED_CONVERSATION }, fresh);
+  assert.equal(elsewhere.problemSeen, null, "that panel never showed this conversation");
+  assert.equal(elsewhere.helloSeen, true, "opening the panel still puts hello away");
+  assert.equal(desktopBubble(failed, elsewhere)?.kind, DesktopBubbleKind.PROBLEM, "back on the desktop it shows");
+});
+
+test("main asks for the bubble's placement whenever any desktop bubble may show", () => {
+  assert.equal(desktopBubbleMayShow(snapshot()), false, "nothing to say");
+  assert.equal(desktopBubbleMayShow(snapshot({ phase: PanelPhase.ERROR })), true, "a problem");
+  assert.equal(desktopBubbleMayShow(firstLaunch()), true, "hello");
+  assert.equal(desktopBubbleMayShow(snapshot({ speechPreview: { text: REPLY } })), true, "a reply");
+  assert.equal(desktopBubbleMayShow(snapshot({ needsYou: { count: 1, desktop: true } })), true, "needs you");
+  assert.equal(desktopBubbleMayShow(snapshot({ phase: PanelPhase.ERROR, quickBubbleOpen: true })), false,
+    "the Quick Bubble has the room instead");
+  assert.equal(desktopBubbleMayShow(null), false);
 });
 
 test("hello shows on first launch only, while nothing has been said, and goes once he is opened", () => {
