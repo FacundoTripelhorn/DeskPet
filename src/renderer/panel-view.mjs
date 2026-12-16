@@ -26,6 +26,8 @@ export const PanelAction = Object.freeze({
   REVEAL_CONVERSATION: "reveal-conversation",
   /** Ctrl+K, the tray or the pet's menu: show History. */
   OPEN_HISTORY: "open-history",
+  /** The tray's Settings item: show Settings. */
+  OPEN_SETTINGS: "open-settings",
   /** The header's History button. */
   TOGGLE_HISTORY: "toggle-history",
   /** The header's Settings button. */
@@ -38,6 +40,21 @@ export const PanelAction = Object.freeze({
   CLOSE_CONTEXT_MENU: "close-context-menu",
 });
 
+/** The views main may ask the panel to open, and the action that opens each. */
+export const OPEN_VIEW_ACTION = Object.freeze({
+  [PanelView.HISTORY]: PanelAction.OPEN_HISTORY,
+  [PanelView.SETTINGS]: PanelAction.OPEN_SETTINGS,
+});
+
+/**
+ * Whether main's open-view intent names a view it may open. Anything else is ignored.
+ * @param {unknown} view
+ * @returns {view is keyof typeof OPEN_VIEW_ACTION}
+ */
+export function isOpenableView(view) {
+  return view === PanelView.HISTORY || view === PanelView.SETTINGS;
+}
+
 /** What one press of Escape closes, innermost first. */
 export const EscapeStep = Object.freeze({
   CONTEXT_MENU: "context-menu",
@@ -48,6 +65,7 @@ export const EscapeStep = Object.freeze({
 /** @typedef {typeof PanelView[keyof typeof PanelView]} PanelViewName */
 /** @typedef {typeof PanelAction[keyof typeof PanelAction]} PanelActionName */
 /** @typedef {typeof EscapeStep[keyof typeof EscapeStep]} EscapeStepName */
+/** @typedef {keyof typeof OPEN_VIEW_ACTION} OpenableView */
 /** @typedef {{ view: PanelViewName, contextMenuOpen: boolean }} PanelViewState */
 
 /** @type {PanelViewState} */
@@ -69,6 +87,8 @@ export function panelViewReducer(state, action) {
       return next(state, PanelView.CHAT, false);
     case PanelAction.OPEN_HISTORY:
       return next(state, PanelView.HISTORY, false);
+    case PanelAction.OPEN_SETTINGS:
+      return next(state, PanelView.SETTINGS, false);
     case PanelAction.TOGGLE_HISTORY:
       return next(state, state.view === PanelView.HISTORY ? PanelView.CHAT : PanelView.HISTORY, false);
     case PanelAction.TOGGLE_SETTINGS:

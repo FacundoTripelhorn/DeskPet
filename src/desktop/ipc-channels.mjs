@@ -30,7 +30,9 @@ export const IpcChannel = Object.freeze({
   DISMISS_FAILED_START: "deskpet:dismiss-failed-start",
   END_SESSION: "deskpet:end-session",
   CLOSE_PANEL: "deskpet:close-panel",
-  SET_DESKTOP_PREVIEWS: "deskpet:set-desktop-previews",
+  UPDATE_SETTINGS: "deskpet:update-settings",
+  CHANGE_SHORTCUT: "deskpet:change-shortcut",
+  SET_SHORTCUT_RECORDING: "deskpet:set-shortcut-recording",
   MARK_SEEN: "deskpet:mark-seen",
   ANSWER_PERMISSION: "deskpet:answer-permission",
   MARK_READ: "deskpet:mark-read",
@@ -59,5 +61,5 @@ export const IpcChannel = Object.freeze({
   FOCUS_QUICK_COMPOSER: "deskpet:focus-quick-composer",
   KEEP_PANEL_DRAFT: "deskpet:keep-panel-draft",
   SHOW_REQUEST: "deskpet:show-request",
-  OPEN_HISTORY: "deskpet:open-history",
+  OPEN_VIEW: "deskpet:open-view",
 });

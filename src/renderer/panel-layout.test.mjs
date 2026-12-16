@@ -29,8 +29,7 @@ test("compact composer leaves diagnostics outside the permanent reading layout",
 });
 
 test("settings preserves real controls, CLI diagnostics and security warnings", () => {
-  assert.match(settings, /checked=\{snapshot\.desktopPreviews\}/);
-  assert.match(settings, /onDesktopPreviews\(event\.target\.checked\)/);
+  assert.match(settings, /<SettingsPreferences settings=\{snapshot\.settings\} onChange=\{\(patch\) => void api\?\.updateSettings\(patch\)\} \/>/);
   assert.match(settings, /\{snapshot\.cli\.detail\}/);
   assert.match(settings, /\{loginLabel\(snapshot\)\}/);
   assert.match(settings, /onCheck/);
@@ -112,4 +111,30 @@ test("busy project picker makes the restriction the main content, not a tiny foo
   assert.doesNotMatch(panel, /Finish or cancel the current reply before changing context/);
   assert.match(css, /\.context-menu-blocked\s*\{[^}]*background:\s*var\(--dp-warn-bg\);[^}]*color:\s*var\(--dp-warn-text\);/s);
   assert.match(css, /\.context-menu-blocked-title\s*\{[^}]*font-size:\s*var\(--dp-type-body-size\);[^}]*font-weight:\s*700;/s);
+});
+
+test("the tray's Settings item opens the panel on Settings, through the same intent as History", () => {
+  const tray = readFileSync(path.join(here, "..", "main", "tray.ts"), "utf8");
+  const main = readFileSync(path.join(here, "..", "main", "index.ts"), "utf8");
+  assert.match(tray, /\{ label: "Settings…", click: \(\) => actions\.openSettings\(\) \}/);
+  assert.match(main, /openSettings: \(\) => void openPanelView\(PanelView\.SETTINGS, "tray-settings"\)/);
+  assert.match(main, /openHistory: \(\) => void openPanelView\(PanelView\.HISTORY, "history-shortcut"\)/);
+  assert.match(main, /webContents\.send\(IpcChannel\.OPEN_VIEW, view\)/);
+});
+
+test("only the main process's theme module sets Electron's theme source", () => {
+  const themeModule = readFileSync(path.join(here, "..", "main", "theme.ts"), "utf8");
+  assert.match(themeModule, /nativeTheme\.themeSource = source/);
+  assert.match(themeModule, /THEME_SOURCE/);
+});
+
+test("the shortcut recorder sends a key press, never a chord, and keeps it from the panel's own keys", () => {
+  const recorder = readFileSync(path.join(here, "ShortcutSettings.tsx"), "utf8");
+  const words = readFileSync(path.join(here, "shortcut-settings.mjs"), "utf8");
+  assert.match(recorder, /event\.preventDefault\(\);\s*event\.stopPropagation\(\);/);
+  assert.match(recorder, /press: \{ code, ctrlKey, altKey, shiftKey, metaKey \}/);
+  assert.doesNotMatch(recorder, /accelerator:/, "the page never names a chord to register");
+  for (const file of [recorder, words]) {
+    assert.doesNotMatch(file, /shortcut-registry|desktop\/shortcut\.mjs|process\./, "only pure helpers cross into the page");
+  }
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type Dispatch, type RefObject } from "react";
 import type { PanelBridge } from "./bridge";
-import { EscapeStep, PanelAction, escapeStep, type PanelActionName, type PanelViewState } from "./panel-view.mjs";
+import { EscapeStep, OPEN_VIEW_ACTION, PanelAction, escapeStep, type PanelActionName, type PanelViewState } from "./panel-view.mjs";
 
 /** The parts of End session the keyboard needs: an open confirmation takes Escape first. */
 interface EndSessionKeys {
@@ -39,7 +39,7 @@ export function usePanelCommands(commands: PanelCommands): void {
 
   useEffect(() => {
     if (!api) return undefined;
-    return api.onOpenHistory(() => latest.current.dispatchView(PanelAction.OPEN_HISTORY));
+    return api.onOpenView((view) => latest.current.dispatchView(OPEN_VIEW_ACTION[view]));
   }, [api]);
 
   useEffect(() => {

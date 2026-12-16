@@ -11,6 +11,8 @@ export interface TrayActions {
   /** Open the Quick Bubble and focus its composer (the shortcut's open, never its close). */
   openQuickBubble(): void;
   openConversation(): void;
+  /** Open the panel on Settings. */
+  openSettings(): void;
   /** Open the panel on the newest conversation with an unread reply. Reads nothing. */
   openUnread(): void;
   /** The explicit "Mark all as read" fallback. */
@@ -28,6 +30,8 @@ export interface DeskPetTray {
   setUnread(unread: boolean): void;
   /** Whether a command request waits for the person. */
   setNeedsYou(needsYou: boolean): void;
+  /** The shortcuts changed in Settings: update the menu hints and the tooltip. */
+  setShortcuts(shortcuts: TrayShortcuts): void;
   destroy(): void;
 }
 
@@ -50,6 +54,11 @@ export interface TrayShortcut {
   label: string;
 }
 
+export interface TrayShortcuts {
+  summon: TrayShortcut;
+  quickBubble: TrayShortcut;
+}
+
 /**
  * The DeskPet tray icon. It is the recovery path that does not depend on the
  * pet window being visible or clickable. Left click shows and raises Dinosaurio.
@@ -58,7 +67,7 @@ export interface TrayShortcut {
  */
 export function createDeskPetTray(
   actions: TrayActions,
-  shortcuts: { summon: TrayShortcut; quickBubble: TrayShortcut },
+  initialShortcuts: TrayShortcuts,
   initiallyHidden: boolean,
 ): DeskPetTray {
   const tray = new Tray(trayIcon());
@@ -66,14 +75,15 @@ export function createDeskPetTray(
   const hintFor = (shortcut: TrayShortcut) => (shortcut.accelerator && process.platform !== "linux"
     ? { accelerator: shortcut.accelerator, registerAccelerator: false }
     : {});
-  const hint = hintFor(shortcuts.summon);
-  const quickHint = hintFor(shortcuts.quickBubble);
+  let shortcuts = initialShortcuts;
   let hidden: boolean | null = null;
   let unread: boolean | null = null;
   let needsYou: boolean | null = null;
 
-  const render = (nextHidden: boolean, nextUnread: boolean, nextNeedsYou: boolean): void => {
-    if (tray.isDestroyed() || (nextHidden === hidden && nextUnread === unread && nextNeedsYou === needsYou)) return;
+  const render = (nextHidden: boolean, nextUnread: boolean, nextNeedsYou: boolean, force = false): void => {
+    if (tray.isDestroyed() || (!force && nextHidden === hidden && nextUnread === unread && nextNeedsYou === needsYou)) return;
+    const hint = hintFor(shortcuts.summon);
+    const quickHint = hintFor(shortcuts.quickBubble);
     hidden = nextHidden;
     unread = nextUnread;
     needsYou = nextNeedsYou;
@@ -102,6 +112,8 @@ export function createDeskPetTray(
       { label: "Open Conversation", click: () => actions.openConversation() },
       { label: "Reset Dinosaurio Position", click: () => actions.resetPosition() },
       { type: "separator" },
+      { label: "Settings…", click: () => actions.openSettings() },
+      { type: "separator" },
       { label: "Quit DeskPet", click: () => actions.quit() },
     ]));
   };
@@ -113,6 +125,10 @@ export function createDeskPetTray(
     setHidden: (next: boolean) => render(next, unread ?? false, needsYou ?? false),
     setUnread: (next: boolean) => render(hidden ?? false, next, needsYou ?? false),
     setNeedsYou: (next: boolean) => render(hidden ?? false, unread ?? false, next),
+    setShortcuts: (next: TrayShortcuts) => {
+      shortcuts = next;
+      render(hidden ?? false, unread ?? false, needsYou ?? false, true);
+    },
     destroy: () => {
       if (!tray.isDestroyed()) tray.destroy();
     },

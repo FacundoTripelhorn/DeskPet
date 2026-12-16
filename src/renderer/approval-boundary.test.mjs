@@ -173,7 +173,7 @@ test("only the panel can answer: one route, the panel's sender, main's focus che
   assert.match(review, /after: \(\) => \{\s+notifyShowRequest\(\);\s+showPanel\(\);/);
   assert.match(main, /async function reviewRequest\(source: string\)[\s\S]*?controller\.reviewApprovals\(\);\s+notifyShowRequest\(\);\s+showPanel\(\);/);
   assert.match(main, /panelWindow\.webContents\.send\("deskpet:show-request"\)/);
-  const show = panelCommands.slice(panelCommands.indexOf("api.onShowRequest("), panelCommands.indexOf("api.onOpenHistory("));
+  const show = panelCommands.slice(panelCommands.indexOf("api.onShowRequest("), panelCommands.indexOf("api.onOpenView("));
   assert.match(show, /dispatchView\(PanelAction\.REVEAL_CONVERSATION\)/);
   assert.doesNotMatch(show, /answer|approval|permission/i);
   assert.equal(panelPreload.includes("review-request"), false);

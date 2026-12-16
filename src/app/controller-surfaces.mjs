@@ -62,13 +62,12 @@ export function assertQuickBubbleOpen(controller) {
 }
 
 /**
+ * Dinosaurio was dragged to a new place.
  * @param {Controller} controller
- * @param {unknown} enabled
+ * @param {unknown} position
  */
-export function setDesktopPreviews(controller, enabled) {
-  if (controller.closed) throw new Error(SHUTTING_DOWN);
-  controller.desktopPreviews = enabled === true;
-  if (!controller.desktopPreviews) clearSpeechPreview(controller);
+export function movePet(controller, position) {
+  notePetOrigin(controller, position);
   controller.publish();
   return controller.snapshot();
 }
@@ -138,16 +137,16 @@ export function clearSpeechPreview(controller) {
 export function armSpeechPreview(controller, message, runtime) {
   if (runtime && runtime !== controller.runtime) return;
   clearSpeechPreview(controller);
-  if (controller.panelOpen || controller.quickBubbleOpen || controller.petHidden || controller.desktopPreviews !== true) return;
+  if (controller.panelOpen || controller.quickBubbleOpen || controller.petHidden || !controller.prefs.settings.desktopPreviews) return;
   const text = speechPreviewText(message?.content);
   if (!text || !message) return;
   controller.speechPreview = { messageId: message.id, text, conversationId: runtime?.conversation?.id ?? null };
-  if (!(controller.previewMs > 0)) return;
+  if (!(controller.prefs.previewMs > 0)) return;
   const timer = setTimeout(() => {
     controller.previewTimer = null;
     controller.speechPreview = null;
     if (!controller.closed) controller.publish();
-  }, controller.previewMs);
+  }, controller.prefs.previewMs);
   timer.unref?.();
   controller.previewTimer = timer;
 }

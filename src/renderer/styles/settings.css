@@ -1,0 +1,132 @@
+/* Settings preferences: theme choice, reply previews, and the "not saved" notice. */
+
+.settings-choice {
+  margin: 0;
+  min-width: 0;
+}
+
+.settings-choice legend {
+  padding: 0;
+  float: left;
+  width: 100%;
+  margin-bottom: calc(var(--dp-space) * 2);
+  font-weight: 700;
+  font-size: var(--dp-type-body-size);
+}
+
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--dp-space) * 3);
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dp-space);
+  color: var(--dp-text);
+  font-size: var(--dp-type-status-size);
+}
+
+input[type="radio"] {
+  accent-color: var(--dp-state);
+}
+
+.preview-duration {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  color: var(--dp-text);
+  font-size: var(--dp-type-status-size);
+}
+
+.preview-duration select {
+  font: inherit;
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-input);
+  padding: 2px calc(var(--dp-space) * 2);
+}
+
+.preview-duration select:disabled {
+  color: var(--dp-text-subtle);
+}
+
+.settings-notice {
+  margin: 0;
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 3);
+  color: var(--dp-text);
+  background: var(--dp-surface);
+  border: var(--dp-border) solid var(--dp-line);
+  border-left: 3px solid var(--dp-state);
+  border-radius: var(--dp-radius-card);
+  font-size: var(--dp-type-status-size);
+}
+
+@media (forced-colors: active) {
+  .settings-notice {
+    border-left-color: CanvasText;
+  }
+}
+
+/* Keyboard shortcuts: one row per global shortcut, with its real state and controls. */
+
+.shortcut-list {
+  display: grid;
+  gap: calc(var(--dp-space) * 3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortcut-row {
+  display: grid;
+  gap: var(--dp-space);
+  min-width: 0;
+}
+
+.shortcut-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--dp-space) * 2);
+  color: var(--dp-text);
+  font-size: var(--dp-type-status-size);
+}
+
+.shortcut-chord {
+  padding: 1px calc(var(--dp-space) * 2);
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-input);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.shortcut-recorder {
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  border: var(--dp-border) dashed var(--dp-state);
+  border-radius: var(--dp-radius-input);
+  font-size: var(--dp-type-status-size);
+}
+
+.shortcut-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--dp-space) * 2);
+}
+
+.settings-group .shortcut-status {
+  font-size: var(--dp-type-status-size);
+}
+
+@media (forced-colors: active) {
+  .shortcut-recorder {
+    border-color: Highlight;
+  }
+}

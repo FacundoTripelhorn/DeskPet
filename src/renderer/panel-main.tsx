@@ -623,7 +623,7 @@ function Panel() {
               checking={checking}
               onCheck={() => void onCheck()}
               onClose={() => dispatchView(PanelAction.CLOSE_VIEW)}
-              onDesktopPreviews={(enabled) => void api?.setDesktopPreviews(enabled)}
+              api={api}
             />
             {shownError && errorRow}
           </div>

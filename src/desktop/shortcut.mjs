@@ -1,12 +1,33 @@
-export const DEFAULT_SUMMON_SHORTCUT = "Control+Alt+Shift+D";
+import { ShortcutProblem, ShortcutSource, acceleratorLabel, isAcceleratorText } from "./accelerator.mjs";
+
+// Defaults use the neutral primary modifier: Ctrl on Windows, Cmd on macOS.
+export const DEFAULT_SUMMON_SHORTCUT = "CommandOrControl+Alt+Shift+D";
 export const SUMMON_SHORTCUT_ENV = "DESKPET_SUMMON_SHORTCUT";
-export const DEFAULT_HISTORY_SHORTCUT = "Control+Alt+Shift+H";
+export const DEFAULT_HISTORY_SHORTCUT = "CommandOrControl+Alt+Shift+H";
 export const HISTORY_SHORTCUT_ENV = "DESKPET_HISTORY_SHORTCUT";
-export const DEFAULT_QUICK_BUBBLE_SHORTCUT = "Control+Alt+Shift+B";
+export const DEFAULT_QUICK_BUBBLE_SHORTCUT = "CommandOrControl+Alt+Shift+B";
+
+/** A shortcut deliberately turned off. Its one name; the enums below reuse it. */
+const SHORTCUT_DISABLED = "disabled";
+
+/** Where an environment shortcut setting came from. Shared states reuse their canonical names. */
+export const EnvSetting = Object.freeze({
+  DEFAULT: ShortcutSource.DEFAULT,
+  ENV: ShortcutSource.ENV,
+  DISABLED: SHORTCUT_DISABLED,
+  INVALID: ShortcutProblem.INVALID,
+});
+
+/** Why a shortcut is not registered. Shared states reuse their canonical names. */
+export const ShortcutReason = Object.freeze({
+  DISABLED: SHORTCUT_DISABLED,
+  INVALID: ShortcutProblem.INVALID,
+  UNAVAILABLE: ShortcutProblem.UNAVAILABLE,
+  CONFLICT: "conflict",
+});
 export const QUICK_BUBBLE_SHORTCUT_ENV = "DESKPET_QUICK_BUBBLE_SHORTCUT";
 
 const DISABLED = /^(off|none|disabled?|false)$/i;
-const ACCELERATOR = /^[\x21-\x7e]{1,64}$/;
 
 /**
  * @typedef {Record<string, string | undefined>} Env
@@ -27,11 +48,11 @@ const ACCELERATOR = /^[\x21-\x7e]{1,64}$/;
  */
 function shortcutSetting(env, key, fallback) {
   const raw = env?.[key];
-  if (raw == null) return { accelerator: fallback, source: "default" };
+  if (raw == null) return { accelerator: fallback, source: EnvSetting.DEFAULT };
   const value = String(raw).trim();
-  if (value === "" || DISABLED.test(value)) return { accelerator: null, source: "disabled" };
-  if (!ACCELERATOR.test(value)) return { accelerator: fallback, source: "invalid" };
-  return { accelerator: value, source: "env" };
+  if (value === "" || DISABLED.test(value)) return { accelerator: null, source: EnvSetting.DISABLED };
+  if (!isAcceleratorText(value)) return { accelerator: fallback, source: EnvSetting.INVALID };
+  return { accelerator: value, source: EnvSetting.ENV };
 }
 
 export function summonShortcutSetting(env = process.env) {
@@ -82,13 +103,10 @@ export function acceleratorKey(accelerator) {
 /**
  * Short label for the tray tooltip, e.g. Ctrl+Alt+Shift+D.
  * @param {string | null | undefined} accelerator
+ * @param {string} [platform]
  */
-export function shortcutLabel(accelerator) {
-  if (!accelerator) return "";
-  return accelerator
-    .split("+")
-    .map((part) => (/^(control|ctrl|commandorcontrol|cmdorctrl)$/i.test(part) ? "Ctrl" : part))
-    .join("+");
+export function shortcutLabel(accelerator, platform = process.platform) {
+  return acceleratorLabel(accelerator, platform);
 }
 
 /** Windows keeps 127 characters of a tray tooltip. */
@@ -120,7 +138,7 @@ export function trayTooltip(shortcuts, { unread = false, needsYou = false } = {}
  * @returns {ShortcutState}
  */
 function registerNamedShortcut({ globalShortcut, accelerator, onPress, log = () => {}, name }) {
-  if (!accelerator) return { registered: false, accelerator: null, reason: "disabled" };
+  if (!accelerator) return { registered: false, accelerator: null, reason: ShortcutReason.DISABLED };
   let registered = false;
   try {
     registered = globalShortcut.register(accelerator, () => {
@@ -132,7 +150,7 @@ function registerNamedShortcut({ globalShortcut, accelerator, onPress, log = () 
     }) === true;
   } catch (error) {
     log(`${name} shortcut ${accelerator} is not a valid accelerator (${/** @type {Error} */ (error)?.message ?? error}). Use the tray icon instead.`);
-    return { registered: false, accelerator, reason: "invalid" };
+    return { registered: false, accelerator, reason: ShortcutReason.INVALID };
   }
   if (registered) {
     try {
@@ -143,7 +161,7 @@ function registerNamedShortcut({ globalShortcut, accelerator, onPress, log = () 
   }
   if (!registered) {
     log(`${name} shortcut ${accelerator} is unavailable; another app may own it. Use the tray icon instead.`);
-    return { registered: false, accelerator, reason: "unavailable" };
+    return { registered: false, accelerator, reason: ShortcutReason.UNAVAILABLE };
   }
   log(`${name} shortcut ${accelerator} is registered.`);
   return { registered: true, accelerator, reason: null };
@@ -172,7 +190,7 @@ export function registerQuickBubbleShortcut({ reserved = [], log = () => {}, ...
   const clash = key ? reserved.find((other) => acceleratorKey(other) === key) : undefined;
   if (clash) {
     log(`Quick Bubble shortcut ${options.accelerator} is the same as another DeskPet shortcut (${clash}); it was not registered. Click Dinosaurio instead.`);
-    return { registered: false, accelerator: options.accelerator, reason: "conflict" };
+    return { registered: false, accelerator: options.accelerator, reason: ShortcutReason.CONFLICT };
   }
   return registerNamedShortcut({ ...options, log, name: "Quick Bubble" });
 }

@@ -2,8 +2,6 @@
 
 /** How long Quit waits for the stores to finish writing. */
 export const STORE_CLOSE_MS = 3_000;
-/** How long a desktop preview of a reply stays on screen. */
-export const PREVIEW_MS = 8_000;
 
 /**
  * @typedef {import("./auth-status.mjs").AuthStatus} AuthStatus
@@ -19,6 +17,9 @@ export const PREVIEW_MS = 8_000;
  *   generalChatDirectory?: string | (() => string) | null,
  *   desktopPreviews?: boolean,
  *   firstRunStore?: FirstRunStore | null,
+ *   settingsStore?: import("./settings-store.mjs").SettingsStore | null,
+ *   applyTheme?: (themeSource: string) => void,
+ *   shortcutRegistry?: import("../desktop/shortcut-registry.mjs").ShortcutRegistry | null,
  *   shutdownWaitMs?: number,
  *   log?: (line: string) => void,
  *   previewMs?: number,

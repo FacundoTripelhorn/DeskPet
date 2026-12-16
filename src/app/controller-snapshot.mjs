@@ -6,6 +6,8 @@ import { shownContext } from "./controller-context.mjs";
 import { DEFAULT_TITLE } from "./conversation-record.mjs";
 import { Lifecycle } from "./conversation-runtime.mjs";
 import { dominantPet } from "./pet-state.mjs";
+import { settingsSnapshot } from "./controller-settings.mjs";
+import { shortcutsSnapshot } from "./controller-shortcuts.mjs";
 import { resumeSnapshotFor } from "./resume-availability.mjs";
 
 /** A held runtime in one of these has no process running for it. */
@@ -142,7 +144,7 @@ export function selectedConversationId(controller) {
 export function needsYouSnapshot(controller) {
   const count = controller.trackedRuntimes().reduce((sum, runtime) => sum + runtime.waitingApprovals(), 0);
   const elsewhere = !controller.panelOpen && !controller.quickBubbleOpen && !controller.petHidden;
-  return { count, desktop: count > 0 && elsewhere && controller.desktopPreviews === true };
+  return { count, desktop: count > 0 && elsewhere && controller.prefs.settings.desktopPreviews };
 }
 
 /**
@@ -193,7 +195,8 @@ export function snapshot(controller) {
     setup: controller.shownSetup(),
     pet: summaryPet(controller),
     speechPreview: controller.speechPreview ? { ...controller.speechPreview } : null,
-    desktopPreviews: controller.desktopPreviews === true,
+    settings: settingsSnapshot(controller),
+    shortcuts: shortcutsSnapshot(controller),
     firstRun: { helpDismissed: controller.helpDismissed },
     needsYou: needsYouSnapshot(controller),
     panelOpen: controller.panelOpen,
