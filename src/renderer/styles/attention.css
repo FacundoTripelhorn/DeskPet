@@ -72,6 +72,11 @@
   font-weight: 600;
 }
 
+/* With its title, the body keeps to three lines so the bubble fits BUBBLE_MAX_HEIGHT. */
+.speech-problem .speech-bubble-text {
+  -webkit-line-clamp: 3;
+}
+
 .speech-problem-title .dp-icon {
   flex: 0 0 auto;
   color: var(--dp-danger);
@@ -118,6 +123,11 @@
   gap: var(--dp-space);
   margin-bottom: 2px;
   font-weight: 600;
+}
+
+/* With its title, the body keeps to three lines so the bubble fits BUBBLE_MAX_HEIGHT. */
+.speech-problem .speech-bubble-text {
+  -webkit-line-clamp: 3;
 }
 
 .speech-problem-title .dp-icon {

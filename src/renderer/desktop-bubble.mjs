@@ -50,7 +50,10 @@ export function problemKey(snapshot) {
   if (phase !== PanelPhase.DISCONNECTED && phase !== PanelPhase.ERROR) return null;
   const id = snapshot?.conversation?.id;
   if (!id) return null;
-  return `${id}:${phase}:${snapshot?.messages?.length ?? 0}`;
+  // The last message's id, not the message count: a long conversation keeps a fixed number of
+  // messages in memory, so its count stops changing while new turns still fail.
+  const messages = snapshot?.messages ?? [];
+  return `${id}:${phase}:${messages[messages.length - 1]?.id ?? ""}`;
 }
 
 /**

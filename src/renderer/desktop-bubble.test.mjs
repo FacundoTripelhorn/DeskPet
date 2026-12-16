@@ -73,7 +73,8 @@ test("a disconnected or failed turn shows its problem until the panel or the Qui
     const seenInBubble = rememberBubbles(failed, { ...fresh, quickOpen: true });
     assert.equal(desktopBubble(failed, { ...seenInBubble, quickOpen: false }), null);
 
-    const later = snapshot({ phase, messages: [{ id: "m1" }, { id: "m2" }, { id: "m3" }, { id: "m4" }] });
+    // A full message window keeps its length: the new turn's ids still make a new problem.
+    const later = snapshot({ phase, messages: [{ id: "m3" }, { id: "m4" }] });
     assert.notEqual(problemKey(later), problemKey(failed), "a new problem gets a new key");
     assert.equal(desktopBubble(later, seenInPanel)?.kind, DesktopBubbleKind.PROBLEM);
   }

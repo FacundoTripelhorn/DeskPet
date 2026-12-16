@@ -1,3 +1,4 @@
+import { BUBBLE_MAX_HEIGHT } from "../../../src/desktop/geometry.mjs";
 import { IpcChannel } from "../../../src/desktop/ipc-channels.mjs";
 import { conversation, messageId, snapshot } from "../fixtures/snapshots";
 import { expect, settle, test } from "../support/app";
@@ -21,6 +22,8 @@ test.describe("Desktop bubbles", () => {
     await settle(page);
     await expectFullyVisible(problem, "problem bubble");
     await expectNoHorizontalOverflow(page, [".speech-problem"]);
+    // Placement above or below him reserves BUBBLE_MAX_HEIGHT; the tallest bubble keeps inside it.
+    expect((await problem.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(BUBBLE_MAX_HEIGHT);
     await expect(page).toHaveScreenshot("pet-problem-day.png");
 
     await problem.click();
@@ -48,6 +51,7 @@ test.describe("Desktop bubbles", () => {
     await expect(preview).toHaveCount(1);
     await expect(preview).toContainText(REPLY);
     await expect(preview).toContainText("Click to read");
+    expect((await preview.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(BUBBLE_MAX_HEIGHT);
     await preview.click();
     await expect.poll(() => visual.actions()).toEqual([{ channel: IpcChannel.OPEN_PANEL, payload: null }]);
   });

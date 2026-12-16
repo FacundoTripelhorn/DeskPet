@@ -21,9 +21,12 @@ export const PET_HEIGHT = FRAME_HEIGHT + PET_TOP_PAD;
 // Must match .speech-bubble width in src/renderer/styles/chat.css.
 export const BUBBLE_WIDTH = 220;
 export const BUBBLE_GAP = 4;
-// Four clamped lines at 12px × 1.35 plus 16px padding (src/renderer/styles/chat.css), rounded up.
-export const BUBBLE_MAX_HEIGHT = 84;
-export const BUBBLE_SPACE = 108;
+// The tallest desktop bubble (src/renderer/styles/chat.css and attention.css): four clamped lines
+// at 12px × 1.35, an action line below them (2px + one line) and 16px padding, rounded up. The
+// problem bubble's title and three-line body fit the same height.
+export const BUBBLE_MAX_HEIGHT = 104;
+// The bubble, its gap and room for its shadow above the cat.
+export const BUBBLE_SPACE = 128;
 // Room beside the bubble for its box shadow.
 export const BUBBLE_SIDE_ROOM = 30;
 export const BUBBLE_EDGE = 4;

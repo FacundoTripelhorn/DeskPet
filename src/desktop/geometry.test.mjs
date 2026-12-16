@@ -34,6 +34,7 @@ import {
   resolvePlacement,
 } from "./placement.mjs";
 import {
+  Placement,
   panelBounds,
   panelShellLayout,
   petLayout,
@@ -532,4 +533,12 @@ test("the window size changes only when the cat moves near an edge, never with t
     sizes.add(`${bounds.width}x${bounds.height}`);
   }
   assert.equal(sizes.size, 1, "dragging up and down the middle of the screen never resizes the window");
+});
+
+test("a desktop bubble goes below him unless its tallest form fits above", () => {
+  const top = PRIMARY.workArea.y;
+  const just = { x: 300, y: top + BUBBLE_GAP + BUBBLE_MAX_HEIGHT };
+  assert.equal(speechBubbleLayout(just, PRIMARY.workArea).placement, Placement.ABOVE);
+  const short = { x: 300, y: just.y - 1 };
+  assert.equal(speechBubbleLayout(short, PRIMARY.workArea).placement, Placement.BELOW, "one pixel short of the tallest bubble");
 });
