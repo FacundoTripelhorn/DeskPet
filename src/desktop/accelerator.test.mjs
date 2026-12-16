@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Platform, ShortcutProblem, acceleratorFromPress, MAX_ACCELERATOR_LENGTH, acceleratorLabel, checkAccelerator, isAcceleratorText, isModifierCode } from "./accelerator.mjs";
+import { Platform, ShortcutProblem, acceleratorFromPress, MAX_ACCELERATOR_LENGTH, MAX_KEY_CODE_LENGTH, acceleratorLabel, checkAccelerator, isAcceleratorText, isModifierCode } from "./accelerator.mjs";
 
 const NONE = Object.freeze({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false });
 /** @param {string} code @param {Partial<typeof NONE>} mods */
@@ -36,7 +36,7 @@ test("everyday chords are reserved on Windows", () => {
 });
 
 test("malformed presses from the page are refused", () => {
-  for (const bad of [null, "KeyK", {}, { ...NONE, code: 5 }, { ...NONE, ctrlKey: "yes", code: "KeyK" }, press("K".repeat(40), { ctrlKey: true })]) {
+  for (const bad of [null, "KeyK", {}, { ...NONE, code: 5 }, { ...NONE, ctrlKey: "yes", code: "KeyK" }, press("K".repeat(MAX_KEY_CODE_LENGTH + 1), { ctrlKey: true })]) {
     assert.equal(acceleratorFromPress(bad, Platform.WINDOWS).ok, false);
   }
 });

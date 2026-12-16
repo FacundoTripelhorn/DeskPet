@@ -114,6 +114,9 @@ function keyFromCode(code) {
   return KEY_PATTERN.test(code) && code.startsWith("F") ? code : null;
 }
 
+/** The longest physical key code the recorder may send (`KeyboardEvent.code`, e.g. "F24"). */
+export const MAX_KEY_CODE_LENGTH = 32;
+
 /**
  * Builds and checks a chord from one key press in the recorder. The Windows key (Meta on
  * Windows and Linux) is never offered; on macOS Cmd is the primary modifier.
@@ -124,7 +127,7 @@ function keyFromCode(code) {
 export function acceleratorFromPress(press, platform) {
   if (press == null || typeof press !== "object") return { ok: false, problem: ShortcutProblem.INVALID };
   const { code, ctrlKey, altKey, shiftKey, metaKey } = /** @type {Record<string, unknown>} */ (press);
-  if (typeof code !== "string" || code.length > 32) return { ok: false, problem: ShortcutProblem.INVALID };
+  if (typeof code !== "string" || code.length > MAX_KEY_CODE_LENGTH) return { ok: false, problem: ShortcutProblem.INVALID };
   if ([ctrlKey, altKey, shiftKey, metaKey].some((flag) => typeof flag !== "boolean")) return { ok: false, problem: ShortcutProblem.INVALID };
   const mac = platform === Platform.MAC;
   if (!mac && metaKey) return { ok: false, problem: ShortcutProblem.UNSUPPORTED_KEY };
