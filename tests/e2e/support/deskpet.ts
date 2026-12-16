@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ALPHA_THRESHOLD } from "../../../src/pet/badge-anchor.mjs";
 import { AGENT_DIR_ENV, canonical, endProcess, installFakeAgent, isRunning, runningAgents, until } from "./agents";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -34,8 +35,6 @@ const NEXT_SURFACE: Record<SurfaceName, SurfaceName> = {
 };
 const QUICK_BUBBLE = ".quick-bubble";
 const CAT_CANVAS = "canvas.dino";
-/** The pet page counts a pixel as Dinosaurio above this alpha; anything else is click-through. */
-const OPAQUE_ALPHA = 24;
 /** How far around the clicked pixel the cat must be opaque too, so the next frame still covers it. */
 const CLICK_MARGIN = 3;
 const QUIT_MS = 15_000;
@@ -163,7 +162,20 @@ export class DeskPet {
    * opaque pixel nearest the middle of the frame on screen now.
    */
   async clickCat(): Promise<void> {
-    const point = await this.pet.locator(CAT_CANVAS).evaluate((element, { alpha, margin }) => {
+    let point = await this.catPoint();
+    const deadline = Date.now() + CLICK_RESULT_MS;
+    // Right after launch the canvas can exist before its first sprite is drawn.
+    while (!point && Date.now() < deadline) {
+      await this.pet.waitForTimeout(STATE_POLL_MS);
+      point = await this.catPoint();
+    }
+    if (!point) throw new Error("Dinosaurio has no opaque pixel to click.");
+    await this.pet.mouse.click(point.x, point.y);
+  }
+
+  /** The point on screen of the opaque pixel to click, or null while nothing is drawn. */
+  private catPoint(): Promise<{ x: number; y: number } | null> {
+    return this.pet.locator(CAT_CANVAS).evaluate((element, { alpha, margin }) => {
       const canvas = element as HTMLCanvasElement;
       const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
       const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < canvas.width && y < canvas.height
@@ -190,9 +202,7 @@ export class DeskPet {
         x: rect.left + ((best.x + 0.5) * rect.width) / canvas.width,
         y: rect.top + ((best.y + 0.5) * rect.height) / canvas.height,
       };
-    }, { alpha: OPAQUE_ALPHA, margin: CLICK_MARGIN });
-    if (!point) throw new Error("Dinosaurio has no opaque pixel to click.");
-    await this.pet.mouse.click(point.x, point.y);
+    }, { alpha: ALPHA_THRESHOLD, margin: CLICK_MARGIN });
   }
 
   private focusPet(): Promise<void> {
