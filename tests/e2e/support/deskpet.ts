@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENT_DIR_ENV, canonical, endProcess, installFakeAgent, isRunning, runningAgents, until } from "./agents";
+import { CLICK_RESULT_MS, STATE_POLL_MS, clickCat } from "./cat";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "..", "..", "..");
@@ -21,7 +22,15 @@ const PATH_VARIABLE = /^path$/i;
 /** DeskPet, Cursor, Electron and Node switches of the caller never reach the app. */
 const CALLER_SWITCHES = /^(DESKPET_|CURSOR_|ELECTRON_|NODE_OPTIONS$)/i;
 const OPEN_ATTEMPTS = 5;
-const SETTLE_MS = 400;
+/** What a click on Dinosaurio steps through: closed, then the Quick Bubble, then the panel, then closed. */
+const Surface = Object.freeze({ CLOSED: "closed", BUBBLE: "bubble", PANEL: "panel" });
+type SurfaceName = (typeof Surface)[keyof typeof Surface];
+const NEXT_SURFACE: Record<SurfaceName, SurfaceName> = {
+  [Surface.CLOSED]: Surface.BUBBLE,
+  [Surface.BUBBLE]: Surface.PANEL,
+  [Surface.PANEL]: Surface.CLOSED,
+};
+const QUICK_BUBBLE = ".quick-bubble";
 const QUIT_MS = 15_000;
 
 export interface Profile {
@@ -103,16 +112,53 @@ export class DeskPet {
       .some((window) => window.webContents.getURL().endsWith(page) && window.isVisible()), PAGE.PANEL);
   }
 
-  /** Click Dinosaurio: the first click opens the Quick Bubble, the next one the panel. */
-  async openPanel(): Promise<void> {
-    const cat = this.pet.locator("canvas.dino");
-    for (let attempt = 0; attempt < OPEN_ATTEMPTS && !(await this.panelVisible()); attempt += 1) {
-      await cat.click();
-      await this.pet.waitForTimeout(SETTLE_MS);
+  /** Which surface a click on Dinosaurio would step from. */
+  async surface(): Promise<SurfaceName> {
+    if (await this.panelVisible()) return Surface.PANEL;
+    return (await this.pet.locator(QUICK_BUBBLE).isVisible()) ? Surface.BUBBLE : Surface.CLOSED;
+  }
+
+  /** Whether the surface becomes `expected` within the click's time. Not reaching it is an answer, not a failure. */
+  private async reaches(expected: SurfaceName): Promise<boolean> {
+    const deadline = Date.now() + CLICK_RESULT_MS;
+    while (Date.now() < deadline) {
+      if ((await this.surface()) === expected) return true;
+      await this.pet.waitForTimeout(STATE_POLL_MS);
     }
-    await expect.poll(() => this.panelVisible(), { message: "the panel opens" }).toBe(true);
+    return (await this.surface()) === expected;
+  }
+
+  /**
+   * Click Dinosaurio until the panel shows. Each click steps closed, Quick Bubble, panel, closed, so
+   * the helper clicks once, waits for that click's own result, and only then clicks again; a click
+   * meant for a slow panel would close it. A person's click also gives the pet window the OS
+   * focus, which the Quick Bubble needs to stay open; a synthetic click does not, so the helper
+   * focuses the window first. The failure message lists the surfaces seen.
+   */
+  async openPanel(): Promise<void> {
+    const seen: SurfaceName[] = [];
+    for (let attempt = 0; attempt < OPEN_ATTEMPTS; attempt += 1) {
+      const from = await this.surface();
+      seen.push(from);
+      if (from === Surface.PANEL) break;
+      await this.focusPet();
+      await this.clickCat();
+      await this.reaches(NEXT_SURFACE[from]);
+    }
+    await expect.poll(() => this.panelVisible(), { message: `the panel opens (seen: ${seen.join(", ")})` }).toBe(true);
     const gotIt = this.panel.getByRole("button", { name: "Got it" });
     if (await gotIt.isVisible()) await gotIt.click();
+  }
+
+  /** Click an opaque pixel of Dinosaurio himself (cat.ts). */
+  clickCat(): Promise<void> {
+    return clickCat(this.pet);
+  }
+
+  private focusPet(): Promise<void> {
+    return this.app.evaluate(({ BrowserWindow }, page) => {
+      BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().endsWith(page))?.focus();
+    }, PAGE.PET);
   }
 
   /** Answer the next folder dialog with `folder`, then choose it from the context chip. */

@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useRef, useState, type CSSPropertie
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP } from "../desktop/geometry.mjs";
-import { badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
+import { ALPHA_THRESHOLD, badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { needsYouAttention, needsYouDescription, shortCommand } from "./approval-view.mjs";
 import { Dinosaurio, type BadgeAnchor } from "./Dinosaurio";
@@ -161,7 +161,7 @@ function PetWindow() {
     if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return false;
     const context = canvas.getContext("2d");
     if (!context) return false;
-    return context.getImageData(x, y, 1, 1).data[3] > 24;
+    return context.getImageData(x, y, 1, 1).data[3] > ALPHA_THRESHOLD;
   }
 
   function overCat(event: ReactPointerEvent<HTMLElement>): boolean {

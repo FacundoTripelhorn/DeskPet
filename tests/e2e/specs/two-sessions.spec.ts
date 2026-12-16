@@ -123,7 +123,7 @@ test("a request in the background conversation shows Needs you elsewhere, and is
   // With the panel closed, Dinosaurio says so on the desktop, and the Quick Bubble too.
   await deskpet.panel.getByRole("button", { name: "Close panel" }).click();
   await expect(deskpet.pet.getByRole("button", { name: NEEDS_YOU_ELSEWHERE })).toBeVisible();
-  await deskpet.pet.locator("canvas.dino").click();
+  await deskpet.clickCat();
   await expect(deskpet.pet.getByText(NEEDS_YOU_ELSEWHERE)).toBeVisible();
 
   await deskpet.openPanel();
