@@ -43,8 +43,9 @@ test("the shortcut setting defaults to Ctrl+Alt+Shift+D and can be changed or tu
   }
   assert.deepEqual(summonShortcutSetting({ DESKPET_SUMMON_SHORTCUT: "Control + Alt" }).source, "invalid");
   assert.deepEqual(summonShortcutSetting({ DESKPET_SUMMON_SHORTCUT: "x".repeat(65) }).source, "invalid");
-  assert.equal(shortcutLabel(DEFAULT_SUMMON_SHORTCUT), "Ctrl+Alt+Shift+D");
-  assert.equal(shortcutLabel("CommandOrControl+Shift+P"), "Ctrl+Shift+P");
+  assert.equal(shortcutLabel(DEFAULT_SUMMON_SHORTCUT, "win32"), "Ctrl+Alt+Shift+D");
+  assert.equal(shortcutLabel(DEFAULT_SUMMON_SHORTCUT, "darwin"), "Cmd+Option+Shift+D");
+  assert.equal(shortcutLabel("CommandOrControl+Shift+P", "win32"), "Ctrl+Shift+P");
   assert.equal(shortcutLabel(null), "");
 });
 
@@ -120,7 +121,7 @@ test("handler errors are contained and unregister runs once on shutdown", () => 
 });
 
 test("History uses a safe global chord instead of stealing Ctrl+K from other apps", () => {
-  assert.equal(DEFAULT_HISTORY_SHORTCUT, "Control+Alt+Shift+H");
+  assert.equal(DEFAULT_HISTORY_SHORTCUT, "CommandOrControl+Alt+Shift+H");
   assert.notEqual(DEFAULT_HISTORY_SHORTCUT, "Control+K");
   assert.deepEqual(historyShortcutSetting({}), { accelerator: DEFAULT_HISTORY_SHORTCUT, source: "default" });
   assert.deepEqual(historyShortcutSetting({ DESKPET_HISTORY_SHORTCUT: "off" }), { accelerator: null, source: "disabled" });
@@ -170,7 +171,7 @@ test("unavailable global History shortcut does not block the separate summon sho
 });
 
 test("the Quick Bubble shortcut defaults to Ctrl+Alt+Shift+B and can be changed or turned off", () => {
-  assert.equal(DEFAULT_QUICK_BUBBLE_SHORTCUT, "Control+Alt+Shift+B");
+  assert.equal(DEFAULT_QUICK_BUBBLE_SHORTCUT, "CommandOrControl+Alt+Shift+B");
   assert.deepEqual(quickBubbleShortcutSetting({}), { accelerator: DEFAULT_QUICK_BUBBLE_SHORTCUT, source: "default" });
   assert.deepEqual(quickBubbleShortcutSetting({ DESKPET_QUICK_BUBBLE_SHORTCUT: " Control+Alt+Shift+Q " }), {
     accelerator: "Control+Alt+Shift+Q", source: "env",

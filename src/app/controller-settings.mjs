@@ -19,13 +19,21 @@ const MS_PER_SECOND = 1000;
  *   applyTheme: ApplyTheme,
  *   writable: boolean,
  *   notice: Notice | null,
+ *   shortcuts: import("../desktop/shortcut-registry.mjs").ShortcutRegistry | null,
+ *   shortcutNotice: { action: string, problem: string } | null,
  * }} Prefs
  */
 
 /**
  * The controller's preferences before anything is loaded. `previewMs` in the options is a
  * test override of the chosen preview duration; `desktopPreviews: false` starts with them off.
- * @param {{ desktopPreviews?: boolean, previewMs?: number, settingsStore?: SettingsStore | null, applyTheme?: ApplyTheme }} options
+ * @param {{
+ *   desktopPreviews?: boolean,
+ *   previewMs?: number,
+ *   settingsStore?: SettingsStore | null,
+ *   applyTheme?: ApplyTheme,
+ *   shortcutRegistry?: import("../desktop/shortcut-registry.mjs").ShortcutRegistry | null,
+ * }} options
  * @returns {Prefs}
  */
 export function createPrefs(options) {
@@ -39,6 +47,8 @@ export function createPrefs(options) {
     applyTheme: typeof options.applyTheme === "function" ? options.applyTheme : () => {},
     writable: true,
     notice: null,
+    shortcuts: options.shortcutRegistry ?? null,
+    shortcutNotice: null,
   };
 }
 
@@ -64,8 +74,8 @@ export async function loadSettings(controller) {
   if (prefs.store) {
     const { status, record } = await prefs.store.load();
     if (record) {
-      const { theme, desktopPreviews, previewSeconds } = record;
-      apply(prefs, { theme, desktopPreviews, previewSeconds });
+      const { theme, desktopPreviews, previewSeconds, shortcuts } = record;
+      apply(prefs, { theme, desktopPreviews, previewSeconds, shortcuts });
     }
     prefs.writable = status === LoadStatus.OK || status === LoadStatus.MISSING;
     if (!prefs.writable) prefs.notice = SettingsNotice.KEPT_FILE;
@@ -93,8 +103,11 @@ export async function updateSettings(controller, payload) {
   return controller.snapshot();
 }
 
-/** @param {Controller} controller */
-async function save(controller) {
+/**
+ * Saves the current settings. A failed write keeps them for this run and says so.
+ * @param {Controller} controller
+ */
+export async function save(controller) {
   const prefs = controller.prefs;
   if (!prefs.store || !prefs.writable) return;
   const saved = await prefs.store.save({ version: SETTINGS_VERSION, ...prefs.settings });
@@ -109,5 +122,6 @@ async function save(controller) {
  * @param {Controller} controller
  */
 export function settingsSnapshot(controller) {
-  return { ...controller.prefs.settings, notice: controller.prefs.notice };
+  const { shortcuts: _saved, ...settings } = controller.prefs.settings;
+  return { ...settings, notice: controller.prefs.notice };
 }

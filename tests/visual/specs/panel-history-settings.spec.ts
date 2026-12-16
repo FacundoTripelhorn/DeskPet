@@ -133,6 +133,7 @@ test.describe("Settings, night", () => {
     await expect(settings.getByRole("checkbox", { name: "Show temporary reply previews" })).toBeChecked();
     await expect(settings.getByRole("radio", { name: "System" })).toBeChecked();
     await expect(settings.getByRole("combobox")).toBeEnabled();
+    await expect(settings.getByRole("region", { name: "Keyboard shortcuts" }).locator(".shortcut-row")).toHaveCount(3);
     const diagnostics = settings.getByRole("region", { name: "Cursor diagnostics" });
     await expect(diagnostics).toContainText(fixture.cli.detail);
     await expect(diagnostics).toContainText(fixture.projectDirectory!);
@@ -154,7 +155,7 @@ test.describe("Settings, night", () => {
     // Long paths, commands and explanations wrap; the screen scrolls vertically only.
     await expectScrollsVertically(scroller, "Settings");
     await expectInside(scroller, page.locator(".panel-card"), "Settings");
-    await expectNoHorizontalOverflow(page, [".panel-card", ".panel-settings-scroll", "#panel-settings", ".settings-group", ".choice-row", ".preview-duration", ".facts", ".facts dd", ".notices li", ".tools li"]);
+    await expectNoHorizontalOverflow(page, [".panel-card", ".panel-settings-scroll", "#panel-settings", ".settings-group", ".choice-row", ".preview-duration", ".shortcut-row", ".facts", ".facts dd", ".notices li", ".tools li"]);
     await expectWithinWidth(settings.locator(".settings-group, .facts dd, .notices li, .tools li"), scroller, "diagnostics");
 
     await expect(page).toHaveScreenshot("panel-settings-night.png");

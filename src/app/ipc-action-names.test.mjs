@@ -38,6 +38,8 @@ const ROUTE_ACTIONS = Object.freeze({
   "deskpet:end-session": "end-session",
   "deskpet:close-panel": "set-panel-open",
   "deskpet:update-settings": "update-settings",
+  "deskpet:change-shortcut": "change-shortcut",
+  "deskpet:set-shortcut-recording": "set-shortcut-recording",
   "deskpet:mark-seen": "mark-seen",
   "deskpet:answer-permission": "answer-permission",
   "deskpet:mark-read": "mark-conversation-read",

@@ -70,3 +70,63 @@ input[type="radio"] {
     border-left-color: CanvasText;
   }
 }
+
+/* Keyboard shortcuts: one row per global shortcut, with its real state and controls. */
+
+.shortcut-list {
+  display: grid;
+  gap: calc(var(--dp-space) * 3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortcut-row {
+  display: grid;
+  gap: var(--dp-space);
+  min-width: 0;
+}
+
+.shortcut-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--dp-space) * 2);
+  color: var(--dp-text);
+  font-size: var(--dp-type-status-size);
+}
+
+.shortcut-chord {
+  padding: 1px calc(var(--dp-space) * 2);
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-input);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.shortcut-recorder {
+  color: var(--dp-text);
+  background: var(--dp-bg);
+  border: var(--dp-border) dashed var(--dp-state);
+  border-radius: var(--dp-radius-input);
+  font-size: var(--dp-type-status-size);
+}
+
+.shortcut-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--dp-space) * 2);
+}
+
+.settings-group .shortcut-status {
+  font-size: var(--dp-type-status-size);
+}
+
+@media (forced-colors: active) {
+  .shortcut-recorder {
+    border-color: Highlight;
+  }
+}

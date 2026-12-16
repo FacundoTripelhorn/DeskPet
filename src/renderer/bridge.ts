@@ -1,4 +1,4 @@
-import type { PanelTailLayout, PetLayout, SettingsPatch, Snapshot } from "./types";
+import type { PanelTailLayout, PetLayout, SettingsPatch, ShortcutRequest, Snapshot } from "./types";
 import type { OpenableView } from "./panel-view.mjs";
 
 /**
@@ -87,6 +87,10 @@ export interface PanelBridge {
   closePanel(): Promise<IpcResult>;
   /** Change one or more preferences. Main validates each and applies it to every window. */
   updateSettings(patch: SettingsPatch): Promise<IpcResult>;
+  /** Change, turn off or reset one global shortcut. Main checks and registers it. */
+  changeShortcut(request: ShortcutRequest): Promise<IpcResult>;
+  /** Hold the global shortcuts off while recording, so the chord reaches the panel. */
+  setShortcutRecording(recording: boolean): Promise<IpcResult>;
   /**
    * The end of these replies is on screen. Main marks them read only if the panel is
    * visible and focused and shows that conversation.

@@ -623,7 +623,7 @@ function Panel() {
               checking={checking}
               onCheck={() => void onCheck()}
               onClose={() => dispatchView(PanelAction.CLOSE_VIEW)}
-              onSettings={(patch) => void api?.updateSettings(patch)}
+              api={api}
             />
             {shownError && errorRow}
           </div>

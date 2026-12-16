@@ -4,10 +4,14 @@
  * panel can share the same names.
  */
 
+import { ShortcutAction, isAcceleratorText } from "../desktop/accelerator.mjs";
+
 /** The saved settings file under Electron's `userData`. */
 export const SETTINGS_FILE = "settings.json";
-/** The only settings format DeskPet writes and reads. */
-export const SETTINGS_VERSION = 1;
+/** The settings format DeskPet writes. Version 2 added saved shortcuts. */
+export const SETTINGS_VERSION = 2;
+/** The first format, without shortcuts. It is still read, and written as the current one. */
+const SETTINGS_VERSION_WITHOUT_SHORTCUTS = 1;
 
 /** The person's theme choice. System follows Windows. */
 export const Theme = Object.freeze({
@@ -44,7 +48,8 @@ export const SettingsNotice = Object.freeze({
 
 /**
  * @typedef {typeof Theme[keyof typeof Theme]} ThemeName
- * @typedef {{ theme: ThemeName, desktopPreviews: boolean, previewSeconds: number }} Settings
+ * @typedef {import("../desktop/shortcut-registry.mjs").SavedShortcuts} SavedShortcuts
+ * @typedef {{ theme: ThemeName, desktopPreviews: boolean, previewSeconds: number, shortcuts: SavedShortcuts }} Settings
  * @typedef {Settings & { version: typeof SETTINGS_VERSION }} SettingsRecord
  */
 
@@ -53,6 +58,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   theme: Theme.SYSTEM,
   desktopPreviews: true,
   previewSeconds: DEFAULT_PREVIEW_SECONDS,
+  shortcuts: Object.freeze({}),
 });
 
 /** @type {Set<unknown>} */
@@ -73,6 +79,27 @@ const VALID = {
   [SettingKey.PREVIEW_SECONDS]: (value) => typeof value === "number" && PREVIEW_SECONDS.includes(value),
 };
 
+/** @type {Set<string>} */
+const SHORTCUT_ACTIONS = new Set(Object.values(ShortcutAction));
+
+/**
+ * Saved shortcuts: a known action to a chord, or to null for off. Only the shape is checked
+ * here; main checks each chord again before registering it.
+ * @param {unknown} value
+ * @returns {SavedShortcuts | null}
+ */
+function parseShortcuts(value) {
+  if (!isObject(value)) return null;
+  /** @type {Record<string, string | null>} */
+  const shortcuts = {};
+  for (const [action, chord] of Object.entries(value)) {
+    if (!SHORTCUT_ACTIONS.has(action)) return null;
+    if (chord !== null && !isAcceleratorText(chord)) return null;
+    shortcuts[action] = chord;
+  }
+  return shortcuts;
+}
+
 /**
  * Validates a saved settings file. Anything unexpected, including a newer version, returns
  * null: the caller keeps the defaults and leaves the file alone. Only the fields DeskPet
@@ -81,15 +108,19 @@ const VALID = {
  * @returns {SettingsRecord | null}
  */
 export function parseSettingsRecord(value) {
-  if (!isObject(value) || value.version !== SETTINGS_VERSION) return null;
+  if (!isObject(value)) return null;
+  if (value.version !== SETTINGS_VERSION && value.version !== SETTINGS_VERSION_WITHOUT_SHORTCUTS) return null;
   for (const key of KEYS) {
     if (!VALID[key](value[key])) return null;
   }
+  const shortcuts = value.version === SETTINGS_VERSION ? parseShortcuts(value.shortcuts) : {};
+  if (!shortcuts) return null;
   return {
     version: SETTINGS_VERSION,
     theme: /** @type {ThemeName} */ (value.theme),
     desktopPreviews: /** @type {boolean} */ (value.desktopPreviews),
     previewSeconds: /** @type {number} */ (value.previewSeconds),
+    shortcuts,
   };
 }
 
@@ -97,7 +128,7 @@ export function parseSettingsRecord(value) {
  * Checks a change the panel asks for: an object with one or more known settings and
  * nothing else, each with an allowed value. Throws on anything else.
  * @param {unknown} payload Untrusted renderer input.
- * @returns {Partial<Settings>}
+ * @returns {Partial<Omit<Settings, "shortcuts">>}
  */
 export function validateSettingsPatch(payload) {
   if (!isObject(payload)) throw new Error("Settings payload must be an object.");
@@ -110,5 +141,5 @@ export function validateSettingsPatch(payload) {
     if (!VALID[key](payload[key])) throw new Error("Settings payload has an invalid value.");
     patch[key] = payload[key];
   }
-  return /** @type {Partial<Settings>} */ (patch);
+  return /** @type {Partial<Omit<Settings, "shortcuts">>} */ (patch);
 }

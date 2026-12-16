@@ -32,13 +32,13 @@ The full interface, keys included, is in [docs/interface.md](docs/interface.md).
 
 He stays out of the taskbar. If he is covered, hidden or off screen:
 
-- **Tray icon** (his head; Windows may put it in the ^ overflow first): a left-click or **Bring Dinosaurio to Front** brings him back. The menu also has **Hide Dinosaurio** / **Show Dinosaurio**, **Quick Chat**, **Open Conversation**, **Reset Dinosaurio Position** and **Quit DeskPet**.
+- **Tray icon** (his head; Windows may put it in the ^ overflow first): a left-click or **Bring Dinosaurio to Front** brings him back. The menu also has **Hide Dinosaurio** / **Show Dinosaurio**, **Quick Chat**, **Open Conversation**, **Reset Dinosaurio Position**, **Settings…** and **Quit DeskPet**.
 - **Ctrl+Alt+Shift+D** shows or hides him from any app. A covered Dinosaurio counts as shown, so the first press hides him and the second brings him to the front.
 - **Ctrl+Alt+Shift+B** opens the Quick Bubble ready to type, bringing him back first.
 - **Ctrl+Alt+Shift+H** brings him back with the panel open in History.
 - **Starting DeskPet again** brings back the running Dinosaurio instead of opening a second one.
 
-Change or turn off a shortcut with `DESKPET_SUMMON_SHORTCUT`, `DESKPET_QUICK_BUBBLE_SHORTCUT` or `DESKPET_HISTORY_SHORTCUT`, set to an [Electron accelerator](https://www.electronjs.org/docs/latest/api/accelerator) or `off`. A shortcut another app owns is logged and the tray still works.
+Change, turn off or reset a shortcut in **Settings → Keyboard shortcuts**: press **Change**, then the new combination. It takes effect at once and is saved. A combination another app owns is refused and the old one keeps working; the tray still works either way. `DESKPET_SUMMON_SHORTCUT`, `DESKPET_QUICK_BUBBLE_SHORTCUT` and `DESKPET_HISTORY_SHORTCUT`, set to an [Electron accelerator](https://www.electronjs.org/docs/latest/api/accelerator) or `off`, override Settings, which then shows that shortcut as not editable.
 
 Hiding him keeps DeskPet, Cursor and any running reply going; a reply that finishes while he is hidden gets no desktop preview. DeskPet remembers where you left him and whether he was hidden. If his spot is no longer on any screen, he comes back on the screen with the mouse pointer.
 

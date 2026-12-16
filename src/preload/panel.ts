@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import { IpcChannel } from "../desktop/ipc-channels.mjs";
-import type { SettingsPatch } from "../renderer/types";
+import type { SettingsPatch, ShortcutRequest } from "../renderer/types";
 import { isOpenableView, type OpenableView } from "../renderer/panel-view.mjs";
 
 // Main can open the panel before React subscribes, so hold the one-shot intent. Only
@@ -90,6 +90,8 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
   },
   closePanel: () => ipcRenderer.invoke(IpcChannel.CLOSE_PANEL, { open: false }),
   updateSettings: (patch: SettingsPatch) => ipcRenderer.invoke(IpcChannel.UPDATE_SETTINGS, patch),
+  changeShortcut: (request: ShortcutRequest) => ipcRenderer.invoke(IpcChannel.CHANGE_SHORTCUT, request),
+  setShortcutRecording: (recording: boolean) => ipcRenderer.invoke(IpcChannel.SET_SHORTCUT_RECORDING, { recording }),
   // Unread replies: ids only. Whether the panel is focused is main's own check.
   markSeen: (payload: { conversationId?: unknown; messageIds?: unknown }) => ipcRenderer.invoke(IpcChannel.MARK_SEEN, {
     conversationId: payload?.conversationId,

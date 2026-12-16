@@ -32,7 +32,10 @@ test("a theme and preview choice apply to both windows at once and survive a res
   await openSettings(deskpet);
   expect(await themeSource(deskpet)).toBe(THEME_SOURCE[ThemeName.SYSTEM]);
 
-  await deskpet.panel.getByRole("radio", { name: ThemeLabel.NIGHT }).check();
+  // The radio is controlled by main's snapshot, so it changes after a round trip, not at once.
+  const nightRadio = deskpet.panel.getByRole("radio", { name: ThemeLabel.NIGHT });
+  await nightRadio.click();
+  await expect(nightRadio).toBeChecked();
   await expect.poll(() => themeSource(deskpet)).toBe(THEME_SOURCE[ThemeName.NIGHT]);
   await expect.poll(() => dark(deskpet.panel), { message: "the panel turns to Night" }).toBe(true);
   await expect.poll(() => dark(deskpet.pet), { message: "the pet window turns to Night with no reload" }).toBe(true);
@@ -57,7 +60,9 @@ test("a theme and preview choice apply to both windows at once and survive a res
     await expect(restarted.panel.getByLabel(PREVIEW_LABEL)).toBeChecked();
     await expect(restarted.panel.getByRole("combobox")).toHaveValue(String(SHORT_SECONDS));
 
-    await restarted.panel.getByRole("radio", { name: ThemeLabel.SYSTEM }).check();
+    const systemRadio = restarted.panel.getByRole("radio", { name: ThemeLabel.SYSTEM });
+    await systemRadio.click();
+    await expect(systemRadio).toBeChecked();
     await expect.poll(() => themeSource(restarted), { message: "System follows the OS again" }).toBe(THEME_SOURCE[ThemeName.SYSTEM]);
   } finally {
     await restarted.quit();

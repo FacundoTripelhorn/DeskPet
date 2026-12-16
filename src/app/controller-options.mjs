@@ -19,6 +19,7 @@ export const STORE_CLOSE_MS = 3_000;
  *   firstRunStore?: FirstRunStore | null,
  *   settingsStore?: import("./settings-store.mjs").SettingsStore | null,
  *   applyTheme?: (themeSource: string) => void,
+ *   shortcutRegistry?: import("../desktop/shortcut-registry.mjs").ShortcutRegistry | null,
  *   shutdownWaitMs?: number,
  *   log?: (line: string) => void,
  *   previewMs?: number,

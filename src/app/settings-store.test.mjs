@@ -7,7 +7,7 @@ import { LoadStatus } from "./json-record-store.mjs";
 import { SETTINGS_FILE, SETTINGS_VERSION, Theme } from "./settings.mjs";
 import { SettingsStore } from "./settings-store.mjs";
 
-const RECORD = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.DAY, desktopPreviews: true, previewSeconds: 15 });
+const RECORD = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.DAY, desktopPreviews: true, previewSeconds: 15, shortcuts: {} });
 const OVERSIZED_BYTES = 5000;
 
 function settingsFile() {

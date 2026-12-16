@@ -40,6 +40,7 @@ export { APPROVAL_ARM_MS } from "./controller-approvals.mjs";
 
 import { STORE_CLOSE_MS } from "./controller-options.mjs";
 import { createPrefs, loadSettings, updateSettings } from "./controller-settings.mjs";
+import { changeShortcut, setShortcutRecording } from "./controller-shortcuts.mjs";
 
 /**
  * @typedef {import("./controller-options.mjs").ControllerOptions} ControllerOptions
@@ -270,9 +271,12 @@ export class DeskPetController {
   setQuickBubbleOpen(open) { return setQuickBubbleOpen(this, open); }
 
   assertQuickBubbleOpen() { assertQuickBubbleOpen(this); }
-
   /** Apply and save a validated settings change (controller-settings.mjs). @param {unknown} patch */
   updateSettings(patch) { return updateSettings(this, patch); }
+  /** Change, turn off or reset one global shortcut (controller-shortcuts.mjs). @param {unknown} request */
+  changeShortcut(request) { return changeShortcut(this, request); }
+  /** Hold the global shortcuts off while the panel records a chord. @param {unknown} request */
+  setShortcutRecording(request) { return setShortcutRecording(this, request); }
 
   /** @param {unknown} hidden */
   setPetHidden(hidden) { return setPetHidden(this, hidden); }
@@ -284,9 +288,7 @@ export class DeskPetController {
   notePetOrigin(position) { return notePetOrigin(this, position); }
 
   /** A conversation keeps its context once it has, or is getting, a Cursor session. */
-  conversationStarted() {
-    return this.runtime.conversationStarted() || Boolean(this.sessionInit);
-  }
+  conversationStarted() { return this.runtime.conversationStarted() || Boolean(this.sessionInit); }
 
   assertContextChangeAllowed() { assertContextChangeAllowed(this); }
 
@@ -328,11 +330,9 @@ export class DeskPetController {
   connectionFailure(error) { return connectionFailure(this, error); }
 
   loadFirstRun() { return loadFirstRun(this); }
-
   loadSettings() { return loadSettings(this); }
 
   markHelpSeen() { return markHelpSeen(this); }
-
   dismissFirstRunHelp() { return dismissFirstRunHelp(this); }
 
   /** Open the conversation's Cursor session without sending a message. */
@@ -425,8 +425,8 @@ export class DeskPetController {
   /** @param {string} conversationId */
   dismissFailedStart(conversationId) { return dismissFailedStart(this, conversationId); }
 
-  /** The person answered a card in the panel (controller-approvals.mjs). */
   /**
+   * The person answered a card in the panel (controller-approvals.mjs).
    * @param {import("./controller-approvals.mjs").PermissionReply} reply
    * @param {import("./controller-approvals.mjs").PanelFocus} [focus]
    */
