@@ -33,6 +33,11 @@ const NEXT_SURFACE: Record<SurfaceName, SurfaceName> = {
   [Surface.PANEL]: Surface.CLOSED,
 };
 const QUICK_BUBBLE = ".quick-bubble";
+const CAT_CANVAS = "canvas.dino";
+/** The pet page counts a pixel as Dinosaurio above this alpha; anything else is click-through. */
+const OPAQUE_ALPHA = 24;
+/** How far around the clicked pixel the cat must be opaque too, so the next frame still covers it. */
+const CLICK_MARGIN = 3;
 const QUIT_MS = 15_000;
 
 export interface Profile {
@@ -138,19 +143,56 @@ export class DeskPet {
    * focuses the window first. The failure message lists the surfaces seen.
    */
   async openPanel(): Promise<void> {
-    const cat = this.pet.locator("canvas.dino");
     const seen: SurfaceName[] = [];
     for (let attempt = 0; attempt < OPEN_ATTEMPTS; attempt += 1) {
       const from = await this.surface();
       seen.push(from);
       if (from === Surface.PANEL) break;
       await this.focusPet();
-      await cat.click();
+      await this.clickCat();
       await this.reaches(NEXT_SURFACE[from]);
     }
     await expect.poll(() => this.panelVisible(), { message: `the panel opens (seen: ${seen.join(", ")})` }).toBe(true);
     const gotIt = this.panel.getByRole("button", { name: "Got it" });
     if (await gotIt.isVisible()) await gotIt.click();
+  }
+
+  /**
+   * Click Dinosaurio himself. The pet page takes a click only on an opaque pixel of the cat, and
+   * his frames change shape, so the middle of the canvas can be see-through. This clicks the
+   * opaque pixel nearest the middle of the frame on screen now.
+   */
+  async clickCat(): Promise<void> {
+    const point = await this.pet.locator(CAT_CANVAS).evaluate((element, { alpha, margin }) => {
+      const canvas = element as HTMLCanvasElement;
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < canvas.width && y < canvas.height
+        && data[(y * canvas.width + x) * 4 + 3] > alpha;
+      const solid = (x: number, y: number) => {
+        for (let dy = -margin; dy <= margin; dy += 1) {
+          for (let dx = -margin; dx <= margin; dx += 1) if (!opaque(x + dx, y + dy)) return false;
+        }
+        return true;
+      };
+      const middle = { x: canvas.width / 2, y: canvas.height / 2 };
+      let best: { x: number; y: number; score: number } | null = null;
+      for (let y = 0; y < canvas.height; y += 1) {
+        for (let x = 0; x < canvas.width; x += 1) {
+          if (!opaque(x, y)) continue;
+          // A pixel deep inside the cat always beats one on his edge; then the nearest to the middle.
+          const score = (solid(x, y) ? 0 : canvas.width * canvas.height * 4) + (x - middle.x) ** 2 + (y - middle.y) ** 2;
+          if (!best || score < best.score) best = { x, y, score };
+        }
+      }
+      if (!best) return null;
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: rect.left + ((best.x + 0.5) * rect.width) / canvas.width,
+        y: rect.top + ((best.y + 0.5) * rect.height) / canvas.height,
+      };
+    }, { alpha: OPAQUE_ALPHA, margin: CLICK_MARGIN });
+    if (!point) throw new Error("Dinosaurio has no opaque pixel to click.");
+    await this.pet.mouse.click(point.x, point.y);
   }
 
   private focusPet(): Promise<void> {
