@@ -1,6 +1,7 @@
 // @ts-check
 import { ContextKind } from "../app/context-kind.mjs";
 import { shortContextLabel } from "./history.mjs";
+import { imeComposing } from "./composer.mjs";
 import { MenuKey } from "./menu-keys.mjs";
 
 /**
@@ -161,11 +162,14 @@ export function rowMeta(item) {
 export const PaletteKey = Object.freeze({ DOWN: MenuKey.DOWN, UP: MenuKey.UP, ENTER: "Enter" });
 
 /**
- * What a key in the search field does: move the highlight by one row, open it, or nothing.
- * @param {string} key
+ * What a key in the search field does: move the highlight by one row, open it, or nothing. Keys
+ * of an IME composition are the IME's: Enter confirms the text, arrows choose a candidate.
+ * @param {import("./composer.mjs").ComposerKey} event
  * @returns {{ move: number } | { open: true } | null}
  */
-export function paletteKeyAction(key) {
+export function paletteKeyAction(event) {
+  if (imeComposing(event)) return null;
+  const { key } = event;
   if (key === PaletteKey.DOWN) return { move: 1 };
   if (key === PaletteKey.UP) return { move: -1 };
   if (key === PaletteKey.ENTER) return { open: true };

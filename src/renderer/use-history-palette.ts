@@ -52,7 +52,7 @@ export function usePalette({ snapshot, onNew, onOpen, onOpenLive }: PaletteInput
   }, [current]);
 
   function onKey(event: KeyboardEvent<HTMLInputElement>) {
-    const action = paletteKeyAction(event.key);
+    const action = paletteKeyAction(event);
     if (!action) return;
     event.preventDefault();
     if ("move" in action) setHighlight(moveHighlight(index, action.move, entries.length));
