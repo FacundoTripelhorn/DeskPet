@@ -36,6 +36,8 @@ test.describe("History palette", () => {
     const chip = history.getByRole("button", { name: DEPTH_SURVEY, exact: true });
     await chip.click();
     await expect(chip).toHaveAttribute("aria-pressed", "true");
+    // The keyboard goes back to the search field, where the arrows and Enter work.
+    await expect(search).toBeFocused();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(DEPTH_TITLE);
     await history.getByRole("button", { name: "All", exact: true }).click();

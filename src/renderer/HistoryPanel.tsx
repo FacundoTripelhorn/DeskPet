@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActiveNowGroup } from "./ActiveNow";
 import { HistoryRow, type RowActions, type RowEdit } from "./HistoryRow";
 import { shortContextLabel } from "./history.mjs";
@@ -74,11 +74,18 @@ export function History(props: HistoryProps) {
 /** The search field, which keeps the keyboard, its Esc key cap, and the filter chips. */
 function HistorySearch({ palette, onClose }: { palette: Palette; onClose(): void }) {
   const { query, chips, criteria, current, onKey, search } = palette;
+  const field = useRef<HTMLInputElement>(null);
+  // A chip hands the keyboard back to the field, where the arrows and Enter work.
+  const choose = (filter: string) => {
+    search({ filter });
+    field.current?.focus();
+  };
   return (
     <>
       <div className="history-search">
         <Icon name="search" className="history-search-icon" />
         <input
+          ref={field}
           type="search"
           role="combobox"
           aria-expanded="true"
@@ -95,7 +102,7 @@ function HistorySearch({ palette, onClose }: { palette: Palette; onClose(): void
       </div>
       <div className="history-chips" role="group" aria-label="Show conversations from">
         {chips.map((chip) => (
-          <button key={chip.key} type="button" className="filter-chip" title={chip.label} aria-pressed={chip.key === criteria.filter} onClick={() => search({ filter: chip.key })}>
+          <button key={chip.key} type="button" className="filter-chip" title={chip.label} aria-pressed={chip.key === criteria.filter} onClick={() => choose(chip.key)}>
             {chip.label}
           </button>
         ))}

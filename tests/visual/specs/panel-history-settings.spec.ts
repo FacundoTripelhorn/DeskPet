@@ -47,10 +47,15 @@ test.describe("History", () => {
     for (const control of controls) await expectFullyVisible(control.locator, control.name);
     await expectNoOverlap(controls);
 
+    // The chips stay one row, inside History (they scroll sideways when there are many).
+    await expectInside(history.locator(".history-chips"), history, "chips");
+    const chipTops = await history.locator(".filter-chip").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+    expect(new Set(chipTops).size, "every chip sits on the same row").toBe(1);
+
     // The list scrolls vertically under the search field; no row or control sticks out sideways.
     await expectScrollsVertically(results, "History");
     await expectInside(history, page.locator(".panel-card"), "History");
-    await expectNoHorizontalOverflow(page, [".panel-card", ".panel-scroll", "#history", ".history-chips", ".history-results", ".history-list", ".history-item", ".history-meta", ".history-actions"]);
+    await expectNoHorizontalOverflow(page, [".panel-card", ".panel-scroll", "#history", ".history-results", ".history-list", ".history-item", ".history-meta", ".history-actions"]);
     await expectWithinWidth(rows, history, "History rows");
     await expectWithinWidth(history.locator(".history-meta > *"), history, "row badges");
     await expectWithinWidth(history.locator(".history-actions button"), history, "row actions");
