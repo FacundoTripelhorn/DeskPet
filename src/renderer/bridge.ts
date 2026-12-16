@@ -1,4 +1,5 @@
-import type { PanelTailLayout, PetLayout, Snapshot } from "./types";
+import type { PanelTailLayout, PetLayout, SettingsPatch, Snapshot } from "./types";
+import type { OpenableView } from "./panel-view.mjs";
 
 /**
  * The fixed IPC surface each window's sandboxed preload exposes (`src/preload/`), and what its
@@ -47,8 +48,8 @@ export interface PetBridge {
 export interface PanelBridge {
   getSnapshot(): Promise<IpcResult>;
   onSnapshot(callback: (snapshot: Snapshot) => void): () => void;
-  /** Open existing local History after the global History shortcut summons the panel. */
-  onOpenHistory(callback: () => void): () => void;
+  /** Open History (global History shortcut) or Settings (the tray) after main shows the panel. */
+  onOpenView(callback: (view: OpenableView) => void): () => void;
   /** The Quick Bubble shortcut kept the panel open because its composer holds unsent text. */
   onKeepDraft(callback: () => void): () => void;
   /** "Review" asked the panel to show a waiting command card: close overlays. */
@@ -84,7 +85,8 @@ export interface PanelBridge {
   /** Which approval cards are on screen. Ids only; main stamps the time. */
   reportApprovalsPresented(payload: { conversationId: string; requestIds: string[] }): void;
   closePanel(): Promise<IpcResult>;
-  setDesktopPreviews(enabled: boolean): Promise<IpcResult>;
+  /** Change one or more preferences. Main validates each and applies it to every window. */
+  updateSettings(patch: SettingsPatch): Promise<IpcResult>;
   /**
    * The end of these replies is on screen. Main marks them read only if the panel is
    * visible and focused and shows that conversation.

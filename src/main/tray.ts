@@ -11,6 +11,8 @@ export interface TrayActions {
   /** Open the Quick Bubble and focus its composer (the shortcut's open, never its close). */
   openQuickBubble(): void;
   openConversation(): void;
+  /** Open the panel on Settings. */
+  openSettings(): void;
   /** Open the panel on the newest conversation with an unread reply. Reads nothing. */
   openUnread(): void;
   /** The explicit "Mark all as read" fallback. */
@@ -101,6 +103,8 @@ export function createDeskPetTray(
       { label: "Quick Chat", ...quickHint, click: () => actions.openQuickBubble() },
       { label: "Open Conversation", click: () => actions.openConversation() },
       { label: "Reset Dinosaurio Position", click: () => actions.resetPosition() },
+      { type: "separator" },
+      { label: "Settings…", click: () => actions.openSettings() },
       { type: "separator" },
       { label: "Quit DeskPet", click: () => actions.quit() },
     ]));

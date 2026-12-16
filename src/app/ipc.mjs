@@ -4,7 +4,6 @@ import {
   validateConversationRef,
   validateMove,
   validateOpen,
-  validatePreviews,
   validateCancel,
   validateDismissFailedStart,
   validateEndSession,
@@ -65,12 +64,12 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * @property {SnapshotAction} reviewApprovals
  * @property {SnapshotAction} selectConversation
  * @property {SnapshotAction} sendPromptTo
- * @property {SnapshotAction} setDesktopPreviews
  * @property {SnapshotAction} setProjectDirectory
  * @property {SnapshotAction} setQuickBubbleOpen
  * @property {SnapshotAction} shutdown
  * @property {SnapshotAction} snapshot
  * @property {SnapshotAction} switchContext
+ * @property {SnapshotAction} updateSettings
  * @property {SnapshotAction} useGeneralChat
  * @property {CheckAction} assertContextChangeAllowed
  * @property {CheckAction} assertQuickBubbleOpen
@@ -216,8 +215,8 @@ async function routeIpc(request) {
     case IpcAction.QUICK_CANCEL:
       controller.assertQuickBubbleOpen();
       return controller.cancelTo(Surface.QUICK, validateCancel(payload));
-    case IpcAction.SET_DESKTOP_PREVIEWS:
-      return controller.setDesktopPreviews(validatePreviews(payload));
+    case IpcAction.UPDATE_SETTINGS:
+      return controller.updateSettings(payload);
     case IpcAction.MARK_SEEN:
     case IpcAction.QUICK_MARK_SEEN: {
       const { conversationId, messageIds } = validateSeen(payload);

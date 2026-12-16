@@ -1,17 +1,18 @@
-import type { Snapshot } from "./types";
+import type { SettingsPatch, Snapshot } from "./types";
 import { loginLabel } from "./panel-settings.mjs";
+import { SettingsPreferences } from "./SettingsPreferences";
 
 interface Props {
   snapshot: Snapshot;
   checking: boolean;
   onCheck(): void;
   onClose(): void;
-  onDesktopPreviews(enabled: boolean): void;
+  onSettings(patch: SettingsPatch): void;
 }
 
-/** Secondary screen: diagnostics, desktop preferences and safety information.
- * Deliberately no fake theme selector or ACP permission controls. */
-export function PanelSettings({ snapshot, checking, onCheck, onClose, onDesktopPreviews }: Props) {
+/** Secondary screen: preferences, diagnostics and safety information.
+ * Only working preferences, and deliberately no ACP permission controls. */
+export function PanelSettings({ snapshot, checking, onCheck, onClose, onSettings }: Props) {
   const active = snapshot.sessions.some((session) => session.active);
   const ended = snapshot.sessions.length > 0 && !active;
   const hasActivity = snapshot.tools.length > 0 || snapshot.permissions.length > 0;
@@ -23,18 +24,7 @@ export function PanelSettings({ snapshot, checking, onCheck, onClose, onDesktopP
         <button type="button" className="small" onClick={onClose}>Back to chat</button>
       </div>
 
-      <section className="settings-group" aria-label="Desktop notifications">
-        <h3>Desktop</h3>
-        <label className="preview-toggle">
-          <input
-            type="checkbox"
-            checked={snapshot.desktopPreviews}
-            onChange={(event) => onDesktopPreviews(event.target.checked)}
-          />
-          Show temporary desktop previews
-        </label>
-        <p className="muted">Controls the temporary reply bubble, not whether replies are saved. A persistent unread marker is planned separately.</p>
-      </section>
+      <SettingsPreferences settings={snapshot.settings} onChange={onSettings} />
 
       <section className="settings-group" aria-label="Cursor diagnostics">
         <h3>Cursor connection</h3>

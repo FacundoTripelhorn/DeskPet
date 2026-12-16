@@ -40,13 +40,15 @@ function logQuietly(controller, line) {
 }
 
 /**
- * Let pending writes (History, and the first-run preference saved when the first conversation
- * started) reach the disk, for at most `shutdownWaitMs`.
+ * Let pending writes (History, the first-run preference saved when the first conversation
+ * started, and any settings change still being saved) reach the disk, for at most `shutdownWaitMs`.
  * @param {Controller} controller
  */
 async function flushWrites(controller) {
   const store = controller.store;
   const writes = [controller.firstRunWrite];
+  // A failed settings write was already reported in the snapshot; Quit only waits for it.
+  if (controller.prefs.store) writes.push(controller.prefs.store.writing.then(() => undefined, () => undefined));
   // A store that fails to close keeps its files; there is nothing more Quit can do about it.
   if (store) writes.push(Promise.resolve().then(() => store.close()).then(() => undefined, () => undefined));
   /** @type {ReturnType<typeof setTimeout> | undefined} */

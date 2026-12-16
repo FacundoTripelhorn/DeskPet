@@ -23,7 +23,7 @@ export const IpcAction = Object.freeze({
   SET_QUICK_BUBBLE: "set-quick-bubble",
   QUICK_SEND_PROMPT: "quick-send-prompt",
   QUICK_CANCEL: "quick-cancel",
-  SET_DESKTOP_PREVIEWS: "set-desktop-previews",
+  UPDATE_SETTINGS: "update-settings",
   MARK_SEEN: "mark-seen",
   QUICK_MARK_SEEN: "quick-mark-seen",
   MARK_CONVERSATION_READ: "mark-conversation-read",

@@ -26,7 +26,7 @@ const PINNED = Object.freeze({
     "deskpet:list-conversations", "deskpet:select-conversation", "deskpet:continue-conversation",
     "deskpet:rename-conversation", "deskpet:delete-conversation", "deskpet:send-prompt", "deskpet:cancel",
     "deskpet:remove-queued", "deskpet:dismiss-failed-start", "deskpet:end-session", "deskpet:close-panel",
-    "deskpet:set-desktop-previews", "deskpet:mark-seen", "deskpet:answer-permission", "deskpet:mark-read",
+    "deskpet:update-settings", "deskpet:mark-seen", "deskpet:answer-permission", "deskpet:mark-read",
     "deskpet:mark-all-read", "deskpet:dismiss-first-run-help", "deskpet:open-install-guide", "deskpet:open-panel",
     "deskpet:pet-close-panel", "deskpet:set-quick-bubble", "deskpet:quick-send", "deskpet:quick-cancel",
     "deskpet:quick-mark-seen", "deskpet:open-unread", "deskpet:review-request", "deskpet:move-pet", "deskpet:quit",
@@ -34,7 +34,7 @@ const PINNED = Object.freeze({
   oneWay: ["deskpet:set-passthrough", "deskpet:panel-draft", "deskpet:approval-presented"],
   toPages: [
     "deskpet:snapshot", "deskpet:pet-layout", "deskpet:panel-layout", "deskpet:focus-quick-composer",
-    "deskpet:keep-panel-draft", "deskpet:show-request", "deskpet:open-history",
+    "deskpet:keep-panel-draft", "deskpet:show-request", "deskpet:open-view",
   ],
 });
 

@@ -61,7 +61,7 @@ export const INVOKE_ROUTES = Object.freeze({
   "deskpet:end-session": ["panel"],
   "deskpet:dismiss-failed-start": ["panel"],
   "deskpet:close-panel": ["panel"],
-  "deskpet:set-desktop-previews": ["panel"],
+  "deskpet:update-settings": ["panel"],
   "deskpet:mark-seen": ["panel"],
   "deskpet:answer-permission": ["panel"],
   "deskpet:mark-read": ["panel"],

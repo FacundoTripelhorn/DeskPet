@@ -79,7 +79,7 @@ Use these names in the renderer stylesheets (`src/renderer/styles/`, imported in
 ### Theme switching
 
 - Default is **System**: the renderer follows `prefers-color-scheme`, which Electron drives from Windows.
-- A later setting offers System, Day and Night by setting `nativeTheme.themeSource` to `system`, `light` or `dark` in the main process. Both windows follow, with no reload.
+- Settings offers **System**, **Day** and **Night**. The main process sets `nativeTheme.themeSource` to `system`, `light` or `dark` (`src/main/theme.ts`, the only place that sets it), before the windows open and on each change. Both windows follow `prefers-color-scheme`, with no reload. With System, a Windows change applies live; choosing System again follows Windows again.
 - Night is not an inversion: the hierarchy is the same, only the palette changes.
 
 ### Contrast (checked, WCAG 2.1)
@@ -175,7 +175,7 @@ A 14×24 curved wedge filled with `--dp-header`, drawn outside the panel's edge 
 
 ### 6.4 Composer
 
-**Stage-2 Windows usability feedback:** the 380×560 panel must prioritize the scrollable conversation. Its composer is a compact single-line entry that grows only while typing (up to ~112 DIP), with Send/Stop beside the text field and context/new-chat actions in a small secondary row. Technical session diagnostics, activity history and the current desktop-preview option live behind the header's Settings & diagnostics action, not in a permanently tall composer. The existing Ctrl+Enter send behavior remains until stage 4; no unfinished theme or notification preferences are presented as functional. Persistent unread replies are built as described in 6.14.
+**Stage-2 Windows usability feedback:** the 380×560 panel must prioritize the scrollable conversation. Its composer is a compact single-line entry that grows only while typing (up to ~112 DIP), with Send/Stop beside the text field and context/new-chat actions in a small secondary row. Technical session diagnostics, activity history and the preferences (6.16) live behind the header's Settings & diagnostics action, not in a permanently tall composer. The existing Ctrl+Enter send behavior remains until stage 4; no unfinished preference is presented as functional. Persistent unread replies are built as described in 6.14.
 
 
 - **Text area:** grows from 38 to 120 px, then scrolls. **Enter sends; Shift+Enter adds a line.** This replaces today's Ctrl+Enter.
@@ -332,7 +332,7 @@ The Dock button pins the panel to the screen edge nearest the cat, full work-are
 
 ### 6.13 Tray
 
-While a reply is unread, the menu starts with **Read New Reply** and **Mark All Replies as Read** (6.14). Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock panel to screen edge** / **Undock panel**, a divider, **Settings…** (later), **Quit DeskPet**. The panel no longer has a Quit button. The tray icon uses the surprised face while a permission waits.
+While a reply is unread, the menu starts with **Read New Reply** and **Mark All Replies as Read** (6.14). Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock panel to screen edge** / **Undock panel**, a divider, **Settings…** (opens the panel on Settings, 6.16), a divider, **Quit DeskPet**. The panel no longer has a Quit button. The tray icon uses the surprised face while a permission waits.
 
 ### 6.14 Unread replies
 
@@ -431,6 +431,21 @@ The two lines about the conversation on screen come first; the three about other
 - **None of these ends, stops or cancels anything.** Open and Show only show a conversation or History. **Dismiss** acts only on the Couldn't start conversation on screen, which holds no session, process or folder; main refuses it for any other conversation, while a retry is starting it, and once it has a session. Nothing else is touched.
 
 **Not built yet:** agent marks and names (section 13).
+
+
+### 6.16 Settings preferences
+
+Settings & diagnostics opens over the conversation from the header or the tray's **Settings…**, and **Back to chat** (or Esc) returns to it with the draft untouched. Its first groups are the person's preferences; every control there works, applies at once in both windows, and is saved.
+
+| Preference | Choices | Default |
+|---|---|---|
+| Theme | System, Day, Night (radio buttons) | System |
+| Show temporary reply previews | On or off | On |
+| Each preview stays for | 5, 8 or 15 seconds; disabled while previews are off | 8 seconds |
+
+- Saved in `settings.json` under `userData` by the main process only, versioned, validated as a whole, written to a temporary file and renamed into place. It holds no credential, path or message.
+- A saved file DeskPet cannot read (damaged, from a newer version) is kept as it is and never overwritten. The defaults apply, and a notice says changes last until DeskPet closes. A change that cannot be written also applies for this run and says so.
+- A preview going away, or previews being off, never marks a reply read (6.14).
 
 ## 7. Dinosaurio in the interface
 
@@ -650,5 +665,5 @@ In the prototype, Codex and Claude Code are only example names and their capabil
 - Dedicated attention and done poses, if the art gets them (7.2). Whether the header portrait should blink now and then (that would be motion outside the pet, section 9).
 - What Cursor does when a permission request is left unanswered for a long time. Not tested with the real agent; DeskPet denies after 10 minutes, and the card makes no promise about how long Cursor waits.
 - Opening links from replies (needs a main-process call and an allow rule).
-- Settings panel contents: theme, desktop previews, shortcut, Dinosaurio size, and which agents are shown.
+- Settings panel contents still to come: shortcuts, Dinosaurio size, and which agents are shown.
 - With several agents: whether a read-only conversation may share a busy folder.

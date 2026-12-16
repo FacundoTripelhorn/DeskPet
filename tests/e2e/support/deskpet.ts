@@ -100,6 +100,8 @@ export class DeskPet {
     const app = await electron.launch({
       args: [ROOT, `--user-data-dir=${profile.userData}`, "--lang=en-US"],
       cwd: ROOT,
+      // No colour-scheme emulation: the pages follow Electron's theme, as in the real app.
+      colorScheme: null,
       env: environment(profile),
     });
     const [pet, panel] = await Promise.all([windowFor(app, PAGE.PET), windowFor(app, PAGE.PANEL)]);

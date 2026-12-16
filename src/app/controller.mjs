@@ -15,7 +15,7 @@ import { contextDirectoryFor, createAdapter, createRuntime, focusDraft, focusTar
 import { shutdown } from "./controller-shutdown.mjs";
 import { dismissFirstRunHelp, loadFirstRun, markHelpSeen } from "./controller-first-run.mjs";
 import {
-  armSpeechPreview, assertQuickBubbleOpen, clearSpeechPreview, notePetOrigin, openUnread, setDesktopPreviews, setPanelOpen, setPetHidden,
+  armSpeechPreview, assertQuickBubbleOpen, clearSpeechPreview, movePet, notePetOrigin, openUnread, setPanelOpen, setPetHidden,
   setQuickBubbleOpen,
 } from "./controller-surfaces.mjs";
 import { closeViewing, deleteConversation, readHistoryOnce, renameConversation, selectConversation, watchSaves } from "./controller-history.mjs";
@@ -38,7 +38,8 @@ export * from "./controller-messages.mjs";
  */
 export { APPROVAL_ARM_MS } from "./controller-approvals.mjs";
 
-import { PREVIEW_MS, STORE_CLOSE_MS } from "./controller-options.mjs";
+import { STORE_CLOSE_MS } from "./controller-options.mjs";
+import { createPrefs, loadSettings, updateSettings } from "./controller-settings.mjs";
 
 /**
  * @typedef {import("./controller-options.mjs").ControllerOptions} ControllerOptions
@@ -144,7 +145,7 @@ export class DeskPetController {
     this.timeoutMs = options.timeoutMs;
     /** Absolute path, or a function returning one, for conversations without a project. */
     this.generalChatDirectory = options.generalChatDirectory ?? null;
-    this.desktopPreviews = options.desktopPreviews !== false;
+    this.prefs = createPrefs(options); // Preferences, their store and the theme hook (controller-settings.mjs).
     /**
      * Optional first-run help. It stays hidden until a stored preference says it is
      * still wanted, so a missing store or a failed load never shows help by surprise.
@@ -154,7 +155,6 @@ export class DeskPetController {
     this.shutdownWaitMs = typeof options.shutdownWaitMs === "number" && Number.isFinite(options.shutdownWaitMs) ? options.shutdownWaitMs : STORE_CLOSE_MS;
     /** Main-process log for failure kinds and codes only; never message text. */
     this.log = typeof options.log === "function" ? options.log : () => {};
-    this.previewMs = options.previewMs ?? PREVIEW_MS;
     this.now = typeof options.now === "function" ? options.now : Date.now;
     this.permissionTimeoutMs = options.permissionTimeoutMs;
     this.permissionTimers = options.permissionTimers ?? null;
@@ -271,18 +271,14 @@ export class DeskPetController {
 
   assertQuickBubbleOpen() { assertQuickBubbleOpen(this); }
 
-  /** @param {unknown} enabled */
-  setDesktopPreviews(enabled) { return setDesktopPreviews(this, enabled); }
+  /** Apply and save a validated settings change (controller-settings.mjs). @param {unknown} patch */
+  updateSettings(patch) { return updateSettings(this, patch); }
 
   /** @param {unknown} hidden */
   setPetHidden(hidden) { return setPetHidden(this, hidden); }
 
   /** @param {unknown} position */
-  movePet(position) {
-    notePetOrigin(this, position);
-    this.publish();
-    return this.snapshot();
-  }
+  movePet(position) { return movePet(this, position); }
 
   /** @param {unknown} position */
   notePetOrigin(position) { return notePetOrigin(this, position); }
@@ -332,6 +328,8 @@ export class DeskPetController {
   connectionFailure(error) { return connectionFailure(this, error); }
 
   loadFirstRun() { return loadFirstRun(this); }
+
+  loadSettings() { return loadSettings(this); }
 
   markHelpSeen() { return markHelpSeen(this); }
 

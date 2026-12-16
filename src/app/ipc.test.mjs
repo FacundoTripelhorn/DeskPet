@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DeskPetController, NOT_ON_SCREEN } from "./controller.mjs";
-import { CURSOR_INSTALL_GUIDE_URL, INSTALL_GUIDE_FAILED, dispatchIpc, knownIpcActions } from "./ipc.mjs";
+import { CURSOR_INSTALL_GUIDE_URL, INSTALL_GUIDE_FAILED, IpcAction, dispatchIpc, knownIpcActions } from "./ipc.mjs";
 
 function controller() {
   return new DeskPetController({
@@ -89,12 +89,12 @@ test("IPC movement and panel flags reject malformed input", async () => {
   const closed = await dispatchIpc(app, "set-panel-open", { open: false });
   assert.equal(closed.panelOpen, false);
   assert.equal(app.snapshot().sessions.length, 0);
-  await assert.rejects(() => dispatchIpc(app, "set-desktop-previews", { enabled: "no" }), /boolean/);
-  await assert.rejects(() => dispatchIpc(app, "set-desktop-previews", { enabled: false, leak: true }), /only accepts enabled/);
-  const hidden = await dispatchIpc(app, "set-desktop-previews", { enabled: false });
-  assert.equal(hidden.desktopPreviews, false);
-  const shown = await dispatchIpc(app, "set-desktop-previews", { enabled: true });
-  assert.equal(shown.desktopPreviews, true);
+  await assert.rejects(() => dispatchIpc(app, IpcAction.UPDATE_SETTINGS, { desktopPreviews: "no" }), /invalid value/);
+  await assert.rejects(() => dispatchIpc(app, IpcAction.UPDATE_SETTINGS, { desktopPreviews: false, leak: true }), /unknown setting/);
+  const hidden = await dispatchIpc(app, IpcAction.UPDATE_SETTINGS, { desktopPreviews: false });
+  assert.equal(hidden.settings.desktopPreviews, false);
+  const shown = await dispatchIpc(app, IpcAction.UPDATE_SETTINGS, { desktopPreviews: true });
+  assert.equal(shown.settings.desktopPreviews, true);
 });
 
 test("IPC movement goes through the main-process placement hook", async () => {

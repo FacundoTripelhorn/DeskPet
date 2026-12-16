@@ -1,5 +1,4 @@
-import { promises as fsPromises } from "node:fs";
-import { dirname } from "node:path";
+import { JsonRecordStore } from "./json-record-store.mjs";
 
 export const FIRST_RUN_FILE = "first-run.json";
 
@@ -28,79 +27,23 @@ export function parseFirstRunRecord(value) {
  * Whether the optional welcome help was already seen, in one tiny JSON file
  * under Electron's `userData` folder. The main process is the only reader and
  * writer. The renderer can ask to dismiss the help, and cannot read, set or
- * reset the file.
- *
- * It never holds a credential, a path, a message, or anything about Cursor.
- * Writes go to a temporary file first and are renamed into place, one at a time.
- * Neither `load` nor `save` throws: a first-run preference must never be able to
- * stop DeskPet from starting or from chatting.
+ * reset the file. A first-run preference must never be able to stop DeskPet
+ * from starting or from chatting, so neither `load` nor `save` throws.
+ * @extends {JsonRecordStore<FirstRunRecord>}
  */
-export class FirstRunStore {
+export class FirstRunStore extends JsonRecordStore {
   /**
-   * @param {{ file: string, fs?: any, log?: (message: string) => void }} options
+   * @param {{ file: string, fs?: import("./json-record-store.mjs").JsonFs, log?: (message: string) => void }} options
    */
-  constructor({ file, fs = fsPromises, log = () => {} }) {
-    this.file = file;
-    this.fs = fs;
-    this.log = log;
-    /** @type {Promise<unknown>} */
-    this.writing = Promise.resolve();
-  }
-
-  async load() {
-    let text;
-    try {
-      const stat = await this.fs.stat(this.file);
-      if (stat.size > MAX_FILE_BYTES) {
-        this.log("Saved first-run state is too large; showing the welcome help again.");
-        return { status: "invalid", record: null };
-      }
-      text = await this.fs.readFile(this.file, "utf8");
-    } catch (error) {
-      const code = /** @type {NodeJS.ErrnoException} */ (error)?.code;
-      if (code === "ENOENT") return { status: "missing", record: null };
-      this.log(`Saved first-run state could not be read (${code ?? "error"}); showing the welcome help again.`);
-      return { status: "unreadable", record: null };
-    }
-    let parsed;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      this.log("Saved first-run state is not valid JSON; showing the welcome help again.");
-      return { status: "corrupt", record: null };
-    }
-    const record = parseFirstRunRecord(parsed);
-    if (!record) {
-      this.log("Saved first-run state has an unexpected shape; showing the welcome help again.");
-      return { status: "invalid", record: null };
-    }
-    return { status: "ok", record };
-  }
-
-  /**
-   * Resolves true once the record is on disk, and false when it could not be written.
-   * @param {unknown} record
-   * @returns {Promise<boolean>}
-   */
-  save(record) {
-    const valid = parseFirstRunRecord(record);
-    if (!valid) return Promise.resolve(false);
-    const next = this.writing.then(() => this.write(valid));
-    this.writing = next;
-    return next;
-  }
-
-  /** @param {FirstRunRecord} record */
-  async write(record) {
-    const temp = `${this.file}.tmp`;
-    try {
-      await this.fs.mkdir(dirname(this.file), { recursive: true });
-      await this.fs.writeFile(temp, `${JSON.stringify(record)}\n`, "utf8");
-      await this.fs.rename(temp, this.file);
-      return true;
-    } catch (error) {
-      this.log(`First-run state could not be saved (${/** @type {NodeJS.ErrnoException} */ (error)?.code ?? "error"}).`);
-      return false;
-    }
+  constructor({ file, fs, log }) {
+    super({
+      file,
+      fs,
+      log,
+      parse: parseFirstRunRecord,
+      maxBytes: MAX_FILE_BYTES,
+      label: "first-run state",
+      fallback: "showing the welcome help again",
+    });
   }
 }
