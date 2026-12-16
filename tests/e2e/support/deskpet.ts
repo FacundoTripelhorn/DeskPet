@@ -11,8 +11,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ALPHA_THRESHOLD } from "../../../src/pet/badge-anchor.mjs";
 import { AGENT_DIR_ENV, canonical, endProcess, installFakeAgent, isRunning, runningAgents, until } from "./agents";
+import { CLICK_RESULT_MS, STATE_POLL_MS, clickCat } from "./cat";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "..", "..", "..");
@@ -22,9 +22,6 @@ const PATH_VARIABLE = /^path$/i;
 /** DeskPet, Cursor, Electron and Node switches of the caller never reach the app. */
 const CALLER_SWITCHES = /^(DESKPET_|CURSOR_|ELECTRON_|NODE_OPTIONS$)/i;
 const OPEN_ATTEMPTS = 5;
-/** How long one click on Dinosaurio may take to show its result. */
-const CLICK_RESULT_MS = 5_000;
-const STATE_POLL_MS = 50;
 /** What a click on Dinosaurio steps through: closed, then the Quick Bubble, then the panel, then closed. */
 const Surface = Object.freeze({ CLOSED: "closed", BUBBLE: "bubble", PANEL: "panel" });
 type SurfaceName = (typeof Surface)[keyof typeof Surface];
@@ -34,9 +31,6 @@ const NEXT_SURFACE: Record<SurfaceName, SurfaceName> = {
   [Surface.PANEL]: Surface.CLOSED,
 };
 const QUICK_BUBBLE = ".quick-bubble";
-const CAT_CANVAS = "canvas.dino";
-/** How far around the clicked pixel the cat must be opaque too, so the next frame still covers it. */
-const CLICK_MARGIN = 3;
 const QUIT_MS = 15_000;
 
 export interface Profile {
@@ -156,53 +150,9 @@ export class DeskPet {
     if (await gotIt.isVisible()) await gotIt.click();
   }
 
-  /**
-   * Click Dinosaurio himself. The pet page takes a click only on an opaque pixel of the cat, and
-   * his frames change shape, so the middle of the canvas can be see-through. This clicks the
-   * opaque pixel nearest the middle of the frame on screen now.
-   */
-  async clickCat(): Promise<void> {
-    let point = await this.catPoint();
-    const deadline = Date.now() + CLICK_RESULT_MS;
-    // Right after launch the canvas can exist before its first sprite is drawn.
-    while (!point && Date.now() < deadline) {
-      await this.pet.waitForTimeout(STATE_POLL_MS);
-      point = await this.catPoint();
-    }
-    if (!point) throw new Error("Dinosaurio has no opaque pixel to click.");
-    await this.pet.mouse.click(point.x, point.y);
-  }
-
-  /** The point on screen of the opaque pixel to click, or null while nothing is drawn. */
-  private catPoint(): Promise<{ x: number; y: number } | null> {
-    return this.pet.locator(CAT_CANVAS).evaluate((element, { alpha, margin }) => {
-      const canvas = element as HTMLCanvasElement;
-      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-      const opaque = (x: number, y: number) => x >= 0 && y >= 0 && x < canvas.width && y < canvas.height
-        && data[(y * canvas.width + x) * 4 + 3] > alpha;
-      const solid = (x: number, y: number) => {
-        for (let dy = -margin; dy <= margin; dy += 1) {
-          for (let dx = -margin; dx <= margin; dx += 1) if (!opaque(x + dx, y + dy)) return false;
-        }
-        return true;
-      };
-      const middle = { x: canvas.width / 2, y: canvas.height / 2 };
-      let best: { x: number; y: number; score: number } | null = null;
-      for (let y = 0; y < canvas.height; y += 1) {
-        for (let x = 0; x < canvas.width; x += 1) {
-          if (!opaque(x, y)) continue;
-          // A pixel deep inside the cat always beats one on his edge; then the nearest to the middle.
-          const score = (solid(x, y) ? 0 : canvas.width * canvas.height * 4) + (x - middle.x) ** 2 + (y - middle.y) ** 2;
-          if (!best || score < best.score) best = { x, y, score };
-        }
-      }
-      if (!best) return null;
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: rect.left + ((best.x + 0.5) * rect.width) / canvas.width,
-        y: rect.top + ((best.y + 0.5) * rect.height) / canvas.height,
-      };
-    }, { alpha: ALPHA_THRESHOLD, margin: CLICK_MARGIN });
+  /** Click an opaque pixel of Dinosaurio himself (cat.ts). */
+  clickCat(): Promise<void> {
+    return clickCat(this.pet);
   }
 
   private focusPet(): Promise<void> {
