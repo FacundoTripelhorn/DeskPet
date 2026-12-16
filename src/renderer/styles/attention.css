@@ -105,37 +105,7 @@
     color: GrayText;
   }
 
-  /* The other desktop bubbles (docs/interface.md 6.11): a problem, hello, and a finished reply's line. */
-.speech-action {
-  display: block;
-  margin-top: 2px;
-  color: var(--dp-text-subtle);
-  font-weight: 600;
-}
-
-.speech-problem {
-  border-color: color-mix(in srgb, var(--dp-danger) 45%, var(--dp-line));
-}
-
-.speech-problem-title {
-  display: flex;
-  align-items: center;
-  gap: var(--dp-space);
-  margin-bottom: 2px;
-  font-weight: 600;
-}
-
-/* With its title, the body keeps to three lines so the bubble fits BUBBLE_MAX_HEIGHT. */
-.speech-problem .speech-bubble-text {
-  -webkit-line-clamp: 3;
-}
-
-.speech-problem-title .dp-icon {
-  flex: 0 0 auto;
-  color: var(--dp-danger);
-}
-
-.pet-badge.pet-badge-needs {
+  .pet-badge.pet-badge-needs {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
