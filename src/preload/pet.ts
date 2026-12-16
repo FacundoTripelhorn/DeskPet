@@ -45,13 +45,13 @@ contextBridge.exposeInMainWorld("deskpetPet", {
     text: payload?.text,
   }),
   cancel: (payload: { conversationId?: unknown }) => ipcRenderer.invoke(IpcChannel.QUICK_CANCEL, { conversationId: payload?.conversationId }),
-  // Unread replies (Issue #26): ids only. Whether the window is focused is main's own check.
+  // Unread replies: ids only. Whether the window is focused is main's own check.
   markSeen: (payload: { conversationId?: unknown; messageIds?: unknown }) => ipcRenderer.invoke(IpcChannel.QUICK_MARK_SEEN, {
     conversationId: payload?.conversationId,
     messageIds: payload?.messageIds,
   }),
   openUnread: () => ipcRenderer.invoke(IpcChannel.OPEN_UNREAD),
-  // Issue #19: opens the panel on a waiting command request. The pet window cannot answer one.
+  // Opens the panel on a waiting command request. The pet window cannot answer one.
   reviewRequest: () => ipcRenderer.invoke(IpcChannel.REVIEW_REQUEST),
   setPassthrough: (passthrough: boolean) => {
     ipcRenderer.send(IpcChannel.SET_PASSTHROUGH, passthrough === true);

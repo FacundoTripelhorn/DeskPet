@@ -13,7 +13,7 @@ export function welcomeVisible(snapshot, { readOnly = false, noticeVisible = fal
 
 /**
  * What Dinosaurio can do today, and what it cannot yet. A command Cursor asks about waits for
- * Allow once or Deny (Issue #19); everything else Cursor asks about is declined. Nothing here
+ * Allow once or Deny; everything else Cursor asks about is declined. Nothing here
  * promises that Cursor always asks: reads, and anything Cursor's own settings allow, can run
  * without a request.
  */

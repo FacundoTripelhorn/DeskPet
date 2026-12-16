@@ -6,7 +6,7 @@ export function bundleOptions(root) {
       main: path.join(root, "src/main/index.ts"),
       "preload-pet": path.join(root, "src/preload/pet.ts"),
       "preload-panel": path.join(root, "src/preload/panel.ts"),
-      // Issue #52: run by DeskPet's own executable as Node, next to main.cjs.
+      // Run by DeskPet's own executable as Node, next to main.cjs.
       "agent-guard": path.join(root, "src/providers/cursor/agent-guard.mjs"),
     },
     outdir: path.join(root, "dist"),

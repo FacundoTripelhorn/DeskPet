@@ -4,12 +4,12 @@ A local-first desktop pet that drives real coding-agent sessions: a pixel-art
 cat, Dinosaurio, lives on the Windows desktop, and clicking him opens a chat
 that talks to the Cursor Agent CLI over ACP (`agent acp`). A personal project
 for one developer: Electron 38, React 19, TypeScript and plain-JS ES modules,
-Node 22.12, npm.
+Node 22.13, npm.
 
 ## More commands
 
-Here `just check` is the type check only: DeskPet has no linter or formatter
-yet, so `just fix` does nothing.
+Here `just check` runs ESLint (`eslint.config.mjs`) and the type check, and
+`just fix` applies ESLint's autofixes. DeskPet has no formatter yet.
 
 | Do this | Command |
 |---|---|

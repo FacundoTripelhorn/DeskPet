@@ -16,7 +16,7 @@ import { LiveStatus, runtimeRowStatus } from "./live-status.mjs";
  *     title?: string | null,
  *     updatedAt?: number | null,
  *     createdAt?: number | null,
- *     context?: { kind?: string, label?: string, cwd?: string } | null,
+ *     context?: { kind?: string, label?: string, cwd?: string | null } | null,
  *   },
  * }} LiveRuntime
  */

@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { withIpcLiterals } from "../../tests/support/ipc-routes.mjs";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { QUICK_WIDTH } from "../desktop/geometry.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -14,7 +15,7 @@ const petPreload = withIpcLiterals(read("src", "preload", "pet.ts"));
 const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const bubble = read("src", "renderer", "QuickBubble.tsx");
 const petMain = read("src", "renderer", "pet-main.tsx");
-const css = read("src", "renderer", "styles.css");
+const css = readRendererStyles();
 
 const channels = (source) => [...source.matchAll(/"(deskpet:[a-z-]+)"/g)].map((match) => match[1]);
 const route = (channel) => {
@@ -29,7 +30,7 @@ test("the pet preload exposes exactly the old calls plus the narrow Quick Bubble
     "deskpet:get-snapshot",
     "deskpet:move-pet",
     "deskpet:open-panel",
-    // Issue #26: open the panel on an unread reply (no input), and report replies the open
+    // Open the panel on an unread reply (no input), and report replies the open
     // bubble shows (ids only; main checks the pet window's focus itself).
     "deskpet:open-unread",
     "deskpet:pet-close-panel",
@@ -37,7 +38,7 @@ test("the pet preload exposes exactly the old calls plus the narrow Quick Bubble
     "deskpet:quick-cancel",
     "deskpet:quick-mark-seen",
     "deskpet:quick-send",
-    // Issue #19: open the panel on a waiting command request (no input). It cannot answer one.
+    // Open the panel on a waiting command request (no input). It cannot answer one.
     "deskpet:review-request",
     "deskpet:set-passthrough",
     "deskpet:set-quick-bubble",
@@ -86,7 +87,7 @@ test("the main process takes focus only when the bubble opens and never auto-app
   assert.match(main, /after: \(snapshot\) => syncPetFocus\(snapshot\.quickBubbleOpen === true\)/);
   const focus = main.slice(main.indexOf("function syncPetFocus"), main.indexOf("function wireContents"));
   assert.match(focus, /if \(open\) petWindow\.focus\(\)/);
-  // Issue #19: the desktop "Needs you" bubble takes the reply preview's room.
+  // The desktop "Needs you" bubble takes the reply preview's room.
   assert.match(main, /presence\?\.setBubbles\(\{[\s\S]*?preview: Boolean\(snapshot\.speechPreview\?\.text\) \|\| snapshot\.needsYou\?\.desktop === true,\s+quick: snapshot\.quickBubbleOpen === true/);
   assert.doesNotMatch(main + bubble + petMain, /allow_once|allow_always|autoApprove|approvePermission/i);
 });
@@ -126,7 +127,7 @@ test("the composer takes focus only from the person's click or main's explicit s
   assert.equal(focusCalls.length, 2, "the requested focus and the draft restore after a failed send");
   assert.match(bubble, /if \(!focusRequest\) return undefined;/);
   assert.match(petMain, /setFocusRequest\(click\.focusComposer\)/);
-  // Besides the click, the only other request is main's, after the global shortcut (Issue #33).
+  // Besides the click, the only other request is main's, after the global shortcut.
   assert.equal((petMain.match(/setFocusRequest\(true\)/g) ?? []).length, 1, "exactly one non-click request");
   assert.match(petMain, /api\?\.onFocusComposer\(function requestComposerFocus\(\) \{\s+flushSync\(\(\) => setFocusRequest\(true\)\);\s+\}\)/,
     "committed synchronously, so the request cannot wait behind React's scheduler");
@@ -134,7 +135,7 @@ test("the composer takes focus only from the person's click or main's explicit s
   assert.doesNotMatch(petMain, /snapshot[^;\n]*setFocusRequest|setFocusRequest\([^)]*snapshot/);
 });
 
-test("main asks the pet page for focus only from the Quick Bubble shortcut path (Issue #33)", () => {
+test("main asks the pet page for focus only from the Quick Bubble shortcut path", () => {
   const sends = main.match(/send\("deskpet:focus-quick-composer"\)/g) ?? [];
   assert.equal(sends.length, 1, "one place sends the request");
   const requester = main.slice(main.indexOf("const composerFocus = createComposerFocusRequest"), main.indexOf("function focusQuickComposer"));
@@ -180,7 +181,7 @@ test("a focus request that reaches the page before its first snapshot survives t
   assert.doesNotMatch(petMain, /if \(!quickOpen\) \{\s+setFocusRequest\(false\);/);
 });
 
-test("the pet page pins Dinosaurio with constants, so a bubble never moves him (Issue #42)", () => {
+test("the pet page pins Dinosaurio with constants, so a bubble never moves him", () => {
   assert.match(petMain, /const catStyle: CSSProperties = \{ marginLeft: -FRAME_WIDTH \/ 2, top: PET_CAT_TOP \};/);
   // Nothing about the cat's position depends on the layout IPC or the snapshot.
   const catLine = petMain.slice(petMain.indexOf("const catStyle"), petMain.indexOf("const bubbleStyle"));
@@ -243,8 +244,8 @@ test("layout constants agree between the main process, the renderer and the CSS"
 });
 
 test("the bubble honors forced colors and reduced motion", () => {
-  // The Quick Bubble section's own forced-colors block (Issue #19's section follows it).
-  const section = css.slice(css.indexOf("/* Quick Bubble (Issue #17"), css.indexOf("/* Interactive approval (Issue #19"));
+  // The Quick Bubble section's own forced-colors block (the interactive approval section follows it).
+  const section = css.slice(css.indexOf("/* Quick Bubble (DESIGN 6.10"), css.indexOf("/* Interactive approval (DESIGN 6.5"));
   const forced = section.slice(section.lastIndexOf("@media (forced-colors: active)"));
   assert.match(forced, /\.quick-bubble/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s+\.qb-ring \{\s+animation: none;/);
@@ -258,7 +259,7 @@ test("the production CSP is untouched and the bubble needs no inline script or r
   assert.match(prod, /"connect-src 'self'"/);
   assert.doesNotMatch(prod, /unsafe-eval|script-src[^"]*unsafe-inline/);
   assert.doesNotMatch(bubble, /<script|eval\(|new Function|https?:\/\//);
-  assert.doesNotMatch(css.slice(css.indexOf("Quick Bubble (Issue #17")), /url\(|@import/);
+  assert.doesNotMatch(css.slice(css.indexOf("Quick Bubble (DESIGN 6.10")), /url\(|@import/);
 });
 
 test("the bubble has labels for assistive tech and no fake agent states", () => {

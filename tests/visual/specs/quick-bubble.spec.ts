@@ -151,7 +151,7 @@ test.describe("Quick Bubble, working, night", () => {
   });
 });
 
-/* Issue #61: these previously expected failures now guard the actual UI fixes. */
+/* Defects the first visual suite found; these guard their fixes. */
 test.describe("Quick Bubble regressions", () => {
   test("the message box does not scroll its own placeholder while a reply runs", async ({ visual }) => {
     const page = await visual.openPet(quickBubbleWorking());

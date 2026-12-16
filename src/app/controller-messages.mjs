@@ -10,6 +10,9 @@ export const CONVERSATION_ENDED =
 export const SAVED_READ_ONLY =
   "Saved on this computer. Continue in Cursor reconnects the same Cursor session.";
 
+/** A message sent while a saved conversation is on screen. */
+export const SEND_IN_SAVED = `${SAVED_READ_ONLY} Go back to the current chat or start a new one to send a message.`;
+
 export const RESUME_WAITING =
   "Restoring the original Cursor session. Your messages stay as they are.";
 

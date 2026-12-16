@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { withIpcLiterals } from "../../tests/support/ipc-routes.mjs";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { loginLabel } from "./panel-settings.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -12,7 +13,7 @@ const read = (...parts) => readFileSync(path.join(root, ...parts), "utf8");
 const panel = read("src", "renderer", "panel-main.tsx");
 const notice = read("src", "renderer", "ConnectionNotice.tsx");
 const welcome = read("src", "renderer", "Welcome.tsx");
-const css = read("src", "renderer", "styles.css");
+const css = readRendererStyles();
 const preload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const main = withIpcLiterals(read("src", "main", "index.ts"));
 

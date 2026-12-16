@@ -1,0 +1,193 @@
+/* The chat transcript, its bubbles, the pet's speech bubble and text areas. */
+
+.chat {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dp-gap-message);
+  padding-right: calc(var(--dp-space) / 2);
+}
+
+.chat-empty {
+  margin: var(--dp-space) 0;
+}
+
+.bubble {
+  box-sizing: border-box;
+  max-width: 92%;
+  min-width: 0;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  border-radius: var(--dp-radius-card);
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 2 + 2px);
+  border: var(--dp-border) solid var(--dp-line);
+  background: var(--dp-surface);
+  color: var(--dp-text);
+}
+
+.bubble p {
+  margin: 0;
+  max-height: none;
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font: inherit;
+  font-size: var(--dp-type-body-size);
+  line-height: var(--dp-type-body-leading);
+}
+
+.bubble-user {
+  align-self: flex-end;
+  background: var(--dp-user);
+  border-color: var(--dp-user);
+  color: var(--dp-on-user);
+  border-radius: var(--dp-radius-user);
+}
+
+.bubble-assistant {
+  align-self: stretch;
+  max-width: 100%;
+  background: var(--dp-surface);
+  color: var(--dp-text);
+}
+
+.bubble-streaming {
+  border-color: var(--dp-fur);
+}
+
+.bubble-greeting {
+  align-self: flex-start;
+  max-width: 92%;
+  color: var(--dp-text-subtle);
+}
+
+.bubble-queued,
+.bubble-unsent,
+.bubble-pending {
+  background: var(--dp-surface-2);
+  border-style: dashed;
+  border-color: var(--dp-fur);
+}
+
+.bubble-interrupted {
+  border-style: dashed;
+  border-color: var(--dp-danger);
+}
+
+.copy {
+  margin-top: calc(var(--dp-space) + 2px);
+}
+
+.speech-bubble {
+  pointer-events: auto;
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 220px;
+  max-width: 220px;
+  margin: 0 calc(var(--dp-space) * 2) var(--dp-space);
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 2 + 2px);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-bubble);
+  background: var(--dp-surface);
+  color: var(--dp-text);
+  box-shadow: var(--dp-shadow);
+  text-align: left;
+  font-size: var(--dp-type-status-size);
+  line-height: 1.35;
+  white-space: normal;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.pet-stage .speech-bubble {
+  position: absolute;
+  left: 50%;
+  margin: 0;
+}
+
+.speech-bubble-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
+}
+
+.note,
+.error-text {
+  margin: calc(var(--dp-space) * 2) 0 0;
+}
+
+.error-text {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dp-space);
+  color: var(--dp-danger);
+  font-size: var(--dp-type-secondary-size);
+  line-height: var(--dp-type-secondary-leading);
+}
+
+button.wide {
+  width: 100%;
+  margin-top: calc(var(--dp-space) * 2);
+}
+
+.composer {
+  padding: var(--dp-pad-composer);
+  border-top: var(--dp-border) solid var(--dp-line);
+  background: var(--dp-surface);
+}
+
+textarea,
+.history-rename input {
+  width: 100%;
+  box-sizing: border-box;
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-input);
+  background: var(--dp-surface);
+  color: var(--dp-text);
+}
+
+textarea {
+  min-height: 44px;
+  max-height: 88px;
+  overflow: auto;
+  resize: none;
+  padding: calc(var(--dp-space) * 2);
+}
+
+textarea::placeholder {
+  color: var(--dp-text-subtle);
+  opacity: 1;
+}
+
+textarea:disabled {
+  color: var(--dp-text);
+  -webkit-text-fill-color: var(--dp-text);
+  background: var(--dp-chip);
+  border-style: dashed;
+  opacity: 1;
+}
+
+.fine-print {
+  margin-top: calc(var(--dp-space) * 2);
+}
+
+.bubble-note {
+  display: block;
+  margin-top: var(--dp-space);
+  font-size: var(--dp-type-hint-size);
+  line-height: var(--dp-type-hint-leading);
+  font-weight: 600;
+  color: inherit;
+}

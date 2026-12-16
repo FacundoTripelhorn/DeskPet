@@ -130,7 +130,7 @@ test.describe("permission request, compact panel, night", () => {
   });
 });
 
-test.describe("permission and streaming follow regressions (Issue #61)", () => {
+test.describe("permission and streaming follow regressions", () => {
   test("a compact approval stays visible above a long queued follow-up", async ({ visual }) => {
     const before = workingConversation();
     const base = pendingApproval();

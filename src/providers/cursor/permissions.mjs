@@ -1,3 +1,13 @@
+import { AcpOutcome, OptionKind } from "./approvals.mjs";
+
+/** What DeskPet answered to a permission request. */
+export const Decision = Object.freeze({
+  ALLOW_ONCE: "allow-once",
+  REJECT: "reject",
+  CANCELLED: "cancelled",
+  CANCELLED_NO_REJECT_OPTION: "cancelled-no-reject-option",
+});
+
 /**
  * Remember structured tool input for diagnostics.
  * It is not authorization: the agent resolves the executable, and DeskPet cannot
@@ -61,7 +71,7 @@ function permissionOption(options, kind) {
  * Conservative decision for a real `session/request_permission`.
  * Never selects allow-always or reject-always. Command text, titles, and paths are not trust.
  * This is the automatic path. A person's Allow once goes through `answerPermission` in the
- * adapter (Issue #19, `approvals.mjs`), never through this function. `CursorAdapter` does not
+ * adapter (`approvals.mjs`), never through this function. `CursorAdapter` does not
  * set `manualAllowOnce`; that key exists for the spike client only.
  * A missing reject_once option cancels the request and the turn; reject_always is never chosen.
  * @param {Record<string, any> | null | undefined} params Raw ACP `session/request_permission` params.
@@ -69,22 +79,22 @@ function permissionOption(options, kind) {
  */
 export function decidePermission(params, policy = {}) {
   if (policy.cancelRequested === true) {
-    return { outcome: { outcome: "cancelled" }, decision: "cancelled" };
+    return { outcome: { outcome: AcpOutcome.CANCELLED }, decision: Decision.CANCELLED };
   }
 
   const options = Array.isArray(params?.options) ? params.options : [];
-  const allowOption = permissionOption(options, "allow_once");
+  const allowOption = permissionOption(options, OptionKind.ALLOW_ONCE);
   // Only one-time options are ever selected (docs/design.md, Approvals): reject_always would change Cursor's own
   // policy for later requests. Without reject_once the request is cancelled instead.
-  const rejectOption = permissionOption(options, "reject_once");
+  const rejectOption = permissionOption(options, OptionKind.REJECT_ONCE);
 
   if (policy.manualAllowOnce === true && allowOption) {
-    return { outcome: { outcome: "selected", optionId: allowOption.optionId }, decision: "allow-once" };
+    return { outcome: { outcome: AcpOutcome.SELECTED, optionId: allowOption.optionId }, decision: Decision.ALLOW_ONCE };
   }
 
   if (rejectOption) {
-    return { outcome: { outcome: "selected", optionId: rejectOption.optionId }, decision: "reject" };
+    return { outcome: { outcome: AcpOutcome.SELECTED, optionId: rejectOption.optionId }, decision: Decision.REJECT };
   }
 
-  return { outcome: { outcome: "cancelled" }, decision: "cancelled-no-reject-option", alsoCancel: true };
+  return { outcome: { outcome: AcpOutcome.CANCELLED }, decision: Decision.CANCELLED_NO_REJECT_OPTION, alsoCancel: true };
 }

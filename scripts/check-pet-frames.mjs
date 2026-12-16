@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Frame-by-frame check that Dinosaurio never jumps (Issue #42), for a screen recording.
+ * Frame-by-frame check that Dinosaurio never jumps, for a screen recording.
  *
  *   node scripts/check-pet-frames.mjs recording.mp4 [--crop x,y,w,h]
  *

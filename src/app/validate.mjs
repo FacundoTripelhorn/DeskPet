@@ -94,7 +94,7 @@ export function validatePresented(payload) {
 const MAX_SEEN = 50;
 
 /**
- * "These replies are on screen" (Issue #26): a conversation id and the ids of its replies,
+ * "These replies are on screen": a conversation id and the ids of its replies,
  * all DeskPet UUIDs. No text, no position, nothing about the window: whether the window is
  * focused and visible is the main process's own check, never the renderer's claim.
  * @param {any} payload Untrusted renderer input, checked at runtime.
@@ -108,8 +108,11 @@ export function validateSeen(payload) {
   return { conversationId: payload.conversationId, messageIds: [...new Set(ids)] };
 }
 
+/** The person's answer to one waiting command request. */
+export const Answer = Object.freeze({ ALLOW: "allow", DENY: "deny" });
+
 /**
- * An answer to one waiting command request (Issue #19). Only ids and the choice cross the
+ * An answer to one waiting command request. Only ids and the choice cross the
  * bridge: the main process decides which request, conversation and session they refer to.
  * @param {any} payload Untrusted renderer input, checked at runtime.
  */
@@ -117,7 +120,7 @@ export function validateAnswer(payload) {
   exactObject(payload, ["conversationId", "requestId", "decision", "fingerprint"], "Permission answer");
   if (!isConversationId(payload.conversationId)) throw new Error("Conversation id is invalid.");
   if (!isConversationId(payload.requestId)) throw new Error("Request id is invalid.");
-  if (payload.decision !== "allow" && payload.decision !== "deny") throw new Error("Answer must be allow or deny.");
+  if (payload.decision !== Answer.ALLOW && payload.decision !== Answer.DENY) throw new Error("Answer must be allow or deny.");
   if (typeof payload.fingerprint !== "string" || !/^[0-9a-f]{64}$/.test(payload.fingerprint)) throw new Error("Request fingerprint is invalid.");
   return { conversationId: payload.conversationId, requestId: payload.requestId, decision: payload.decision, fingerprint: payload.fingerprint };
 }

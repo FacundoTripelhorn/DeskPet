@@ -28,11 +28,15 @@ export const StoreErrorCode = Object.freeze({
   TOO_LARGE: "ETOOLARGE",
   /** Not JSON. */
   NOT_JSON: "EJSON",
+  /** Written by a newer DeskPet: left as it is. */
+  NEWER: "ENEWER",
+  /** JSON, but not a conversation (or not the one it is named for). */
+  INVALID: "EINVALID",
 });
 
 /**
  * The file system calls the store makes: `node:fs` promises, or a test's stand-in.
- * @typedef {Pick<typeof import("node:fs").promises, "mkdir" | "writeFile" | "readFile" | "rename" | "unlink" | "stat">} StoreFs
+ * @typedef {Pick<typeof import("node:fs").promises, "mkdir" | "writeFile" | "readFile" | "rename" | "unlink" | "stat" | "readdir">} StoreFs
  * @typedef {{ fs: StoreFs, retryDelay: (ms: number) => Promise<void> }} WriteTarget
  */
 

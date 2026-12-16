@@ -805,7 +805,7 @@ test("permission after abandon to empty chat does not block a new conversation",
     sending.catch(() => {});
     agent.reply(lastMessage(agent, "session/load").id, {});
     await continuing.catch(() => {});
-    // The abandoned restore's process is disposed; the new conversation gets its own (Issue #30 I1).
+    // The abandoned restore's process is disposed; the new conversation gets its own.
     await handshakeNumber(agent, 2);
     await waitFor(() => countMethod(agent, "session/new") >= 1, "session/new");
     agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-empty-new" });
@@ -963,7 +963,7 @@ test("abandoning restore then sending a new message survives late session/load c
     agent.reply(lastMessage(agent, "session/load").id, {});
     await continuing.catch(() => {});
     // Abandoned mid-load cancels before binding sessionId. Its process belonged to the restore and is
-    // disposed; the new conversation starts its own (Issue #30 I1: an adapter is never transferred).
+    // disposed; the new conversation starts its own: an adapter is never transferred.
     await handshakeNumber(agent, 2);
     await waitFor(() => countMethod(agent, "session/new") >= 1, "session/new");
     agent.reply(lastMessage(agent, "session/new").id, { sessionId: "sess-fresh" });

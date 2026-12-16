@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
- * Which renderer pages main trusts, and where each one is allowed to live (Issue #36).
+ * Which renderer pages main trusts, and where each one is allowed to live.
  *
  * DeskPet has exactly two trusted pages, Dinosaurio (`pet`) and the conversation panel (`panel`).
  * A page is trusted only at its own entrypoint:

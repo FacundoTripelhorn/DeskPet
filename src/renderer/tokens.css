@@ -5,10 +5,10 @@
  * There is no theme attribute, selector, or saved preference.
  *
  * Deliberate deviations, kept smaller than the later build stages:
- * - Assistant replies stay in surface cards. Prose, code blocks, and step trails are Issue #14.
+ * - Assistant replies stay in surface cards. Prose, code blocks, and step trails are not styled yet.
  *   Code rules below are reusable and are not applied inside messages yet.
  * - The composer stays a full-width bar. --dp-composer-margin is the spec inset and is not
- *   applied yet (Issues #13 and #15). Ctrl+Enter still sends.
+ *   applied yet. Ctrl+Enter still sends.
  * - Header actions keep their text. Icons sit beside History, Close, Copy, the folder
  *   action, and errors. The rest of the section 5 set waits for those controls.
  * - --dp-ok is a 7px dot only. On day linen it is about 3.3:1, under WCAG AA for text.
@@ -19,7 +19,7 @@
  * - The 1px elevation ring is a border so forced-colors keeps the shape.
  * - Input radius matches buttons (8). Section 5 does not list a separate input radius.
  * - The working-dot halo is section 6.1 and is omitted so nothing inside the panel is elevated.
- * - The speech preview keeps its 220px width. Quick Bubble geometry is Issue #17.
+ * - The speech preview keeps its 220px width. The Quick Bubble has its own geometry.
  */
 
 @font-face {

@@ -6,10 +6,11 @@ import test from "node:test";
 import { CursorAdapter } from "../providers/cursor/adapter.mjs";
 import { ConversationRuntime, DIAGNOSTIC } from "./conversation-runtime.mjs";
 import { ConversationStore } from "./conversation-store.mjs";
+import { streamingAssistant } from "./runtime-messages.mjs";
 import { INIT_RESULT, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { SessionManager } from "./session-manager.mjs";
 
-/** Issue #30 PR 3: a ConversationRuntime owns one conversation's state and its one adapter. */
+/** A ConversationRuntime owns one conversation's state and its one adapter. */
 
 function workdir() {
   return mkdtempSync(join(tmpdir(), "deskpet-runtime-"));
@@ -127,7 +128,7 @@ test("streaming, tools and completion stay in the runtime; completion is unread 
     });
     chunk(child, "sess-1", "The folder has ");
     chunk(child, "sess-1", "a README.");
-    await waitFor(() => runtime.streamingAssistant()?.content === "The folder has a README.", "stream");
+    await waitFor(() => streamingAssistant(runtime)?.content === "The folder has a README.", "stream");
     assert.equal(runtime.phase, "working");
     assert.deepEqual(runtime.tools.map((tool) => [tool.id, tool.title, tool.status]), [["t1", "Read README", "in_progress"]]);
     child.notify("session/update", { sessionId: "sess-1", update: { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" } });
@@ -230,7 +231,7 @@ test("an approval belongs to its runtime, is denied on request, and its reply re
     const answer = child.messages.find((message) => message.id === 41 && message.result);
     assert.notEqual(answer.result.outcome?.optionId, "allow-once");
     await waitFor(() => runtime.approvals.length === 0, "approval settled");
-    const step = runtime.streamingAssistant().steps.find((entry) => entry.id === `permission-${card.requestId}`);
+    const step = streamingAssistant(runtime).steps.find((entry) => entry.id === `permission-${card.requestId}`);
     assert.match(step.title, /Didn't run echo hi · Dinosaurio was put away/);
     assert.equal(step.status, "denied");
     child.reply(child.last("session/prompt").id, { stopReason: "end_turn" });
@@ -270,7 +271,7 @@ test("a provider disconnect ends only this runtime and saves it as interrupted",
     const turn = send(runtime, "Keep going").catch((error) => error);
     await waitFor(() => child.count("session/prompt") === 1, "prompt");
     chunk(child, "sess-1", "half a reply");
-    await waitFor(() => runtime.streamingAssistant()?.content === "half a reply", "stream");
+    await waitFor(() => streamingAssistant(runtime)?.content === "half a reply", "stream");
     child.exit(1);
     const failure = await turn;
     // Same fixed messages the controller always showed for an exit after partial text.

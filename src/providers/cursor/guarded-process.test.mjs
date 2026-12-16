@@ -7,7 +7,7 @@ import { AcpConnection } from "./connection.mjs";
 import { GuardedProcess } from "./guarded-process.mjs";
 
 /**
- * Issue #52: DeskPet's side of a guarded agent, against an in-process fake guard, so every
+ * DeskPet's side of a guarded agent, against an in-process fake guard, so every
  * outcome (a guard that ignores requests, one that dies mid-turn, a fallback that cannot confirm)
  * is deterministic. `world.agentAlive` is the fake agent; only the guard or the fallback ends it.
  */

@@ -1,8 +1,8 @@
 /**
- * Where the unread badge sits on a pet frame (Issue #26, approved design E: "follows his head").
+ * Where the unread badge sits on a pet frame (approved design E: "follows his head").
  *
  * Pet-agnostic by design: nothing here knows Dinosaurio's anatomy, frame list or sizes. The
- * position comes from the frame's own pixels, so new art (Issue #22) or another pet needs no
+ * position comes from the frame's own pixels, so new art or another pet needs no
  * table, constant or build step to stay right. The rule:
  *
  * - The figure is every pixel with alpha above `ALPHA_THRESHOLD`.

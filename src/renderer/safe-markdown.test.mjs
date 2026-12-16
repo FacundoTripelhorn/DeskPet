@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { parseInline, parseMarkdown } from "./safe-markdown.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -99,7 +100,7 @@ test("table content is inert React text; wide tables are constrained by CSS", ()
   assert.deepEqual(blocks[0].rows[0][0], [{ type: "text", text: "<script>alert(1)</script>" }]);
   assert.equal(blocks[0].rows[0][1][0].type, "text");
   const component = readFileSync(join(here, "RichMessage.tsx"), "utf8");
-  const styles = readFileSync(join(here, "styles.css"), "utf8");
+  const styles = readRendererStyles();
   assert.match(component, /<table className="dp-table">/);
   assert.match(component, /scope="col"/);
   assert.match(styles, /\.dp-table-scroll\s*\{[^}]*overflow-x:\s*auto/s);

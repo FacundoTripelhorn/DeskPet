@@ -1,0 +1,180 @@
+/* The context picker, the busy explanation and the header menu. */
+
+/* Hearth UI 04: functional context picker above the stacked composer. */
+.composer-context { position: relative; min-width: 0; }
+
+button.context-trigger {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--dp-space);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 9px;
+  border: 1px solid var(--dp-line);
+  background: var(--dp-chip);
+  color: var(--dp-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-align: left;
+  font-weight: 600;
+  font-size: var(--dp-type-status-size);
+}
+
+.context-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-trigger-chevron {
+  flex: 0 0 auto;
+}
+
+button.context-trigger:hover,
+button.context-trigger[aria-expanded="true"] {
+  background: var(--dp-header);
+  border-color: var(--dp-state);
+}
+
+.composer-hint {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--dp-type-status-size);
+  line-height: var(--dp-type-status-leading);
+  color: var(--dp-text-subtle);
+  text-align: left;
+  white-space: normal;
+}
+
+.context-menu {
+  position: absolute;
+  z-index: 12;
+  bottom: calc(100% + 9px);
+  left: calc(var(--dp-space) * 2 + 2px);
+  right: calc(var(--dp-space) * 2 + 2px);
+  display: grid;
+  gap: var(--dp-space);
+  padding: calc(var(--dp-space) * 2);
+  background: var(--dp-surface);
+  color: var(--dp-text);
+  border: 1px solid var(--dp-line);
+  border-radius: var(--dp-radius-card);
+  box-shadow: var(--dp-shadow);
+}
+
+.context-menu-heading {
+  margin: 0;
+  padding: 2px 6px;
+  font-size: var(--dp-type-status-size);
+  font-weight: 700;
+}
+
+button.context-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  text-align: left;
+  width: 100%;
+  background: var(--dp-surface);
+  border: 1px solid transparent;
+  color: var(--dp-text);
+  border-radius: var(--dp-radius-button);
+  padding: 8px;
+}
+
+button.context-option small {
+  width: 100%;
+  font-size: var(--dp-type-hint-size);
+  color: var(--dp-text-subtle);
+}
+
+button.context-option[aria-current="true"] {
+  background: var(--dp-chip);
+}
+
+button.context-option:hover:not(:disabled),
+button.context-option:focus-visible {
+  border-color: var(--dp-state);
+}
+
+.context-menu-note {
+  margin: 0;
+  padding: 3px 6px;
+  font-size: var(--dp-type-status-size);
+  color: var(--dp-text-subtle);
+  line-height: var(--dp-type-status-leading);
+}
+
+/* While Cursor is busy, show a prominent explanation instead of misleading
+   disabled choices with a hard-to-notice footer. Uses the existing day/night tokens. */
+.context-menu-blocked {
+  display: grid;
+  gap: calc(var(--dp-space) * 2);
+  padding: calc(var(--dp-space) * 3);
+  border: 1px solid var(--dp-warn-line);
+  border-radius: var(--dp-radius-button);
+  background: var(--dp-warn-bg);
+  color: var(--dp-warn-text);
+}
+
+.context-menu-blocked-title {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  margin: 0;
+  font-size: var(--dp-type-body-size);
+  line-height: var(--dp-type-body-leading);
+  font-weight: 700;
+}
+
+.context-menu-blocked p:not(.context-menu-blocked-title) {
+  margin: 0;
+  font-size: var(--dp-type-secondary-size);
+  line-height: var(--dp-type-secondary-leading);
+  color: var(--dp-warn-text);
+}
+
+/* The header's overflow menu: the context menu's card, dropped below the header and aligned with
+   its last button. Same tokens, so the same contrast (docs/interface.md 6.1). */
+.panel-header:has(.session-menu-wrap) {
+  position: relative;
+}
+
+.session-menu-wrap {
+  flex: 0 0 30px;
+  display: flex;
+}
+
+.context-menu.session-menu {
+  top: calc(100% + 4px);
+  bottom: auto;
+  left: auto;
+  right: var(--dp-pad-header-x);
+  width: 232px;
+}
+
+.session-menu button.context-option {
+  justify-content: flex-start;
+  font-weight: 600;
+}
+
+.session-menu button.context-option small { font-weight: 400; }
+.queued-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  margin-top: var(--dp-space);
+}
+.queued-message-actions button { padding: 2px 6px; }
+
+@media (forced-colors: active) {
+  .context-menu, .context-menu-blocked, button.context-option, button.context-trigger {
+    border-color: CanvasText;
+  }
+}

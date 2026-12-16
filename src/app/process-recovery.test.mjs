@@ -22,7 +22,7 @@ import { RECOVERY_PENDING, RECOVERY_UNCONFIRMED } from "./process-ownership.mjs"
 import { SessionManager } from "./session-manager.mjs";
 
 /**
- * Issue #52: nothing spawns, checks status or restores before the startup sweep of an earlier
+ * Nothing spawns, checks status or restores before the startup sweep of an earlier
  * run's processes has finished, and Continue stays refused while that sweep could not confirm
  * every recorded process gone. The ownership object is faked here; process-ownership.test.mjs
  * covers the real one.

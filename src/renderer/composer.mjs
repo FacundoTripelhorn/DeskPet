@@ -42,7 +42,7 @@ export function composerState(snapshot, text) {
 
 /**
  * Whether the panel's unsent text should keep the global Quick Bubble shortcut from hiding
- * the panel (Issue #33). Hiding never deletes it (the hidden panel keeps its state), but the
+ * the panel. Hiding never deletes it (the hidden panel keeps its state), but the
  * person would lose sight of it. Whitespace is not a draft, and while a saved conversation
  * is on screen the composer is replaced, so the text is not visible to keep in view anyway.
  * @param {string} text

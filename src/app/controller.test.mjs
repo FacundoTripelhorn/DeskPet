@@ -8,6 +8,7 @@ import test from "node:test";
 import { CONVERSATION_ENDED, DIAGNOSTIC, DeskPetController } from "./controller.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 import { speechPreviewText } from "./messages.mjs";
+import { appendAssistantDelta, finishAssistant } from "./runtime-messages.mjs";
 import { redactTranscript } from "./text.mjs";
 
 const INIT_RESULT = {
@@ -248,7 +249,7 @@ test("a rejected permission is shown and never approved", async () => {
     const notice = controller.snapshot().permissions[0];
     assert.equal(notice.decision, "reject");
     assert.equal(notice.title, "`git status --short`");
-    // Issue #19: no tool call described this command exactly, so nobody is asked; the notice
+    // No tool call described this command exactly, so nobody is asked; the notice
     // says why. It still never approves, and still says the folder is no boundary.
     assert.match(notice.explanation, /^DeskPet rejected this without asking: DeskPet couldn't see exactly what it was\./);
     assert.match(notice.explanation, /not a confinement boundary/);
@@ -923,11 +924,11 @@ test("a secret split across assistant deltas stays out of the conversation and t
       controller.setPanelOpen(false);
       try {
         for (const chunk of chunks) {
-          controller.runtime.appendAssistantDelta(chunk);
+          appendAssistantDelta(controller.runtime, chunk);
           const shown = assistantText(controller.snapshot());
           assert.equal(shown.includes(sample.secret), false);
         }
-        const finished = controller.runtime.finishAssistant("complete");
+        const finished = finishAssistant(controller.runtime, "complete");
         const expected = redactTranscript(sample.text);
         assert.equal(finished.content, expected);
         assert.equal(finished.content.includes(sample.secret), false);

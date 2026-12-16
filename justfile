@@ -6,13 +6,14 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 default:
     @just --list
 
-# Type check (DeskPet has no linter or formatter yet)
+# Lint (ESLint) and type check. DeskPet has no formatter yet
 check:
+    npm run lint
     npm run typecheck
 
-# Formatter and lint autofixes: none are set up yet
+# Lint autofixes (ESLint). DeskPet has no formatter yet
 fix:
-    @echo "DeskPet has no formatter or linter yet: nothing to fix."
+    npm run lint:fix
 
 # Run the unit tests (node --test)
 test:

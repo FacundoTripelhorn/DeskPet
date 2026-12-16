@@ -7,11 +7,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ProcessOwnership, readLedger } from "../../app/process-ownership.mjs";
-import { pidExists } from "./process-identity.mjs";
+import { pidExists } from "./process-facts.mjs";
 import { electronForTest } from "./test-fixtures/electron-runtime.mjs";
 
 /**
- * Issue #52: the guard, as real OS processes. Only processes these tests start are ever signalled,
+ * The guard, as real OS processes. Only processes these tests start are ever signalled,
  * always through their own handles (or the guard's), never by name. On the Windows CI runner the
  * same tests exercise real Windows pipe and IPC semantics.
  */

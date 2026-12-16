@@ -11,11 +11,11 @@ export interface TrayActions {
   /** Open the Quick Bubble and focus its composer (the shortcut's open, never its close). */
   openQuickBubble(): void;
   openConversation(): void;
-  /** Open the panel on the newest conversation with an unread reply (Issue #26). Reads nothing. */
+  /** Open the panel on the newest conversation with an unread reply. Reads nothing. */
   openUnread(): void;
-  /** The explicit "Mark all as read" fallback (Issue #26). */
+  /** The explicit "Mark all as read" fallback. */
   markAllRead(): void;
-  /** Open the panel on a command request that waits for an answer (Issue #19). Answers nothing. */
+  /** Open the panel on a command request that waits for an answer. Answers nothing. */
   reviewRequest(): void;
   resetPosition(): void;
   quit(): void;
@@ -26,7 +26,7 @@ export interface DeskPetTray {
   setHidden(hidden: boolean): void;
   /** Whether any reply is unread. The tray is the route to it while Dinosaurio is hidden. */
   setUnread(unread: boolean): void;
-  /** Whether a command request waits for the person (Issue #19). */
+  /** Whether a command request waits for the person. */
   setNeedsYou(needsYou: boolean): void;
   destroy(): void;
 }

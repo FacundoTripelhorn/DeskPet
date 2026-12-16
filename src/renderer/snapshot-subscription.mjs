@@ -1,5 +1,5 @@
 /**
- * One renderer subscription to the controller snapshot (Issue #35).
+ * One renderer subscription to the controller snapshot.
  *
  * A page needs the current snapshot once and every published snapshot after it. Both arrive over
  * IPC: `getSnapshot()` is a request whose response can be overtaken by a newer `onSnapshot` event,

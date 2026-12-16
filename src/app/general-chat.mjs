@@ -5,7 +5,7 @@ import { ContextKind } from "./context-kind.mjs";
 export const GENERAL_CHAT_FOLDER = "general-chat";
 export const GENERAL_CHAT_LABEL = "General chat";
 
-/** @typedef {{ kind: string, cwd: string, label: string }} StartContext */
+/** @typedef {{ kind: "general" | "project", cwd: string, label: string }} StartContext */
 
 /**
  * The working directory for a conversation without a project.
@@ -57,7 +57,7 @@ export function contextLabel(projectDirectory) {
 /**
  * The context a Cursor session starts in: the one the conversation recorded, once it has a
  * folder, or else the project picked now (General chat when none is).
- * @param {{ kind?: string, cwd?: string, label: string } | null | undefined} recorded
+ * @param {{ kind?: string, cwd?: string | null, label: string } | null | undefined} recorded
  * @param {string} cwd the resolved working directory
  * @param {string | null | undefined} projectDirectory
  * @returns {StartContext}

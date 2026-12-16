@@ -18,7 +18,7 @@ export interface MessageStep {
 }
 
 /**
- * A command request waiting for the person (Issue #19). `command` is exactly what Cursor sent,
+ * A command request waiting for the person. `command` is exactly what Cursor sent,
  * unredacted, so the card can show what would run; `details` are the request's other fields.
  */
 export interface PendingApproval {
@@ -61,11 +61,11 @@ export interface HistoryItem {
   current: boolean;
   /** The current conversation and its Cursor session is open right now. */
   live: boolean;
-  /** Finished replies in this conversation not seen yet (Issue #26). */
+  /** Finished replies in this conversation not seen yet. */
   unread: number;
 }
 
-/** Continue-in-Cursor eligibility for a saved conversation (Issue #7 phase 3). */
+/** Continue-in-Cursor eligibility for a saved conversation. */
 export type ResumeState = "idle" | "resuming" | "ready" | "unavailable" | "failed";
 
 export interface ConversationResume {
@@ -89,11 +89,11 @@ export interface ViewedConversation {
   /** Real provider resume, distinct from browsing local History. */
   resume?: ConversationResume;
   messages: ChatMessage[];
-  /** Replies in this saved conversation not seen yet (Issue #26). */
+  /** Replies in this saved conversation not seen yet. */
   unreadMessageIds: string[];
 }
 
-/** One conversation with finished replies not seen yet (Issue #26). */
+/** One conversation with finished replies not seen yet. */
 export interface UnreadConversation {
   id: string;
   title: string;
@@ -173,14 +173,14 @@ export interface Snapshot {
     status: ConversationStatus | null;
     live: boolean;
     saved: boolean;
-    /** Finished replies of the active conversation not seen yet (Issue #26). */
+    /** Finished replies of the active conversation not seen yet. */
     unreadMessageIds: string[];
   };
   viewing: ViewedConversation | null;
   selectedConversationId: string | null;
   history: { loaded: boolean; items: HistoryItem[] };
   /**
-   * Unread replies across every conversation, newest conversation first (Issue #26). Independent
+   * Unread replies across every conversation, newest conversation first. Independent
    * of desktop previews: an expired or disabled preview never clears it.
    */
   unread: { total: number; conversations: UnreadConversation[] };

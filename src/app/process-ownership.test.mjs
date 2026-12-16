@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
@@ -31,7 +31,7 @@ function processTable(rows, { survivors = [], failQuery = false } = {}) {
     query: async ({ pids = [], parentPids = [] }) => {
       table.queries.push({ pids, parentPids });
       if (failQuery) throw new Error("query failed");
-      // The real per-query limit (process-identity.mjs MAX_QUERY_PIDS).
+      // The real per-query limit (process-query.mjs MAX_QUERY_PIDS).
       if (new Set(pids).size + new Set(parentPids).size > 64) throw new Error("Too many processes to query at once.");
       return {
         processes: new Map(pids.filter((pid) => procs.has(pid)).map((pid) => [pid, procs.get(pid)])),
@@ -531,7 +531,7 @@ test("Finding A: an unverifiable child stays untouched, and a record from before
 });
 
 test("Finding A: a handshake record whose agent cannot be proven gone is kept but does not block Continue", async (t) => {
-  // Its agent's PID was never recorded, so it never received a request (agent-guard.mjs phase 2).
+  // Its agent's PID was never recorded, so it never received a request (the guard's second phase).
   const table = processTable([REPLACEMENT, FOREIGN_ACP]);
   const { file, ownership } = ownershipWith(t, table);
   writeLedger(file, [entry({ agent: null, ...GATED })]);

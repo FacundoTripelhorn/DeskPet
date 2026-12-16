@@ -15,7 +15,7 @@ import {
 } from "./contract.mjs";
 
 /*
- * Issue #58: the visual-test harness is a separate Electron entrypoint. These tests keep it
+ * The visual-test harness is a separate Electron entrypoint. These tests keep it
  * honest without starting Electron:
  * - what it copies from the production main process still matches the production source;
  * - it cannot reach Cursor, a process, a dialog or the user's files;
@@ -134,8 +134,8 @@ test("the harness can reach no process, dialog, shell, tray or DeskPet service",
   const source = code(harness);
   const imports = [...source.matchAll(/^import [\s\S]*?from "([^"]+)";$/gm)].map((match) => match[1]).sort();
   assert.deepEqual(imports, [
-    "../../../src/desktop/geometry.mjs",
     "../../../src/desktop/renderer-trust.mjs",
+    "../../../src/desktop/window-layout.mjs",
     "./contract.mjs",
     "electron",
     "node:fs",

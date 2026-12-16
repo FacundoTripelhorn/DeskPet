@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { IDENTITY_SLACK_MS, classify, pidExists, queryProcesses, readStartKey, terminateVerified } from "./process-identity.mjs";
+import { pidExists, readStartKey } from "./process-facts.mjs";
+import { IDENTITY_SLACK_MS, classify, terminateVerified } from "./process-identity.mjs";
+import { queryProcesses } from "./process-query.mjs";
 import { ProcessEvent, WARM_UP_HOOK, stopIfRunning, warmUpProcessQuery } from "./test-fixtures/real-process-query.mjs";
 
 /*

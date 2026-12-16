@@ -50,7 +50,7 @@ interface QuickBubbleProps {
 }
 
 /**
- * Quick Bubble (Issue #17): the small chat Dinosaurio opens beside himself. It reads the same
+ * Quick Bubble: the small chat Dinosaurio opens beside himself. It reads the same
  * snapshot as the panel and sends through the same controller, so there is one conversation.
  * Everything it can do goes through the pet bridge's three narrow calls.
  */
@@ -90,7 +90,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, unsent,
   }, [model.working]);
   useEffect(() => { if (!model.working) setStopping(false); }, [model.working]);
 
-  // Issue #26: a short finished reply the open bubble shows whole, with its end inside the
+  // A short finished reply the open bubble shows whole, with its end inside the
   // thread, while this window has focus, is read. Main checks the focus again on its side.
   const reporter = useRef<ReturnType<typeof createSeenReporter> | null>(null);
   reporter.current ??= createSeenReporter({
@@ -113,7 +113,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, unsent,
   const unreadKey = (snapshot.conversation.unreadMessageIds ?? []).join(",");
   useEffect(() => checkSeen.current(), [snapshot.messages, unreadKey, model.working]);
   // The thread can grow with no new snapshot (a larger work area raises the bubble's maximum
-  // height): a reply's end that comes into view is read then too (Codex review on #45).
+  // height): a reply's end that comes into view is read then too.
   useEffect(() => {
     const node = threadRef.current;
     if (!node || typeof ResizeObserver === "undefined") return undefined;
@@ -176,7 +176,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, unsent,
   const style: CSSProperties & Record<"--qb-pointer-x", string> = {
     marginLeft: layout.offsetX - 170,
     maxHeight: layout.maxHeight,
-    // `inset` is measured from the cat's frame, which sits PET_CAT_TOP from the window's top (Issue #42).
+    // `inset` is measured from the cat's frame, which sits PET_CAT_TOP from the window's top.
     ...(above
       ? { bottom: `calc(100% - ${PET_CAT_TOP + FRAME_HEIGHT - layout.inset}px)` }
       : { top: PET_CAT_TOP + layout.inset }),
@@ -192,13 +192,13 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, unsent,
       aria-label="Quick chat with Dinosaurio"
       onPointerDown={(event) => event.stopPropagation()}
     >
-      {/* Issue #19 (approved Q1): a command waiting for an answer. The bubble only points to it;
+      {/* Approved Q1: a command waiting for an answer. The bubble only points to it;
           the answer is given on the panel's card, so no approval control lives in this window. */}
       {needs && (
         <div className="qb-unread qb-needs" role="status">
           <Icon name="terminal" />
           {/* The tooltip uses the same markers as the line: a native tooltip would otherwise show
-              bidi or invisible characters raw (Codex on #46). */}
+              bidi or invisible characters raw. */}
           <span className="qb-unread-text" title={visibleCharacters(needs.command)}>
             <strong>Needs you</strong> · Run <code>{shortCommand(needs.command, 32)}</code>?
             {more > 0 ? ` (+${more} more)` : ""}
@@ -207,7 +207,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, unsent,
         </div>
       )}
       {!needs && waitingElsewhere > 0 && <QuickNeedsElsewhere onReview={() => void bridge.reviewRequest()} />}
-      {/* Issue #26: a reply waiting in another conversation, first, as a banner (approved design B). */}
+      {/* A reply waiting in another conversation, first, as a banner (approved design B). */}
       {elsewhere && (
         <div className="qb-unread" role="status">
           <span className="qb-unread-dot" aria-hidden="true" />

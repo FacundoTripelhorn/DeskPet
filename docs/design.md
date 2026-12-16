@@ -33,18 +33,18 @@ opens a small chat.
 | Component | Path | Responsibility |
 |---|---|---|
 | Electron main | `src/main/index.ts`, `tray.ts` | Windows, CSP and `webPreferences`, IPC wiring, tray, single instance, quit |
-| IPC routes | `src/app/ipc.mjs`, `validate.mjs` | The fixed route table: which window may call what, the action names, payload validation |
-| Controller | `src/app/controller.mjs` | Presentation: which conversation is shown, panel and bubble state, History browsing, status checks, the snapshot sent to the pages |
-| Session manager | `src/app/session-manager.mjs` | Creates and disposes every Cursor adapter; enforces the session limit and workspace locks; registry of every process it started |
+| IPC routes | `src/app/ipc.mjs`, `ipc-actions.mjs`, `validate.mjs` | The fixed route table: which window may call what, the action names, payload validation |
+| Controller | `src/app/controller.mjs`, `controller-snapshot.mjs`, `controller-context.mjs`, `controller-continue.mjs`, `continue-restore.mjs`, `controller-start.mjs`, `controller-history.mjs`, `controller-reads.mjs`, `controller-actions.mjs`, `controller-approvals.mjs`, `controller-status.mjs`, `controller-runtimes.mjs`, `controller-surfaces.mjs`, `controller-shutdown.mjs`, `controller-first-run.mjs`, `controller-options.mjs`, `manager-views.mjs`, `resume-availability.mjs` | Presentation: which conversation is shown, panel and bubble state, History browsing, status checks, the snapshot sent to the pages |
+| Session manager | `src/app/session-manager.mjs`, `process-tracker.mjs`, `start-refusal.mjs`, `recovery-gate.mjs`, `status-probe.mjs` | Creates and disposes every Cursor adapter; enforces the session limit and workspace locks; registry of every process it started |
 | Workspace locks | `src/app/workspace-locks.mjs` | Canonical identity of a project folder and conflict checks |
-| Conversation runtime | `src/app/conversation-runtime.mjs` | One live conversation: its adapter, turn queue, messages, streaming reply, tools, approvals, unread replies |
+| Conversation runtime | `src/app/conversation-runtime.mjs`, `runtime-events.mjs`, `runtime-messages.mjs`, `runtime-approvals.mjs`, `runtime-prompts.mjs`, `runtime-reads.mjs`, `runtime-records.mjs`, `runtime-hooks.mjs`, `runtime-diagnostics.mjs` | One live conversation: its adapter, turn queue, messages, streaming reply, tools, approvals, unread replies |
 | Turn queue | `src/session/turn-queue.mjs` | Sends one instruction at a time; holds the rest |
-| Conversation store | `src/app/conversation-store.mjs`, `conversation-record.mjs`, `conversation-files.mjs`, `conversation-peek.mjs` | Saved conversations on disk, the History index, migration and recovery, atomic writes |
-| Process ownership | `src/app/process-ownership.mjs` | The process ledger and the startup sweep |
-| Cursor adapter | `src/providers/cursor/adapter.mjs`, `events.mjs` | ACP sessions, prompts, cancel, load, list; turns ACP into normalized events |
-| ACP connection | `src/providers/cursor/connection.mjs` | JSON-RPC over the child's stdio, timeouts, process end |
+| Conversation store | `src/app/conversation-store.mjs`, `conversation-load.mjs`, `conversation-writes.mjs`, `conversation-edits.mjs`, `conversation-record.mjs`, `conversation-status.mjs`, `conversation-summary.mjs`, `conversation-transcript.mjs`, `conversation-files.mjs`, `conversation-peek.mjs` | Saved conversations on disk, the History index, migration and recovery, atomic writes |
+| Process ownership | `src/app/process-ownership.mjs`, `process-ledger.mjs`, `process-sweep.mjs`, `process-spawn.mjs`, `ledger-evidence.mjs` | The process ledger and the startup sweep |
+| Cursor adapter | `src/providers/cursor/adapter.mjs`, `adapter-sessions.mjs`, `adapter-protocol.mjs`, `adapter-permissions.mjs`, `adapter-events.mjs`, `events.mjs` | ACP sessions, prompts, cancel, load, list; turns ACP into normalized events |
+| ACP connection | `src/providers/cursor/connection.mjs`, `acp-request.mjs`, `acp-child.mjs`, `acp-stop.mjs`, `acp-errors.mjs` | JSON-RPC over the child's stdio, timeouts, process end |
 | Permissions | `src/providers/cursor/permissions.mjs`, `approvals.mjs` | The rejection policy and one-time approvals |
-| Agent guard | `src/providers/cursor/agent-guard.mjs`, `guarded-process.mjs`, `process-identity.mjs` | A small process between DeskPet and each `agent acp` that ends it if DeskPet dies |
+| Agent guard | `src/providers/cursor/agent-guard.mjs`, `guard-options.mjs`, `guard-runner.mjs`, `guard-protocol.mjs`, `guarded-process.mjs`, `guard-handle.mjs`, `process-identity.mjs`, `process-facts.mjs`, `process-query.mjs` | A small process between DeskPet and each `agent acp` that ends it if DeskPet dies |
 | Desktop | `src/desktop/` | Window geometry, the position file, show, hide and summon, global shortcuts, renderer URL trust, IPC channel names the preloads and main share |
 | Pages | `src/renderer/`, `src/preload/` | The pet window with the Quick Bubble, and the panel; each with a sandboxed preload |
 
@@ -338,8 +338,9 @@ can be read again in History. It is not Cursor's session store.
   matching cannot catch everything. DeskPet logs no prompts or transcripts and
   has no telemetry.
 - **Format changes** bump `CONVERSATION_VERSION` in `conversation-record.mjs`
-  and add one `migrateConversation` step per version, applied on read. New
-  optional fields that older readers can ignore stay in version 1.
+  and add one `migrateConversation` step (`conversation-transcript.mjs`) per
+  version, applied on read. New optional fields that older readers can ignore
+  stay in version 1.
 
 ### Agent processes
 
@@ -422,8 +423,8 @@ Sending a message from the panel:
 | System | Used for | Through | Failure behaviour |
 |---|---|---|---|
 | Cursor Agent CLI (`agent acp`) | Sessions, prompts, streaming, approvals, cancel, `session/load`, `session/list` | `src/providers/cursor/` | Missing CLI, no login or a failed handshake: a fixed message per case, the draft kept, a retry sends once. An unexpected exit fails the turn as disconnected and starts no replacement |
-| Files under `userData` | Conversations, the process ledger, the pet position, the first-run flag | `src/app/`, `src/desktop/` | Unreadable or damaged files are moved aside or ignored and kept, never deleted; the app starts with defaults |
-| Windows process queries | Verifying recorded PIDs | `src/providers/cursor/process-identity.mjs` | Blocked or failing queries terminate nothing and keep Continue refused |
+| Files under `userData` | Conversations (`conversations/`), the process ledger (`cursor-processes.json`), the pet position and hidden state (`pet-position.json`, written once a drag settles), the first-run flag (`first-run.json`), and the General chat working directory (`general-chat/`) | `src/app/`, `src/desktop/` | Unreadable or damaged files are moved aside or ignored and kept, never deleted; the app starts with defaults |
+| Windows process queries | Verifying recorded PIDs | `src/providers/cursor/process-query.mjs`, `process-identity.mjs` | Blocked or failing queries terminate nothing and keep Continue refused |
 | Tray and global shortcuts | Finding Dinosaurio again, the Quick Bubble, History | `src/main/tray.ts`, `src/desktop/shortcut.mjs` | A failed or taken shortcut is logged; the tray still works. Without both, he starts shown |
 
 ### What Cursor's ACP does

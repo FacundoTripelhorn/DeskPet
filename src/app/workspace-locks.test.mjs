@@ -7,7 +7,7 @@ import { ConversationRuntime } from "./conversation-runtime.mjs";
 import { SessionManager } from "./session-manager.mjs";
 import { WORKSPACE_UNKNOWN, WorkspaceLocks } from "./workspace-locks.mjs";
 
-/** Issue #30 Phase 4, T7: one writer per workspace scope. */
+/** One writer per workspace scope. */
 
 function temp(name) {
   return mkdtempSync(join(tmpdir(), `deskpet-lock-${name}-`));

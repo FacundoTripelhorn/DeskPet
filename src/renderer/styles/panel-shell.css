@@ -1,0 +1,116 @@
+/* The Hearth Balloon panel shell and its header. */
+
+/* Hearth Balloon panel shell. The tail occupies the existing 14px
+   transparent window gutter so Chromium never clips it outside BrowserWindow. */
+.panel-tail {
+  position: absolute;
+  left: 0;
+  width: 14px;
+  height: 24px;
+  z-index: 1;
+  pointer-events: none;
+  line-height: 0;
+}
+
+.panel-tail-right {
+  left: auto;
+  right: 0;
+}
+
+.panel-tail svg {
+  display: block;
+  fill: var(--dp-header);
+  stroke: var(--dp-line);
+  stroke-width: 1;
+}
+
+.panel-tail-right svg { transform: scaleX(-1); }
+
+/* Match the proven 44x44 head crop of src/main/tray.ts, never the full body. */
+.panel-portrait {
+  position: relative;
+  display: block;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  background: var(--dp-surface-2);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-portrait);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.panel-portrait-source {
+  position: absolute;
+  display: block;
+  width: 208px;
+  height: 109px;
+  max-width: none;
+  left: -99px;
+  top: -20px;
+  image-rendering: pixelated;
+}
+
+.panel-title { display: grid; gap: 3px; }
+
+.panel-header-status {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--dp-text-subtle);
+  font-size: var(--dp-type-status-size);
+  line-height: var(--dp-type-status-leading);
+}
+
+.header-status-text {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.header-status-dot {
+  flex: 0 0 var(--dp-status-dot);
+  width: var(--dp-status-dot);
+  height: var(--dp-status-dot);
+  border-radius: 50%;
+  background: var(--dp-ok);
+}
+
+.header-status-setup .header-status-dot,
+.header-status-needs .header-status-dot { background: var(--dp-state); }
+.header-status-working .header-status-dot { background: var(--dp-fur); }
+.header-status-cancelled .header-status-dot,
+.header-status-saved .header-status-dot { background: var(--dp-text-subtle); }
+.header-status-attention .header-status-dot,
+.header-status-error .header-status-dot,
+.header-status-disconnected .header-status-dot,
+.header-status-stalled .header-status-dot { background: var(--dp-danger); }
+
+button.header-action {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--dp-text-subtle);
+  border-radius: var(--dp-radius-button);
+}
+
+button.header-action:hover:not(:disabled),
+button.header-action[aria-expanded="true"] {
+  background: var(--dp-chip);
+  color: var(--dp-text);
+}
+
+@media (forced-colors: active) {
+  .panel-tail svg { fill: Canvas; stroke: CanvasText; }
+  .panel-portrait { border-color: CanvasText; }
+  .header-status-dot { border: 1px solid CanvasText; }
+}

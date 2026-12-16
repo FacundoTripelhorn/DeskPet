@@ -9,7 +9,7 @@ interface HistoryProps {
   onOpen(id: string): void;
   onRename(id: string, title: string): Promise<boolean>;
   onRemove(id: string): Promise<boolean>;
-  /** Explicit "Mark as read" for a conversation with unread replies (Issue #26). */
+  /** Explicit "Mark as read" for a conversation with unread replies. */
   onMarkRead(id: string): Promise<boolean>;
   onNew(): void;
   onClose(): void;
@@ -76,7 +76,7 @@ export function History({ snapshot, onOpen, onRename, onRemove, onMarkRead, onNe
                       <span className={`context-chip context-${item.context.kind}`}>{contextText(item.context)}</span>
                       <span>{relativeTime(item.updatedAt, now)}</span>
                       {badge && <span className={`history-badge badge-${badge.tone}`}>{badge.text}</span>}
-                      {/* A word as well as the dot, so it is not colour alone (Issue #26). */}
+                      {/* A word as well as the dot, so it is not colour alone. */}
                       {unread && <span className="history-badge badge-unread">New reply</span>}
                     </span>
                   </button>

@@ -3,13 +3,14 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { readRendererStyles } from "../../tests/support/renderer-css.mjs";
 import { loginLabel } from "./panel-settings.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const panel = readFileSync(path.join(here, "panel-main.tsx"), "utf8");
 const settings = readFileSync(path.join(here, "PanelSettings.tsx"), "utf8");
 const header = readFileSync(path.join(here, "PanelHeader.tsx"), "utf8");
-const css = readFileSync(path.join(here, "styles.css"), "utf8");
+const css = readRendererStyles();
 
 test("compact composer leaves diagnostics outside the permanent reading layout", () => {
   assert.match(panel, /className="composer composer-compact"/);
@@ -19,7 +20,7 @@ test("compact composer leaves diagnostics outside the permanent reading layout",
   assert.match(panel, /ResizeObserver/);
   assert.doesNotMatch(panel, /<details className="session-details">/);
   assert.doesNotMatch(panel, /Permissions are rejected automatically/);
-  assert.match(panel, /settingsOpen \? \(/);
+  assert.match(panel, /view === PanelView\.SETTINGS \? \(/);
   assert.match(panel, /<PanelHeader /);
   assert.match(header, /aria-label="Settings and diagnostics"/);
   assert.match(css, /\.composer-compact \.composer-entry textarea\s*\{[^}]*min-height:\s*56px;[^}]*max-height:\s*128px/s);
@@ -34,7 +35,7 @@ test("settings preserves real controls, CLI diagnostics and security warnings", 
   assert.match(settings, /\{loginLabel\(snapshot\)\}/);
   assert.match(settings, /onCheck/);
   assert.match(settings, /snapshot\.permissions/);
-  // Issue #19: commands wait for Allow once or Deny in the panel; settings only describe that.
+  // Commands wait for Allow once or Deny in the panel; settings only describe that.
   assert.match(settings, /Other permissions are rejected automatically\. Nothing is approved automatically, and there is no "always allow"\./);
   assert.match(settings, /Some reads can still run without asking/);
   assert.doesNotMatch(settings, /<button[^>]*>\s*Allow|Approve all|answerPermission|nativeTheme\.themeSource/);
@@ -74,7 +75,7 @@ test("changing conversations and project context shows truthful progress", () =>
   assert.match(panel, /role="status"/);
   assert.match(panel, /finally \{\s*navigationBusy\.current = false;\s*setNavigationLabel\(null\)/s);
 });
-test("Issue 15 has real queued removal, a context change without confirmation, and Enter send", () => {
+test("the composer has real queued removal, a context change without confirmation, and Enter send", () => {
   assert.match(panel, /shouldSendOnKey\(event\)/);
   assert.match(panel, /sendLock\.current/);
   assert.match(panel, /aria-label="Choose conversation context"/);

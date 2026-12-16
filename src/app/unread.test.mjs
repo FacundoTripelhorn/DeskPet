@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { DeskPetController, READ_NOT_SAVED, SAVE_FAILED } from "./controller.mjs";
-import { MAX_UNREAD, normalizeConversation, summarize, unreadIdsIn } from "./conversation-record.mjs";
+import { MAX_UNREAD, normalizeConversation, unreadIdsIn } from "./conversation-record.mjs";
+import { summarize } from "./conversation-summary.mjs";
 import { ConversationStore, INDEX_FILE } from "./conversation-store.mjs";
 import { chunk, countMethod, createFakeAgent, handshakeNumber, lastMessage, prompts, waitFor } from "./fake-cursor-agent.mjs";
 import { IpcAction, dispatchIpc, knownIpcActions } from "./ipc.mjs";
@@ -15,7 +16,7 @@ import { HeldOutcome, failWrites, holdWrite, shownOnlyAs } from "./write-failure
 import { MAX_REPORTS, createSeenReporter } from "../renderer/read-tracking.mjs";
 
 /*
- * Issue #26: unread assistant replies. Every wait here is on observable state (waitFor), never a
+ * Unread assistant replies. Every wait here is on observable state (waitFor), never a
  * sleep, so read/unread correctness never depends on how fast the machine is.
  */
 
@@ -562,7 +563,7 @@ test("a failed write leaves the reply unread and says so", async () => {
   await store.close();
 });
 
-// ---- Codex review on #45 ----
+// ---- Read confirmation, index cache and focus edge cases ----
 
 test("a read that cannot be saved stays unread, and explicit Mark as read reports the failure", async () => {
   const root = userData();
@@ -956,7 +957,7 @@ test("Mark as read on a background live conversation whose save fails shows Desk
 });
 
 test("the store and the runtime name the read-not-saved message instead of repeating it", () => {
-  for (const file of ["conversation-store.mjs", "conversation-runtime.mjs"]) {
+  for (const file of ["conversation-edits.mjs", "runtime-reads.mjs"]) {
     const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
     assert.equal(source.includes(READ_NOT_SAVED), false, `${file} repeats the message as a literal`);
     assert.match(source, /import \{[^}]*\bREAD_NOT_SAVED\b[^}]*\} from "\.\/controller-messages\.mjs";/, `${file} imports the name`);

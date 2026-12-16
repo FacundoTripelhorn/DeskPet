@@ -1,21 +1,27 @@
-// @ts-nocheck -- not type-clean yet; remove this line once `npm run typecheck` passes without it (see tsconfig.core.json).
 import { promises as fsPromises } from "node:fs";
 import { dirname } from "node:path";
 
 export const FIRST_RUN_FILE = "first-run.json";
 
 const MAX_FILE_BYTES = 1024;
+/** The only record format DeskPet writes and reads. */
+export const FIRST_RUN_VERSION = 1;
+
+/** @typedef {{ version: typeof FIRST_RUN_VERSION, helpDismissed: boolean }} FirstRunRecord */
 
 /**
  * Validates the saved first-run record. Anything unexpected returns null, and the
  * caller treats that as a first run: the optional help is simply offered again.
  * Only the fields DeskPet itself wrote are read, so a hand-edited file cannot
  * add settings.
+ * @param {unknown} value
+ * @returns {FirstRunRecord | null}
  */
 export function parseFirstRunRecord(value) {
   if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
-  if (value.version !== 1) return null;
-  return { version: 1, helpDismissed: value.helpDismissed === true };
+  const fields = /** @type {Record<string, unknown>} */ (value);
+  if (fields.version !== FIRST_RUN_VERSION) return null;
+  return { version: FIRST_RUN_VERSION, helpDismissed: fields.helpDismissed === true };
 }
 
 /**
@@ -37,6 +43,7 @@ export class FirstRunStore {
     this.file = file;
     this.fs = fs;
     this.log = log;
+    /** @type {Promise<unknown>} */
     this.writing = Promise.resolve();
   }
 
@@ -50,8 +57,9 @@ export class FirstRunStore {
       }
       text = await this.fs.readFile(this.file, "utf8");
     } catch (error) {
-      if (error?.code === "ENOENT") return { status: "missing", record: null };
-      this.log(`Saved first-run state could not be read (${error?.code ?? "error"}); showing the welcome help again.`);
+      const code = /** @type {NodeJS.ErrnoException} */ (error)?.code;
+      if (code === "ENOENT") return { status: "missing", record: null };
+      this.log(`Saved first-run state could not be read (${code ?? "error"}); showing the welcome help again.`);
       return { status: "unreadable", record: null };
     }
     let parsed;
@@ -69,7 +77,11 @@ export class FirstRunStore {
     return { status: "ok", record };
   }
 
-  /** Resolves true once the record is on disk, and false when it could not be written. */
+  /**
+   * Resolves true once the record is on disk, and false when it could not be written.
+   * @param {unknown} record
+   * @returns {Promise<boolean>}
+   */
   save(record) {
     const valid = parseFirstRunRecord(record);
     if (!valid) return Promise.resolve(false);
@@ -78,6 +90,7 @@ export class FirstRunStore {
     return next;
   }
 
+  /** @param {FirstRunRecord} record */
   async write(record) {
     const temp = `${this.file}.tmp`;
     try {
@@ -86,7 +99,7 @@ export class FirstRunStore {
       await this.fs.rename(temp, this.file);
       return true;
     } catch (error) {
-      this.log(`First-run state could not be saved (${error?.code ?? "error"}).`);
+      this.log(`First-run state could not be saved (${/** @type {NodeJS.ErrnoException} */ (error)?.code ?? "error"}).`);
       return false;
     }
   }

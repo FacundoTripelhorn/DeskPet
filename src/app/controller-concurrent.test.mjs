@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -12,7 +11,7 @@ import {
 import { APPROVAL_ARM_MS, DeskPetController, NOT_ON_SCREEN } from "./controller.mjs";
 import { MAX_LIVE_SESSIONS } from "./session-limits.mjs";
 import { ConversationStore } from "./conversation-store.mjs";
-import { INIT_RESULT, acceptLoad, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
+import { acceptLoad, createFakeAgent, waitFor } from "./fake-cursor-agent.mjs";
 import { dispatchIpc } from "./ipc.mjs";
 
 /** Two real runtimes, fake ACP children, the app's own limit of two live sessions. */

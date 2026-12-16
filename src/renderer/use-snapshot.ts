@@ -9,7 +9,7 @@ interface SnapshotSource {
 
 /**
  * The controller snapshot for one page. The listener is registered before the initial request,
- * and an initial response never replaces a newer live snapshot (Issue #35); see
+ * and an initial response never replaces a newer live snapshot; see
  * snapshot-subscription.mjs. Each effect run owns its own subscription, so StrictMode's second
  * setup and a remount never receive the first one's late response.
  */
