@@ -3,19 +3,14 @@
 .history {
   flex: 1 1 0;
   min-height: 0;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: calc(var(--dp-space) * 2);
+  overflow: hidden;
+  background: var(--dp-surface);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: var(--dp-radius-card);
 }
 
-.history-head {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--dp-space) + 2px);
-}
-
-.history-head h2,
 .viewing-head h2 {
   flex: 1;
   min-width: 0;
@@ -23,7 +18,7 @@
 }
 
 .history-empty {
-  margin: calc(var(--dp-space) * 2) 0;
+  margin: calc(var(--dp-space) * 2) calc(var(--dp-space) * 3);
 }
 
 .history-list {
@@ -31,25 +26,27 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: calc(var(--dp-space) + 2px);
 }
 
 .history-item {
-  background: var(--dp-surface);
-  border: var(--dp-border) solid var(--dp-line);
-  border-radius: var(--dp-radius-card);
-  padding: calc(var(--dp-space) + 2px) calc(var(--dp-space) * 2);
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 3);
+}
+
+.history-highlight {
+  background: var(--dp-chip);
 }
 
 .history-selected {
-  border-color: var(--dp-state);
+  box-shadow: inset 3px 0 0 var(--dp-state);
 }
 
 button.history-open {
   display: grid;
-  gap: var(--dp-space);
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--dp-space) * 3);
   width: 100%;
-  padding: calc(var(--dp-space) / 2) 0;
+  padding: 0;
   border: 0;
   background: transparent;
   text-align: left;
@@ -58,6 +55,13 @@ button.history-open {
 
 button.history-open:hover:not(:disabled) {
   background: transparent;
+}
+
+.history-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
 }
 
 .history-title {
@@ -104,6 +108,11 @@ button.history-open:hover:not(:disabled) {
   margin-top: var(--dp-space);
 }
 
+/* Actions sit under the title, in line with the text rather than the portrait. */
+.history-actions {
+  padding-left: calc(32px + var(--dp-space) * 3);
+}
+
 .history-rename input {
   flex: 1 1 140px;
   min-width: 0;
@@ -118,7 +127,6 @@ button.history-open:hover:not(:disabled) {
 /* Active now: existing History rows, chips and status dots; no new colours. */
 .active-now {
   display: grid;
-  gap: calc(var(--dp-space) + 2px);
 }
 
 .history-group-head {
@@ -126,6 +134,7 @@ button.history-open:hover:not(:disabled) {
   align-items: center;
   gap: calc(var(--dp-space) + 2px);
   min-width: 0;
+  padding: calc(var(--dp-space) * 3) calc(var(--dp-space) * 3) var(--dp-space);
 }
 
 .history-group-head h3,
@@ -133,6 +142,7 @@ button.history-open:hover:not(:disabled) {
   flex: 1;
   min-width: 0;
   margin: 0;
+  padding: 0;
   font-size: var(--dp-type-label-size);
   line-height: var(--dp-type-label-leading);
   font-weight: var(--dp-type-label-weight);

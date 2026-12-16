@@ -13,6 +13,13 @@ const ICONS = {
     </>
   ),
   close: <path d="m4 4 8 8M12 4l-8 8" />,
+  search: (
+    <>
+      <circle cx="7" cy="7" r="4.5" />
+      <path d="m10.5 10.5 3.5 3.5" />
+    </>
+  ),
+  plus: <path d="M8 3v10M3 8h10" />,
   /** Three dots: the header's overflow menu. */
   more: (
     <>

@@ -121,7 +121,7 @@ test("the panel and bubble read only what they show, while attended, and never o
   const strips = read("src", "renderer", "AttentionStrips.tsx");
   assert.match(strips, />Mark as read</);
   assert.match(strips, />Mark all as read</);
-  assert.match(read("src", "renderer", "HistoryPanel.tsx"), /onMarkRead\(item\.id\)/);
+  assert.match(read("src", "renderer", "HistoryRow.tsx"), /onMarkRead\(item\.id\)/);
   assert.match(strips, /<div className="unread-live" role="status">/);
   // The strips under the header live in PanelStrips; the unread one still gets the shown conversation.
   assert.match(panelMain, /<PanelStrips snapshot=\{snapshot\} [^>]*shownId=\{shown\.id\}/);

@@ -1,0 +1,151 @@
+/* The History palette (docs/interface.md 6.7): search field, filter chips, day groups, key hints. */
+
+.history-search {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dp-space) * 2);
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 3);
+  border-bottom: var(--dp-border) solid var(--dp-line);
+  color: var(--dp-text-subtle);
+}
+
+.history-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: var(--dp-space) 0;
+  font-size: var(--dp-type-body-size);
+  color: var(--dp-text);
+}
+
+/* The field draws no box of its own: the search row shows the focus instead. */
+.history-search input:focus-visible {
+  outline: none;
+}
+
+.history-search:focus-within {
+  box-shadow: inset 0 calc(var(--dp-focus-width) * -1) 0 var(--dp-state);
+}
+
+.history-search input::placeholder {
+  color: var(--dp-text-subtle);
+}
+
+.history-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+button.history-esc {
+  flex-shrink: 0;
+  padding: 1px calc(var(--dp-space) + 2px);
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: calc(var(--dp-radius-button) / 2);
+  background: var(--dp-surface-2);
+  font-family: var(--dp-font-mono);
+  font-size: var(--dp-type-hint-size);
+  color: var(--dp-text-subtle);
+}
+
+.history-chips {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--dp-space) * 1.5);
+  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 3) 0;
+}
+
+button.filter-chip {
+  display: block;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px calc(var(--dp-space) * 2.5);
+  border: 0;
+  border-radius: var(--dp-radius-chip);
+  background: var(--dp-chip);
+  font-size: var(--dp-type-status-size);
+  font-weight: 600;
+  color: var(--dp-text);
+}
+
+button.filter-chip[aria-pressed="true"] {
+  background: var(--dp-text);
+  color: var(--dp-surface);
+}
+
+.history-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: calc(var(--dp-space) * 2);
+}
+
+.history-results > .history-group-title,
+.history-day > .history-group-title {
+  display: block;
+  padding: calc(var(--dp-space) * 3) calc(var(--dp-space) * 3) var(--dp-space);
+}
+
+.history-portrait {
+  flex: 0 0 32px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+}
+
+/* The header's portrait crop, shown smaller: the tile keeps its 1x pixels and clips them. */
+.history-portrait .panel-portrait {
+  flex-basis: 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: calc(var(--dp-radius-portrait) - 4px);
+}
+
+.history-portrait .panel-portrait-source {
+  left: -105px;
+  top: -24px;
+}
+
+.history-plus {
+  border: var(--dp-border) solid var(--dp-line);
+  border-radius: calc(var(--dp-radius-portrait) - 4px);
+  background: var(--dp-surface-2);
+  color: var(--dp-fur);
+}
+
+.history-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--dp-type-status-size);
+}
+
+.history-results .fine-print {
+  margin: calc(var(--dp-space) * 2) calc(var(--dp-space) * 3) 0;
+}
+
+.history-keys {
+  flex-shrink: 0;
+  margin: 0;
+  padding: calc(var(--dp-space) * 1.5) calc(var(--dp-space) * 3);
+  border-top: var(--dp-border) solid var(--dp-line);
+  font-size: var(--dp-type-hint-size);
+  color: var(--dp-text-subtle);
+}
+
+@media (forced-colors: active) {
+  .history-highlight {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  button.filter-chip[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
