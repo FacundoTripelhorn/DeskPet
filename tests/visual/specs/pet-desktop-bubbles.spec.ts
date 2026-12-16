@@ -27,7 +27,7 @@ test.describe("Desktop bubbles", () => {
     await expect(page).toHaveScreenshot("pet-problem-day.png");
 
     await problem.click();
-    await expect.poll(() => visual.actions()).toEqual([{ channel: IpcChannel.OPEN_PANEL, payload: null }]);
+    await expect.poll(() => visual.actions()).toEqual([{ channel: IpcChannel.OPEN_PROBLEM, payload: null }]);
     // Main opens the panel, which shows the problem; closing it again does not bring the bubble back.
     await visual.setSnapshot({ ...stopped, panelOpen: true });
     await expect(problem).toHaveCount(0);

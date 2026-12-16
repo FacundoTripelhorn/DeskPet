@@ -250,6 +250,7 @@ function PetWindow() {
           style={bubbleStyle}
           onReview={() => void api.reviewRequest()}
           onOpenPanel={() => void api.openPanel()}
+          onOpenProblem={() => void api.openProblem()}
           onHello={onCatClick}
         />
       )}

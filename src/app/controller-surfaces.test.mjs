@@ -3,7 +3,7 @@ import test from "node:test";
 import { Settle } from "../providers/cursor/adapter-permissions.mjs";
 import { onRuntimeChange, trackedRuntimes } from "./controller-runtimes.mjs";
 import { shutdown } from "./controller-shutdown.mjs";
-import { BUBBLE_CLOSED, armSpeechPreview, assertQuickBubbleOpen, setPanelOpen, setPetHidden, setQuickBubbleOpen } from "./controller-surfaces.mjs";
+import { BUBBLE_CLOSED, armSpeechPreview, assertQuickBubbleOpen, setPanelOpen, setPetHidden, setQuickBubbleOpen, showFocusedConversation } from "./controller-surfaces.mjs";
 import { ConversationStatus } from "./conversation-status.mjs";
 
 const REPLY_ID = "reply";
@@ -109,4 +109,27 @@ test("Quit ends an active conversation as interrupted when a turn still runs, an
   assert.equal(conversation.status, ConversationStatus.INTERRUPTED);
   assert.deepEqual(steps, [Step.INTERRUPTED, Step.READS, Settle.CLOSED, Step.SAVED]);
   assert.equal(runtime.sessions[0].active, false);
+});
+
+test("the problem bubble's Open leaves a saved conversation for the focused one, and reconnects nothing", () => {
+  const closed = [];
+  const { controller } = stubController({
+    viewing: { id: "saved" },
+    viewToken: 0,
+    closeViewing() { closed.push(controller.viewing); controller.viewing = null; },
+  });
+  showFocusedConversation(controller);
+  assert.deepEqual(closed, [{ id: "saved" }], "the saved conversation gives way");
+  assert.equal(controller.viewToken, 1, "a saved conversation still loading cannot come back");
+  assert.equal(controller.panelOpen, true);
+
+  showFocusedConversation(controller);
+  assert.equal(closed.length, 1, "nothing to leave the second time");
+  assert.equal(controller.viewToken, 1);
+});
+
+test("the problem bubble's Open is refused while DeskPet shuts down", () => {
+  const { controller } = stubController({ closed: true });
+  assert.throws(() => showFocusedConversation(controller));
+  assert.equal(controller.panelOpen, false);
 });

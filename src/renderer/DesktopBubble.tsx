@@ -27,12 +27,14 @@ interface DesktopBubbleProps {
   onReview(): void;
   /** A problem or a finished reply: opens the panel. */
   onOpenPanel(): void;
+  /** The problem bubble: the panel's chat on that conversation, never a reconnect. */
+  onOpenProblem(): void;
   /** Hello: opens the Quick Bubble, as a click on Dinosaurio does. */
   onHello(): void;
 }
 
 /** A desktop bubble. Each one opens something; none answers a request or starts Cursor. */
-export function DesktopBubble({ bubble, style, onReview, onOpenPanel, onHello }: DesktopBubbleProps) {
+export function DesktopBubble({ bubble, style, onReview, onOpenPanel, onOpenProblem, onHello }: DesktopBubbleProps) {
   const act = (action: () => void) => (event: MouseEvent) => {
     event.stopPropagation();
     action();
@@ -52,7 +54,7 @@ export function DesktopBubble({ bubble, style, onReview, onOpenPanel, onHello }:
       );
     case DesktopBubbleKind.PROBLEM:
       return (
-        <button {...common} className="speech-bubble speech-problem" onClick={act(onOpenPanel)}>
+        <button {...common} className="speech-bubble speech-problem" onClick={act(onOpenProblem)}>
           <span className="speech-problem-title"><Icon name="warning" />{bubble.title}</span>
           <span className="speech-bubble-text">{bubble.body}</span>
           <span className="speech-action">Open ›</span>

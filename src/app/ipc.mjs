@@ -63,6 +63,7 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * @property {SnapshotAction} renameConversation
  * @property {SnapshotAction} reviewApprovals
  * @property {SnapshotAction} selectConversation
+ * @property {SnapshotAction} showFocusedConversation
  * @property {SnapshotAction} sendPromptTo
  * @property {SnapshotAction} setProjectDirectory
  * @property {SnapshotAction} setQuickBubbleOpen
@@ -245,6 +246,10 @@ async function routeIpc(request) {
       assertEmpty(payload);
       // Opens the panel on the active conversation; it cannot answer anything.
       return controller.reviewApprovals();
+    case IpcAction.OPEN_PROBLEM:
+      assertEmpty(payload);
+      // The desktop problem bubble: the focused conversation's chat, never a reconnect.
+      return controller.showFocusedConversation();
     case IpcAction.OPEN_UNREAD:
       assertEmpty(payload);
       // Only the Quick Bubble asks for this, and it already shows the active conversation.

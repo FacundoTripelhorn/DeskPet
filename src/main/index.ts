@@ -677,6 +677,16 @@ function installHandlers(): void {
       after: () => showPanel(),
     },
     {
+      // The desktop problem bubble's "Open": the focused conversation's chat. No input.
+      channel: IpcChannel.OPEN_PROBLEM,
+      windows: () => [petWindow],
+      run: (payload) => dispatchIpc(controller, IpcAction.OPEN_PROBLEM, payload),
+      after: () => {
+        notifyShowRequest();
+        showPanel();
+      },
+    },
+    {
       // The bubble's and the pet's "Review" for a waiting command request. No input;
       // it only opens the panel on the active conversation. Answering happens on the panel's card.
       channel: IpcChannel.REVIEW_REQUEST,

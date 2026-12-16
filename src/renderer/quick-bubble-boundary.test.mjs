@@ -31,6 +31,8 @@ test("the pet preload exposes exactly the old calls plus the narrow Quick Bubble
     "deskpet:get-snapshot",
     "deskpet:move-pet",
     "deskpet:open-panel",
+    // Open the panel's chat on the focused conversation's problem (no input). It starts nothing.
+    "deskpet:open-problem",
     // Open the panel on an unread reply (no input), and report replies the open
     // bubble shows (ids only; main checks the pet window's focus itself).
     "deskpet:open-unread",

@@ -54,6 +54,7 @@ const ROUTE_ACTIONS = Object.freeze({
   "deskpet:quick-mark-seen": "quick-mark-seen",
   "deskpet:open-unread": "open-unread",
   "deskpet:review-request": "review-request",
+  "deskpet:open-problem": "open-problem",
   "deskpet:move-pet": "move-pet",
   "deskpet:quit": null,
   "deskpet:set-passthrough": null,
