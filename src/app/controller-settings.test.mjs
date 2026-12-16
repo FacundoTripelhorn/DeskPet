@@ -97,3 +97,28 @@ test("an invalid change is refused before anything applies", async () => {
   assert.equal(controller.snapshot().settings.theme, Theme.SYSTEM);
   assert.equal(themes.length, 1);
 });
+
+test("Quit waits for a settings change that is still being written", async () => {
+  /** @type {() => void} */
+  let release = () => {};
+  const gate = new Promise((resolve) => { release = () => resolve(undefined); });
+  let written = false;
+  const slow = {
+    stat: async () => { throw Object.assign(new Error("gone"), { code: "ENOENT" }); },
+    readFile: async () => "",
+    mkdir: async () => undefined,
+    writeFile: async () => { await gate; written = true; },
+    rename: async () => undefined,
+  };
+  const { controller } = setup({ fs: slow });
+  await controller.loadSettings();
+  const change = controller.updateSettings({ theme: Theme.DAY });
+  let quit = false;
+  const quitting = controller.shutdown().then(() => { quit = true; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(quit, false, "Quit is still waiting for the write");
+  release();
+  await quitting;
+  await change;
+  assert.equal(written, true);
+});

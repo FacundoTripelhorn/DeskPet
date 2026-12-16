@@ -18,9 +18,20 @@ export const LoadStatus = Object.freeze({
  *   maxBytes: number,
  *   label: string,
  *   fallback: string,
- *   fs?: any,
+ *   fs?: JsonFs,
  *   log?: (message: string) => void,
  * }} JsonRecordStoreOptions
+ */
+
+/**
+ * The file operations a store uses: Node's `fs.promises`, or a stand-in in tests.
+ * @typedef {{
+ *   stat(file: string): Promise<{ size: number }>,
+ *   readFile(file: string, encoding: "utf8"): Promise<string>,
+ *   mkdir(dir: string, options: { recursive: true }): Promise<unknown>,
+ *   writeFile(file: string, text: string, encoding: "utf8"): Promise<void>,
+ *   rename(from: string, to: string): Promise<void>,
+ * }} JsonFs
  */
 
 /**

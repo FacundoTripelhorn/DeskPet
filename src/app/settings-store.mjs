@@ -11,7 +11,7 @@ const MAX_FILE_BYTES = 4096;
  */
 export class SettingsStore extends JsonRecordStore {
   /**
-   * @param {{ file: string, fs?: any, log?: (message: string) => void }} options
+   * @param {{ file: string, fs?: import("./json-record-store.mjs").JsonFs, log?: (message: string) => void }} options
    */
   constructor({ file, fs, log }) {
     super({

@@ -33,7 +33,7 @@ export function parseFirstRunRecord(value) {
  */
 export class FirstRunStore extends JsonRecordStore {
   /**
-   * @param {{ file: string, fs?: any, log?: (message: string) => void }} options
+   * @param {{ file: string, fs?: import("./json-record-store.mjs").JsonFs, log?: (message: string) => void }} options
    */
   constructor({ file, fs, log }) {
     super({
