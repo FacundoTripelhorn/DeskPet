@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import { IpcChannel } from "../desktop/ipc-channels.mjs";
+import { DOCK_REQUEST_KEY } from "../desktop/dock-layout.mjs";
 import type { SettingsPatch, ShortcutRequest } from "../renderer/types";
 import { isOpenableView, type OpenableView } from "../renderer/panel-view.mjs";
 
@@ -89,7 +90,7 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     });
   },
   closePanel: () => ipcRenderer.invoke(IpcChannel.CLOSE_PANEL, { open: false }),
-  setDocked: (docked: boolean) => ipcRenderer.invoke(IpcChannel.SET_PANEL_DOCKED, { docked: docked === true }),
+  setDocked: (docked: boolean) => ipcRenderer.invoke(IpcChannel.SET_PANEL_DOCKED, { [DOCK_REQUEST_KEY]: docked === true }),
   updateSettings: (patch: SettingsPatch) => ipcRenderer.invoke(IpcChannel.UPDATE_SETTINGS, patch),
   changeShortcut: (request: ShortcutRequest) => ipcRenderer.invoke(IpcChannel.CHANGE_SHORTCUT, request),
   setShortcutRecording: (recording: boolean) => ipcRenderer.invoke(IpcChannel.SET_SHORTCUT_RECORDING, { recording }),

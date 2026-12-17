@@ -55,6 +55,9 @@ export function dockLayout(cat, workArea) {
 }
 
 
+/** The one field of the Dock button's request. */
+export const DOCK_REQUEST_KEY = "docked";
+
 /**
  * The panel's Dock button sends `{ docked: boolean }` and nothing else.
  * @param {unknown} payload
@@ -64,6 +67,7 @@ export function readDockRequest(payload) {
   const request = /** @type {Record<string, unknown> | null} */ (payload);
   if (!request || typeof request !== "object" || Array.isArray(request)) throw new Error("Invalid dock request.");
   const keys = Object.keys(request);
-  if (keys.length !== 1 || keys[0] !== "docked" || typeof request.docked !== "boolean") throw new Error("Invalid dock request.");
-  return request.docked;
+  const docked = request[DOCK_REQUEST_KEY];
+  if (keys.length !== 1 || keys[0] !== DOCK_REQUEST_KEY || typeof docked !== "boolean") throw new Error("Invalid dock request.");
+  return docked;
 }

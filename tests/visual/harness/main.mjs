@@ -45,17 +45,8 @@ import {
 } from "./contract.mjs";
 
 /** @typedef {import("../../../src/desktop/renderer-trust.mjs").RendererPage} RendererPage */
-/** @typedef {{ x: number; y: number; width: number; height: number }} Rect */
-/**
- * @typedef {{
- *   surface: RendererPage;
- *   snapshot: Record<string, unknown>;
- *   theme: "light" | "dark";
- *   workArea: Rect;
- *   cat: { x: number; y: number };
- *   docked?: boolean;
- * }} OpenOptions
- */
+/** @typedef {import("./contract.mjs").Rect} Rect */
+/** @typedef {import("./contract.mjs").OpenOptions} OpenOptions */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..", "..");

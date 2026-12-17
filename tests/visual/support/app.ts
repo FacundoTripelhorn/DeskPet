@@ -11,7 +11,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PanelShellLayout, PetLayout, Snapshot } from "../../../src/renderer/types";
+import type { Snapshot } from "../../../src/renderer/types";
+import type { HarnessState, IpcCall, OpenInfo, Rect, Surface, Theme } from "./harness-api";
 import { FIXED_NOW } from "../fixtures/snapshots";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -20,9 +21,7 @@ const HARNESS_MAIN = path.join(ROOT, "tests", "visual", "harness", "main.mjs");
 /** Must match `USER_DATA_PREFIX` in the harness, which refuses any other profile. */
 const PROFILE_PREFIX = "deskpet-visual-";
 
-export type Surface = "panel" | "pet";
-export type Theme = "light" | "dark";
-export interface Rect { x: number; y: number; width: number; height: number }
+export type { HarnessState, IpcCall, OpenInfo, Rect, Surface, Theme } from "./harness-api";
 
 /**
  * The synthetic display the windows are laid out for. The real screen does not matter: main's
@@ -57,39 +56,6 @@ const CHROMIUM_SWITCHES = [
   "--disable-backgrounding-occluded-windows",
   "--lang=en-US",
 ];
-
-/** What `harness.open` reports back from the main process. */
-export interface OpenInfo {
-  surface: Surface;
-  url: string;
-  requested: { width: number; height: number };
-  content: { width: number; height: number };
-  layout: { panelShell?: PanelShellLayout; petLayout?: PetLayout } | null;
-}
-
-export interface IpcCall { channel: string; payload: unknown }
-
-export interface HarnessState {
-  profile: string;
-  rejectedSenders: string[];
-  blockedRequests: string[];
-  problems: string[];
-  windows: Surface[];
-}
-
-interface HarnessApi {
-  open(options: { surface: Surface; snapshot: Snapshot; theme: Theme; workArea: Rect; cat: { x: number; y: number }; docked?: boolean }): OpenInfo;
-  load(surface: Surface): void;
-  setSnapshot(snapshot: Snapshot): void;
-  present(): void;
-  calls(): IpcCall[];
-  state(): HarnessState;
-}
-
-declare global {
-  // Defined by tests/visual/harness/main.mjs in the Electron main process only.
-  var __deskpetVisualHarness: HarnessApi;
-}
 
 export interface OpenOptions {
   workArea?: Rect;
@@ -275,7 +241,6 @@ export const test = base.extend<{ theme: Theme; visual: VisualApp }>({
         // real fonts.
         await settle(page);
         await launched.evaluate(() => globalThis.__deskpetVisualHarness.present());
-        // The shell main sent is drawn: a floating panel's tail, or a docked panel's square edge.
         if (surface === "panel") await expect(page.locator(options.docked ? ".panel-docked" : ".panel-tail")).toBeVisible();
         await settle(page);
         await expectEnvironment(page, theme, info.requested);
