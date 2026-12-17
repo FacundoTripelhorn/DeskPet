@@ -347,6 +347,62 @@
     "box-7": {
       "source": "edited",
       "status": "approved"
+    },
+    "rest-lie-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-lie-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-sleep-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-sleep-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-sleep-3": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-sleep-4": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-groom-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-groom-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-groom-3": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-groom-4": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-stretch-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-stretch-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-stretch-3": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-stretch-4": {
+      "source": "edited",
+      "status": "proposed"
     }
   },
   "portraits": {
