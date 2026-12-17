@@ -18,10 +18,10 @@ How the pieces work together is in `docs/design.md`.
 | `scripts/` | Build and dev scripts, real-CLI probes, the frame-jump checker, sprite rendering |
 | `tests/visual/` | Visual regression suite: Playwright specs, test-only Electron harness, fixtures, Windows baselines |
 | `tests/e2e/` | End-to-end suite: Playwright specs against the real app, its fixture (temporary profile, folder dialog answer, process checks), and the stand-in for `agent acp` that runs as its own process |
-| `tests/design/` | Tests of the design prototype (`docs/design/prototype.html`), driven in a headless system Chromium |
+| `tests/design/` | Tests of the design prototype (`docs/design/prototype.html`), driven in a headless system Chromium, and of the approved Dinosaurio art (`docs/design/dinosaurio/`) |
 | `tests/support/` | Shared test helpers: a headless system Chromium over the DevTools protocol; the production IPC routes read from source, with the shared channel and action names resolved |
 | `spikes/cursor-acp/` | The original Cursor ACP spike client |
-| `docs/` | `design.md`, `interface.md` and its `design/` reference, the sprite guide, the visual testing guide |
+| `docs/` | `design.md`, `interface.md` and its `design/` reference (with the approved Dinosaurio art in `design/dinosaurio/`), the sprite guide, the visual testing guide |
 | `.github/workflows/` | `ci.yml` (shared checks in one Linux job) and `windows.yml` (Windows test, visual and end-to-end jobs) |
 
 Unit tests sit next to the code they test as `*.test.mjs`. The design prototype is not code `npm test` reaches, so its tests are in `tests/design/`.
