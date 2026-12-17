@@ -14,6 +14,13 @@ import { FRAME_HEIGHT, FRAME_WIDTH } from "../../src/pet/catalog.mjs";
 const ART = path.resolve(import.meta.dirname, "../../docs/design/dinosaurio");
 const FRAMES = path.join(ART, "frames");
 const PORTRAITS = path.join(ART, "portraits");
+/**
+ * @typedef {{ source: string, status: string, irisesRecoloured?: boolean }} ArtEntry
+ * @typedef {{ frames: Record<string, ArtEntry>, portraits: Record<string, ArtEntry> }} ArtManifest
+ * @typedef {{ width: number, height: number, rgba: Buffer }} DecodedPng
+ */
+
+/** @type {ArtManifest} */
 const manifest = JSON.parse(readFileSync(path.join(ART, "manifest.json"), "utf8"));
 
 const SCALE_2X = 2;
@@ -24,6 +31,10 @@ const GROUND_ROW_2X = 208;
 const OPAQUE_ALPHA = 128;
 const Source = Object.freeze({ PROTOTYPE: "prototype", SUMMARY: "summary" });
 const Status = Object.freeze({ PROPOSED: "proposed", APPROVED: "approved" });
+/** @type {Set<string>} */
+const SOURCES = new Set(Object.values(Source));
+/** @type {Set<string>} */
+const STATUSES = new Set(Object.values(Status));
 const FACES = Object.freeze(["neutral", "curious", "happy", "grumpy", "surprised", "sleepy"]);
 /** Portrait uses and their 1× sizes (docs/interface.md 7.3). */
 const PORTRAIT_SIZES = Object.freeze({ head: [58, 52], row: [30, 27], bub: [26, 23], tray: [24, 22] });
@@ -33,9 +44,16 @@ const WHITE_MAX_SPREAD = 14;
 /** Whiskers and eye highlights are light grey; a white patch of fur would be far more. */
 const MAX_WHITE_PIXELS = 16;
 
+/** @type {(dir: string) => string[]} */
 const pngNames = (dir) => readdirSync(dir).filter((name) => name.endsWith(PNG)).sort();
+/** @type {(file: string) => DecodedPng} */
 const load = (file) => decodePng(readFileSync(file));
 
+/**
+ * @param {Buffer} rgba
+ * @param {number} i index of the pixel's red byte
+ * @returns {boolean}
+ */
 function isWhite(rgba, i) {
   const channels = [rgba[i], rgba[i + 1], rgba[i + 2]];
   return Math.min(...channels) > WHITE_MIN_CHANNEL && Math.max(...channels) - Math.min(...channels) < WHITE_MAX_SPREAD;
@@ -50,8 +68,8 @@ test("the manifest lists exactly the frames and faces on disk, each with a known
   ).sort();
   assert.deepEqual(pngNames(PORTRAITS), expected);
   for (const entry of [...Object.values(manifest.frames), ...Object.values(manifest.portraits)]) {
-    assert.ok(Object.values(Source).includes(entry.source), entry.source);
-    assert.ok(Object.values(Status).includes(entry.status), entry.status);
+    assert.ok(SOURCES.has(entry.source), entry.source);
+    assert.ok(STATUSES.has(entry.status), entry.status);
   }
   for (const [name, entry] of Object.entries(manifest.frames)) {
     if (entry.irisesRecoloured) assert.equal(entry.source, Source.SUMMARY, `${name}: only summary frames are recoloured`);
