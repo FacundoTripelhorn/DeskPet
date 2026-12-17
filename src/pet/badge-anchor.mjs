@@ -25,6 +25,9 @@ export const BADGE_SIZE = 18;
 /** Clear space between the figure's right edge and the badge, in frame pixels (approved: 6). */
 export const BADGE_GAP = 6;
 export const ALPHA_THRESHOLD = 24;
+/** Bytes per pixel in RGBA image data, and where alpha sits among them. */
+export const RGBA_CHANNELS = 4;
+export const ALPHA_CHANNEL = 3;
 const UPPER_SHARE = 0.3;
 const MIN_BAND = 6;
 const MAX_BAND = 30;
@@ -111,12 +114,12 @@ export function badgeAnchor(image, { size = BADGE_SIZE } = {}) {
  */
 export function mirrorImage(image) {
   const { width, height, data } = image;
-  const flipped = new Uint8ClampedArray(width * height * 4);
+  const flipped = new Uint8ClampedArray(width * height * RGBA_CHANNELS);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const from = (y * width + x) * 4;
-      const to = (y * width + (width - 1 - x)) * 4;
-      for (let channel = 0; channel < 4; channel += 1) flipped[to + channel] = data[from + channel];
+      const from = (y * width + x) * RGBA_CHANNELS;
+      const to = (y * width + (width - 1 - x)) * RGBA_CHANNELS;
+      for (let channel = 0; channel < RGBA_CHANNELS; channel += 1) flipped[to + channel] = data[from + channel];
     }
   }
   return { width, height, data: flipped };

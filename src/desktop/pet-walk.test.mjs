@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
-import { ALPHA_THRESHOLD, mirrorImage } from "../pet/badge-anchor.mjs";
+import { ALPHA_CHANNEL, ALPHA_THRESHOLD, RGBA_CHANNELS, mirrorImage } from "../pet/badge-anchor.mjs";
 import { CLIPS, Facing, PetAnimation } from "../pet/catalog.mjs";
 import { CAT_BODY, bodyRect, containsRect } from "./geometry.mjs";
 import { PetWalk, WalkPacing, walkRoom, walkTarget } from "./pet-walk.mjs";
@@ -163,7 +163,7 @@ test("the walk frames fit his body box facing either way", () => {
     for (const pixels of [image, mirrorImage(image)]) {
       for (let y = 0; y < pixels.height; y++) {
         for (let x = 0; x < pixels.width; x++) {
-          if (pixels.data[(y * pixels.width + x) * 4 + 3] <= ALPHA_THRESHOLD) continue;
+          if (pixels.data[(y * pixels.width + x) * RGBA_CHANNELS + ALPHA_CHANNEL] <= ALPHA_THRESHOLD) continue;
           assert.ok(containsRect(CAT_BODY, { x, y, width: 1, height: 1 }), `${frame.file} pixel ${x},${y} outside the body box`);
         }
       }
