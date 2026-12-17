@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+/**
+ * Agent CLI compatibility probe: what DeskPet would meet on this machine with the legacy Cursor
+ * CLI and with Grok Build 2.x. Prints `key=value` facts that are safe to paste into an issue:
+ * booleans, counts and short tokens, never a path, a transcript or account data.
+ *
+ *   node scripts/probe-agent-cli.mjs                     install and config facts; starts nothing
+ *   node scripts/probe-agent-cli.mjs --handshake --i-approve-cli-run [--target <id>]
+ *                                                        also starts each CLI: initialize, authenticate,
+ *                                                        process tree, leftovers. No prompt is sent.
+ */
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { agentSpawnSpec, resolveAgentLaunch } from "../src/providers/cursor/launch.mjs";
+import { SystemError, errorCode } from "../src/providers/cursor/process-facts.mjs";
+import { configFacts } from "./probe-agent-cli-config.mjs";
+import { formatFacts } from "./probe-agent-cli-facts.mjs";
+import { handshakeTarget } from "./probe-agent-cli-handshake.mjs";
+import { layoutFacts } from "./probe-agent-cli-layout.mjs";
+import { TARGET_IDS, buildTargets } from "./probe-agent-cli-targets.mjs";
+import { categorizeProbeError } from "./probe-session-list-sanitize.mjs";
+
+/** @typedef {import("./probe-agent-cli-layout.mjs").LayoutIo} LayoutIo */
+
+export const Flag = Object.freeze({
+  HELP: "--help",
+  HANDSHAKE: "--handshake",
+  APPROVE_CLI_RUN: "--i-approve-cli-run",
+  TARGET: "--target",
+});
+const NOT_A_DIRECTORY = "ENOTDIR";
+/** Missing-file errors that mean "not there"; anything else is "there but unreadable". */
+const MISSING = new Set([SystemError.NO_SUCH_FILE, NOT_A_DIRECTORY]);
+const UNREADABLE_TEXT = "";
+const ENTRY_NAME = "/probe-agent-cli.mjs";
+
+/**
+ * @param {string[]} argv
+ * @returns {{ help: boolean, handshake: boolean, approved: boolean, target: string | null, error: string | null }}
+ */
+export function parseArgs(argv) {
+  const args = { help: false, handshake: false, approved: false, target: /** @type {string | null} */ (null), error: /** @type {string | null} */ (null) };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === Flag.HELP) args.help = true;
+    else if (arg === Flag.HANDSHAKE) args.handshake = true;
+    else if (arg === Flag.APPROVE_CLI_RUN) args.approved = true;
+    else if (arg === Flag.TARGET) args.target = argv[(i += 1)] ?? null;
+    else args.error = `Unknown argument. Use ${Flag.HELP}.`;
+  }
+  if (args.target != null && !TARGET_IDS.includes(args.target)) args.error = `${Flag.TARGET} must be one of: ${TARGET_IDS.join(", ")}`;
+  if (args.handshake && !args.approved) args.error = `${Flag.HANDSHAKE} starts the real CLI with your account; add ${Flag.APPROVE_CLI_RUN}.`;
+  return args;
+}
+
+/** @param {string} path */
+function readText(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    return MISSING.has(String(errorCode(error))) ? null : UNREADABLE_TEXT;
+  }
+}
+
+/** @param {string} path */
+function listDirs(path) {
+  try {
+    return readdirSync(path, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } catch (error) {
+    if (MISSING.has(String(errorCode(error)))) return null;
+    throw error;
+  }
+}
+
+/** @returns {LayoutIo} */
+export function realIo() {
+  return {
+    env: process.env,
+    platform: process.platform,
+    cwd: process.cwd(),
+    exists: existsSync,
+    readText,
+    listDirs,
+    resolveLaunch: resolveAgentLaunch,
+  };
+}
+
+function printHelp() {
+  process.stdout.write([
+    "Usage: node scripts/probe-agent-cli.mjs [--handshake --i-approve-cli-run] [--target <id>]",
+    "",
+    "Without flags: install and config facts only. Starts nothing, uses no account.",
+    `${Flag.HANDSHAKE}: also starts each installed CLI twice (initialize, authenticate, process tree,`,
+    "  leftovers after dispose). Sends no prompt; it does use your logged-in CLI.",
+    `Targets: ${TARGET_IDS.join(", ")}`,
+    "",
+  ].join("\n"));
+}
+
+/**
+ * @param {ReturnType<typeof parseArgs>} args
+ * @param {{ io?: LayoutIo, log?: (line: string) => void, deskpetSpec?: typeof agentSpawnSpec, handshake?: typeof handshakeTarget }} [deps]
+ */
+export async function runProbe(args, deps = {}) {
+  const io = deps.io ?? realIo();
+  const log = deps.log ?? ((line) => process.stdout.write(`${line}\n`));
+  formatFacts([...layoutFacts(io), ...configFacts(io)]).forEach(log);
+  const targets = buildTargets(io, deps.deskpetSpec ?? agentSpawnSpec);
+  formatFacts(targets.map((target) => [`target.${target.id}`, target.available])).forEach(log);
+  if (!args.handshake) return;
+  const chosen = targets.filter((target) => target.available && (args.target == null || target.id === args.target));
+  for (const target of chosen) await (deps.handshake ?? handshakeTarget)(target, { log });
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) return printHelp();
+  if (args.error) {
+    process.stderr.write(`${args.error}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  try {
+    await runProbe(args);
+  } catch (error) {
+    process.stdout.write(`FATAL kind=${categorizeProbeError(error).kind}\n`);
+    process.exitCode = 1;
+  }
+}
+
+const entry = typeof process.argv[1] === "string" ? process.argv[1].replace(/\\/g, "/") : "";
+if (entry.endsWith(ENTRY_NAME)) await main();
