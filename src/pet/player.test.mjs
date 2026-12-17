@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CLIPS, PET_ANIMATIONS, PetAnimation, REST_BEHAVIORS, RestClip, clipForAgent } from "./catalog.mjs";
+import { ACCENTS, CLIPS, PET_ANIMATIONS, PetAnimation, REST_BEHAVIORS, RestClip, clipForAgent } from "./catalog.mjs";
 import { createPetPlayer } from "./player.mjs";
 
 function harness(options = {}) {
@@ -10,6 +10,7 @@ function harness(options = {}) {
     random: options.random ?? (() => 0),
     reducedMotion: options.reducedMotion === true,
     initialAgent: options.initialAgent,
+    pacing: options.pacing,
     schedule(fn, ms) {
       scheduled.push(ms);
       queued = fn;
@@ -39,7 +40,7 @@ test("agent state maps to its own clip and working is not a rest behavior", () =
   assert.equal(clipForAgent("nope"), RestClip.REST);
   const rest = new Set(REST_BEHAVIORS.map((behavior) => behavior.clip));
   for (const agent of PET_ANIMATIONS) assert.equal(rest.has(agent), false, agent);
-  assert.equal(REST_BEHAVIORS[0].clip, RestClip.REST, "the resting pose comes first");
+  assert.equal(rest.has(RestClip.REST), false, "resting is the pose itself, not a behaviour");
 });
 
 test("a clip with an intro loops back to where its loop starts", () => {
@@ -116,27 +117,48 @@ test("repeated transitions replay completed and keep error moving", () => {
   player.dispose();
 });
 
-test("resting can groom, stretch, or sleep, and never work", () => {
-  const rolls = [0.75, 0.85, 0.95, 0.1];
-  let cursor = 0;
-  const { player, step } = harness({ random: () => rolls[cursor++] ?? 0 });
-  const restFrames = CLIPS.rest.frames.length;
-  stepTimes(step, restFrames);
-  assert.equal(player.getState().clip, RestClip.GROOM);
-  stepTimes(step, CLIPS.groom.frames.length);
-  assert.equal(player.getState().clip, RestClip.REST);
-  stepTimes(step, restFrames);
-  assert.equal(player.getState().clip, RestClip.STRETCH);
-  stepTimes(step, CLIPS.stretch.frames.length);
-  stepTimes(step, restFrames);
+// No wait between behaviours, and naps of two breaths, so each step of the pacing shows.
+const QUICK = { restDwell: { min: 0, max: 0 }, sleepLoops: { min: 2, max: 2 }, accentGap: { min: 0, max: 0 } };
+const LAST_CHOICE = 0.99;
+
+test("after a rest he naps for several breaths, wakes, and never does the same thing twice running", () => {
+  const { player, step } = harness({ random: () => LAST_CHOICE, pacing: QUICK });
+  stepTimes(step, CLIPS.rest.frames.length);
   assert.equal(player.getState().clip, RestClip.SLEEP);
-  stepTimes(step, CLIPS.sleep.frames.length);
-  assert.equal(player.getState().clip, RestClip.REST, "one sleep cycle, then back to resting");
-  stepTimes(step, restFrames);
+  const breath = CLIPS.sleep.frames.length - CLIPS.sleep.loopFrom;
+  stepTimes(step, CLIPS.sleep.frames.length + breath - 1);
+  assert.equal(player.getState().clip, RestClip.SLEEP, "still asleep after one breath");
+  step();
+  assert.equal(player.getState().clip, RestClip.WAKE, "he wakes after his second breath");
+  stepTimes(step, CLIPS.wake.frames.length);
   assert.equal(player.getState().clip, RestClip.REST);
-  player.setAgentState("working");
-  for (let i = 0; i < 12; i++) step();
-  assert.equal(player.getState().clip, "working");
+  stepTimes(step, CLIPS.rest.frames.length);
+  assert.equal(player.getState().clip, RestClip.STRETCH, "not another nap straight away");
+  player.setAgentState(PetAnimation.WORKING);
+  stepTimes(step, 12);
+  assert.equal(player.getState().clip, PetAnimation.WORKING);
+  player.dispose();
+});
+
+test("attentive, he makes a small gesture now and then and sits back to looking at you", () => {
+  const { player, step } = harness({ initialAgent: PetAnimation.ATTENTIVE, pacing: QUICK });
+  stepTimes(step, CLIPS.attentive.frames.length);
+  assert.equal(player.getState().clip, ACCENTS[0].clip);
+  stepTimes(step, CLIPS[ACCENTS[0].clip].frames.length);
+  assert.equal(player.getState().clip, PetAnimation.ATTENTIVE);
+  assert.equal(player.getState().index, 0);
+  // A state change mid-gesture wins at once.
+  stepTimes(step, CLIPS.attentive.frames.length);
+  player.setAgentState(PetAnimation.WAITING);
+  assert.equal(player.getState().clip, PetAnimation.WAITING);
+  player.dispose();
+});
+
+test("with the real pacing he keeps resting for long stretches", () => {
+  const { player, step } = harness();
+  const loops = Math.floor(45_000 / CLIPS.rest.frames.reduce((sum, frame) => sum + frame.ms, 0));
+  stepTimes(step, loops * CLIPS.rest.frames.length);
+  assert.equal(player.getState().clip, RestClip.REST, "nothing else for the first 45 seconds");
   player.dispose();
 });
 

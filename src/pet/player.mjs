@@ -4,13 +4,15 @@
  * Working is never chosen as a rest behavior.
  * The player schedules one timeout per frame. It does not render or touch React.
  */
-import { CLIPS, PET_ANIMATIONS, PetAnimation, REST_BEHAVIORS, RestClip, clipForAgent } from "./catalog.mjs";
+import { CLIPS, PET_ANIMATIONS, PetAnimation, RestClip, clipForAgent } from "./catalog.mjs";
+import { createIdleSchedule } from "./idle-schedule.mjs";
 
 /** @type {Set<string>} */
 const AGENTS = new Set(PET_ANIMATIONS);
 
 /** @typedef {import("./catalog.mjs").PetClip} PetClip */
-/** @typedef {{ clip: string, weight: number }} RestBehavior */
+/** @typedef {import("./idle-schedule.mjs").WeightedClip} RestBehavior */
+/** @typedef {import("./idle-schedule.mjs").Pacing} Pacing */
 /** @typedef {{ agent: string, clip: string, file: string, index: number, ms: number }} PetFrameState */
 /** @typedef {(state: PetFrameState) => void} PetListener */
 
@@ -23,6 +25,8 @@ function normalizeAgent(value) {
  * @param {{
  *   clips?: Record<string, PetClip>,
  *   behaviors?: RestBehavior[],
+ *   accents?: RestBehavior[],
+ *   pacing?: Pacing,
  *   random?: () => number,
  *   reducedMotion?: boolean,
  *   schedule?: (fn: () => void, ms: number) => unknown,
@@ -33,8 +37,8 @@ function normalizeAgent(value) {
 export function createPetPlayer(options = {}) {
   /** @type {Record<string, PetClip>} */
   const clips = options.clips ?? CLIPS;
-  const behaviors = options.behaviors ?? REST_BEHAVIORS;
   const random = options.random ?? Math.random;
+  const idle = createIdleSchedule({ random, behaviors: options.behaviors, accents: options.accents, pacing: options.pacing });
   const reducedMotion = options.reducedMotion === true;
   const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
   const cancel = options.cancel ?? ((id) => clearTimeout(id));
@@ -86,29 +90,21 @@ export function createPetPlayer(options = {}) {
     return agent === PetAnimation.IDLE || (agent === PetAnimation.COMPLETED && completedVisual);
   }
 
-  /** A rest behavior, by weight: the first is the resting pose itself. */
-  function pickRest() {
-    const total = behaviors.reduce((sum, behavior) => sum + behavior.weight, 0);
-    let roll = random() * total;
-    for (const behavior of behaviors) {
-      roll -= behavior.weight;
-      if (roll < 0) return behavior.clip;
-    }
-    return behaviors[0].clip;
+  /** At a looping clip's end, what idle pacing plays next instead of the loop, if anything. */
+  function idleNext(/** @type {PetClip} */ clip) {
+    const ms = clip.frames.reduce((sum, frame) => sum + frame.ms, 0);
+    if (agent === PetAnimation.ATTENTIVE && clipName === PetAnimation.ATTENTIVE) return idle.afterAttentive(ms);
+    if (!resting()) return null;
+    if (clipName === RestClip.SLEEP) return idle.wakes() ? RestClip.WAKE : null;
+    return clipName === RestClip.REST ? idle.afterRest(ms) : null;
   }
 
-  /** At a looping clip's end: rest behaviours take turns, everything else repeats its loop. */
+  /** At a looping clip's end: idle pacing may start something else, otherwise the loop repeats. */
   function loopAgain(/** @type {PetClip} */ clip) {
-    if (resting() && clipName === RestClip.SLEEP) {
-      startClip(RestClip.REST);
+    const next = idleNext(clip);
+    if (next) {
+      startClip(next);
       return;
-    }
-    if (resting() && clipName === RestClip.REST) {
-      const next = pickRest();
-      if (next !== RestClip.REST) {
-        startClip(next);
-        return;
-      }
     }
     index = clip.loopFrom ?? 0;
     emit();
@@ -133,7 +129,9 @@ export function createPetPlayer(options = {}) {
       startClip(RestClip.REST);
       return;
     }
+    // A finished behaviour or gesture goes back to the pose it started from.
     if (resting()) startClip(RestClip.REST);
+    else if (agent === PetAnimation.ATTENTIVE) startClip(PetAnimation.ATTENTIVE);
   }
 
   arm();
@@ -146,6 +144,7 @@ export function createPetPlayer(options = {}) {
       if (name === agent) return state();
       agent = name;
       completedVisual = false;
+      idle.restart();
       startClip(clipForAgent(name));
       return state();
     },

@@ -485,8 +485,8 @@ Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar wit
 
 | Agent state | Desktop pose | Header portrait | Tray |
 |---|---|---|---|
-| idle, panel or bubble open | look 1 (sitting, attentive), blinking now and then (blink 1) | neutral | neutral |
-| idle, nothing open | rest 1 (lying on his cushion) held, rest 2 as a slow blink; rest behaviours groom, stretch, and lie 3 and 4 then sleep. Sitting accents idle 2 to 5 (eyes closed, a glance aside, a look up) when he is sitting | neutral | neutral |
+| idle, panel or bubble open | look 1 (sitting, attentive), blinking now and then (blink 1); every 8 to 20 seconds a small gesture: idle 4 (a glance aside), idle 3 (a tilt), idle 2 (eyes closed, content) or idle 5 (a look up), never the same twice running | neutral | neutral |
+| idle, nothing open | rest 1 (lying on his cushion) held, rest 2 as a slow blink; after 45 to 120 seconds of rest, one rest behaviour: groom, stretch, or a nap (lie 3 and 4, then 6 to 12 breaths of sleep, then lie 4 and 3 to wake), never the same twice running | neutral | neutral |
 | connecting (a session starting) | connect 1 to 3: his head goes from one side to the other while the signal fills | curious | neutral |
 | folder change | box 1 to 7: he sees a box, jumps in, searches (the box shakes), peeks out with a folder in his mouth (calm face) and ducks back in; he stays in the box, and if the change takes longer box 4 to 7 repeat, as if he went back for another | curious | neutral |
 | working | work 1 to 4 at the laptop | curious | neutral |
@@ -498,7 +498,7 @@ Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar wit
 
 - Every state moves, even if only a little: a blink, a bob or a twinkle. No state is a still image.
 - He meows (without sound) once when something needs you, not in a loop (section 9).
-- The default idle never plays the rear view (idle 6) or turns him round: he rests lying down. How long each pose lasts belongs to the idle pacing work, not to this table.
+- The default idle never plays the rear view (idle 6) or turns him round: he rests lying down. Idle pacing is drawn at random within these ranges each time (`IdlePacing` in `src/pet/catalog.mjs`), so nothing repeats on a beat, and any state change interrupts it at once.
 - Connecting, folder change, disconnected and error play only on the real event, never as fake progress, and they are short so they do not look like working.
 - Not used yet: idle 6, look 4, error 3 and 4, walk, run, eat and play 4, which wait for desktop movement. Jump 1 and 2 appear only inside the box scene, and play 1–3 only inside the stalled scene.
 - No LLM calls drive any of this. Every pose and face follows a normalized session event.
@@ -593,7 +593,7 @@ Each stage ships on its own and keeps the app working.
 | 7 | Permission card, needs-you states, tray face | Provider and architecture: interactive approval in `CursorAdapter`, request ids, IPC answer, `awaiting_approval` phase | 3, 6 |
 | 8 | History palette | Local history exists. Continue in Cursor (`session/load`) is built | 4 |
 | 9 | Docked panel | Main window bounds and geometry | 2 |
-| 10 | Production Dinosaurio art: frames, portraits, tray icon, clip changes | The approved art (7.1) in the app: assets, the build script and the catalog. Built; the sitting accents wait for the idle pacing work | — |
+| 10 | Production Dinosaurio art: frames, portraits, tray icon, clip changes | The approved art (7.1) in the app: assets, the build script and the catalog. Built, with idle pacing | — |
 | 11 | Several agents: agent chip and menu, marks, history by agent, attention strip by agent, per-agent setup, folder rule. Active now and the Needs you strip for two Cursor sessions are built (6.15) | Provider and architecture: a second adapter, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter |
 
 Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps the approval rules: nothing is approved automatically, and there is no "always allow".
