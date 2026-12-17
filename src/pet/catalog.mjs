@@ -28,15 +28,18 @@ export const PetAnimation = Object.freeze({
 });
 export const PET_ANIMATIONS = Object.values(PetAnimation);
 
-/** Clips that only play while he rests, between loops of the resting pose. */
-export const RestClip = Object.freeze({ REST: "rest", GROOM: "groom", STRETCH: "stretch", SLEEP: "sleep" });
+/** Clips that only play while he rests, between long stretches of the resting pose. */
+export const RestClip = Object.freeze({ REST: "rest", GROOM: "groom", STRETCH: "stretch", SLEEP: "sleep", WAKE: "wake" });
+
+/** Small sitting gestures now and then while he is attentive (docs/interface.md 7.2). */
+export const Accent = Object.freeze({ CONTENT: "content", TILT: "tilt", GLANCE: "glance", LOOK_UP: "look-up" });
 
 /** @typedef {{ file: string, ms: number }} PetFrame */
 /** @typedef {{ loop: boolean, loopFrom?: number, frames: PetFrame[] }} PetClip */
 
 /** The approved art's pose names: a frame's file is `<pose>-<number>.png`. */
 export const Pose = Object.freeze({
-  REST: "rest", LOOK: "look", BLINK: "blink", CONNECT: "connect", BOX: "box", WORK: "work", NEEDS: "needs",
+  REST: "rest", IDLE: "idle", LOOK: "look", BLINK: "blink", CONNECT: "connect", BOX: "box", WORK: "work", NEEDS: "needs",
   DONE: "done", STALLED: "stalled", UNPLUGGED: "unplugged", WARNING: "warning", GROOM: "groom",
   STRETCH: "stretch", LIE: "lie", SLEEP: "sleep",
 });
@@ -49,7 +52,19 @@ const Pace = Object.freeze({
   TYPE: 220, MEOW: 450, MEOW_HOLD: 650, DONE_STEP: 350,
   STALL_REST: 1800, STALL_PERK: 600, STALL_BAT: 250, STALL_ROCK: 350, STALL_SETTLE: 700,
   SPARK: 150, SPARK_PAUSE: 500, SPARK_FLICK: 120, SPARK_HOLD: 900, WARNING_BOB: 450,
-  GROOM_STEP: 240, STRETCH_STEP: 280, LIE_STEP: 360, SLEEP_STEP: 720,
+  GROOM_STEP: 240, STRETCH_STEP: 280, LIE_STEP: 360, SLEEP_STEP: 900, WAKE_STEP: 420,
+  ACCENT_HOLD: 1500, CONTENT_HOLD: 1900,
+});
+
+/**
+ * How often he does something while idle. Each range is drawn again every time, so nothing
+ * repeats on a beat: he rests for a long while before grooming, stretching or a nap, a nap lasts
+ * several breaths, and he sits still between small gestures.
+ */
+export const IdlePacing = Object.freeze({
+  REST_DWELL: Object.freeze({ min: 45_000, max: 120_000 }),
+  SLEEP_LOOPS: Object.freeze({ min: 6, max: 12 }),
+  ACCENT_GAP: Object.freeze({ min: 8_000, max: 20_000 }),
 });
 
 /** The frame name of a pose's numbered frame, such as `rest-1`. */
@@ -138,24 +153,42 @@ export const CLIPS = {
     loop: false,
     frames: run(Pose.STRETCH, 4, Pace.STRETCH_STEP),
   },
-  // He lies down, then sleeps; one sleep cycle, then back to resting.
+  // He lies down, then sleeps for several breaths (IdlePacing), then wakes and rests again.
   [RestClip.SLEEP]: {
     loop: true,
     loopFrom: LYING_DOWN.length,
     frames: [...LYING_DOWN, ...run(Pose.SLEEP, 4, Pace.SLEEP_STEP)],
   },
+  [RestClip.WAKE]: {
+    loop: false,
+    frames: [frame(Pose.LIE, 4, Pace.WAKE_STEP), frame(Pose.LIE, 3, Pace.WAKE_STEP)],
+  },
+  [Accent.CONTENT]: { loop: false, frames: [frame(Pose.IDLE, 2, Pace.CONTENT_HOLD)] },
+  [Accent.TILT]: { loop: false, frames: [frame(Pose.IDLE, 3, Pace.ACCENT_HOLD)] },
+  [Accent.GLANCE]: { loop: false, frames: [frame(Pose.IDLE, 4, Pace.ACCENT_HOLD)] },
+  [Accent.LOOK_UP]: { loop: false, frames: [frame(Pose.IDLE, 5, Pace.ACCENT_HOLD)] },
 };
 
-/** Rest behaviours, each with its chance of following a loop of the resting pose. */
+/** What he may do after a long rest, each with its weight; never the same twice in a row. */
 export const REST_BEHAVIORS = [
-  { clip: RestClip.REST, weight: 0.7 },
-  { clip: RestClip.GROOM, weight: 0.12 },
-  { clip: RestClip.STRETCH, weight: 0.1 },
-  { clip: RestClip.SLEEP, weight: 0.08 },
+  { clip: RestClip.GROOM, weight: 0.45 },
+  { clip: RestClip.STRETCH, weight: 0.3 },
+  { clip: RestClip.SLEEP, weight: 0.25 },
+];
+
+/** His sitting gestures while attentive, each with its weight; never the same twice in a row. */
+export const ACCENTS = [
+  { clip: Accent.GLANCE, weight: 0.35 },
+  { clip: Accent.TILT, weight: 0.25 },
+  { clip: Accent.CONTENT, weight: 0.25 },
+  { clip: Accent.LOOK_UP, weight: 0.15 },
 ];
 
 /** Clips he shows while idle: the footprint the window's body box must cover. */
-export const IDLE_CLIPS = [...REST_BEHAVIORS.map((behavior) => behavior.clip), PetAnimation.ATTENTIVE];
+export const IDLE_CLIPS = [
+  RestClip.REST, RestClip.WAKE, ...REST_BEHAVIORS.map((behavior) => behavior.clip),
+  PetAnimation.ATTENTIVE, ...ACCENTS.map((accent) => accent.clip),
+];
 
 /** @param {string} agent */
 export function clipForAgent(agent) {

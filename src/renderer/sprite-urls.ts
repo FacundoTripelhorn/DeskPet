@@ -90,6 +90,14 @@ import sprite86 from "../pet/sprites/dinosaurio/sleep-3.png";
 import sprite87 from "../pet/sprites/dinosaurio/sleep-3@2x.png";
 import sprite88 from "../pet/sprites/dinosaurio/sleep-4.png";
 import sprite89 from "../pet/sprites/dinosaurio/sleep-4@2x.png";
+import sprite90 from "../pet/sprites/dinosaurio/idle-2.png";
+import sprite91 from "../pet/sprites/dinosaurio/idle-2@2x.png";
+import sprite92 from "../pet/sprites/dinosaurio/idle-3.png";
+import sprite93 from "../pet/sprites/dinosaurio/idle-3@2x.png";
+import sprite94 from "../pet/sprites/dinosaurio/idle-4.png";
+import sprite95 from "../pet/sprites/dinosaurio/idle-4@2x.png";
+import sprite96 from "../pet/sprites/dinosaurio/idle-5.png";
+import sprite97 from "../pet/sprites/dinosaurio/idle-5@2x.png";
 import portrait0 from "../pet/portraits/head-neutral.png";
 import portrait1 from "../pet/portraits/head-neutral@2x.png";
 import portrait2 from "../pet/portraits/head-curious.png";
@@ -218,6 +226,14 @@ export const SPRITE_URLS: Record<string, string> = {
   "sleep-3@2x.png": sprite87,
   "sleep-4.png": sprite88,
   "sleep-4@2x.png": sprite89,
+  "idle-2.png": sprite90,
+  "idle-2@2x.png": sprite91,
+  "idle-3.png": sprite92,
+  "idle-3@2x.png": sprite93,
+  "idle-4.png": sprite94,
+  "idle-4@2x.png": sprite95,
+  "idle-5.png": sprite96,
+  "idle-5@2x.png": sprite97,
 };
 
 export const PORTRAIT_URLS: Record<string, string> = {

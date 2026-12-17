@@ -30,8 +30,8 @@ The pet animates only from real events (`src/app/pet-state.mjs`):
 
 | Pet state | When | Clip |
 |---|---|---|
-| idle | nothing is happening | rest: lying on the cushion and blinking; between loops he may groom, stretch or fall asleep |
-| attentive | idle while the panel or the Quick Bubble is open | sitting, looking at you, blinking |
+| idle | nothing is happening | rest: lying on the cushion and blinking; after a long rest he grooms, stretches or naps |
+| attentive | idle while the panel or the Quick Bubble is open | sitting, looking at you, blinking, with a small gesture now and then |
 | connecting | a conversation is setting up its agent | head side to side under a filling Wi-Fi sign |
 | folder | the folder picker is open | in a cardboard box, peeking out with a folder in his mouth, ducking back in to look for another |
 | working | the agent is running a turn | typing on the laptop |
@@ -40,6 +40,17 @@ The pet animates only from real events (`src/app/pet-state.mjs`):
 | stalled | a run has gone quiet | lying down, batting an hourglass |
 | disconnected | the agent process is gone | next to a plug pulled out of a power strip |
 | error | a run failed | beside a bobbing warning sign |
+
+### Idle pacing
+
+He should feel like an adult cat: mostly resting, rarely doing something, never frantic. `src/pet/idle-schedule.mjs` decides when, from the ranges in `IdlePacing` (`src/pet/catalog.mjs`), drawn again each time:
+
+- **Rest:** 45 to 120 seconds on the cushion before one behaviour (`REST_BEHAVIORS`, by weight): groom, stretch, or a nap. Then a new rest.
+- **Nap:** he lies down, sleeps 6 to 12 breaths, then wakes (lie 4, lie 3) and rests again.
+- **Attentive:** 8 to 20 seconds of looking at you between small gestures (`ACCENTS`): a glance aside, a tilt, eyes closed, a look up.
+- Neither a behaviour nor a gesture comes twice in a row.
+
+Time is the length of the loops he has played, not the clock, so tests step it exactly and it pauses when the player does. Any agent state change interrupts pacing at once and starts each rest over.
 
 Every state animates at least a little. `prefers-reduced-motion: reduce` holds the first frame of the current clip.
 
@@ -51,6 +62,6 @@ Faces are images at their exact size, chosen with `srcset` (1×, 2×). The panel
 
 1. Add the new frames to `docs/design/dinosaurio/frames/` at 2× (416×218), on the shared ground line, and list them in `manifest.json`. They stay `proposed` until the owner approves them; then set them to `approved`.
 2. Register the frames in `src/pet/catalog.mjs` with a per-frame duration in milliseconds, `loop`, and `loopFrom` if the loop should skip an intro.
-3. If the clip is a rest behavior, add it to `REST_BEHAVIORS` with a weight. If it answers a pet state, add the state to `PetAnimation` and map the real event to it in `src/app/pet-state.mjs`.
+3. If the clip is a rest behavior or an attentive gesture, add it to `REST_BEHAVIORS` or `ACCENTS` with a weight. If it answers a pet state, add the state to `PetAnimation` and map the real event to it in `src/app/pet-state.mjs`.
 4. Run `node scripts/build-dinosaurio.mjs`. It writes the frames and both import tables.
 5. Run `npm test`. The sprite tests check that every shipped file is the approved art or built from it, the shared ground line, the eyes and collar, and that the laptop shows only while working.
