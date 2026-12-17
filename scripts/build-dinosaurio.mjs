@@ -6,7 +6,7 @@
  * For every frame the catalog plays it writes the approved 2× file unchanged as
  * `<name>@2x.png` and the 1× frame made from it as `<name>.png` (docs/interface.md 7.1).
  * It copies the header, History and bubble faces unchanged, and makes the tray icon's
- * 16, 20 and 32 px sizes from each @2x tray face (7.3). Then it rewrites
+ * 16, 20 and 32 px sizes from each 2× tray face (7.3). Then it rewrites
  * src/renderer/sprite-urls.ts. Only assets the manifest marks approved are used; anything
  * else stops the build and changes nothing. No dependency beyond Node.
  */
@@ -26,41 +26,86 @@ const URLS_PATH = path.join(root, "src/renderer/sprite-urls.ts");
 const TRAY_ICONS_PATH = path.join(root, "src/main/tray-icons.ts");
 export const APPROVED = "approved";
 
-/** The approved art's manifest. */
+/** @typedef {{ status?: string }} ArtEntry */
+/** @typedef {Record<string, ArtEntry | undefined>} ArtSection */
+/** @typedef {{ frames: ArtSection, portraits: ArtSection }} ArtManifest */
+
+/**
+ * The approved art's manifest, checked where it is read: both sections are objects of entries
+ * whose status, when present, is text.
+ * @returns {ArtManifest}
+ */
 export function readManifest() {
-  return JSON.parse(readFileSync(path.join(ART_DIR, "manifest.json"), "utf8"));
+  /** @type {unknown} */
+  const parsed = JSON.parse(readFileSync(path.join(ART_DIR, "manifest.json"), "utf8"));
+  if (!isRecord(parsed)) throw new Error("The art manifest is not an object.");
+  return { frames: artSection(parsed.frames), portraits: artSection(parsed.portraits) };
 }
 
-/** Every frame name the catalog plays, in first-use order. */
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value @returns {ArtSection} */
+function artSection(value) {
+  if (!isRecord(value)) throw new Error("An art manifest section is not an object.");
+  /** @type {ArtSection} */
+  const section = {};
+  for (const [name, entry] of Object.entries(value)) {
+    if (!isRecord(entry) || (entry.status !== undefined && typeof entry.status !== "string")) {
+      throw new Error(`The art manifest entry ${name} is malformed.`);
+    }
+    section[name] = { status: typeof entry.status === "string" ? entry.status : undefined };
+  }
+  return section;
+}
+
+/**
+ * Every frame name the catalog plays, in first-use order.
+ * @returns {string[]}
+ */
 export function catalogFrames() {
   const names = Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file.replace(/\.png$/, "")));
   return [...new Set(names)];
 }
 
-/** The 1× file for a 2× PNG, as PNG bytes (the area average on premultiplied alpha). */
+/**
+ * The 1× file for a 2× PNG, as PNG bytes (the area average on premultiplied alpha).
+ * @param {Buffer} buffer
+ * @returns {Buffer}
+ */
 export function oneX(buffer) {
   const image = decodePng(buffer);
   const half = downsampleHalf(image);
   return encodePng(half.width, half.height, half.rgba);
 }
 
-/** A tray size from a @2x tray face, as PNG bytes: centred on a square, then Lanczos. */
+/**
+ * A tray size from a 2× tray face, as PNG bytes: centred on a square, then Lanczos.
+ * @param {Buffer} buffer
+ * @param {number} size
+ * @returns {Buffer}
+ */
 export function traySize(buffer, size) {
   const image = decodePng(buffer);
   const out = resizeSquare(image, size);
   return encodePng(size, size, out.rgba);
 }
 
+/** @param {ArtSection} section @param {string} name */
 function requireApproved(section, name) {
   const entry = section[name];
   if (entry?.status !== APPROVED) throw new Error(`${name} is not approved art (status: ${entry?.status ?? "missing"}).`);
 }
 
+/** @param {string} dir */
 function emptyDir(dir) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
 }
 
+/** @param {ArtManifest} manifest @param {string[]} frames */
 function writeFrames(manifest, frames) {
   emptyDir(SPRITE_DIR);
   for (const name of frames) {
@@ -71,6 +116,7 @@ function writeFrames(manifest, frames) {
   }
 }
 
+/** @param {ArtManifest} manifest */
 function writePortraits(manifest) {
   emptyDir(PORTRAIT_DIR);
   const faces = Object.values(Face);
@@ -89,7 +135,11 @@ function writePortraits(manifest) {
 
 const RENDERER_USES = [PortraitUse.HEAD, PortraitUse.ROW, PortraitUse.BUBBLE];
 
-/** The renderer's import table: every frame at 1× and 2×, and every face it shows. */
+/**
+ * The renderer's import table: every frame at 1× and 2×, and every face it shows.
+ * @param {string[]} frames
+ * @returns {string}
+ */
 export function spriteUrlsSource(frames) {
   const lines = ["// Written by scripts/build-dinosaurio.mjs. Do not edit by hand.", ""];
   const spriteEntries = [];
@@ -128,7 +178,10 @@ export function spriteUrlsSource(frames) {
   ].join("\n");
 }
 
-/** The main process's tray table: every face at every tray size. */
+/**
+ * The main process's tray table: every face at every tray size.
+ * @returns {string}
+ */
 export function trayIconsSource() {
   const lines = ["// Written by scripts/build-dinosaurio.mjs. Do not edit by hand.", ""];
   const entries = [];
@@ -145,6 +198,7 @@ export function trayIconsSource() {
   return [...lines, "", "export const TRAY_ICONS: Record<string, Record<number, string>> = {", ...entries, "};", ""].join("\n");
 }
 
+/** Writes every asset and both tables; stops before writing if any asset is not approved. */
 export function build() {
   const manifest = readManifest();
   const frames = catalogFrames();

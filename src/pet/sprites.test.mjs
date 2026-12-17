@@ -7,7 +7,7 @@ import {
   APPROVED, ART_DIR, PORTRAIT_DIR, SPRITE_DIR, catalogFrames, oneX, readManifest, spriteUrlsSource, trayIconsSource, traySize,
 } from "../../scripts/build-dinosaurio.mjs";
 import { decodePng } from "../../scripts/png-rgba.mjs";
-import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, PetAnimation, RETINA_SUFFIX, REST_BEHAVIORS, retinaFile } from "./catalog.mjs";
+import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, PetAnimation, Pose, RETINA_SUFFIX, REST_BEHAVIORS, poseName, retinaFile } from "./catalog.mjs";
 import { Face, PORTRAIT_SIZE, PortraitUse, TRAY_SIZES, portraitFile, trayFile } from "./portraits.mjs";
 
 /*
@@ -49,8 +49,8 @@ test("every pose stands on one ground line, so he does not bob between frames", 
 });
 
 test("he keeps green eyes and his collar, and only working shows the laptop", () => {
-  assert.ok(countWhere(retina.get("rest-1"), isEye) > 40, "resting eyes");
-  assert.ok(countWhere(retina.get("look-1"), isCollar) > 30, "collar");
+  assert.ok(countWhere(retina.get(poseName(Pose.REST, 1)), isEye) > 40, "resting eyes");
+  assert.ok(countWhere(retina.get(poseName(Pose.LOOK, 1)), isCollar) > 30, "collar");
   for (const file of CLIPS[PetAnimation.WORKING].frames.map((frame) => frame.file.replace(".png", ""))) {
     assert.ok(countWhere(retina.get(file), isLaptop) > 150, `${file} shows the laptop`);
   }
@@ -82,8 +82,10 @@ test("every face is the approved file at its size, and the tray sizes are made f
 });
 
 test("the renderer's and the tray's import tables match what the build writes", () => {
-  assert.equal(readFileSync(join(here, "../renderer/sprite-urls.ts"), "utf8"), spriteUrlsSource(frames));
-  assert.equal(readFileSync(join(here, "../main/tray-icons.ts"), "utf8"), trayIconsSource());
+  // Git may check the tables out with CRLF line endings on Windows.
+  const text = (file) => readFileSync(join(here, file), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(text("../renderer/sprite-urls.ts"), spriteUrlsSource(frames));
+  assert.equal(text("../main/tray-icons.ts"), trayIconsSource());
 });
 
 function lowestRow(image) {

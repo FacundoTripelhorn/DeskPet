@@ -34,49 +34,79 @@ export const RestClip = Object.freeze({ REST: "rest", GROOM: "groom", STRETCH: "
 /** @typedef {{ file: string, ms: number }} PetFrame */
 /** @typedef {{ loop: boolean, loopFrom?: number, frames: PetFrame[] }} PetClip */
 
-/** @type {(name: string, ms: number) => PetFrame} */
-const frame = (name, ms) => ({ file: `${name}.png`, ms });
-/** @type {(name: string, from: number, to: number, ms: number) => PetFrame[]} */
-const run = (name, from, to, ms) => Array.from({ length: to - from + 1 }, (_, index) => frame(`${name}-${from + index}`, ms));
+/** The approved art's pose names: a frame's file is `<pose>-<number>.png`. */
+export const Pose = Object.freeze({
+  REST: "rest", LOOK: "look", BLINK: "blink", CONNECT: "connect", BOX: "box", WORK: "work", NEEDS: "needs",
+  DONE: "done", STALLED: "stalled", UNPLUGGED: "unplugged", WARNING: "warning", GROOM: "groom",
+  STRETCH: "stretch", LIE: "lie", SLEEP: "sleep",
+});
 
-const BLINK_MS = 160;
-const NEEDS_FRAMES = [frame("needs-1", 450), frame("needs-2", 650)];
-const SEARCH_FRAMES = [frame("box-4", 180), frame("box-5", 180)];
-const DONE_FRAMES = [frame("done-1", 350), frame("done-2", 350), frame("done-3", 350), frame("done-2", 350)];
+/** How long each pose is held, in milliseconds. Idle pacing tunes these. */
+const Pace = Object.freeze({
+  BLINK: 160, REST_HOLD: 2600, REST_HOLD_LONG: 3200, LOOK_HOLD: 2400, LOOK_HOLD_LONG: 3000, LISTEN_HOLD: 2200,
+  CONNECT_STEP: 400, CONNECT_FULL: 600,
+  BOX_SEE: 800, BOX_CROUCH: 350, BOX_JUMP: 300, BOX_SEARCH: 180, BOX_PEEK: 1300, BOX_DUCK: 300,
+  TYPE: 220, MEOW: 450, MEOW_HOLD: 650, DONE_STEP: 350,
+  STALL_REST: 1800, STALL_PERK: 600, STALL_BAT: 250, STALL_ROCK: 350, STALL_SETTLE: 700,
+  SPARK: 150, SPARK_PAUSE: 500, SPARK_FLICK: 120, SPARK_HOLD: 900, WARNING_BOB: 450,
+  GROOM_STEP: 240, STRETCH_STEP: 280, LIE_STEP: 360, SLEEP_STEP: 720,
+});
+
+/** The frame name of a pose's numbered frame, such as `rest-1`. */
+export function poseName(/** @type {string} */ pose, /** @type {number} */ number) {
+  return `${pose}-${number}`;
+}
+
+/** @type {(pose: string, number: number, ms: number) => PetFrame} */
+const frame = (pose, number, ms) => ({ file: `${poseName(pose, number)}.png`, ms });
+/** @type {(pose: string, count: number, ms: number) => PetFrame[]} */
+const run = (pose, count, ms) => Array.from({ length: count }, (_, index) => frame(pose, index + 1, ms));
+
+const LOOK = frame(Pose.LOOK, 1, Pace.LOOK_HOLD);
+const BLINK = frame(Pose.BLINK, 1, Pace.BLINK);
+const NEEDS_FRAMES = [frame(Pose.NEEDS, 1, Pace.MEOW), frame(Pose.NEEDS, 2, Pace.MEOW_HOLD)];
+const MEOWS = [...NEEDS_FRAMES, ...NEEDS_FRAMES];
+const BOX_INTRO = [frame(Pose.BOX, 1, Pace.BOX_SEE), frame(Pose.BOX, 2, Pace.BOX_CROUCH), frame(Pose.BOX, 3, Pace.BOX_JUMP)];
+const SEARCH_FRAMES = [frame(Pose.BOX, 4, Pace.BOX_SEARCH), frame(Pose.BOX, 5, Pace.BOX_SEARCH)];
+const DONE_FRAMES = [...run(Pose.DONE, 3, Pace.DONE_STEP), frame(Pose.DONE, 2, Pace.DONE_STEP)];
+const LYING_DOWN = [frame(Pose.LIE, 3, Pace.LIE_STEP), frame(Pose.LIE, 4, Pace.LIE_STEP)];
+const STALL_BAT = [frame(Pose.STALLED, 3, Pace.STALL_BAT), frame(Pose.STALLED, 4, Pace.STALL_BAT)];
 
 /** @type {Record<string, PetClip>} */
 export const CLIPS = {
   [RestClip.REST]: {
     loop: true,
-    frames: [frame("rest-1", 2600), frame("rest-2", BLINK_MS), frame("rest-1", 3200), frame("rest-2", BLINK_MS)],
+    frames: [
+      frame(Pose.REST, 1, Pace.REST_HOLD), frame(Pose.REST, 2, Pace.BLINK),
+      frame(Pose.REST, 1, Pace.REST_HOLD_LONG), frame(Pose.REST, 2, Pace.BLINK),
+    ],
   },
   [PetAnimation.ATTENTIVE]: {
     loop: true,
-    frames: [frame("look-1", 2400), frame("blink-1", BLINK_MS), frame("look-1", 3000), frame("blink-1", BLINK_MS)],
+    frames: [LOOK, BLINK, frame(Pose.LOOK, 1, Pace.LOOK_HOLD_LONG), BLINK],
   },
   [PetAnimation.CONNECTING]: {
     loop: true,
-    frames: [frame("connect-1", 400), frame("connect-2", 400), frame("connect-3", 600)],
+    frames: [...run(Pose.CONNECT, 2, Pace.CONNECT_STEP), frame(Pose.CONNECT, 3, Pace.CONNECT_FULL)],
   },
   // He sees the box, jumps in, then searches and peeks out with a folder for as long as it lasts.
   [PetAnimation.FOLDER]: {
     loop: true,
-    loopFrom: 3,
+    loopFrom: BOX_INTRO.length,
     frames: [
-      frame("box-1", 800), frame("box-2", 350), frame("box-3", 300),
-      ...SEARCH_FRAMES, ...SEARCH_FRAMES, ...SEARCH_FRAMES,
-      frame("box-6", 1300), frame("box-7", 300),
+      ...BOX_INTRO, ...SEARCH_FRAMES, ...SEARCH_FRAMES, ...SEARCH_FRAMES,
+      frame(Pose.BOX, 6, Pace.BOX_PEEK), frame(Pose.BOX, 7, Pace.BOX_DUCK),
     ],
   },
   [PetAnimation.WORKING]: {
     loop: true,
-    frames: run("work", 1, 4, 220),
+    frames: run(Pose.WORK, 4, Pace.TYPE),
   },
   // A silent meow, twice, then he listens: the meow is not a loop.
   [PetAnimation.WAITING]: {
     loop: true,
-    loopFrom: 4,
-    frames: [...NEEDS_FRAMES, ...NEEDS_FRAMES, frame("look-1", 2200), frame("blink-1", BLINK_MS)],
+    loopFrom: MEOWS.length,
+    frames: [...MEOWS, frame(Pose.LOOK, 1, Pace.LISTEN_HOLD), BLINK],
   },
   [PetAnimation.COMPLETED]: {
     loop: false,
@@ -85,31 +115,34 @@ export const CLIPS = {
   [PetAnimation.STALLED]: {
     loop: true,
     frames: [
-      frame("stalled-1", 1800), frame("stalled-2", 600), frame("stalled-3", 250), frame("stalled-4", 250),
-      frame("stalled-3", 250), frame("stalled-4", 350), frame("stalled-2", 700),
+      frame(Pose.STALLED, 1, Pace.STALL_REST), frame(Pose.STALLED, 2, Pace.STALL_PERK), ...STALL_BAT,
+      frame(Pose.STALLED, 3, Pace.STALL_BAT), frame(Pose.STALLED, 4, Pace.STALL_ROCK), frame(Pose.STALLED, 2, Pace.STALL_SETTLE),
     ],
   },
   [PetAnimation.DISCONNECTED]: {
     loop: true,
-    frames: [frame("unplugged-1", 150), frame("unplugged-2", 500), frame("unplugged-1", 120), frame("unplugged-2", 900)],
+    frames: [
+      frame(Pose.UNPLUGGED, 1, Pace.SPARK), frame(Pose.UNPLUGGED, 2, Pace.SPARK_PAUSE),
+      frame(Pose.UNPLUGGED, 1, Pace.SPARK_FLICK), frame(Pose.UNPLUGGED, 2, Pace.SPARK_HOLD),
+    ],
   },
   [PetAnimation.ERROR]: {
     loop: true,
-    frames: [frame("warning-1", 450), frame("warning-2", 450)],
+    frames: run(Pose.WARNING, 2, Pace.WARNING_BOB),
   },
   [RestClip.GROOM]: {
     loop: false,
-    frames: run("groom", 1, 4, 240),
+    frames: run(Pose.GROOM, 4, Pace.GROOM_STEP),
   },
   [RestClip.STRETCH]: {
     loop: false,
-    frames: run("stretch", 1, 4, 280),
+    frames: run(Pose.STRETCH, 4, Pace.STRETCH_STEP),
   },
   // He lies down, then sleeps; one sleep cycle, then back to resting.
   [RestClip.SLEEP]: {
     loop: true,
-    loopFrom: 2,
-    frames: [frame("lie-3", 360), frame("lie-4", 360), ...run("sleep", 1, 4, 720)],
+    loopFrom: LYING_DOWN.length,
+    frames: [...LYING_DOWN, ...run(Pose.SLEEP, 4, Pace.SLEEP_STEP)],
   },
 };
 
