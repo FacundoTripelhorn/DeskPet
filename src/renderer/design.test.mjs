@@ -265,8 +265,9 @@ test("the renderer follows the system scheme and does not store a theme", () => 
     assert.doesNotMatch(file, /localStorage|themeSource|data-theme|fonts\.googleapis/);
   }
   assert.doesNotMatch(main, /themeSource/);
-  assert.match(main, /font-src 'self'/);
-  assert.doesNotMatch(main, /font-src[^;\n]*https?:/);
+  const policy = readFileSync(path.join(root, "src/main/window-policy.ts"), "utf8");
+  assert.match(policy, /font-src 'self'/);
+  assert.doesNotMatch(policy, /font-src[^;\n]*https?:/);
   for (const name of ["panel.html", "pet.html"]) {
     const html = readFileSync(path.join(renderer, name), "utf8");
     assert.match(html, /background:\s*transparent/);

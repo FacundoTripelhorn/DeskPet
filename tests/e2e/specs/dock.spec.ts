@@ -27,6 +27,28 @@ function dockButton(deskpet: DeskPet) {
   return deskpet.panel.getByRole("button", { name: "Dock to screen edge" });
 }
 
+interface PetBridge {
+  getSnapshot(): Promise<{ snapshot?: { petPosition: unknown } }>;
+  onSnapshot(callback: (snapshot: { petPosition: unknown }) => void): unknown;
+}
+type PetWindow = Window & { deskpetPet: PetBridge; lastPetPosition?: unknown };
+
+/** Keep the position in the last snapshot the pet page received: his next drag starts from it. */
+function recordPetSnapshots(deskpet: DeskPet): Promise<void> {
+  return deskpet.pet.evaluate(() => {
+    const page = window as unknown as PetWindow;
+    page.deskpetPet.onSnapshot((snapshot) => { page.lastPetPosition = snapshot.petPosition; });
+  });
+}
+
+/** The last position the pet page was sent, and the controller's current one. */
+function petPositions(deskpet: DeskPet): Promise<{ received: unknown; current: unknown }> {
+  return deskpet.pet.evaluate(async () => {
+    const page = window as unknown as PetWindow;
+    return { received: page.lastPetPosition, current: (await page.deskpetPet.getSnapshot()).snapshot?.petPosition };
+  });
+}
+
 async function dock(deskpet: DeskPet): Promise<Placement> {
   await dockButton(deskpet).click();
   await expect(dockButton(deskpet)).toHaveAttribute("aria-pressed", "true");
@@ -60,10 +82,13 @@ test("closing the docked panel undocks it and puts Dinosaurio back", async ({ de
   await deskpet.openPanel();
   const before = await placement(deskpet);
   await dock(deskpet);
+  await recordPetSnapshots(deskpet);
 
   await deskpet.panel.getByRole("button", { name: "Close panel" }).click();
   await expect.poll(() => deskpet.panelVisible()).toBe(false);
   await expect.poll(async () => (await placement(deskpet)).pet, { message: "he is back where he was" }).toEqual(before.pet);
+  const positions = await petPositions(deskpet);
+  expect(positions.received, "the pet page's last snapshot has him back, so his next drag starts there").toEqual(positions.current);
 
   await deskpet.openPanel();
   await expect(dockButton(deskpet), "it opens floating again").toHaveAttribute("aria-pressed", "false");

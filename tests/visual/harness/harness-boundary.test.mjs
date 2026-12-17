@@ -26,6 +26,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..", "..", "..");
 const read = (...parts) => readFileSync(path.join(root, ...parts), "utf8");
 const main = withIpcLiterals(read("src", "main", "index.ts"));
+const windowPolicy = read("src", "main", "window-policy.ts");
 const harness = read("tests", "visual", "harness", "main.mjs");
 const contract = read("tests", "visual", "harness", "contract.mjs");
 
@@ -51,9 +52,9 @@ function code(source) {
 }
 
 test("the harness applies the production content security policy", () => {
-  const start = main.indexOf("const PROD_CSP = [");
-  assert.ok(start > 0, "PROD_CSP is declared in main");
-  const block = main.slice(start, main.indexOf("].join(\"; \")", start));
+  const start = windowPolicy.indexOf("const PROD_CSP = [");
+  assert.ok(start > 0, "PROD_CSP is declared in the main process's window policy");
+  const block = windowPolicy.slice(start, windowPolicy.indexOf("].join(\"; \")", start));
   const directives = [...block.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
   assert.ok(directives.length >= 5, "the policy's directives were read");
   assert.equal(PROD_CSP, directives.join("; "));

@@ -24,7 +24,7 @@ test("the Dock button sends one boolean and nothing else", () => {
 
 test("it docks only when asked, and closing the panel undocks", () => {
   assert.match(main, /run: async \(payload\) => \{\s+await setPanelDocked\(readDockRequest\(payload\), "panel"\);/);
-  assert.match(main, /if \(!snapshot\.panelOpen && presence\?\.docked\) undockPet\(presence, "panel-closed"\);/);
+  assert.match(main, /if \(!snapshot\.panelOpen && presence\?\.docked && undockPet\(presence, "panel-closed"\)\) \{\s+broadcast\(controller\.snapshot\(\)/);
   // Opened before docking, so the publish that docking causes does not undock it again.
   assert.match(place, /deps\.openPanel\(\);\s+if \(dockPet\(presence\)\) deps\.showPanel\(\);/);
   assert.doesNotMatch(main + place, /dockPet\(presence\)[^;]*restore|store\.load\(\)[\s\S]{0,80}dockPet/);

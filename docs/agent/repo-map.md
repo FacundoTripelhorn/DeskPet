@@ -60,7 +60,8 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 | Preloads and the bridge types the pages see | `src/preload/pet.ts`, `panel.ts`, `src/renderer/bridge.ts` |
 | IPC channel names (`IpcChannel`) the preloads and main share, every one of them (pure, so a preload can bundle it) | `src/desktop/ipc-channels.mjs` |
 | Which renderer URLs are trusted | `src/desktop/renderer-trust.mjs` |
-| CSP and `webPreferences` | `src/main/index.ts` |
+| CSP, always-on-top level | `src/main/window-policy.ts` |
+| `webPreferences` | `src/main/index.ts` |
 
 ### Desktop presence
 

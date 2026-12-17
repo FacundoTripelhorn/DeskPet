@@ -36,62 +36,10 @@ import { PANEL_HEIGHT, PANEL_WIDTH, dockPanel, placePanelWindow } from "./panel-
 import { createDeskPetTray, type DeskPetTray } from "./tray";
 import { settingsOptions } from "./settings";
 import { createShortcutRegistry, trayShortcuts } from "./shortcuts";
+import { DEBUG_ZORDER, TOPMOST_LEVEL, contentSecurityPolicy } from "./window-policy";
 
 const DEV_URL = "http://127.0.0.1:5173/";
 const POSITION_FILE = "pet-position.json";
-
-type TopmostLevel = "floating" | "torn-off-menu" | "modal-panel" | "main-menu" | "status" | "pop-up-menu" | "screen-saver";
-const TOPMOST_LEVELS: ReadonlySet<string> = new Set<TopmostLevel>([
-  "floating",
-  "torn-off-menu",
-  "modal-panel",
-  "main-menu",
-  "status",
-  "pop-up-menu",
-  "screen-saver",
-]);
-
-/**
- * On Windows, Electron maps every level except "normal" to the same HWND_TOPMOST
- * band. "floating" through "status" also re-insert the window right behind the
- * taskbar (Shell_TrayWnd) on setAlwaysOnTop and on every activation, which drops
- * it out of the topmost band whenever the taskbar is not topmost itself.
- * "pop-up-menu" is the first level without that step. It is not a higher band
- * on Windows. Other platforms keep "floating". DESKPET_TOPMOST_LEVEL overrides
- * this for side-by-side Windows checks.
- */
-function chooseTopmostLevel(): TopmostLevel {
-  const override = process.env.DESKPET_TOPMOST_LEVEL;
-  if (override && TOPMOST_LEVELS.has(override)) return override as TopmostLevel;
-  return process.platform === "win32" ? "pop-up-menu" : "floating";
-}
-
-const TOPMOST_LEVEL = chooseTopmostLevel();
-const DEBUG_ZORDER = process.env.DESKPET_DEBUG_ZORDER === "1";
-
-const DEV_CSP = [
-  "default-src 'self' http://127.0.0.1:5173",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' http://127.0.0.1:5173",
-  "style-src 'self' 'unsafe-inline' http://127.0.0.1:5173",
-  "font-src 'self'",
-  "img-src 'self' data: http://127.0.0.1:5173",
-  "connect-src 'self' ws://127.0.0.1:5173 http://127.0.0.1:5173",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-].join("; ");
-
-const PROD_CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self'",
-  "img-src 'self' data:",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-].join("; ");
 
 const here = __dirname;
 const isDev = process.env.DESKPET_DEV === "1";
@@ -186,7 +134,11 @@ function broadcast(snapshot: Snapshot): void {
     quick: snapshot.quickBubbleOpen === true,
   });
   // The docked panel lasts while it is open: closing it puts Dinosaurio back (docs/interface.md 6.12).
-  if (!snapshot.panelOpen && presence?.docked) undockPet(presence, "panel-closed");
+  // Undocking moves him, so this snapshot's petPosition is stale: publish a fresh one instead.
+  if (!snapshot.panelOpen && presence?.docked && undockPet(presence, "panel-closed")) {
+    broadcast(controller.snapshot() as unknown as Snapshot);
+    return;
+  }
   // The tray is the route to an unread reply even while Dinosaurio is hidden.
   tray?.setUnread((snapshot.unread?.total ?? 0) > 0);
   tray?.setNeedsYou((snapshot.approvals?.length ?? 0) > 0);
@@ -943,7 +895,7 @@ function installSessionPolicy(): void {
   });
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const headers = { ...details.responseHeaders };
-    headers["Content-Security-Policy"] = [isDev ? DEV_CSP : PROD_CSP];
+    headers["Content-Security-Policy"] = [contentSecurityPolicy(isDev)];
     callback({ responseHeaders: headers });
   });
 }
