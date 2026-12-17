@@ -74,6 +74,44 @@ export interface TrayShortcuts {
   quickBubble: TrayShortcut;
 }
 
+type MenuHint = Pick<MenuItemConstructorOptions, "accelerator" | "registerAccelerator">;
+
+/** The tray menu for one state: only actions that do something right now. */
+function trayMenu(next: TrayState, actions: TrayActions, hint: MenuHint, quickHint: MenuHint): MenuItemConstructorOptions[] {
+  const visibility: MenuItemConstructorOptions = next.hidden
+    ? { label: "Show Dinosaurio", ...hint, click: () => actions.summon() }
+    : { label: "Hide Dinosaurio", ...hint, click: () => actions.hide() };
+  // Shown only while something is unread, so the menu never offers an action that does nothing.
+  const unreadItems: MenuItemConstructorOptions[] = next.unread
+    ? [
+      { label: "Read New Reply", click: () => actions.openUnread() },
+      { label: "Mark All Replies as Read", click: () => actions.markAllRead() },
+      { type: "separator" },
+    ]
+    : [];
+  // The tray only opens the panel; the answer itself is given on the card there.
+  const requestItems: MenuItemConstructorOptions[] = next.needsYou
+    ? [{ label: "Review Request", click: () => actions.reviewRequest() }, { type: "separator" }]
+    : [];
+  const dock: MenuItemConstructorOptions = next.docked
+    ? { label: "Undock panel", click: () => actions.setDocked(false) }
+    : { label: "Dock panel to screen edge", click: () => actions.setDocked(true) };
+  return [
+    ...requestItems,
+    ...unreadItems,
+    { label: "Bring Dinosaurio to Front", click: () => actions.summon() },
+    visibility,
+    { label: "Quick Chat", ...quickHint, click: () => actions.openQuickBubble() },
+    { label: "Open Conversation", click: () => actions.openConversation() },
+    dock,
+    { label: "Reset Dinosaurio Position", click: () => actions.resetPosition() },
+    { type: "separator" },
+    { label: "Settings…", click: () => actions.openSettings() },
+    { type: "separator" },
+    { label: "Quit DeskPet", click: () => actions.quit() },
+  ];
+}
+
 /**
  * The DeskPet tray icon. It is the recovery path that does not depend on the
  * pet window being visible or clickable. Left click shows and raises Dinosaurio.
@@ -99,38 +137,7 @@ export function createDeskPetTray(
     const quickHint = hintFor(shortcuts.quickBubble);
     shown = next;
     tray.setToolTip(trayTooltip(shortcuts, { unread: next.unread, needsYou: next.needsYou }));
-    const visibility: MenuItemConstructorOptions = next.hidden
-      ? { label: "Show Dinosaurio", ...hint, click: () => actions.summon() }
-      : { label: "Hide Dinosaurio", ...hint, click: () => actions.hide() };
-    // Shown only while something is unread, so the menu never offers an action that does nothing.
-    const unreadItems: MenuItemConstructorOptions[] = next.unread
-      ? [
-        { label: "Read New Reply", click: () => actions.openUnread() },
-        { label: "Mark All Replies as Read", click: () => actions.markAllRead() },
-        { type: "separator" },
-      ]
-      : [];
-    // The tray only opens the panel; the answer itself is given on the card there.
-    const requestItems: MenuItemConstructorOptions[] = next.needsYou
-      ? [{ label: "Review Request", click: () => actions.reviewRequest() }, { type: "separator" }]
-      : [];
-    const dock: MenuItemConstructorOptions = next.docked
-      ? { label: "Undock panel", click: () => actions.setDocked(false) }
-      : { label: "Dock panel to screen edge", click: () => actions.setDocked(true) };
-    tray.setContextMenu(Menu.buildFromTemplate([
-      ...requestItems,
-      ...unreadItems,
-      { label: "Bring Dinosaurio to Front", click: () => actions.summon() },
-      visibility,
-      { label: "Quick Chat", ...quickHint, click: () => actions.openQuickBubble() },
-      { label: "Open Conversation", click: () => actions.openConversation() },
-      dock,
-      { label: "Reset Dinosaurio Position", click: () => actions.resetPosition() },
-      { type: "separator" },
-      { label: "Settings…", click: () => actions.openSettings() },
-      { type: "separator" },
-      { label: "Quit DeskPet", click: () => actions.quit() },
-    ]));
+    tray.setContextMenu(Menu.buildFromTemplate(trayMenu(next, actions, hint, quickHint)));
   };
 
   const state = (): TrayState => shown ?? { hidden: initiallyHidden, unread: false, needsYou: false, docked: false };

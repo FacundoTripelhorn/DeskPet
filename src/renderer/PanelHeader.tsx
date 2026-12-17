@@ -20,6 +20,22 @@ interface PanelHeaderProps {
   onClose(): void;
 }
 
+/** Dock or undock the panel; pressed while docked (docs/interface.md 6.12). */
+function DockButton({ docked, onToggle }: { docked: boolean; onToggle(): void }) {
+  return (
+    <button
+      type="button"
+      className="header-action"
+      aria-label="Dock to screen edge"
+      aria-pressed={docked}
+      title={docked ? "Undock: float beside Dinosaurio again" : "Dock to screen edge"}
+      onClick={onToggle}
+    >
+      <Icon name="pin" />
+    </button>
+  );
+}
+
 /**
  * Portrait, name and status line, then the icon actions (docs/interface.md 6.1). The overflow
  * menu with End session… shows only while the shown conversation has a session to end. Stop is
@@ -38,16 +54,7 @@ export function PanelHeader(props: PanelHeaderProps) {
         </p>
       </div>
       {endTarget && <SessionMenu conversationId={endTarget} onEndSession={props.onEndSession} />}
-      <button
-        type="button"
-        className="header-action"
-        aria-label="Dock to screen edge"
-        aria-pressed={docked}
-        title={docked ? "Undock: float beside Dinosaurio again" : "Dock to screen edge"}
-        onClick={props.onToggleDock}
-      >
-        <Icon name="pin" />
-      </button>
+      <DockButton docked={docked} onToggle={props.onToggleDock} />
       <button
         type="button"
         className="header-action"
