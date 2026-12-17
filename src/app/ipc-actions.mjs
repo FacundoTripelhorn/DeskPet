@@ -37,6 +37,7 @@ export const IpcAction = Object.freeze({
   QUIT: "quit",
   ANSWER_PERMISSION: "answer-permission",
   REVIEW_REQUEST: "review-request",
+  OPEN_PROBLEM: "open-problem",
   END_SESSION: "end-session",
   /**
    * Dismiss the Couldn't start conversation the panel shows, without retrying it. Like

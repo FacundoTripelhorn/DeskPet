@@ -145,12 +145,11 @@ test.describe("New chat during a reply", () => {
 });
 
 test.describe("History beside Active now", () => {
-  test("a live conversation in Active now is not repeated below it, under Other conversations", async ({ visual }) => {
+  test("a live conversation in Active now is not repeated below it, in the day groups", async ({ visual }) => {
     const page = await visual.openPanel(activeAWithHistory());
     const history = await openHistory(page);
-    await expect(history.getByRole("heading", { name: "Other conversations" })).toBeVisible();
-    await expect(history.getByRole("heading", { name: "All conversations" })).toHaveCount(0);
-    const others = history.locator(".history-list").last().getByRole("listitem");
+    await expect(history.locator(".active-now")).toHaveCount(1);
+    const others = history.locator(".history-day").getByRole("listitem");
     await expect(others).toHaveCount(1);
     await expect(others.nth(0)).toContainText("Why does the lighthouse log rotate at noon?");
     for (const title of ["Tide table cache feels slow", "Draft the spring ferry release notes"]) {
@@ -172,8 +171,7 @@ test.describe("History beside Active now", () => {
     });
     const history = await openHistory(page);
     await expect(page.getByRole("region", { name: "Active now" })).toHaveCount(0);
-    await expect(history.getByRole("heading", { name: "Other conversations" })).toHaveCount(0);
-    const rows = history.getByRole("listitem");
+    const rows = history.locator(".history-day").getByRole("listitem");
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText("Tide table cache feels slow");
     await expect(rows.nth(0).getByRole("button", { name: "Rename" })).toBeVisible();

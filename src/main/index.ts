@@ -20,7 +20,6 @@ import { generalChatDirectory } from "../app/general-chat.mjs";
 import { FIRST_RUN_FILE, FirstRunStore } from "../app/first-run-store.mjs";
 import { PROCESS_LEDGER_FILE, ProcessOwnership } from "../app/process-ownership.mjs";
 import { CURSOR_INSTALL_GUIDE_URL, IpcAction, dispatchIpc, publicError } from "../app/ipc.mjs";
-import { panelShellLayout } from "../desktop/window-layout.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence } from "../desktop/presence.mjs";
 import { watchTopmost } from "../desktop/window-watch.mjs";
@@ -30,67 +29,17 @@ import { createComposerFocusRequest, createQuickBubbleShortcut } from "../deskto
 import { createDirectoryPicker } from "../desktop/directory-picker.mjs";
 import type { PetLayout, Snapshot } from "../renderer/types";
 import { PanelView, type OpenableView } from "../renderer/panel-view.mjs";
+import { desktopBubbleMayShow } from "../renderer/desktop-bubble.mjs";
+import { readDockRequest } from "../desktop/dock-layout.mjs";
+import { undockPet } from "../desktop/pet-dock.mjs";
+import { PANEL_HEIGHT, PANEL_WIDTH, dockOn, dockPanel, placePanelWindow, redockIfWanted } from "./panel-place";
 import { createDeskPetTray, type DeskPetTray } from "./tray";
 import { settingsOptions } from "./settings";
 import { createShortcutRegistry, trayShortcuts } from "./shortcuts";
+import { DEBUG_ZORDER, TOPMOST_LEVEL, contentSecurityPolicy } from "./window-policy";
 
 const DEV_URL = "http://127.0.0.1:5173/";
-const PANEL_WIDTH = 380;
-const PANEL_HEIGHT = 560;
 const POSITION_FILE = "pet-position.json";
-
-type TopmostLevel = "floating" | "torn-off-menu" | "modal-panel" | "main-menu" | "status" | "pop-up-menu" | "screen-saver";
-const TOPMOST_LEVELS: ReadonlySet<string> = new Set<TopmostLevel>([
-  "floating",
-  "torn-off-menu",
-  "modal-panel",
-  "main-menu",
-  "status",
-  "pop-up-menu",
-  "screen-saver",
-]);
-
-/**
- * On Windows, Electron maps every level except "normal" to the same HWND_TOPMOST
- * band. "floating" through "status" also re-insert the window right behind the
- * taskbar (Shell_TrayWnd) on setAlwaysOnTop and on every activation, which drops
- * it out of the topmost band whenever the taskbar is not topmost itself.
- * "pop-up-menu" is the first level without that step. It is not a higher band
- * on Windows. Other platforms keep "floating". DESKPET_TOPMOST_LEVEL overrides
- * this for side-by-side Windows checks.
- */
-function chooseTopmostLevel(): TopmostLevel {
-  const override = process.env.DESKPET_TOPMOST_LEVEL;
-  if (override && TOPMOST_LEVELS.has(override)) return override as TopmostLevel;
-  return process.platform === "win32" ? "pop-up-menu" : "floating";
-}
-
-const TOPMOST_LEVEL = chooseTopmostLevel();
-const DEBUG_ZORDER = process.env.DESKPET_DEBUG_ZORDER === "1";
-
-const DEV_CSP = [
-  "default-src 'self' http://127.0.0.1:5173",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' http://127.0.0.1:5173",
-  "style-src 'self' 'unsafe-inline' http://127.0.0.1:5173",
-  "font-src 'self'",
-  "img-src 'self' data: http://127.0.0.1:5173",
-  "connect-src 'self' ws://127.0.0.1:5173 http://127.0.0.1:5173",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-].join("; ");
-
-const PROD_CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self'",
-  "img-src 'self' data:",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-].join("; ");
 
 const here = __dirname;
 const isDev = process.env.DESKPET_DEV === "1";
@@ -181,10 +130,15 @@ function assertSender(event: IpcMainInvokeEvent | IpcMainEvent, allowed: Array<B
 function broadcast(snapshot: Snapshot): void {
   // Resizing for either bubble keeps the cat in place, so petPosition does not change.
   presence?.setBubbles({
-    // The "Needs you" bubble uses the same room as a reply preview.
-    preview: Boolean(snapshot.speechPreview?.text) || snapshot.needsYou?.desktop === true,
+    preview: desktopBubbleMayShow(snapshot),
     quick: snapshot.quickBubbleOpen === true,
   });
+  // Closing the docked panel puts Dinosaurio back; it docks again when it reopens (docs/interface.md 6.12).
+  // Undocking moves him, so this snapshot's petPosition is stale: publish a fresh one instead.
+  if (!snapshot.panelOpen && presence?.docked && undockPet(presence, "panel-closed")) {
+    broadcast(controller.snapshot() as unknown as Snapshot);
+    return;
+  }
   // The tray is the route to an unread reply even while Dinosaurio is hidden.
   tray?.setUnread((snapshot.unread?.total ?? 0) > 0);
   tray?.setNeedsYou((snapshot.approvals?.length ?? 0) > 0);
@@ -222,13 +176,9 @@ async function loadPage(win: BrowserWindow, page: RendererPage): Promise<void> {
 
 function placePanel(): void {
   if (!presence || !panelWindow || panelWindow.isDestroyed()) return;
-  const cat = presence.catPosition();
-  const area = cat ? presence.displayFor(cat)?.workArea : null;
-  if (!cat || !area) return;
-  const layout = panelShellLayout(cat, area, { width: PANEL_WIDTH, height: PANEL_HEIGHT });
-  panelWindow.setBounds(layout.bounds);
+  const shell = placePanelWindow(panelWindow, presence);
   // This is presentation-only, sent solely from main to the trusted panel.
-  panelWindow.webContents.send(IpcChannel.PANEL_LAYOUT, layout.tail);
+  if (shell) panelWindow.webContents.send(IpcChannel.PANEL_LAYOUT, shell);
 }
 
 function placePanelIfVisible(): void {
@@ -237,6 +187,7 @@ function placePanelIfVisible(): void {
 
 function showPanel(): void {
   if (!panelWindow || panelWindow.isDestroyed()) return;
+  redockIfWanted(presence, controller.snapshot().panelOpen === true);
   placePanel();
   panelWindow.setAlwaysOnTop(true, TOPMOST_LEVEL);
   panelWindow.show();
@@ -490,13 +441,30 @@ function installPassthrough(): void {
   });
 }
 
+interface InvokeRoute {
+  channel: string;
+  windows: () => Array<BrowserWindow | null>;
+  run: (payload: unknown) => Promise<Snapshot>;
+  after?: (snapshot: Snapshot) => void;
+}
+
+/** Run one invoke route for a checked sender. Errors reach the page only as public text. */
+async function invokeRoute(route: InvokeRoute, event: IpcMainInvokeEvent, payload: unknown) {
+  try {
+    assertSender(event, route.windows());
+    const snapshot = await route.run(payload);
+    route.after?.(snapshot);
+    return { ok: true, snapshot };
+  } catch (error) {
+    const message = publicError(error);
+    console.error(`DeskPet IPC failed: ${message}`);
+    const unsent = (error as { unsent?: unknown } | null)?.unsent === true;
+    return { ok: false, error: message, unsent };
+  }
+}
+
 function installHandlers(): void {
-  const routes: Array<{
-    channel: string;
-    windows: () => Array<BrowserWindow | null>;
-    run: (payload: unknown) => Promise<Snapshot>;
-    after?: (snapshot: Snapshot) => void;
-  }> = [
+  const routes: InvokeRoute[] = [
     {
       channel: IpcChannel.GET_SNAPSHOT,
       windows: () => [petWindow, panelWindow],
@@ -677,6 +645,16 @@ function installHandlers(): void {
       after: () => showPanel(),
     },
     {
+      // The desktop problem bubble's "Open": the focused conversation's chat. No input.
+      channel: IpcChannel.OPEN_PROBLEM,
+      windows: () => [petWindow],
+      run: (payload) => dispatchIpc(controller, IpcAction.OPEN_PROBLEM, payload),
+      after: () => {
+        notifyShowRequest();
+        showPanel();
+      },
+    },
+    {
       // The bubble's and the pet's "Review" for a waiting command request. No input;
       // it only opens the panel on the active conversation. Answering happens on the panel's card.
       channel: IpcChannel.REVIEW_REQUEST,
@@ -695,6 +673,14 @@ function installHandlers(): void {
       }),
     },
     {
+      channel: IpcChannel.SET_PANEL_DOCKED,
+      windows: () => [panelWindow],
+      run: async (payload) => {
+        await setPanelDocked(readDockRequest(payload), "panel");
+        return controller.snapshot() as Snapshot; // The untyped controller infers context.kind as a string.
+      },
+    },
+    {
       channel: IpcChannel.QUIT,
       windows: () => [panelWindow],
       run: async (payload) => {
@@ -705,21 +691,7 @@ function installHandlers(): void {
     },
   ];
 
-  for (const route of routes) {
-    ipcMain.handle(route.channel, async (event, payload) => {
-      try {
-        assertSender(event, route.windows());
-        const snapshot = await route.run(payload);
-        route.after?.(snapshot);
-        return { ok: true, snapshot };
-      } catch (error) {
-        const message = publicError(error);
-        console.error(`DeskPet IPC failed: ${message}`);
-        const unsent = (error as { unsent?: unknown } | null)?.unsent === true;
-        return { ok: false, error: message, unsent };
-      }
-    });
-  }
+  for (const route of routes) ipcMain.handle(route.channel, (event, payload) => invokeRoute(route, event, payload));
 
 }
 
@@ -855,6 +827,13 @@ const quickBubbleShortcut = createQuickBubbleShortcut({
   log: presenceLog,
 });
 
+function setPanelDocked(docked: boolean, source: string): Promise<void> {
+  return dockPanel(docked, source, {
+    presence, quitting: () => quitting, summon: () => summonPet(source, false), openPanel: () => controller.setPanelOpen(true), showPanel,
+    onDockChange: () => tray?.setDocked(dockOn(presence)),
+  });
+}
+
 function resetPetPosition(): void {
   if (quitting || !presence) return;
   presence.reset();
@@ -876,6 +855,7 @@ function installTray(): void {
         void controller.markAllRead().catch((error: unknown) => presenceLog(`Mark all as read failed: ${publicError(error)}`));
       },
       resetPosition: () => resetPetPosition(),
+      setDocked: (docked: boolean) => void setPanelDocked(docked, "tray"),
       quit: () => void quitApp(),
     }, trayShortcuts(shortcutRegistry), presence?.isHidden() ?? false);
     // History may have loaded before the tray existed; later snapshots keep it current.
@@ -920,7 +900,7 @@ function installSessionPolicy(): void {
   });
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const headers = { ...details.responseHeaders };
-    headers["Content-Security-Policy"] = [isDev ? DEV_CSP : PROD_CSP];
+    headers["Content-Security-Policy"] = [contentSecurityPolicy(isDev)];
     callback({ responseHeaders: headers });
   });
 }
@@ -948,7 +928,7 @@ async function start(): Promise<void> {
     ensureWindow: ensurePetWindow,
     sendLayout: sendPetLayout,
     onCatMoved: (cat: { x: number; y: number }) => controller.movePet(cat),
-    afterLayout: placePanelIfVisible,
+    afterLayout: () => { placePanelIfVisible(); tray?.setDocked(dockOn(presence)); },
     onHiddenChange: (hidden: boolean) => handleHiddenChange(hidden),
     log: presenceLog,
   });

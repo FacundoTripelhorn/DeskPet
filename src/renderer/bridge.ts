@@ -1,4 +1,4 @@
-import type { PanelTailLayout, PetLayout, SettingsPatch, ShortcutRequest, Snapshot } from "./types";
+import type { PanelShellLayout, PetLayout, SettingsPatch, ShortcutRequest, Snapshot } from "./types";
 import type { OpenableView } from "./panel-view.mjs";
 
 /**
@@ -41,6 +41,8 @@ export interface PetBridge {
   openUnread(): Promise<IpcResult>;
   /** Open the panel on a waiting command request. The pet window cannot answer it. */
   reviewRequest(): Promise<IpcResult>;
+  /** Open the panel's chat on the focused conversation's problem. It reconnects nothing. */
+  openProblem(): Promise<IpcResult>;
   movePet(position: { x: number; y: number }): Promise<IpcResult>;
   setPassthrough(passthrough: boolean): void;
 }
@@ -56,7 +58,7 @@ export interface PanelBridge {
   onShowRequest(callback: () => void): () => void;
   /** Report whether the composer holds unsent text. Only the boolean leaves the panel. */
   setDraftPresent(present: boolean): void;
-  onLayout(callback: (layout: PanelTailLayout) => void): () => void;
+  onLayout(callback: (layout: PanelShellLayout) => void): () => void;
   refreshStatus(): Promise<IpcResult>;
   pickDirectory(): Promise<IpcResult>;
   useGeneralChat(): Promise<IpcResult>;
@@ -85,6 +87,8 @@ export interface PanelBridge {
   /** Which approval cards are on screen. Ids only; main stamps the time. */
   reportApprovalsPresented(payload: { conversationId: string; requestIds: string[] }): void;
   closePanel(): Promise<IpcResult>;
+  /** Dock the panel to the screen edge nearest Dinosaurio, or float it beside him again. */
+  setDocked(docked: boolean): Promise<IpcResult>;
   /** Change one or more preferences. Main validates each and applies it to every window. */
   updateSettings(patch: SettingsPatch): Promise<IpcResult>;
   /** Change, turn off or reset one global shortcut. Main checks and registers it. */

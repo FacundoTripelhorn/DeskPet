@@ -205,7 +205,7 @@ test("a live conversation cannot be removed from History, like the one on screen
 test("the panel wires Active now, drafts and End session through the narrow bridge only", () => {
   const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
   const panel = read("./panel-main.tsx");
-  const history = read("./HistoryPanel.tsx") + read("./ActiveNow.tsx");
+  const history = read("./HistoryPanel.tsx") + read("./HistoryRow.tsx") + read("./ActiveNow.tsx");
   const end = read("./EndSession.tsx");
   const draftHook = read("./use-conversation-draft.ts");
   // Opening a live row is select-conversation (presentation only); End session asks first.

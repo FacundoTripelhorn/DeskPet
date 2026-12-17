@@ -11,11 +11,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..", "..");
 const read = (...parts) => readFileSync(path.join(root, ...parts), "utf8");
 const main = withIpcLiterals(read("src", "main", "index.ts"));
+const windowPolicy = read("src", "main", "window-policy.ts");
 const petPreload = withIpcLiterals(read("src", "preload", "pet.ts"));
 const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const bubble = read("src", "renderer", "QuickBubble.tsx");
 const shortcuts = read("src", "desktop", "shortcut-registry.mjs");
 const petMain = read("src", "renderer", "pet-main.tsx");
+const place = read("src", "renderer", "bubble-place.ts");
+const desktopBubble = read("src", "renderer", "DesktopBubble.tsx");
 const css = readRendererStyles();
 
 const channels = (source) => [...source.matchAll(/"(deskpet:[a-z-]+)"/g)].map((match) => match[1]);
@@ -31,6 +34,8 @@ test("the pet preload exposes exactly the old calls plus the narrow Quick Bubble
     "deskpet:get-snapshot",
     "deskpet:move-pet",
     "deskpet:open-panel",
+    // Open the panel's chat on the focused conversation's problem (no input). It starts nothing.
+    "deskpet:open-problem",
     // Open the panel on an unread reply (no input), and report replies the open
     // bubble shows (ids only; main checks the pet window's focus itself).
     "deskpet:open-unread",
@@ -88,8 +93,8 @@ test("the main process takes focus only when the bubble opens and never auto-app
   assert.match(main, /after: \(snapshot\) => syncPetFocus\(snapshot\.quickBubbleOpen === true\)/);
   const focus = main.slice(main.indexOf("function syncPetFocus"), main.indexOf("function wireContents"));
   assert.match(focus, /if \(open\) petWindow\.focus\(\)/);
-  // The desktop "Needs you" bubble takes the reply preview's room.
-  assert.match(main, /presence\?\.setBubbles\(\{[\s\S]*?preview: Boolean\(snapshot\.speechPreview\?\.text\) \|\| snapshot\.needsYou\?\.desktop === true,\s+quick: snapshot\.quickBubbleOpen === true/);
+  // Every desktop bubble (needs you, a problem, hello, a reply) takes the same room.
+  assert.match(main, /presence\?\.setBubbles\(\{[\s\S]*?preview: desktopBubbleMayShow\(snapshot\),\s+quick: snapshot\.quickBubbleOpen === true/);
   assert.doesNotMatch(main + bubble + petMain, /allow_once|allow_always|autoApprove|approvePermission/i);
 });
 
@@ -185,13 +190,14 @@ test("a focus request that reaches the page before its first snapshot survives t
 test("the pet page pins Dinosaurio with constants, so a bubble never moves him", () => {
   assert.match(petMain, /const catStyle: CSSProperties = \{ marginLeft: -FRAME_WIDTH \/ 2, top: PET_CAT_TOP \};/);
   // Nothing about the cat's position depends on the layout IPC or the snapshot.
-  const catLine = petMain.slice(petMain.indexOf("const catStyle"), petMain.indexOf("const bubbleStyle"));
+  const catLine = petMain.slice(petMain.indexOf("const catStyle"), petMain.indexOf("\n", petMain.indexOf("const catStyle")));
   assert.doesNotMatch(catLine, /layout|quick|snapshot|bottom/);
-  // Both bubbles are placed from the cat's frame, not from the window's edges.
-  assert.match(petMain, /top: PET_CAT_TOP \+ FRAME_HEIGHT \+ BUBBLE_GAP/);
-  assert.match(petMain, /bottom: `calc\(100% - \$\{PET_CAT_TOP - BUBBLE_GAP\}px\)`/);
-  assert.match(bubble, /bottom: `calc\(100% - \$\{PET_CAT_TOP \+ FRAME_HEIGHT - layout\.inset\}px\)`/);
-  assert.match(bubble, /top: PET_CAT_TOP \+ layout\.inset/);
+  // Every bubble is placed from the cat's frame, not from the window's edges, by one helper.
+  assert.match(place, /bottom: `calc\(100% - \$\{PET_CAT_TOP \+ FRAME_HEIGHT - place\.inset\}px\)`/);
+  assert.match(place, /top: PET_CAT_TOP \+ place\.inset/);
+  assert.match(bubble, /bubblePlaceStyle\(layout\)/);
+  assert.match(desktopBubble, /style: bubblePlaceStyle\(place\)/);
+  assert.match(petMain, /place=\{layout\.bubble \?\? UNPLACED_BUBBLE\}/);
   // No transition or animation that would only hide a jump.
   const petCss = css.slice(css.indexOf(".pet-cat {"), css.indexOf("}", css.indexOf(".pet-cat {")));
   assert.doesNotMatch(petCss, /transition|animation/);
@@ -239,7 +245,8 @@ test("the bubble draft lives outside the bubble so closing it keeps the text", (
 test("layout constants agree between the main process, the renderer and the CSS", () => {
   assert.equal(QUICK_WIDTH, 340);
   assert.match(css, /\.quick-bubble \{[^}]*width: 340px;/);
-  assert.match(bubble, /marginLeft: layout\.offsetX - 170/);
+  assert.match(css, /\.speech-bubble \{[^}]*width: 340px;/);
+  assert.match(place, /marginLeft: place\.offsetX - QUICK_WIDTH \/ 2/);
   assert.match(css, /\.qb-thread \{[^}]*max-height: 132px;/);
 });
 
@@ -253,7 +260,7 @@ test("the bubble honors forced colors and reduced motion", () => {
 });
 
 test("the production CSP is untouched and the bubble needs no inline script or remote font", () => {
-  const prod = main.slice(main.indexOf("const PROD_CSP"), main.indexOf("]", main.indexOf("const PROD_CSP")));
+  const prod = windowPolicy.slice(windowPolicy.indexOf("const PROD_CSP"), windowPolicy.indexOf("]", windowPolicy.indexOf("const PROD_CSP")));
   assert.match(prod, /"default-src 'self'"/);
   assert.match(prod, /"script-src 'self'"/);
   assert.match(prod, /"connect-src 'self'"/);

@@ -1,4 +1,5 @@
 import { bodyRect, isReachable, nearestReachable, samePoint, visibleArea } from "./geometry.mjs";
+import { undockPet } from "./pet-dock.mjs";
 import { catFromBounds } from "./pet-window-layout.mjs";
 import { defaultCatPosition } from "./placement.mjs";
 
@@ -22,6 +23,8 @@ const STARTUP = "startup";
  */
 export function hidePet(presence, source) {
   const changed = !presence.hidden;
+  // Hiding him undocks first, so he comes back to his remembered placement.
+  undockPet(presence, HIDE);
   presence.hidden = true;
   const win = presence.liveWindow();
   if (win?.isVisible()) win.hide();
@@ -100,7 +103,8 @@ export async function runSummon(presence, source, activate) {
   const wasHidden = presence.hidden;
   presence.cat = cat;
   presence.hidden = false;
-  if (moved || relocated) {
+  // A docked spot is never remembered as his placement.
+  if ((moved || relocated) && !presence.docked) {
     presence.intent = presence.intentFor(cat);
     presence.displaced = false;
   }

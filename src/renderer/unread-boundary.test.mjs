@@ -39,7 +39,8 @@ test("the badge is placed from each drawn frame, never from per-pet constants (a
   assert.match(dino, /context\.drawImage\(image, 0, 0\);\s+onAnchorRef\.current\?\.\(anchorFor\(file\)\);/);
   assert.match(dino, /anchor = badgeAnchor\(context\.getImageData\(0, 0, scratch\.width, scratch\.height\)\);/);
   // The page moves its own element; it does not re-render per frame.
-  assert.match(petMain, /badge\.style\.left = `\$\{anchor\.x\}px`;\s+badge\.style\.top = `\$\{anchor\.y\}px`;/);
+  assert.match(read("src", "renderer", "use-badge-anchor.ts"), /badge\.style\.left = `\$\{anchor\.x\}px`;\s+badge\.style\.top = `\$\{anchor\.y\}px`;/);
+  assert.match(petMain, /const \{ onAnchor, setBadge \} = useBadgeAnchor\(\);/);
   assert.doesNotMatch(petMain, /UNREAD_MARK|setState\([^)]*anchor/);
   // Size agrees between the rule and the stylesheet.
   assert.equal(BADGE_SIZE, 18);
@@ -121,7 +122,7 @@ test("the panel and bubble read only what they show, while attended, and never o
   const strips = read("src", "renderer", "AttentionStrips.tsx");
   assert.match(strips, />Mark as read</);
   assert.match(strips, />Mark all as read</);
-  assert.match(read("src", "renderer", "HistoryPanel.tsx"), /onMarkRead\(item\.id\)/);
+  assert.match(read("src", "renderer", "HistoryRow.tsx"), /onMarkRead\(item\.id\)/);
   assert.match(strips, /<div className="unread-live" role="status">/);
   // The strips under the header live in PanelStrips; the unread one still gets the shown conversation.
   assert.match(panelMain, /<PanelStrips snapshot=\{snapshot\} [^>]*shownId=\{shown\.id\}/);
@@ -131,7 +132,7 @@ test("the panel and bubble read only what they show, while attended, and never o
 test("the tray is the route to an unread reply while Dinosaurio is hidden", () => {
   assert.match(tray, /\{ label: "Read New Reply", click: \(\) => actions\.openUnread\(\) \}/);
   assert.match(tray, /\{ label: "Mark All Replies as Read", click: \(\) => actions\.markAllRead\(\) \}/);
-  assert.match(tray, /const unreadItems: MenuItemConstructorOptions\[\] = nextUnread/);
+  assert.match(tray, /const unreadItems: MenuItemConstructorOptions\[\] = next\.unread/);
   assert.match(main, /tray\?\.setUnread\(\(snapshot\.unread\?\.total \?\? 0\) > 0\);/);
   assert.match(main, /async function openUnread\(source: string\)[\s\S]*?await summonPet\(source, false\);[\s\S]*?await controller\.openUnread\(\);[\s\S]*?showPanel\(\);/);
   const on = (accelerator) => ({ accelerator, label: accelerator });

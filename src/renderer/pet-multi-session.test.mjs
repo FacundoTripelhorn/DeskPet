@@ -12,6 +12,8 @@ import { needsYouAttention } from "./approval-view.mjs";
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const petMain = readFileSync(new URL("./pet-main.tsx", import.meta.url), "utf8");
+const desktopBubble = readFileSync(new URL("./DesktopBubble.tsx", import.meta.url), "utf8");
+const desktopRule = readFileSync(new URL("./desktop-bubble.mjs", import.meta.url), "utf8");
 const bubble = readFileSync(new URL("./QuickBubble.tsx", import.meta.url), "utf8");
 
 /** A React-style setter over a plain value, for the routing tests. */
@@ -78,9 +80,9 @@ test("the pet window keeps one draft per conversation and routes unsent text to 
 
 test("background requests use the generic wording and the existing Review route only", () => {
   // Desktop bubble: the focused command, or "in another conversation" with no command at all.
-  assert.match(petMain, /<NeedsYouBubble command=\{needsBubble\.focused\?\.command \?\? null\}/);
-  assert.match(petMain, /command !== null\s+\? <><strong>Needs you<\/strong> · Run <code>\{shortCommand\(command, 40\)\}<\/code>\?<\/>\s+: <><strong>Needs you<\/strong> · in another conversation<\/>/);
-  assert.doesNotMatch(petMain, /approvals\[0\]/, "no fallback to an empty command");
+  assert.match(desktopRule, /command: needsYouAttention\(snapshot\)\.focused\?\.command \?\? null/);
+  assert.match(desktopBubble, /bubble\.command !== null\s+\? <><strong>Needs you<\/strong> · Run <code>\{shortCommand\(bubble\.command, 40\)\}<\/code>\?<\/>\s+: <><strong>Needs you<\/strong> · in another conversation<\/>/);
+  for (const source of [petMain, desktopBubble, desktopRule]) assert.doesNotMatch(source, /approvals\[0\]/, "no fallback to an empty command");
   // Quick Bubble: a separate banner for another conversation, Review through reviewRequest.
   assert.match(bubble, /\{!needs && waitingElsewhere > 0 && <QuickNeedsElsewhere onReview=\{\(\) => void bridge\.reviewRequest\(\)\} \/>\}/);
   const strips = readFileSync(new URL("./AttentionStrips.tsx", import.meta.url), "utf8");

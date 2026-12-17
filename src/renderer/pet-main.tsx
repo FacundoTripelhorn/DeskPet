@@ -1,11 +1,14 @@
 import { StrictMode, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP } from "../desktop/geometry.mjs";
+import { PET_CAT_TOP } from "../desktop/geometry.mjs";
+import { speechBubbleLayout } from "../desktop/window-layout.mjs";
 import { ALPHA_THRESHOLD, badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
-import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
-import { needsYouAttention, needsYouDescription, shortCommand } from "./approval-view.mjs";
-import { Dinosaurio, type BadgeAnchor } from "./Dinosaurio";
+import { FRAME_WIDTH } from "../pet/catalog.mjs";
+import { needsYouDescription } from "./approval-view.mjs";
+import { DesktopBubble, useDesktopBubble } from "./DesktopBubble";
+import { Dinosaurio } from "./Dinosaurio";
+import { useBadgeAnchor } from "./use-badge-anchor";
 import { QuickBubble } from "./QuickBubble";
 import { catClickAction, createBlurGuard, shouldDismissOnKey, shouldDismissOnPointer, shouldPassThrough } from "./quick-bubble.mjs";
 import { useConversationDraft } from "./use-conversation-draft";
@@ -14,6 +17,8 @@ import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
 const api = window.deskpetPet;
+/** Before main's first layout arrives: above him, with no work area to shift away from. */
+const UNPLACED_BUBBLE = speechBubbleLayout({ x: 0, y: 0 });
 
 function PetWindow() {
   const snapshot = useSnapshot(api);
@@ -31,25 +36,8 @@ function PetWindow() {
   // when the bubble really closes, not on the first render before any snapshot has arrived.
   const wasOpen = useRef(false);
   const quickOpen = snapshot?.quickBubbleOpen === true;
-  // Approved design E: the unread badge rides the pet's outline. The anchor comes
-  // from each drawn frame and is applied to the element directly, so no frame re-renders the page.
-  const badgeRef = useRef<HTMLSpanElement | null>(null);
-  const anchorRef = useRef<BadgeAnchor | null>(null);
-  const placeBadge = useCallback(() => {
-    const badge = badgeRef.current;
-    const anchor = anchorRef.current;
-    if (!badge || !anchor) return;
-    badge.style.left = `${anchor.x}px`;
-    badge.style.top = `${anchor.y}px`;
-  }, []);
-  const onAnchor = useCallback((anchor: BadgeAnchor) => {
-    anchorRef.current = anchor;
-    placeBadge();
-  }, [placeBadge]);
-  const setBadge = useCallback((node: HTMLSpanElement | null) => {
-    badgeRef.current = node;
-    placeBadge();
-  }, [placeBadge]);
+  // The unread badge rides the pet's outline (use-badge-anchor.ts).
+  const { onAnchor, setBadge } = useBadgeAnchor();
   const onFocusDone = useCallback(() => setFocusRequest(false), []);
   // Main sends this only after the controller confirmed the bubble opened for the shortcut, so
   // focus is never inferred from a snapshot. A bubble closing clears a pending request (the effect
@@ -228,7 +216,6 @@ function PetWindow() {
     }, () => setFocusRequest(false));
   }
 
-  const preview = snapshot?.speechPreview?.text ?? "";
   // Finished replies nobody has seen yet, counted across every conversation. The badge
   // stays after the preview expires and whether previews are on or off, until they are read. It
   // steps aside while the Quick Bubble is open: the bubble sits where it would be and already
@@ -238,21 +225,14 @@ function PetWindow() {
   const needsCount = snapshot?.needsYou?.count ?? 0;
   const badge = needsCount > 0 ? "!" : badgeLabel(unreadTotal);
   const description = [needsYouDescription(needsCount), badgeDescription(unreadTotal)].filter(Boolean).join(" ") || null;
-  // Approved D1: with the panel and the Quick Bubble closed, a "Needs you" bubble.
-  // It opens the panel on the request; it cannot answer it.
-  // A request in another conversation is only named as such: its command stays private to it.
-  const needsBubble = snapshot?.needsYou?.desktop === true && !quickOpen ? needsYouAttention(snapshot) : null;
+  // One desktop bubble at a time (Needs you, a problem, hello, a finished reply). Each opens
+  // something; none answers a request. A request elsewhere is only named: its command stays private.
+  const bubble = useDesktopBubble(snapshot, quickOpen);
   const quick = quickOpen ? layout.quick : null;
   // The window never resizes for a bubble: it is centered on the cat and keeps his
   // frame PET_CAT_TOP from its top. So he is pinned with constants, correct from the first frame
   // and whatever order the layout and snapshot arrive in. Bubbles are placed from his frame.
   const catStyle: CSSProperties = { marginLeft: -FRAME_WIDTH / 2, top: PET_CAT_TOP };
-  const bubbleStyle: CSSProperties = {
-    marginLeft: (layout.bubble?.offsetX ?? 0) - BUBBLE_WIDTH / 2,
-    ...(layout.bubble?.placement === "below"
-      ? { top: PET_CAT_TOP + FRAME_HEIGHT + BUBBLE_GAP }
-      : { bottom: `calc(100% - ${PET_CAT_TOP - BUBBLE_GAP}px)` }),
-  };
 
   return (
     <div
@@ -261,21 +241,15 @@ function PetWindow() {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
-      {needsBubble !== null ? (
-        <NeedsYouBubble command={needsBubble.focused?.command ?? null} style={bubbleStyle} onReview={() => void api.reviewRequest()} />
-      ) : preview && (
-        <button
-          type="button"
-          className="speech-bubble"
-          style={bubbleStyle}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            void api.openPanel();
-          }}
-        >
-          <span className="speech-bubble-text">{preview}</span>
-        </button>
+      {bubble && (
+        <DesktopBubble
+          bubble={bubble}
+          place={layout.bubble ?? UNPLACED_BUBBLE}
+          onReview={() => void api.reviewRequest()}
+          onOpenPanel={() => void api.openPanel()}
+          onOpenProblem={() => void api.openProblem()}
+          onHello={onCatClick}
+        />
       )}
       {quick && snapshot && (
         <QuickBubble
@@ -302,32 +276,6 @@ function PetWindow() {
         {badge && !quickOpen && <span ref={setBadge} className={needsCount > 0 ? "pet-badge pet-badge-needs" : "pet-badge"} aria-hidden="true">{badge}</span>}
       </div>
     </div>
-  );
-}
-
-/**
- * The desktop "Needs you" bubble: it opens the panel on the request and cannot answer it. The
- * command is shown only for the focused conversation; one elsewhere stays private to it.
- */
-function NeedsYouBubble({ command, style, onReview }: { command: string | null; style: CSSProperties; onReview(): void }) {
-  return (
-    <button
-      type="button"
-      className="speech-bubble speech-needs"
-      style={style}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => {
-        event.stopPropagation();
-        onReview();
-      }}
-    >
-      <span className="speech-bubble-text">
-        {command !== null
-          ? <><strong>Needs you</strong> · Run <code>{shortCommand(command, 40)}</code>?</>
-          : <><strong>Needs you</strong> · in another conversation</>}
-      </span>
-      <span className="speech-needs-open">Open to answer ›</span>
-    </button>
   );
 }
 

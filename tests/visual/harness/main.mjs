@@ -31,6 +31,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { dockLayout } from "../../../src/desktop/dock-layout.mjs";
 import { panelShellLayout, petLayout } from "../../../src/desktop/window-layout.mjs";
 import { createRendererTrust, RENDERER_PAGES } from "../../../src/desktop/renderer-trust.mjs";
 import {
@@ -44,16 +45,8 @@ import {
 } from "./contract.mjs";
 
 /** @typedef {import("../../../src/desktop/renderer-trust.mjs").RendererPage} RendererPage */
-/** @typedef {{ x: number; y: number; width: number; height: number }} Rect */
-/**
- * @typedef {{
- *   surface: RendererPage;
- *   snapshot: Record<string, unknown>;
- *   theme: "light" | "dark";
- *   workArea: Rect;
- *   cat: { x: number; y: number };
- * }} OpenOptions
- */
+/** @typedef {import("./contract.mjs").Rect} Rect */
+/** @typedef {import("./contract.mjs").OpenOptions} OpenOptions */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..", "..");
@@ -77,7 +70,7 @@ const rendererTrust = createRendererTrust({
 
 /** @type {Map<RendererPage, BrowserWindow>} */
 const windows = new Map();
-/** @type {Map<RendererPage, { panelTail?: unknown; petLayout?: unknown }>} */
+/** @type {Map<RendererPage, { panelShell?: unknown; petLayout?: unknown }>} */
 const layouts = new Map();
 /** @type {Array<{ channel: string; payload: unknown }>} */
 const calls = [];
@@ -199,7 +192,7 @@ function present(/** @type {RendererPage} */ page) {
   if (!win || win.isDestroyed()) return;
   const layout = layouts.get(page);
   win.webContents.send(RENDERER_EVENTS.snapshot, snapshot);
-  if (page === "panel" && layout?.panelTail) win.webContents.send(RENDERER_EVENTS.panelLayout, layout.panelTail);
+  if (page === "panel" && layout?.panelShell) win.webContents.send(RENDERER_EVENTS.panelLayout, layout.panelShell);
   if (page === "pet" && layout?.petLayout) win.webContents.send(RENDERER_EVENTS.petLayout, layout.petLayout);
 }
 
@@ -266,10 +259,15 @@ function open(options) {
 
   /** @type {{ width: number; height: number }} */
   let size;
-  if (surface === "panel") {
+  if (surface === "panel" && options.docked === true) {
+    // Docked as main docks it (src/main/panel-place.ts): the work area's edge, no tail.
+    const docked = dockLayout(cat, workArea);
+    size = { width: docked.panel.width, height: docked.panel.height };
+    layouts.set("panel", { panelShell: { tail: null, docked: docked.edge } });
+  } else if (surface === "panel") {
     const layout = panelShellLayout(cat, workArea, PANEL_SIZE);
     size = { width: layout.bounds.width, height: layout.bounds.height };
-    layouts.set("panel", { panelTail: layout.tail });
+    layouts.set("panel", { panelShell: { tail: layout.tail, docked: null } });
   } else {
     // The options are the plain object main passes.
     const layout = petLayout(cat, {

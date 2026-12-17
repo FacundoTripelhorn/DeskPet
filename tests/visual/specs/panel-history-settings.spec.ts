@@ -13,59 +13,67 @@ import {
 /* Scenario D: the two screens that replace the conversation, History and Settings. */
 
 test.describe("History", () => {
-  test("a populated list keeps long titles, badges and actions inside each row", async ({ visual }) => {
+  test("the palette keeps long titles, badges and actions inside each row", async ({ visual }) => {
     const page = await visual.openPanel(populatedHistory());
     const toggle = page.getByRole("button", { name: "History", exact: true });
     await toggle.click();
     await restPointer(page);
 
     const history = page.getByRole("region", { name: "Conversation history" });
-    const rows = history.getByRole("listitem");
+    const rows = history.locator(".history-day").getByRole("listitem");
+    const results = history.locator(".history-results");
+    const search = history.getByRole("combobox", { name: "Search conversations" });
     await expect(history).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(rows).toHaveCount(8);
     await expect(page.locator("form.composer")).toHaveCount(0);
     await settle(page);
 
-    // The clock is fixed, so the ages always read the same.
-    await expect(rows.nth(0)).toContainText("2 min ago");
+    // Each row reads "{context} · {n} messages"; the day groups carry the dates.
+    await expect(rows.nth(0)).toContainText("harbor-notes · 4 messages");
     await expect(rows.nth(0).locator(".history-badge")).toHaveText("Active");
     await expect(rows.nth(3).locator(".history-badge")).toHaveText("Interrupted");
     await expect(history.locator(".badge-unread")).toHaveCount(2);
 
-    for (const [name, control] of [
-      ["heading", history.getByRole("heading", { name: "Conversations" })],
-      ["New chat", history.getByRole("button", { name: "New chat" })],
-      ["Back", history.getByRole("button", { name: "Back", exact: true })],
-    ] as const) {
-      await expectFullyVisible(control, name);
-    }
-    await expectNoOverlap([
-      { name: "heading", locator: history.getByRole("heading", { name: "Conversations" }) },
-      { name: "New chat", locator: history.getByRole("button", { name: "New chat" }) },
+    // The search field has the keyboard; the chips are All, each project, then General.
+    await expect(search).toBeFocused();
+    await expect(history.locator(".filter-chip")).toHaveText(["All", "depth-survey", "ferry-timetable-generator-and-print-layouts", "harbor-notes", "General"]);
+    await expect(history.locator(".history-day h3")).toHaveText(["Today", "Yesterday", "Earlier"]);
+    const controls = [
+      { name: "search", locator: search },
       { name: "Back", locator: history.getByRole("button", { name: "Back", exact: true }) },
-    ]);
+      { name: "New conversation", locator: history.getByRole("button", { name: /^New conversation/ }) },
+    ];
+    for (const control of controls) await expectFullyVisible(control.locator, control.name);
+    await expectNoOverlap(controls);
 
-    // The list scrolls vertically inside the card; no row or control sticks out sideways.
-    await expectScrollsVertically(history, "History");
+    // The chips stay one row, inside History (they scroll sideways when there are many).
+    await expectInside(history.locator(".history-chips"), history, "chips");
+    const chipTops = await history.locator(".filter-chip").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+    expect(new Set(chipTops).size, "every chip sits on the same row").toBe(1);
+
+    // The list scrolls vertically under the search field; no row or control sticks out sideways.
+    await expectScrollsVertically(results, "History");
     await expectInside(history, page.locator(".panel-card"), "History");
-    await expectNoHorizontalOverflow(page, [".panel-card", ".panel-scroll", "#history", ".history-list", ".history-item", ".history-meta", ".history-actions"]);
+    await expectNoHorizontalOverflow(page, [".panel-card", ".panel-scroll", "#history", ".history-results", ".history-list", ".history-item", ".history-meta", ".history-actions"]);
     await expectWithinWidth(rows, history, "History rows");
     await expectWithinWidth(history.locator(".history-meta > *"), history, "row badges");
     await expectWithinWidth(history.locator(".history-actions button"), history, "row actions");
 
-    // A title too long for one line is cut with an ellipsis, on purpose, inside its row.
+    // A long title is cut with an ellipsis, on purpose, on one line inside its row.
     const longTitle = rows.nth(1).locator(".history-title");
     const title = await longTitle.evaluate((node) => ({
-      cut: node.scrollWidth > node.clientWidth,
+      ellipsis: (node.textContent ?? "").endsWith("…") || node.scrollWidth > node.clientWidth,
       overflow: getComputedStyle(node).textOverflow,
       lines: Math.round(node.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(node).lineHeight)),
     }));
-    expect(title).toEqual({ cut: true, overflow: "ellipsis", lines: 1 });
+    expect(title).toEqual({ ellipsis: true, overflow: "ellipsis", lines: 1 });
     await expectInside(longTitle, rows.nth(1), "long title");
 
     // A row's own actions: an unread row has three, side by side.
     const second = rows.nth(1);
+    await second.getByRole("button", { name: "Remove" }).scrollIntoViewIfNeeded();
+    await settle(page);
     const actions = [
       { name: "Mark as read", locator: second.getByRole("button", { name: /^Mark .* as read$/ }) },
       { name: "Rename", locator: second.getByRole("button", { name: "Rename" }) },
@@ -102,7 +110,7 @@ test.describe("History", () => {
     await keep.click();
     await restPointer(page);
     await expect(confirm).toHaveCount(0);
-    await history.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await results.evaluate((node) => { node.scrollTop = node.scrollHeight; });
     await settle(page);
     await expectFullyVisible(history.locator(".fine-print"), "storage note");
     await expectFullyVisible(rows.nth(7).getByRole("button", { name: "Rename" }), "last row's Rename");

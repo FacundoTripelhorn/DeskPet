@@ -5,8 +5,9 @@
  * so they can be tested without a page.
  */
 
-/** The keys the menu reacts to, as `KeyboardEvent.key` names them. */
+/** The keys the menus, the History palette and the composer react to, as `KeyboardEvent.key` names them. */
 export const MenuKey = Object.freeze({
+  ENTER: "Enter",
   ESCAPE: "Escape",
   TAB: "Tab",
   DOWN: "ArrowDown",

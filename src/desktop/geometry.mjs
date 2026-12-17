@@ -18,15 +18,13 @@ export const PET_TOP_PAD = 16;
 export const PET_WIDTH = FRAME_WIDTH + PET_SIDE_PAD * 2;
 export const PET_HEIGHT = FRAME_HEIGHT + PET_TOP_PAD;
 
-// Must match .speech-bubble width in src/renderer/styles/chat.css.
-export const BUBBLE_WIDTH = 220;
-export const BUBBLE_GAP = 4;
-// Four clamped lines at 12px × 1.35 plus 16px padding (src/renderer/styles/chat.css), rounded up.
-export const BUBBLE_MAX_HEIGHT = 84;
-export const BUBBLE_SPACE = 108;
-// Room beside the bubble for its box shadow.
-export const BUBBLE_SIDE_ROOM = 30;
-export const BUBBLE_EDGE = 4;
+/**
+ * The tallest desktop bubble (docs/interface.md 6.11; src/renderer/styles/chat.css). The
+ * desktop bubbles share the Quick Bubble's width, pointer and placement (window-layout.mjs), so
+ * only their maximum height is their own; it is under the Quick Bubble's, whose room the window
+ * already keeps.
+ */
+export const BUBBLE_MAX_HEIGHT = 120;
 
 export const DEFAULT_INSET = 36;
 
@@ -73,13 +71,9 @@ export const QUICK_POINTER_MARGIN = 28;
  */
 export const PET_ABOVE = Math.max(
   PET_TOP_PAD,
-  BUBBLE_SPACE,
   QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM + QUICK_REACH - CAT_BODY.y,
 );
-export const PET_BELOW = Math.max(
-  BUBBLE_SPACE,
-  CAT_BODY.y + CAT_BODY.height + QUICK_REACH + QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM - FRAME_HEIGHT,
-);
+export const PET_BELOW = CAT_BODY.y + CAT_BODY.height + QUICK_REACH + QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM - FRAME_HEIGHT;
 export const PET_CAT_TOP = PET_ABOVE;
 export const PET_WINDOW_HEIGHT = PET_ABOVE + FRAME_HEIGHT + PET_BELOW;
 

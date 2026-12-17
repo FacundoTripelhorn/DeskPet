@@ -4,11 +4,7 @@
  */
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import {
-  BUBBLE_EDGE,
-  BUBBLE_GAP,
   BUBBLE_MAX_HEIGHT,
-  BUBBLE_SIDE_ROOM,
-  BUBBLE_WIDTH,
   CAT_BODY,
   PET_CAT_TOP,
   PET_SIDE_PAD,
@@ -35,7 +31,7 @@ const PANEL_MIN_HEIGHT = 420;
  * @typedef {import("./geometry.mjs").Rect} Rect
  * @typedef {typeof Placement[keyof typeof Placement]} PlacementName
  * @typedef {{ placement: PlacementName, offsetX: number, pointerX: number, inset: number, maxHeight: number }} QuickLayout
- * @typedef {{ placement: PlacementName, offsetX: number }} SpeechLayout
+ * @typedef {{ placement: PlacementName, offsetX: number, pointerX: number, inset: number }} SpeechLayout
  * @typedef {{ bounds: Rect, catOffset: Point, bubble: SpeechLayout | null, quick: QuickLayout | null }} PetLayout
  * @typedef {{ width: number, height: number, gap?: number, minHeight?: number }} PanelOptions
  */
@@ -62,6 +58,19 @@ const PANEL_MIN_HEIGHT = 420;
  * @returns {QuickLayout}
  */
 export function quickBubbleLayout(cat, workArea = null) {
+  const { placement, offsetX, pointerX, inset, room } = bubblePlace(cat, workArea, QUICK_MAX_HEIGHT);
+  const maxHeight = Math.round(clamp(room, QUICK_MIN_HEIGHT, QUICK_MAX_HEIGHT));
+  return { placement, offsetX, pointerX, inset, maxHeight };
+}
+
+/**
+ * Where a bubble of the Quick Bubble's width goes around the cat's body, choosing its side by
+ * `tallest`, its maximum height; `room` is the height left on that side.
+ * @param {Point} cat
+ * @param {Rect | null} workArea
+ * @param {number} tallest
+ */
+function bubblePlace(cat, workArea, tallest) {
   const half = QUICK_WIDTH / 2;
   const frameCenterX = cat.x + FRAME_WIDTH / 2;
   const bodyCenterX = cat.x + CAT_BODY.x + CAT_BODY.width / 2;
@@ -82,15 +91,14 @@ export function quickBubbleLayout(cat, workArea = null) {
   const roomBelow = workArea ? workArea.y + workArea.height - QUICK_EDGE - (bodyBottom + reach) : Infinity;
   /** @type {PlacementName} */
   let placement = Placement.ABOVE;
-  if (roomAbove < QUICK_MAX_HEIGHT) {
-    if (roomBelow >= QUICK_MAX_HEIGHT || roomBelow > roomAbove) placement = Placement.BELOW;
+  if (roomAbove < tallest) {
+    if (roomBelow >= tallest || roomBelow > roomAbove) placement = Placement.BELOW;
   }
   const room = placement === Placement.ABOVE ? roomAbove : roomBelow;
-  const maxHeight = Math.round(clamp(room, QUICK_MIN_HEIGHT, QUICK_MAX_HEIGHT));
   const inset = placement === Placement.ABOVE
     ? FRAME_HEIGHT - CAT_BODY.y + reach
     : CAT_BODY.y + CAT_BODY.height + reach;
-  return { placement, offsetX, pointerX, inset, maxHeight };
+  return { placement, offsetX, pointerX, inset, room };
 }
 
 /**
@@ -112,28 +120,16 @@ export function quickBubbleRect(layout) {
 }
 
 /**
- * Where the short reply preview goes: above the cat, or below when it does not fit
- * above, shifted sideways (within half a frame) to stay inside the work area.
+ * Where a desktop bubble (a reply, needs you, a problem, hello) goes: placed like the Quick
+ * Bubble, at its width, with its pointer on the cat's body. The side is chosen by the desktop
+ * bubble's own maximum height, so it flips below him only when that does not fit above.
  * @param {Point} cat
  * @param {Rect | null} [workArea]
  * @returns {SpeechLayout}
  */
 export function speechBubbleLayout(cat, workArea = null) {
-  const centerX = cat.x + FRAME_WIDTH / 2;
-  const half = BUBBLE_WIDTH / 2;
-  let offsetX = 0;
-  /** @type {PlacementName} */
-  let placement = Placement.ABOVE;
-  if (workArea) {
-    const low = workArea.x + BUBBLE_EDGE + half - centerX;
-    const high = workArea.x + workArea.width - BUBBLE_EDGE - half - centerX;
-    if (low <= high) offsetX = clamp(0, low, high);
-    offsetX = Math.round(clamp(offsetX, -FRAME_WIDTH / 2, FRAME_WIDTH / 2));
-    const fitsAbove = cat.y - BUBBLE_GAP - BUBBLE_MAX_HEIGHT >= workArea.y;
-    const fitsBelow = cat.y + FRAME_HEIGHT + BUBBLE_GAP + BUBBLE_MAX_HEIGHT <= workArea.y + workArea.height;
-    if (!fitsAbove && fitsBelow) placement = Placement.BELOW;
-  }
-  return { placement, offsetX };
+  const { placement, offsetX, pointerX, inset } = bubblePlace(cat, workArea, BUBBLE_MAX_HEIGHT);
+  return { placement, offsetX, pointerX, inset };
 }
 
 /**
@@ -142,7 +138,7 @@ export function speechBubbleLayout(cat, workArea = null) {
  * reply preview never calls `setBounds`. The window is centered on the cat
  * horizontally and keeps his frame `PET_CAT_TOP` from its top, so the renderer can pin him
  * with constants and is right from its first frame, whatever the layout IPC is doing.
- * Its width covers both bubbles' sideways shift, so it changes only when a drag or a
+ * Its width covers the bubbles' sideways shift, so it changes only when a drag or a
  * display change brings him near a work-area edge.
  *
  * `quick` and `bubble` choose which bubble the renderer is told to draw (the Quick Bubble
@@ -155,10 +151,10 @@ export function petLayout(cat, { bubble = false, quick = false, workArea = null 
   const centerX = cat.x + FRAME_WIDTH / 2;
   const place = quickBubbleLayout(cat, workArea);
   const speech = speechBubbleLayout(cat, workArea);
+  // Both bubbles share one width and one sideways shift, so the Quick Bubble's room covers both.
   const halfWidth = Math.max(
     FRAME_WIDTH / 2 + PET_SIDE_PAD,
     Math.abs(place.offsetX) + QUICK_WIDTH / 2 + QUICK_SHADOW_ROOM,
-    Math.abs(speech.offsetX) + BUBBLE_WIDTH / 2 + BUBBLE_SIDE_ROOM,
   );
   return {
     bounds: { x: centerX - halfWidth, y: cat.y - PET_CAT_TOP, width: halfWidth * 2, height: PET_WINDOW_HEIGHT },

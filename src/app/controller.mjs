@@ -15,7 +15,7 @@ import { contextDirectoryFor, createAdapter, createRuntime, focusDraft, focusTar
 import { shutdown } from "./controller-shutdown.mjs";
 import { dismissFirstRunHelp, loadFirstRun, markHelpSeen } from "./controller-first-run.mjs";
 import {
-  armSpeechPreview, assertQuickBubbleOpen, clearSpeechPreview, movePet, notePetOrigin, openUnread, setPanelOpen, setPetHidden,
+  armSpeechPreview, assertQuickBubbleOpen, clearSpeechPreview, movePet, notePetOrigin, openUnread, setPanelOpen, setPetHidden, showFocusedConversation,
   setQuickBubbleOpen,
 } from "./controller-surfaces.mjs";
 import { closeViewing, deleteConversation, readHistoryOnce, renameConversation, selectConversation, watchSaves } from "./controller-history.mjs";
@@ -464,6 +464,8 @@ export class DeskPetController {
 
   /** @param {{ elsewhere?: boolean }} [options] */
   openUnread(options) { return openUnread(this, options); }
+
+  showFocusedConversation() { return showFocusedConversation(this); }
 
   /** Remove only a pending queued message; a drained/started turn cannot be unsent. @param {string} id */
   removeQueuedMessage(id) {

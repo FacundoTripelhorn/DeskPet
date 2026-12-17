@@ -91,7 +91,7 @@ The real startup path in `src/main/index.ts` was not used because it always buil
 
 - `scripts/bundle.mjs` and Vite build only `src/`. Nothing in `src/` or the build scripts refers to `tests/visual`. `package.json` still starts `dist/main.cjs`, and Playwright is a development dependency.
 - No environment variable or flag changes what the shipping app does. The harness is a different entry file that only a test run starts.
-- `harness-boundary.test.mjs` runs in `npm test` and fails if the copied CSP, `webPreferences`, panel size or IPC route table drift from `src/main/index.ts`, if the harness gains an import, if a handler stops checking its sender, or if a preload gains a snapshot-injection API.
+- `harness-boundary.test.mjs` runs in `npm test` and fails if the copied CSP, `webPreferences`, panel size or IPC route table drift from `src/main/index.ts` and `window-policy.ts`, if the harness gains an import, if a handler stops checking its sender, or if a preload gains a snapshot-injection API.
 - `specs/harness-isolation.spec.ts` checks at run time that the page has no Node globals and only the production bridge, that the CSP blocks inline script and network requests, that the profile is the temporary one, that the harness's only child processes are Electron's own, and that the harness refuses a profile it was not given by the suite.
 
 ### Cleanup

@@ -6,10 +6,7 @@ import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
 import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import {
-  BUBBLE_EDGE,
-  BUBBLE_GAP,
   BUBBLE_MAX_HEIGHT,
-  BUBBLE_WIDTH,
   CAT_BODY,
   DEFAULT_INSET,
   PET_CAT_TOP,
@@ -20,6 +17,7 @@ import {
   QUICK_MAX_HEIGHT,
   QUICK_MIN_HEIGHT,
   QUICK_POINTER_MARGIN,
+  QUICK_REACH,
   QUICK_WIDTH,
   bodyRect,
   containsRect,
@@ -34,6 +32,7 @@ import {
   resolvePlacement,
 } from "./placement.mjs";
 import {
+  Placement,
   panelBounds,
   panelShellLayout,
   petLayout,
@@ -224,19 +223,24 @@ test("opening and closing the speech bubble never moves the cat", () => {
 test("the bubble shifts and flips to stay on screen", () => {
   const area = PRIMARY.workArea;
   const centered = petLayout({ x: 800, y: 600 }, { bubble: true, workArea: area });
-  assert.deepEqual(centered.bubble, { placement: "above", offsetX: 0 });
+  // Like the Quick Bubble: centred on his body, with the pointer on it.
+  const { placement, offsetX, pointerX, inset } = quickBubbleLayout({ x: 800, y: 600 }, area);
+  assert.deepEqual(centered.bubble, { placement, offsetX, pointerX, inset });
+  assert.equal(centered.bubble.placement, "above");
+  assert.equal(centered.bubble.pointerX, QUICK_WIDTH / 2, "the pointer sits in the middle, on his body");
   assert.equal(centered.bounds.y + centered.catOffset.y, 600);
 
   const rightCat = { x: 1920 - CAT_BODY.x - CAT_BODY.width, y: 600 };
   const right = petLayout(rightCat, { bubble: true, workArea: area });
-  const rightBubbleEdge = rightCat.x + FRAME_WIDTH / 2 + right.bubble.offsetX + BUBBLE_WIDTH / 2;
+  const rightBubbleEdge = rightCat.x + FRAME_WIDTH / 2 + right.bubble.offsetX + QUICK_WIDTH / 2;
   assert.ok(right.bubble.offsetX < 0);
-  assert.ok(rightBubbleEdge <= 1920 - BUBBLE_EDGE);
+  assert.ok(rightBubbleEdge <= 1920 - QUICK_EDGE);
+  assert.ok(right.bubble.pointerX > QUICK_WIDTH / 2, "the pointer moves along to stay on him");
 
   const leftCat = { x: -CAT_BODY.x, y: 600 };
   const left = petLayout(leftCat, { bubble: true, workArea: area });
   assert.ok(left.bubble.offsetX > 0);
-  assert.ok(leftCat.x + FRAME_WIDTH / 2 + left.bubble.offsetX - BUBBLE_WIDTH / 2 >= BUBBLE_EDGE);
+  assert.ok(leftCat.x + FRAME_WIDTH / 2 + left.bubble.offsetX - QUICK_WIDTH / 2 >= QUICK_EDGE);
 
   const top = petLayout({ x: 800, y: 10 }, { bubble: true, workArea: area });
   assert.equal(top.bubble.placement, "below");
@@ -458,12 +462,12 @@ test("petLayout without quick reports quick: null, and the preview only shows wh
 
 // ---- The native window never moves or resizes for a bubble ----
 
-/** The reply preview's rectangle at its tallest, the way pet-main.tsx positions it. */
+/** A desktop bubble's rectangle at its tallest, the way bubble-place.ts positions it. */
 function speechRect(layout, place) {
   const frameTop = layout.bounds.y + PET_CAT_TOP;
-  const x = layout.bounds.x + layout.bounds.width / 2 + place.offsetX - BUBBLE_WIDTH / 2;
-  const y = place.placement === "below" ? frameTop + FRAME_HEIGHT + BUBBLE_GAP : frameTop - BUBBLE_GAP - BUBBLE_MAX_HEIGHT;
-  return { x, y, width: BUBBLE_WIDTH, height: BUBBLE_MAX_HEIGHT };
+  const x = layout.bounds.x + layout.bounds.width / 2 + place.offsetX - QUICK_WIDTH / 2;
+  const y = place.placement === "below" ? frameTop + place.inset : frameTop + FRAME_HEIGHT - place.inset - BUBBLE_MAX_HEIGHT;
+  return { x, y, width: QUICK_WIDTH, height: BUBBLE_MAX_HEIGHT };
 }
 
 function everySpot(item) {
@@ -532,4 +536,14 @@ test("the window size changes only when the cat moves near an edge, never with t
     sizes.add(`${bounds.width}x${bounds.height}`);
   }
   assert.equal(sizes.size, 1, "dragging up and down the middle of the screen never resizes the window");
+});
+
+test("a desktop bubble goes below him unless its tallest form fits above", () => {
+  const top = PRIMARY.workArea.y;
+  assert.ok(BUBBLE_MAX_HEIGHT <= QUICK_MAX_HEIGHT, "the window's room for the Quick Bubble holds every desktop bubble");
+  // His body's top, less the pointer's reach, must leave the tallest bubble QUICK_EDGE inside.
+  const just = { x: 300, y: top + QUICK_EDGE + BUBBLE_MAX_HEIGHT + QUICK_REACH - CAT_BODY.y };
+  assert.equal(speechBubbleLayout(just, PRIMARY.workArea).placement, Placement.ABOVE);
+  const short = { x: 300, y: just.y - 1 };
+  assert.equal(speechBubbleLayout(short, PRIMARY.workArea).placement, Placement.BELOW, "one pixel short of the tallest bubble");
 });
