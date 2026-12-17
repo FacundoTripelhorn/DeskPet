@@ -4,7 +4,7 @@
 
 - **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, a disconnect, and two Cursor sessions at once (**Two at once**, 6.15).
 - **Screens:** `docs/design/screens/`, every state in `day-*` and, except 19, `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13); 27 shows two live Cursor conversations in Active now (6.15).
-- **Character art:** the prototype and screens use a design-reference Dinosaurio sheet (section 7). It is not an irrevocable approval of the current cuts or smoothing. Production art is separate, later work. The app still ships the earlier sprites until that work lands.
+- **Character art:** the approved Dinosaurio art is in `docs/design/dinosaurio/` (section 7). The app still ships the earlier sprites until it adopts that art.
 
 When this document and the prototype disagree, this document wins. When this document and `docs/design.md` disagree on behaviour, `docs/design.md` wins and this document needs fixing.
 
@@ -208,7 +208,7 @@ Shown inside the reply when Cursor asks to run a command or make another change 
 - **Risky requests** (install, network, delete, or a write outside the conversation's folder) use the danger colour for the border and icon, and **Allow once** becomes outlined in danger instead of filled.
 - **Hint:** "Typing below won't answer this." Neither button takes focus by itself, and Enter in the composer never answers the card. Tab reaches both buttons.
 - **After a decision** the card disappears and the step trail records it: "Ran npm test · 42 passed" or "Didn't run npm test · you said no". Stop while a card is waiting denies it and records "· stopped".
-- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet looks up once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
+- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet meows silently once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
 
 **Built, as approved: card A in the panel, banner Q1 in the Quick Bubble, D1 + D2 on the desktop.** Where the build differs from the list above, the build is what ships:
 
@@ -457,45 +457,58 @@ Settings & diagnostics opens over the conversation from the header or the tray's
 
 ## 7. Dinosaurio in the interface
 
-### 7.1 Design-reference sheet
+### 7.1 Approved art
 
-The sprite sheet here is a design reference only. It is not an irrevocable approval of the current cuts or smoothing. Production art is separate, later work. Final implementation must keep identity: green eyes, golden fur, blue collar, feline proportions, and crisp pixel art. No new artwork is introduced in this document.
+The approved art is `docs/design/dinosaurio/`. It is the source: the app's frames and portraits are made from these files and from no other image. There is no larger sheet to cut them from again.
 
-The third-revision sheet (2026-10-17) used for this reference has idle (6 frames), walk (4), run (4), look (4), groom (4), stretch (4), lie down (4), sleep (4), play with a ball of yarn (4), eat and drink (4), work at the laptop (4), jump (4), error, worried and confused (4), and eight close-up expressions: neutral, happy, sleepy, curious, grumpy, surprised, blink and wink. Frames in the prototype and screens are cut from it for direction, not as shipped production assets. `docs/design/dinosaurio-frames.png` shows every frame and portrait with the state that uses it.
+- `frames/`: 81 frames at 2× (416×218). 56 are body poses: idle 1–6, meow 1 (idle 1 with his mouth open), blink 1 (look 1 with his eyes closed), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. The other 25 are the scenes listed below.
+- `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x.
+- `manifest.json`: for every frame and face, where it comes from (`prototype`, `summary` or `edited`), whether its irises were recoloured, and its approval (`proposed` until the owner approves it, then `approved`).
 
-- **Background:** removed by un-mixing each edge pixel from the sheet's black, so there is no dark fringe on a light desktop. Labels and captions are dropped. Whiskers keep their light grey; the yarn, the food bowl and the laptop stay with their poses.
-- **Touching poses:** two look poses and the close-ups touch on the sheet. They are split along the darkest seam between them (outlines and background), so no pose loses anything visible.
-- **Scale:** the sheet's own. The 2× frames are the sheet's pixels unchanged; the 1× frames are a 2×2 area average of them. There is no other resampling.
-- **Frame:** still 208×109 at 1× (416×218 at 2×), so window geometry does not change. Every pose stands on row 104. Sitting poses centre their body on x 117; wide poses (walking, lying, the laptop) centre on the frame. A jump keeps its height above the ground from the sheet.
-- **Colour:** no white fur (checked: no fur pixel lighter than 225 on every channel). The collar's teal tag is part of the art.
-- **Scale in this reference.** Use the 2× frames when `devicePixelRatio` is 1.5 or more, otherwise 1×. The prototype draws them at the frame size with smoothing on so 125% and 175% displays scale smoothly. That smoothing is a design experiment, not a locked rendering rule. The production art work decides whether production stays crisp nearest-neighbour / integer scale.
+Where the pixels come from:
+
+- **Prototype (15 frames and every face):** the third-revision sheet's own pixels, as cut for the prototype: idle 1–6, look 1, 2 and 4, work 1–4, error 1 and 3.
+- **Summary (the other 39 frames):** `docs/design/dinosaurio-frames.png`, a 256-colour picture of the same sheet on a cream background, is the only copy left. Each frame is cut from it and the cream is un-mixed from the edge pixels. The 256 colours turned the green eyes brown, so the irises of the 24 frames with open eyes are recoloured with the prototype frames' iris greens, matched by brightness. Pupils, highlights and outlines keep their pixels. Their whiskers are thinner than the prototype's, broken where the cream swallowed the lightest pixels.
+- **Edited (meow 1, blink 1):** meow 1 is idle 1 with the open mouth of the surprised face, scaled into his muzzle and blended at its edges. Blink 1 is look 1 with each eye covered by the fur just above and below it and a lid line drawn across. Nothing else of either pose changes.
+- **Scenes (edited):** 25 more frames put a drawn prop with an approved pose, so a state says what is happening: a cushion (rest 1–2), a signal filling up (connect 1–3), a speech bubble with "!" (needs 1–2) or a check mark with twinkles (done 1–3), an hourglass he plays with out of boredom (stalled 1–4), a cable pulled out of a power strip, sparking (unplugged 1–2), a warning sign that bobs (warning 1–2), and a cardboard box he dives into and peeks out of with a folder in his mouth (box 1–7). The props are flat pixel drawings in the art's own colours: cardboard browns, the collar's blues, and paper cream for bubbles (never white). The cat's pixels in a scene are the pose's own, with four exceptions: rest 2 is rest 1 with his eyes closed the way blink 1 is made, box 6 and 7 hide his body below the box's rim, box 6 draws his muzzle over the folder's edge so he holds it in his teeth, and stalled 2–4 are play 1–3 with the yarn removed.
+- **Every frame:** fur pixels the original un-mixing left at alpha 240–254 are opaque, so he is not slightly see-through. Each pose stands on row 104 at 1× (208 at 2×), so he does not bob between frames. The 15 prototype frames keep the design's horizontal placement; the recovered sitting poses put their front paws where the prototype's do (x 96 at 1×, 192 at 2×); wide poses (walking, running, stretching, lying, sleeping, playing, eating, the laptop, jumping) centre on the frame. Specks away from the body are removed.
+
+Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar with the teal tag, feline proportions and no white fur (no fur pixel lighter than 230 on every channel; whiskers and eye highlights are light grey). Frames stay 208×109 at 1×, so the window, the hit test and click-through do not change.
+
+**Rendering rule (decided):** the 1× frame is the 2× frame's 2×2 area average on premultiplied alpha. The app draws the 1× frame when `devicePixelRatio` is below 1.5 and the 2× frame otherwise, at the frame's size, with smoothing on. At 100 % and 200 % that shows the frame's exact pixels; at 125 %, 150 % and 175 % it scales smoothly. Nearest-neighbour at those scales doubles some pixels and not others, which makes whiskers and eyes jagged, and drawing only at whole scales would leave the cat smaller than his window.
 
 ### 7.2 States
 
 | Agent state | Desktop pose | Header portrait | Tray |
 |---|---|---|---|
-| idle, panel or bubble open | look 1 (sitting, attentive) | neutral | neutral |
-| idle, nothing open | idle loop: the front pose held, with a blink, a glance aside, a look up and the rear view; rest behaviours walk, run, look, groom, stretch, lie down then sleep, play, eat and drink, and jump | neutral | neutral |
+| idle, panel or bubble open | look 1 (sitting, attentive), blinking now and then (blink 1) | neutral | neutral |
+| idle, nothing open | rest 1 (lying on his cushion) held, rest 2 as a slow blink; rest behaviours groom, stretch, and lie 3 and 4 then sleep. Sitting accents idle 2 to 5 (eyes closed, a glance aside, a look up) when he is sitting | neutral | neutral |
+| connecting (a session starting) | connect 1 to 3: his head goes from one side to the other while the signal fills | curious | neutral |
+| folder change | box 1 to 7: he sees a box, jumps in, searches (the box shakes), peeks out with a folder in his mouth (calm face) and ducks back in; he stays in the box, and if the change takes longer box 4 to 7 repeat, as if he went back for another | curious | neutral |
 | working | work 1 to 4 at the laptop | curious | neutral |
-| awaiting approval | look 4 (looks up) once, then look 1 | surprised | surprised |
-| completed | idle 2 (eyes closed, content), then idle | happy | neutral |
-| stalled | error 3 (head tilted, confused) | sleepy | neutral |
-| error, disconnected | error 1 (worried, ears back) | grumpy | neutral |
+| awaiting approval | a silent meow under a "!": needs 1 and needs 2 in turn, twice, then look 1 | surprised | surprised |
+| completed | done 1 to 3 (eyes closed, content, a check mark that bobs while stars twinkle), then idle | happy | neutral |
+| stalled | stalled 1 to 4: bored of waiting, he rests lying by an hourglass (1), perks up (2), bats it so it tips (3) and rocks back (4), then rests again | sleepy | neutral |
+| disconnected | unplugged 1 and 2 (worried, by a cable pulled out of a power strip that sparks) | grumpy | neutral |
+| error | warning 1 and 2 (looking up, worried, at a warning sign that bobs) | grumpy | neutral |
 
-- He looks up once when something needs you, not in a loop (section 9).
-- This sheet has no attention or done poses, so those states borrow look 4 and idle 2. Error 2 and 4, the blink and wink close-ups, and run, play and eat as reactions are not used yet.
+- Every state moves, even if only a little: a blink, a bob or a twinkle. No state is a still image.
+- He meows (without sound) once when something needs you, not in a loop (section 9).
+- The default idle never plays the rear view (idle 6) or turns him round: he rests lying down. How long each pose lasts belongs to the idle pacing work, not to this table.
+- Connecting, folder change, disconnected and error play only on the real event, never as fake progress, and they are short so they do not look like working.
+- Not used yet: idle 6, look 4, error 3 and 4, walk, run, eat and play 4, which wait for desktop movement. Jump 1 and 2 appear only inside the box scene, and play 1–3 only inside the stalled scene.
 - No LLM calls drive any of this. Every pose and face follows a normalized session event.
 
 ### 7.3 Portraits
 
-Portraits come from the close-ups, not from the body frames. One crop box is shared by all eight on the sheet's close-ups (156×140, the tile's aspect, from 4 px above the ear tips, centred on the head), so his head does not jump when the face changes. Each size is resampled once, at build time, with Lanczos on premultiplied alpha, and shown at exactly that size:
+Portraits are the six faces in `portraits/`, shown at exactly their size; the app does not resample them. They share one crop box, so his head does not jump when the face changes. Blink and wink are on the design's sheet but are not used and not in the approved art.
 
 | Use | Size (1×) | Also |
 |---|---|---|
 | Header portrait, fills the tile | 58×52 | @2x |
 | History rows | 30×27 | @2x |
 | Desktop and Quick Bubble faces | 26×23 | @2x |
-| Tray icon | 16, 20, 24, 32 square, from a tighter head crop | given to `nativeImage` as representations |
+| Tray icon | 24×22, from a tighter head crop | @2x; 16, 20 and 32 are made from the @2x tray face at build time (Lanczos on premultiplied alpha, centred on a square) and given to `nativeImage` as representations |
 
 ## 8. Interaction
 
@@ -538,7 +551,7 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Running step | 1 s spinner rotation | Static icon |
 | Status timer | text updates once a second | Same |
 | Dinosaurio | existing clips | Holds the first frame (existing) |
-| Something needs you | Dinosaurio looks up once (1.4 s), then listens | Shows the listening pose |
+| Something needs you | Dinosaurio meows silently once (about 1.4 s), then listens | Shows the listening pose |
 | Unread reply | The badge appears after 450 ms, no fade; it moves only with the pet's own frames | Same: the pet holds one frame, so the badge holds still |
 
 No bouncing, pulsing badges or attention loops. The pet's frame changes are the only ambient motion.
@@ -557,9 +570,9 @@ No bouncing, pulsing badges or attention loops. The pet's frame changes are the 
 
 - **Fonts:** Figtree (400, 500, 600, 700) and JetBrains Mono (400, 500) as `.woff2`, with their OFL licence files.
 - **Icons:** the set in section 5, as inline SVG components.
-- **Portraits:** the close-up crops in 7.3, generated at build time as PNGs with @2x.
-- **Tray icon:** the idle and needs-you portraits at 16, 20, 24 and 32 px, given to `nativeImage` as multiple representations so Windows picks a sharp one at every scale.
-- **Dinosaurio frames:** cut from the design-reference sheet as in 7.1, 1× and 2×, for this spec only. `scripts/render-dinosaurio.mjs` and `docs/DINOSAURIO.md` describe the current app sprites. Production extraction is part of the production art work.
+- **Portraits:** the faces in `docs/design/dinosaurio/portraits/` (7.3), 1× and @2x.
+- **Tray icon:** the neutral and surprised tray faces at 16, 20, 24 and 32 px (7.3), given to `nativeImage` as multiple representations so Windows picks a sharp one at every scale.
+- **Dinosaurio frames:** `docs/design/dinosaurio/frames/` at 2×, with 1× made as in 7.1. `scripts/render-dinosaurio.mjs` and `docs/DINOSAURIO.md` describe the app's current sprites until it adopts them.
 
 ## 12. Build stages
 
@@ -576,7 +589,7 @@ Each stage ships on its own and keeps the app working.
 | 7 | Permission card, needs-you states, tray face | Provider and architecture: interactive approval in `CursorAdapter`, request ids, IPC answer, `awaiting_approval` phase | 3, 6 |
 | 8 | History palette | Local history exists. Continue in Cursor (`session/load`) is built | 4 |
 | 9 | Docked panel | Main window bounds and geometry | 2 |
-| 10 | Production Dinosaurio art: frames, portraits, tray icon, clip changes | Assets and the sprite script; identity locked as in 7.1; cuts and smoothing are not pre-approved here | — |
+| 10 | Production Dinosaurio art: frames, portraits, tray icon, clip changes | The approved art (7.1) in the app: assets, the sprite script and the catalog | — |
 | 11 | Several agents: agent chip and menu, marks, history by agent, attention strip by agent, per-agent setup, folder rule. Active now and the Needs you strip for two Cursor sessions are built (6.15) | Provider and architecture: a second adapter, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter |
 
 Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps the approval rules: nothing is approved automatically, and there is no "always allow".
@@ -670,7 +683,7 @@ In the prototype, Codex and Claude Code are only example names and their capabil
 
 ## 14. Open items
 
-- Dedicated attention and done poses, if the art gets them (7.2). Whether the header portrait should blink now and then (that would be motion outside the pet, section 9).
+- Whether the header portrait should blink now and then (that would be motion outside the pet, section 9).
 - What Cursor does when a permission request is left unanswered for a long time. Not tested with the real agent; DeskPet denies after 10 minutes, and the card makes no promise about how long Cursor waits.
 - Opening links from replies (needs a main-process call and an allow rule).
 - Settings panel contents still to come: Dinosaurio size, and which agents are shown.
