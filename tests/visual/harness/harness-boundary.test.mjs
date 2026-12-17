@@ -88,9 +88,10 @@ test("the harness windows use both production windows' webPreferences", () => {
 });
 
 test("the harness sizes the panel as main does", () => {
-  assert.match(main, new RegExp(`const PANEL_WIDTH = ${PANEL_SIZE.width};`));
-  assert.match(main, new RegExp(`const PANEL_HEIGHT = ${PANEL_SIZE.height};`));
-  assert.match(main, /panelShellLayout\(cat, area, \{ width: PANEL_WIDTH, height: PANEL_HEIGHT \}\)/);
+  const place = read("src", "main", "panel-place.ts");
+  assert.match(place, new RegExp(`const PANEL_WIDTH = ${PANEL_SIZE.width};`));
+  assert.match(place, new RegExp(`const PANEL_HEIGHT = ${PANEL_SIZE.height};`));
+  assert.match(place, /panelShellLayout\(cat, area, \{ width: PANEL_WIDTH, height: PANEL_HEIGHT \}\)/);
   assert.match(code(harness), /panelShellLayout\(cat, workArea, PANEL_SIZE\)/);
 });
 

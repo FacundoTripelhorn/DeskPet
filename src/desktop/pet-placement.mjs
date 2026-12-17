@@ -63,6 +63,8 @@ export function restorePlacement(presence, record) {
  * @param {Point} desired
  */
 export function moveCat(presence, desired) {
+  // Dragging him while the panel is docked does nothing (docs/interface.md 6.12).
+  if (presence.docked && presence.cat) return { ...presence.cat };
   const next = nearestReachable(desired, presence.displays());
   presence.cat = next;
   presence.intent = presence.intentFor(next);
@@ -79,6 +81,8 @@ export function moveCat(presence, desired) {
  */
 export function reconcilePlacement(presence, reason) {
   if (!presence.intent || !presence.cat) return { moved: false, displaced: presence.displaced };
+  // A display change undocks: he goes back to his remembered placement on today's displays.
+  presence.docked = null;
   const placed = resolvePlacement(presence.intent, presence.displays());
   const moved = !samePoint(placed.cat, presence.cat);
   presence.cat = placed.cat;
@@ -101,6 +105,7 @@ export function reconcilePlacement(presence, reason) {
  */
 export function resetPlacement(presence) {
   const cat = defaultCatPosition(presence.screen.getPrimaryDisplay().workArea);
+  presence.docked = null;
   const moved = !samePoint(cat, presence.cat);
   presence.cat = cat;
   presence.intent = presence.intentFor(cat);

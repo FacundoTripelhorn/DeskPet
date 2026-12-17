@@ -80,6 +80,7 @@ export const INVOKE_ROUTES = Object.freeze({
   "deskpet:review-request": ["pet"],
   "deskpet:open-problem": ["pet"],
   "deskpet:move-pet": ["pet"],
+  "deskpet:set-panel-docked": ["panel"],
   "deskpet:quit": ["panel"],
 });
 

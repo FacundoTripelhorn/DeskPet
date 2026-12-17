@@ -20,7 +20,6 @@ import { generalChatDirectory } from "../app/general-chat.mjs";
 import { FIRST_RUN_FILE, FirstRunStore } from "../app/first-run-store.mjs";
 import { PROCESS_LEDGER_FILE, ProcessOwnership } from "../app/process-ownership.mjs";
 import { CURSOR_INSTALL_GUIDE_URL, IpcAction, dispatchIpc, publicError } from "../app/ipc.mjs";
-import { panelShellLayout } from "../desktop/window-layout.mjs";
 import { PositionStore } from "../desktop/position-store.mjs";
 import { PetPresence } from "../desktop/presence.mjs";
 import { watchTopmost } from "../desktop/window-watch.mjs";
@@ -31,13 +30,14 @@ import { createDirectoryPicker } from "../desktop/directory-picker.mjs";
 import type { PetLayout, Snapshot } from "../renderer/types";
 import { PanelView, type OpenableView } from "../renderer/panel-view.mjs";
 import { desktopBubbleMayShow } from "../renderer/desktop-bubble.mjs";
+import { readDockRequest } from "../desktop/dock-layout.mjs";
+import { undockPet } from "../desktop/pet-dock.mjs";
+import { PANEL_HEIGHT, PANEL_WIDTH, dockPanel, placePanelWindow } from "./panel-place";
 import { createDeskPetTray, type DeskPetTray } from "./tray";
 import { settingsOptions } from "./settings";
 import { createShortcutRegistry, trayShortcuts } from "./shortcuts";
 
 const DEV_URL = "http://127.0.0.1:5173/";
-const PANEL_WIDTH = 380;
-const PANEL_HEIGHT = 560;
 const POSITION_FILE = "pet-position.json";
 
 type TopmostLevel = "floating" | "torn-off-menu" | "modal-panel" | "main-menu" | "status" | "pop-up-menu" | "screen-saver";
@@ -185,6 +185,8 @@ function broadcast(snapshot: Snapshot): void {
     preview: desktopBubbleMayShow(snapshot),
     quick: snapshot.quickBubbleOpen === true,
   });
+  // The docked panel lasts while it is open: closing it puts Dinosaurio back (docs/interface.md 6.12).
+  if (!snapshot.panelOpen && presence?.docked) undockPet(presence, "panel-closed");
   // The tray is the route to an unread reply even while Dinosaurio is hidden.
   tray?.setUnread((snapshot.unread?.total ?? 0) > 0);
   tray?.setNeedsYou((snapshot.approvals?.length ?? 0) > 0);
@@ -222,13 +224,9 @@ async function loadPage(win: BrowserWindow, page: RendererPage): Promise<void> {
 
 function placePanel(): void {
   if (!presence || !panelWindow || panelWindow.isDestroyed()) return;
-  const cat = presence.catPosition();
-  const area = cat ? presence.displayFor(cat)?.workArea : null;
-  if (!cat || !area) return;
-  const layout = panelShellLayout(cat, area, { width: PANEL_WIDTH, height: PANEL_HEIGHT });
-  panelWindow.setBounds(layout.bounds);
+  const shell = placePanelWindow(panelWindow, presence);
   // This is presentation-only, sent solely from main to the trusted panel.
-  panelWindow.webContents.send(IpcChannel.PANEL_LAYOUT, layout.tail);
+  if (shell) panelWindow.webContents.send(IpcChannel.PANEL_LAYOUT, shell);
 }
 
 function placePanelIfVisible(): void {
@@ -705,6 +703,14 @@ function installHandlers(): void {
       }),
     },
     {
+      channel: IpcChannel.SET_PANEL_DOCKED,
+      windows: () => [panelWindow],
+      run: async (payload) => {
+        await setPanelDocked(readDockRequest(payload), "panel");
+        return controller.snapshot() as Snapshot; // The untyped controller infers context.kind as a string.
+      },
+    },
+    {
       channel: IpcChannel.QUIT,
       windows: () => [panelWindow],
       run: async (payload) => {
@@ -865,6 +871,12 @@ const quickBubbleShortcut = createQuickBubbleShortcut({
   log: presenceLog,
 });
 
+function setPanelDocked(docked: boolean, source: string): Promise<void> {
+  return dockPanel(docked, source, {
+    presence, quitting: () => quitting, summon: () => summonPet(source, false), openPanel: () => controller.setPanelOpen(true), showPanel,
+  });
+}
+
 function resetPetPosition(): void {
   if (quitting || !presence) return;
   presence.reset();
@@ -886,6 +898,7 @@ function installTray(): void {
         void controller.markAllRead().catch((error: unknown) => presenceLog(`Mark all as read failed: ${publicError(error)}`));
       },
       resetPosition: () => resetPetPosition(),
+      setDocked: (docked: boolean) => void setPanelDocked(docked, "tray"),
       quit: () => void quitApp(),
     }, trayShortcuts(shortcutRegistry), presence?.isHidden() ?? false);
     // History may have loaded before the tray existed; later snapshots keep it current.
@@ -958,7 +971,10 @@ async function start(): Promise<void> {
     ensureWindow: ensurePetWindow,
     sendLayout: sendPetLayout,
     onCatMoved: (cat: { x: number; y: number }) => controller.movePet(cat),
-    afterLayout: placePanelIfVisible,
+    afterLayout: () => {
+      placePanelIfVisible();
+      tray?.setDocked(Boolean(presence?.docked));
+    },
     onHiddenChange: (hidden: boolean) => handleHiddenChange(hidden),
     log: presenceLog,
   });

@@ -14,6 +14,9 @@ interface PanelHeaderProps {
   onEndSession(conversationId: string): void;
   onToggleHistory(): void;
   onToggleSettings(): void;
+  /** Whether the panel is docked to a screen edge (docs/interface.md 6.12). */
+  docked: boolean;
+  onToggleDock(): void;
   onClose(): void;
 }
 
@@ -23,7 +26,7 @@ interface PanelHeaderProps {
  * never here: it stays in the composer, a separate control and a separate action.
  */
 export function PanelHeader(props: PanelHeaderProps) {
-  const { statusLabel, statusTone, context, historyOpen, settingsOpen, endTarget } = props;
+  const { statusLabel, statusTone, context, historyOpen, settingsOpen, endTarget, docked } = props;
   return (
     <header className="panel-header">
       <DinosaurioPortrait />
@@ -35,6 +38,16 @@ export function PanelHeader(props: PanelHeaderProps) {
         </p>
       </div>
       {endTarget && <SessionMenu conversationId={endTarget} onEndSession={props.onEndSession} />}
+      <button
+        type="button"
+        className="header-action"
+        aria-label="Dock to screen edge"
+        aria-pressed={docked}
+        title={docked ? "Undock: float beside Dinosaurio again" : "Dock to screen edge"}
+        onClick={props.onToggleDock}
+      >
+        <Icon name="pin" />
+      </button>
       <button
         type="button"
         className="header-action"

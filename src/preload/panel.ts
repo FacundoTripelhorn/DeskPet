@@ -89,6 +89,7 @@ contextBridge.exposeInMainWorld("deskpetPanel", {
     });
   },
   closePanel: () => ipcRenderer.invoke(IpcChannel.CLOSE_PANEL, { open: false }),
+  setDocked: (docked: boolean) => ipcRenderer.invoke(IpcChannel.SET_PANEL_DOCKED, { docked: docked === true }),
   updateSettings: (patch: SettingsPatch) => ipcRenderer.invoke(IpcChannel.UPDATE_SETTINGS, patch),
   changeShortcut: (request: ShortcutRequest) => ipcRenderer.invoke(IpcChannel.CHANGE_SHORTCUT, request),
   setShortcutRecording: (recording: boolean) => ipcRenderer.invoke(IpcChannel.SET_SHORTCUT_RECORDING, { recording }),
