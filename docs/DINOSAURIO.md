@@ -52,6 +52,10 @@ He should feel like an adult cat: mostly resting, rarely doing something, never 
 
 Time is the length of the loops he has played, not the clock, so tests step it exactly and it pauses when the player does. Any agent state change interrupts pacing at once and starts each rest over.
 
+### Walking
+
+Now and then, while he is only resting, he gets up and walks a little way left or right at his own height (`src/desktop/pet-walk.mjs`, in the main process). It waits 3 to 8 minutes between walks, picks 80 to 240 DIP toward the side with room, and moves the window 3 DIP every 80 ms, keeping his body box inside the work area. The snapshot says he is walking and which way he faces; the pet page plays walk 1 to 4 and draws them mirrored when he goes left, with the badge anchor taken from the mirrored pixels. Anything that needs him ends the walk on its next step. The **Let Dinosaurio take short walks** setting and Windows' reduced animations turn it off.
+
 Every state animates at least a little. `prefers-reduced-motion: reduce` holds the first frame of the current clip.
 
 The desktop canvas is 208×109 CSS pixels. It draws the 1× frame below a device pixel ratio of 1.5 and the 2× frame from there, scaled to the canvas with smoothing on (rendering rule A, `docs/interface.md` 7.1). The backing store is the frame size times the device pixel ratio, so the window size does not change between frames or ratios.

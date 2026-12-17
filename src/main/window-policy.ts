@@ -1,3 +1,5 @@
+import { session } from "electron";
+
 /**
  * How DeskPet's windows sit on the desktop and what their pages may load: the always-on-top level
  * and the content security policies. Read once at start; nothing here touches a window.
@@ -59,4 +61,16 @@ const PROD_CSP = [
 /** The policy every DeskPet page gets: the dev one allows the Vite server and its eval. */
 export function contentSecurityPolicy(dev: boolean): string {
   return dev ? DEV_CSP : PROD_CSP;
+}
+
+/** Pages may not ask for any permission, and every response carries DeskPet's content security policy. */
+export function installSessionPolicy(dev: boolean): void {
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => {
+    callback(false);
+  });
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const headers = { ...details.responseHeaders };
+    headers["Content-Security-Policy"] = [contentSecurityPolicy(dev)];
+    callback({ responseHeaders: headers });
+  });
 }

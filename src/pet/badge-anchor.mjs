@@ -104,6 +104,25 @@ export function badgeAnchor(image, { size = BADGE_SIZE } = {}) {
 }
 
 /**
+ * The same RGBA image flipped left to right, as the pet is drawn while walking left. The badge
+ * anchor of the mirrored image keeps the rule above: it still sits on the figure's right side.
+ * @param {{ width: number, height: number, data: ArrayLike<number> }} image RGBA, row-major
+ * @returns {{ width: number, height: number, data: Uint8ClampedArray }}
+ */
+export function mirrorImage(image) {
+  const { width, height, data } = image;
+  const flipped = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const from = (y * width + x) * 4;
+      const to = (y * width + (width - 1 - x)) * 4;
+      for (let channel = 0; channel < 4; channel += 1) flipped[to + channel] = data[from + channel];
+    }
+  }
+  return { width, height, data: flipped };
+}
+
+/**
  * What the badge says: the unread reply count, capped at "9+". Null when nothing is unread.
  * @param {number} total
  */

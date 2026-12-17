@@ -16,6 +16,8 @@ export const PetAnimation = Object.freeze({
   IDLE: "idle",
   /** Idle while the panel or a bubble is open: he sits and looks at you. */
   ATTENTIVE: "attentive",
+  /** Idle with nothing open: a short walk along the bottom of the screen (src/desktop/pet-walk.mjs). */
+  WALKING: "walking",
   CONNECTING: "connecting",
   /** The folder picker is open: he searches a box for the folder. */
   FOLDER: "folder",
@@ -27,6 +29,11 @@ export const PetAnimation = Object.freeze({
   ERROR: "error",
 });
 export const PET_ANIMATIONS = Object.values(PetAnimation);
+
+/** Which way he walks. The walk frames face right; walking left mirrors them. */
+export const Facing = Object.freeze({ LEFT: "left", RIGHT: "right" });
+
+/** @typedef {typeof Facing[keyof typeof Facing]} FacingValue */
 
 /** Clips that only play while he rests, between long stretches of the resting pose. */
 export const RestClip = Object.freeze({ REST: "rest", GROOM: "groom", STRETCH: "stretch", SLEEP: "sleep", WAKE: "wake" });
@@ -40,7 +47,7 @@ export const Accent = Object.freeze({ CONTENT: "content", TILT: "tilt", GLANCE: 
 /** The approved art's pose names: a frame's file is `<pose>-<number>.png`. */
 export const Pose = Object.freeze({
   REST: "rest", IDLE: "idle", LOOK: "look", BLINK: "blink", CONNECT: "connect", BOX: "box", WORK: "work", NEEDS: "needs",
-  DONE: "done", STALLED: "stalled", UNPLUGGED: "unplugged", WARNING: "warning", GROOM: "groom",
+  WALK: "walk", DONE: "done", STALLED: "stalled", UNPLUGGED: "unplugged", WARNING: "warning", GROOM: "groom",
   STRETCH: "stretch", LIE: "lie", SLEEP: "sleep",
 });
 
@@ -53,7 +60,7 @@ const Pace = Object.freeze({
   STALL_REST: 1800, STALL_PERK: 600, STALL_BAT: 250, STALL_ROCK: 350, STALL_SETTLE: 700,
   SPARK: 150, SPARK_PAUSE: 500, SPARK_FLICK: 120, SPARK_HOLD: 900, WARNING_BOB: 450,
   GROOM_STEP: 240, STRETCH_STEP: 280, LIE_STEP: 360, SLEEP_STEP: 900, WAKE_STEP: 420,
-  ACCENT_HOLD: 1500, CONTENT_HOLD: 1900,
+  ACCENT_HOLD: 1500, CONTENT_HOLD: 1900, STEP: 160,
 });
 
 /**
@@ -99,6 +106,11 @@ export const CLIPS = {
   [PetAnimation.ATTENTIVE]: {
     loop: true,
     frames: [LOOK, BLINK, frame(Pose.LOOK, 1, Pace.LOOK_HOLD_LONG), BLINK],
+  },
+  // The walk frames face right; walking left mirrors them (src/renderer/Dinosaurio.tsx).
+  [PetAnimation.WALKING]: {
+    loop: true,
+    frames: run(Pose.WALK, 4, Pace.STEP),
   },
   [PetAnimation.CONNECTING]: {
     loop: true,
@@ -187,7 +199,7 @@ export const ACCENTS = [
 /** Clips he shows while idle: the footprint the window's body box must cover. */
 export const IDLE_CLIPS = [
   RestClip.REST, RestClip.WAKE, ...REST_BEHAVIORS.map((behavior) => behavior.clip),
-  PetAnimation.ATTENTIVE, ...ACCENTS.map((accent) => accent.clip),
+  PetAnimation.ATTENTIVE, ...ACCENTS.map((accent) => accent.clip), PetAnimation.WALKING,
 ];
 
 /** @param {string} agent */

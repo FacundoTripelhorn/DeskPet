@@ -74,8 +74,8 @@ export async function loadSettings(controller) {
   if (prefs.store) {
     const { status, record } = await prefs.store.load();
     if (record) {
-      const { theme, desktopPreviews, previewSeconds, shortcuts } = record;
-      apply(prefs, { theme, desktopPreviews, previewSeconds, shortcuts });
+      const { theme, desktopPreviews, previewSeconds, petWalks, shortcuts } = record;
+      apply(prefs, { theme, desktopPreviews, previewSeconds, petWalks, shortcuts });
     }
     prefs.writable = status === LoadStatus.OK || status === LoadStatus.MISSING;
     if (!prefs.writable) prefs.notice = SettingsNotice.KEPT_FILE;
