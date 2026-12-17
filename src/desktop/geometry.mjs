@@ -29,11 +29,11 @@ export const BUBBLE_MAX_HEIGHT = 120;
 export const DEFAULT_INSET = 36;
 
 /**
- * The opaque idle footprint inside one frame: the union of the idle clip's
- * opaque pixels. This box must stay inside the work area so Dinosaurio can
+ * The opaque idle footprint inside one frame: the union of the opaque pixels of
+ * every clip he shows while idle (catalog `IDLE_CLIPS`). This box must stay inside the work area so Dinosaurio can
  * always be grabbed; transparent margins may hang past a screen edge.
  */
-export const CAT_BODY = { x: 60, y: 18, width: 104, height: 87 };
+export const CAT_BODY = { x: 53, y: 39, width: 102, height: 66 };
 
 /**
  * Quick Bubble (docs/interface.md 2 and 6.10), all in DIP.

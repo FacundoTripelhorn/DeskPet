@@ -5,7 +5,8 @@
 import { shownContext } from "./controller-context.mjs";
 import { DEFAULT_TITLE } from "./conversation-record.mjs";
 import { Lifecycle } from "./conversation-runtime.mjs";
-import { dominantPet } from "./pet-state.mjs";
+import { choosingFolder } from "./folder-choice.mjs";
+import { conversationPet, desktopPet } from "./pet-state.mjs";
 import { settingsSnapshot } from "./controller-settings.mjs";
 import { shortcutsSnapshot } from "./controller-shortcuts.mjs";
 import { resumeSnapshotFor } from "./resume-availability.mjs";
@@ -23,7 +24,8 @@ const RUN_ERROR = "run";
  */
 
 /**
- * Dinosaurio's state across every live conversation, or the focused one's while none is live.
+ * Dinosaurio's state across every live conversation, or the focused one's while none is live,
+ * with the folder search and the attentive pose the desktop adds (docs/interface.md 7.2).
  * @param {Controller} controller
  * @returns {string}
  */
@@ -32,10 +34,12 @@ export function summaryPet(controller) {
   /** @type {string[]} */
   const pets = [];
   for (const row of controller.liveRows()) {
-    const pet = runtimes.find((candidate) => candidate.conversation.id === row.conversationId)?.pet;
-    if (pet) pets.push(pet);
+    const runtime = runtimes.find((candidate) => candidate.conversation.id === row.conversationId);
+    if (runtime?.pet) pets.push(conversationPet(runtime.pet, runtime.setup != null));
   }
-  return pets.length > 0 ? dominantPet(pets) : controller.runtime.pet;
+  if (pets.length === 0) pets.push(conversationPet(controller.runtime.pet, controller.runtime.setup != null));
+  const attentive = controller.panelOpen || controller.quickBubbleOpen;
+  return desktopPet(pets, { choosingFolder: choosingFolder(controller), attentive });
 }
 
 /**

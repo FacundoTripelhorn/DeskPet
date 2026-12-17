@@ -1,74 +1,96 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { badgeAnchor } from "../pet/badge-anchor.mjs";
 import { CLIPS, DESKTOP_SCALE, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { createPetPlayer } from "../pet/player.mjs";
+import { anchorFor, frameImage, frameMissing, loadFrame, type BadgeAnchor } from "./sprite-cache";
 import type { PetAnimation } from "./types";
-import { SPRITE_URLS } from "./sprite-urls";
 
-const spriteImages = new Map<string, HTMLImageElement>();
-const spriteLoads = new Map<string, Promise<HTMLImageElement | null>>();
-const spriteMissing = new Set<string>();
+export type { BadgeAnchor } from "./sprite-cache";
 
-function loadSprite(file: string): Promise<HTMLImageElement | null> {
-  const pending = spriteLoads.get(file);
-  if (pending) return pending;
-  const src = SPRITE_URLS[file];
-  if (!src) {
-    spriteMissing.add(file);
-    const missing = Promise.resolve(null);
-    spriteLoads.set(file, missing);
-    return missing;
-  }
-  const load = new Promise<HTMLImageElement | null>((resolve) => {
-    const image = new Image();
-    image.onload = () => {
-      spriteImages.set(file, image);
-      resolve(image);
-    };
-    image.onerror = () => {
-      spriteMissing.add(file);
-      resolve(null);
-    };
-    image.src = src;
-  });
-  spriteLoads.set(file, load);
-  return load;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+const frameFiles = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))];
+
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() => window.matchMedia(REDUCED_MOTION).matches);
+  useEffect(() => {
+    const media = window.matchMedia(REDUCED_MOTION);
+    const onChange = () => setReduced(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  return reduced;
 }
 
-export interface BadgeAnchor {
-  x: number;
-  y: number;
+/** The display's device pixel ratio, following moves between monitors and zoom changes. */
+function usePixelRatio(): number {
+  const [ratio, setRatio] = useState(() => window.devicePixelRatio || 1);
+  useEffect(() => {
+    const media = window.matchMedia(`(resolution: ${ratio}dppx)`);
+    const onChange = () => setRatio(window.devicePixelRatio || 1);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [ratio]);
+  return ratio;
 }
 
 /**
- * Each frame's badge anchor, from that frame's own pixels, computed once per file.
- * Nothing pet-specific: any sprite set that loads gets the same rule (src/pet/badge-anchor.mjs).
+ * The approved rendering rule (docs/interface.md 7.1): the canvas has one backing pixel per
+ * device pixel; the 1× frame is drawn below a 1.5 ratio and the 2× frame from it, scaled to the
+ * frame's size with smoothing on. At 100 % and 200 % that is each frame's exact pixels.
  */
-const anchors = new Map<string, BadgeAnchor>();
-function anchorFor(file: string): BadgeAnchor {
-  const known = anchors.get(file);
-  if (known) return known;
-  const image = spriteImages.get(file);
-  let anchor = badgeAnchor({ width: FRAME_WIDTH, height: FRAME_HEIGHT, data: [] });
-  if (image) {
-    try {
-      const scratch = document.createElement("canvas");
-      scratch.width = image.naturalWidth;
-      scratch.height = image.naturalHeight;
-      const context = scratch.getContext("2d");
-      if (context) {
-        context.drawImage(image, 0, 0);
-        anchor = badgeAnchor(context.getImageData(0, 0, scratch.width, scratch.height));
-      }
-    } catch {
-      // A frame that cannot be read keeps the fallback corner.
-    }
-    anchors.set(file, anchor);
-  }
-  return anchor;
+function drawFrame(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, image: HTMLImageElement) {
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
 }
 
-const frameFiles = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))];
+interface PetCanvas {
+  canvas: RefObject<HTMLCanvasElement | null>;
+  animation: PetAnimation;
+  onAnchor: RefObject<((anchor: BadgeAnchor) => void) | undefined>;
+  ratio: number;
+}
+
+/** Plays the pet's frames into the canvas; React does not re-render per frame. */
+function usePetPlayer({ canvas: canvasRef, animation, onAnchor, ratio }: PetCanvas) {
+  const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
+  const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return undefined;
+    let alive = true;
+    const player = createPetPlayer({
+      initialAgent: animation,
+      reducedMotion,
+      schedule: (fn: () => void, ms: number) => window.setTimeout(fn, ms),
+      cancel: (id: number) => window.clearTimeout(id),
+    });
+    playerRef.current = player;
+    const draw = (file: string) => {
+      if (!alive) return;
+      const image = frameImage(file, ratio);
+      if (!image) {
+        if (frameMissing(file)) context.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      drawFrame(canvas, context, image);
+      onAnchor.current?.(anchorFor(file));
+    };
+    player.subscribe((frame: { file: string }) => draw(frame.file));
+    void Promise.all(frameFiles.map((file) => loadFrame(file))).finally(() => draw(player.getState().file));
+    return () => {
+      alive = false;
+      player.dispose();
+      if (playerRef.current === player) playerRef.current = null;
+    };
+  }, [reducedMotion, ratio]);
+
+  useEffect(() => {
+    playerRef.current?.setAgentState(animation);
+  }, [animation, reducedMotion, ratio]);
+}
 
 export function Dinosaurio({
   animation,
@@ -89,61 +111,10 @@ export function Dinosaurio({
   onAnchor?: (anchor: BadgeAnchor) => void;
 }) {
   const localRef = useRef<HTMLCanvasElement>(null);
-  const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
   const onAnchorRef = useRef(onAnchor);
   onAnchorRef.current = onAnchor;
-  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const onChange = () => setReducedMotion(media.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-
-  useEffect(() => {
-    const canvas = localRef.current;
-    const context = canvas?.getContext("2d");
-    if (!canvas || !context) return undefined;
-    context.imageSmoothingEnabled = false;
-    let alive = true;
-    const player = createPetPlayer({
-      initialAgent: animation,
-      reducedMotion,
-      schedule: (fn: () => void, ms: number) => window.setTimeout(fn, ms),
-      cancel: (id: number) => window.clearTimeout(id),
-    });
-    playerRef.current = player;
-    const draw = (file: string) => {
-      if (!alive) return;
-      context.imageSmoothingEnabled = false;
-      const image = spriteImages.get(file);
-      if (!image) {
-        if (spriteMissing.has(file)) context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
-        return;
-      }
-      context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
-      context.drawImage(image, 0, 0);
-      onAnchorRef.current?.(anchorFor(file));
-    };
-    player.subscribe((frame: { file: string }) => draw(frame.file));
-    void Promise.all(frameFiles.map((file) => loadSprite(file)))
-      .then(() => {
-        if (alive) draw(player.getState().file);
-      })
-      .catch(() => {
-        if (alive) draw(player.getState().file);
-      });
-    return () => {
-      alive = false;
-      player.dispose();
-      if (playerRef.current === player) playerRef.current = null;
-    };
-  }, [reducedMotion]);
-
-  useEffect(() => {
-    playerRef.current?.setAgentState(animation);
-  }, [animation, reducedMotion]);
+  const ratio = usePixelRatio();
+  usePetPlayer({ canvas: localRef, animation, onAnchor: onAnchorRef, ratio });
 
   function setRefs(node: HTMLCanvasElement | null) {
     localRef.current = node;
@@ -156,8 +127,8 @@ export function Dinosaurio({
     <canvas
       ref={setRefs}
       className="dino"
-      width={FRAME_WIDTH}
-      height={FRAME_HEIGHT}
+      width={Math.round(pixelsWide * ratio)}
+      height={Math.round(pixelsHigh * ratio)}
       style={{ width: pixelsWide, height: pixelsHigh }}
       data-pet=""
       role="img"

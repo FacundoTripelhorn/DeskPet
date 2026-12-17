@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
-import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
+import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, IDLE_CLIPS } from "../pet/catalog.mjs";
 import {
   BUBBLE_MAX_HEIGHT,
   CAT_BODY,
@@ -58,7 +58,7 @@ test("the cat body box covers every idle frame's opaque pixels", () => {
   const spriteDir = join(dirname(fileURLToPath(import.meta.url)), "../pet/sprites/dinosaurio");
   const box = { x: CAT_BODY.x, y: CAT_BODY.y, width: CAT_BODY.width, height: CAT_BODY.height };
   assert.ok(containsRect({ x: 0, y: 0, width: FRAME_WIDTH, height: FRAME_HEIGHT }, box));
-  for (const frame of CLIPS.idle.frames) {
+  for (const frame of IDLE_CLIPS.flatMap((name) => CLIPS[name].frames)) {
     const image = decodePng(readFileSync(join(spriteDir, frame.file)));
     for (let y = 0; y < image.height; y++) {
       for (let x = 0; x < image.width; x++) {

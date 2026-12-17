@@ -137,20 +137,13 @@
   display: block;
 }
 
-/* The header's 44px head crop, scaled down whole to 28px (28/44) so his face fits the tile. */
+/* The approved bubble face, 26x23, at exactly its size and without a tile, as in the design. */
 .speech-face .panel-portrait {
-  flex-basis: 28px;
-  width: 28px;
-  height: 28px;
-  border-radius: calc(var(--dp-radius-portrait) - 4px);
-}
-
-.speech-face .panel-portrait-source {
-  width: calc(208px * 28 / 44);
-  height: calc(109px * 28 / 44);
-  left: calc(-99px * 28 / 44);
-  top: calc(-20px * 28 / 44);
-  image-rendering: auto;
+  flex-basis: 26px;
+  width: 26px;
+  height: 23px;
+  background: none;
+  border: 0;
 }
 
 .speech-bubble-text {

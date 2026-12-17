@@ -12,10 +12,10 @@ How the pieces work together is in `docs/design.md`.
 | `src/providers/cursor/` | The Cursor provider: adapter, ACP connection, permissions and approvals, agent guard |
 | `src/session/` | The turn queue (one instruction at a time per session) |
 | `src/desktop/` | Pet window geometry, position file, presence (show, hide, summon), global shortcuts, renderer URL trust, project folder dialog |
-| `src/pet/` | Dinosaurio's sprite catalog, player and frames (`src/pet/sprites/dinosaurio/`) |
+| `src/pet/` | Dinosaurio's sprite catalog, player, frames (`src/pet/sprites/dinosaurio/`) and faces (`src/pet/portraits/`), built from `docs/design/dinosaurio/` by `scripts/build-dinosaurio.mjs` |
 | `src/preload/` | The sandboxed preloads: the fixed IPC surface of each window |
 | `src/renderer/` | React pages: pet window, Quick Bubble, panel; styles and `--dp-*` tokens |
-| `scripts/` | Build and dev scripts, real-CLI probes, the frame-jump checker, sprite rendering |
+| `scripts/` | Build and dev scripts, real-CLI probes, the frame-jump checker, the Dinosaurio art build |
 | `tests/visual/` | Visual regression suite: Playwright specs, test-only Electron harness, fixtures, Windows baselines |
 | `tests/e2e/` | End-to-end suite: Playwright specs against the real app, its fixture (temporary profile, folder dialog answer, process checks), and the stand-in for `agent acp` that runs as its own process |
 | `tests/design/` | Tests of the design prototype (`docs/design/prototype.html`), driven in a headless system Chromium, and of the approved Dinosaurio art (`docs/design/dinosaurio/`) |

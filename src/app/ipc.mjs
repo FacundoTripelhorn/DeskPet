@@ -13,6 +13,7 @@ import {
   validateRename,
   validateSeen,
 } from "./validate.mjs";
+import { withFolderChoice } from "./folder-choice.mjs";
 import { Surface } from "./surface.mjs";
 import { IpcAction, isIpcAction } from "./ipc-actions.mjs";
 
@@ -79,6 +80,7 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * @property {CheckAction} movePet
  * @property {CheckAction} reportApprovalsPresented
  * @property {CheckAction} setPanelOpen
+ * @property {() => void} publish
  */
 
 /**
@@ -142,7 +144,8 @@ async function routeIpc(request) {
         throw new Error("Directory selection is unavailable.");
       }
       controller.assertContextChangeAllowed();
-      const picked = await deps.chooseDirectory();
+      const choose = deps.chooseDirectory;
+      const picked = await withFolderChoice(controller, async () => choose());
       if (picked == null || picked === "") return controller.snapshot();
       return controller.setProjectDirectory(picked);
     }
@@ -154,7 +157,8 @@ async function routeIpc(request) {
       if (typeof deps.chooseDirectory !== "function") throw new Error("Directory selection is unavailable.");
       // It only chooses the next draft's folder. The working conversation is not cancelled,
       // disposed, or replaced (`docs/design.md`, "Focus and the snapshot").
-      const selected = await deps.chooseDirectory();
+      const choose = deps.chooseDirectory;
+      const selected = await withFolderChoice(controller, async () => choose());
       if (!selected) return controller.snapshot();
       return controller.switchContext(selected);
     }

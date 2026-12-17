@@ -1,28 +1,37 @@
-import { SPRITE_URLS } from "./sprite-urls";
+import { RETINA_SUFFIX } from "../pet/catalog.mjs";
+import { Face, PORTRAIT_SIZE, PortraitUse, portraitFile } from "../pet/portraits.mjs";
+import { PORTRAIT_URLS } from "./sprite-urls";
+
+export type FaceName = (typeof Face)[keyof typeof Face];
+export type PortraitUseName = (typeof PortraitUse)[keyof typeof PortraitUse];
 
 /**
- * Temporary, face-only portrait from the same verified head crop as the tray
- * icon (src/main/tray.ts). The 208x109 source canvas is NOT scaled down into
- * the tile; clipping 44x44 shows only Dinosaurio's head and ears.
- *
- * Production art will replace this with state-specific close-up portraits.
- * `decorative` drops the accessible name where the row around it already says
- * what it is (History's rows).
+ * One of Dinosaurio's approved close-up faces at exactly its size (docs/interface.md 7.3); the
+ * @2x file serves screens from about 1.5× (the browser switches between 1.25 and 1.5), as the
+ * rendering rule does for his frames. `decorative` drops the accessible name where the words around it already say what it is.
  */
-export function DinosaurioPortrait({ decorative = false }: { decorative?: boolean }) {
+export function DinosaurioPortrait({ use = PortraitUse.HEAD, face = Face.NEUTRAL, decorative = false }: {
+  use?: PortraitUseName;
+  face?: FaceName;
+  decorative?: boolean;
+}) {
+  const { width, height } = PORTRAIT_SIZE[use];
+  const oneX = PORTRAIT_URLS[portraitFile(use, face)];
+  const twoX = PORTRAIT_URLS[portraitFile(use, face, RETINA_SUFFIX)];
   return (
     <span
-      className="panel-portrait"
+      className={`panel-portrait portrait-${use}`}
       role={decorative ? undefined : "img"}
       aria-label={decorative ? undefined : "Dinosaurio, golden cat with green eyes"}
     >
       <img
-        className="panel-portrait-source"
-        src={SPRITE_URLS["idle-1.png"]}
+        className="panel-portrait-face"
+        src={oneX}
+        srcSet={`${oneX} 1x, ${twoX} 2x`}
         alt=""
         draggable={false}
-        width={208}
-        height={109}
+        width={width}
+        height={height}
       />
     </span>
   );

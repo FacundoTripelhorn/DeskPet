@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CLIPS, REST_BEHAVIORS, clipForAgent } from "./catalog.mjs";
+import { CLIPS, PET_ANIMATIONS, PetAnimation, REST_BEHAVIORS, RestClip, clipForAgent } from "./catalog.mjs";
 import { createPetPlayer } from "./player.mjs";
 
 function harness(options = {}) {
@@ -34,16 +34,24 @@ function harness(options = {}) {
 }
 
 test("agent state maps to its own clip and working is not a rest behavior", () => {
-  assert.equal(clipForAgent("idle"), "idle");
-  assert.equal(clipForAgent("working"), "working");
-  assert.equal(clipForAgent("waiting"), "waiting");
-  assert.equal(clipForAgent("completed"), "completed");
-  assert.equal(clipForAgent("error"), "error");
-  assert.equal(clipForAgent("nope"), "idle");
-  assert.equal(REST_BEHAVIORS.includes("working"), false);
-  assert.equal(REST_BEHAVIORS.includes("waiting"), false);
-  assert.equal(REST_BEHAVIORS.includes("error"), false);
-  assert.equal(REST_BEHAVIORS.includes("completed"), false);
+  assert.equal(clipForAgent(PetAnimation.IDLE), RestClip.REST);
+  for (const agent of PET_ANIMATIONS.filter((name) => name !== PetAnimation.IDLE)) assert.equal(clipForAgent(agent), agent);
+  assert.equal(clipForAgent("nope"), RestClip.REST);
+  const rest = new Set(REST_BEHAVIORS.map((behavior) => behavior.clip));
+  for (const agent of PET_ANIMATIONS) assert.equal(rest.has(agent), false, agent);
+  assert.equal(REST_BEHAVIORS[0].clip, RestClip.REST, "the resting pose comes first");
+});
+
+test("a clip with an intro loops back to where its loop starts", () => {
+  const { player, step } = harness({ initialAgent: PetAnimation.WAITING });
+  // He meows twice, then listens: the meow never comes back while he waits.
+  stepTimes(step, CLIPS.waiting.frames.length);
+  assert.equal(player.getState().index, CLIPS.waiting.loopFrom);
+  assert.doesNotMatch(player.getState().file, /needs/);
+  player.setAgentState(PetAnimation.FOLDER);
+  stepTimes(step, CLIPS.folder.frames.length);
+  assert.equal(player.getState().index, CLIPS.folder.loopFrom, "he stays in the box and searches again");
+  player.dispose();
 });
 
 test("the player shows the agent clip and does not restart the same state", () => {
@@ -72,8 +80,8 @@ test("a completed one-shot returns to idle visuals while the agent stays complet
   }
   step();
   assert.equal(player.getState().agent, "completed");
-  assert.equal(player.getState().clip, "idle");
-  assert.equal(player.getState().file, CLIPS.idle.frames[0].file);
+  assert.equal(player.getState().clip, RestClip.REST);
+  assert.equal(player.getState().file, CLIPS.rest.frames[0].file);
   player.dispose();
 });
 
@@ -81,7 +89,7 @@ test("repeated transitions replay completed and keep error moving", () => {
   const { player, step } = harness();
   player.setAgentState("working");
   player.setAgentState("idle");
-  assert.equal(player.getState().clip, "idle");
+  assert.equal(player.getState().clip, RestClip.REST);
   player.setAgentState("working");
   assert.equal(player.getState().clip, "working");
   assert.equal(player.getState().index, 0);
@@ -108,25 +116,24 @@ test("repeated transitions replay completed and keep error moving", () => {
   player.dispose();
 });
 
-test("idle scheduling can groom, stretch, walk, or sleep, and never work", () => {
-  const rolls = [0.6, 0.75, 0.88, 0.97, 0.1];
+test("resting can groom, stretch, or sleep, and never work", () => {
+  const rolls = [0.75, 0.85, 0.95, 0.1];
   let cursor = 0;
   const { player, step } = harness({ random: () => rolls[cursor++] ?? 0 });
-  const idleFrames = CLIPS.idle.frames.length;
-  stepTimes(step, idleFrames);
-  assert.equal(player.getState().clip, "groom");
+  const restFrames = CLIPS.rest.frames.length;
+  stepTimes(step, restFrames);
+  assert.equal(player.getState().clip, RestClip.GROOM);
   stepTimes(step, CLIPS.groom.frames.length);
-  assert.equal(player.getState().clip, "idle");
-  stepTimes(step, idleFrames);
-  assert.equal(player.getState().clip, "stretch");
+  assert.equal(player.getState().clip, RestClip.REST);
+  stepTimes(step, restFrames);
+  assert.equal(player.getState().clip, RestClip.STRETCH);
   stepTimes(step, CLIPS.stretch.frames.length);
-  stepTimes(step, idleFrames);
-  assert.equal(player.getState().clip, "walk");
-  stepTimes(step, CLIPS.walk.frames.length);
-  stepTimes(step, idleFrames);
-  assert.equal(player.getState().clip, "sleep");
+  stepTimes(step, restFrames);
+  assert.equal(player.getState().clip, RestClip.SLEEP);
   stepTimes(step, CLIPS.sleep.frames.length);
-  assert.equal(player.getState().clip, "idle");
+  assert.equal(player.getState().clip, RestClip.REST, "one sleep cycle, then back to resting");
+  stepTimes(step, restFrames);
+  assert.equal(player.getState().clip, RestClip.REST);
   player.setAgentState("working");
   for (let i = 0; i < 12; i++) step();
   assert.equal(player.getState().clip, "working");
@@ -166,18 +173,18 @@ test("repeated agent changes keep a single timer", () => {
 test("idle arms one timeout per frame and dispose stops it", () => {
   const { player, scheduled, step, pending } = harness();
   assert.equal(scheduled.length, 1);
-  assert.equal(scheduled[0], CLIPS.idle.frames[0].ms);
+  assert.equal(scheduled[0], CLIPS.rest.frames[0].ms);
   assert.equal(pending(), true);
   const fnCountBefore = scheduled.length;
   step();
   assert.equal(scheduled.length, fnCountBefore + 1);
-  assert.equal(scheduled.at(-1), CLIPS.idle.frames[1].ms);
+  assert.equal(scheduled.at(-1), CLIPS.rest.frames[1].ms);
   assert.equal(player.getState().index, 1);
   player.dispose();
   assert.equal(pending(), false);
   assert.equal(player.getState().index, 1);
   player.setAgentState("working");
-  assert.equal(player.getState().clip, "idle");
+  assert.equal(player.getState().clip, RestClip.REST);
   player.dispose();
 });
 
@@ -187,7 +194,7 @@ test("reduced motion keeps the first frame and does not schedule", () => {
   assert.equal(pending(), false);
   assert.equal(player.getState().file, CLIPS.working.frames[0].file);
   player.setAgentState("idle");
-  assert.equal(player.getState().file, CLIPS.idle.frames[0].file);
+  assert.equal(player.getState().file, CLIPS.rest.frames[0].file);
   assert.equal(scheduled.length, 0);
   player.dispose();
 });
