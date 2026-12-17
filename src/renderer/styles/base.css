@@ -39,6 +39,12 @@ input {
   pointer-events: none;
 }
 
+/* Bubbles sit above his frame, whose transparent top can reach under them. */
+.pet-stage .quick-bubble,
+.pet-stage .speech-bubble {
+  z-index: 1;
+}
+
 .dino {
   display: block;
   flex: 0 0 auto;
