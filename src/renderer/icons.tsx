@@ -20,6 +20,13 @@ const ICONS = {
     </>
   ),
   plus: <path d="M8 3v10M3 8h10" />,
+  /** The header's Dock button (docs/interface.md 6.12). */
+  pin: (
+    <>
+      <path d="M10 2.5 13.5 6l-2.5 1-2.6 2.6.3 2.9L4.5 8.3l2.9.3L10 6z" />
+      <path d="m6.2 9.8-3.2 3.2" />
+    </>
+  ),
   /** Three dots: the header's overflow menu. */
   more: (
     <>

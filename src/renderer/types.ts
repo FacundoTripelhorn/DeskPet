@@ -239,6 +239,12 @@ export interface PanelTailLayout {
   top: number;
 }
 
+/** How the panel draws its shell: floating with a tail on Dinosaurio, or docked to a screen edge. */
+export interface PanelShellLayout {
+  tail: PanelTailLayout | null;
+  docked: "left" | "right" | null;
+}
+
 /** Sent by the main process when the speech bubble placement changes. */
 export interface PetLayout {
   /** Where a desktop bubble sits: placed like the Quick Bubble, without its height limit. */

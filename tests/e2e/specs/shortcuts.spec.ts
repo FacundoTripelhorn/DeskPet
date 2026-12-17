@@ -25,6 +25,32 @@ function registered(deskpet: DeskPet, accelerator: string): Promise<boolean> {
   return deskpet.app.evaluate(({ globalShortcut }, chord) => globalShortcut.isRegistered(chord), accelerator);
 }
 
+type PanelWindow = Window & {
+  deskpetPanel: {
+    onSnapshot(callback: (snapshot: { shortcuts?: { recording?: boolean } }) => void): unknown;
+    setShortcutRecording(on: boolean): Promise<unknown>;
+  };
+  heldSeen?: boolean;
+};
+
+/** Note when the panel is sent a snapshot with the shortcuts held off for its recorder. */
+function watchHeld(deskpet: DeskPet): Promise<void> {
+  return deskpet.panel.evaluate(() => {
+    const page = window as unknown as PanelWindow;
+    page.deskpetPanel.onSnapshot((snapshot) => { if (snapshot.shortcuts?.recording) page.heldSeen = true; });
+  });
+}
+
+/**
+ * Wait until the panel has drawn the held-off snapshot. A turn-on sent sooner can reach React in
+ * the same render as it, and the recorder never sees the shortcuts held; the real time limit
+ * runs out long after this.
+ */
+async function heldDrawn(deskpet: DeskPet): Promise<void> {
+  await expect.poll(() => deskpet.panel.evaluate(() => (window as unknown as PanelWindow).heldSeen === true)).toBe(true);
+  await deskpet.panel.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
 test("a recorded shortcut replaces the old one at once and survives a restart", async ({ deskpet, profile }) => {
   expect(await registered(deskpet, DEFAULT_SUMMON_SHORTCUT), "the default registers at start").toBe(true);
   const shortcuts = await openShortcuts(deskpet);
@@ -52,11 +78,13 @@ test("a recorded shortcut replaces the old one at once and survives a restart", 
 
 test("the recorder closes when main turns the shortcuts back on by itself", async ({ deskpet }) => {
   const shortcuts = await openShortcuts(deskpet);
+  await watchHeld(deskpet);
   await shortcuts.getByRole("button", { name: `Change ${SUMMON_NAME}` }).click();
   await expect(shortcuts.locator(".shortcut-recorder")).toBeVisible();
   await expect.poll(() => registered(deskpet, DEFAULT_SUMMON_SHORTCUT)).toBe(false);
+  await heldDrawn(deskpet);
   // Stands in for the recording time limit running out in main.
-  await deskpet.panel.evaluate(() => (window as unknown as { deskpetPanel: { setShortcutRecording(on: boolean): Promise<unknown> } }).deskpetPanel.setShortcutRecording(false));
+  await deskpet.panel.evaluate(() => (window as unknown as PanelWindow).deskpetPanel.setShortcutRecording(false));
   await expect(shortcuts.locator(".shortcut-recorder"), "a chord pressed now would run, so the recorder is gone").toHaveCount(0);
   expect(await registered(deskpet, DEFAULT_SUMMON_SHORTCUT)).toBe(true);
 });

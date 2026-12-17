@@ -37,6 +37,7 @@ const ROUTE_ACTIONS = Object.freeze({
   "deskpet:dismiss-failed-start": "dismiss-failed-start",
   "deskpet:end-session": "end-session",
   "deskpet:close-panel": "set-panel-open",
+  "deskpet:set-panel-docked": null,
   "deskpet:update-settings": "update-settings",
   "deskpet:change-shortcut": "change-shortcut",
   "deskpet:set-shortcut-recording": "set-shortcut-recording",

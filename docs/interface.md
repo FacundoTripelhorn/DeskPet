@@ -332,6 +332,8 @@ A Reply ready preview is a notification: it expires on its own, and clicking it 
 
 The Dock button pins the panel to the screen edge nearest the cat, full work-area height, 420 wide, no radius on the screen side and no tail. The cat moves to sit on the panel's inner bottom corner and returns to his remembered spot on undock. Dragging the cat while docked does nothing. The tray menu has **Dock panel to screen edge** and **Undock panel**.
 
+*Implementation.* Dock is the header's pin button (pressed while docked) and the tray item. Docking opens the panel if it was closed and shows Dinosaurio if he was hidden; it never happens by itself and is not restored on the next start. The panel takes the edge nearest his body; on a work area too narrow for both, the panel gives up width so he stays inside it. He stands on the work area's bottom, 4 px outside the panel's inner edge, so neither window covers the other. His docked spot is never saved: undocking, closing the panel, hiding him, resetting his position, a display change and quitting all leave or put him back on the spot he had before (`src/desktop/pet-dock.mjs`). The docked panel has no tail, no padding, and no border or radius on the screen side.
+
 ### 6.13 Tray
 
 While a reply is unread, the menu starts with **Read New Reply** and **Mark All Replies as Read** (6.14). Menu: **Hide Dinosaurio** / **Show Dinosaurio**, **New conversation**, **Dock panel to screen edge** / **Undock panel**, a divider, **Settings…** (opens the panel on Settings, 6.16), a divider, **Quit DeskPet**. The panel no longer has a Quit button. The tray icon uses the surprised face while a permission waits.

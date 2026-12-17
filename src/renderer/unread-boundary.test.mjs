@@ -132,7 +132,7 @@ test("the panel and bubble read only what they show, while attended, and never o
 test("the tray is the route to an unread reply while Dinosaurio is hidden", () => {
   assert.match(tray, /\{ label: "Read New Reply", click: \(\) => actions\.openUnread\(\) \}/);
   assert.match(tray, /\{ label: "Mark All Replies as Read", click: \(\) => actions\.markAllRead\(\) \}/);
-  assert.match(tray, /const unreadItems: MenuItemConstructorOptions\[\] = nextUnread/);
+  assert.match(tray, /const unreadItems: MenuItemConstructorOptions\[\] = next\.unread/);
   assert.match(main, /tray\?\.setUnread\(\(snapshot\.unread\?\.total \?\? 0\) > 0\);/);
   assert.match(main, /async function openUnread\(source: string\)[\s\S]*?await summonPet\(source, false\);[\s\S]*?await controller\.openUnread\(\);[\s\S]*?showPanel\(\);/);
   const on = (accelerator) => ({ accelerator, label: accelerator });

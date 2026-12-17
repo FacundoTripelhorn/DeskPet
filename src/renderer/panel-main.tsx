@@ -30,7 +30,8 @@ import { useApprovalPresence, useApprovalReveal } from "./use-approval-cards";
 import { usePanelCommands } from "./use-panel-commands";
 import { contextText, displayed, leaveOptions, relativeTime, viewingHeaderStatus } from "./history.mjs";
 import { attending, createSeenReporter, measureRows, repliesSeen, unreadBelow } from "./read-tracking.mjs";
-import type { ChatMessage, LiveConversation, PanelTailLayout, PendingApproval } from "./types";
+import type { ChatMessage, LiveConversation, PendingApproval } from "./types";
+import { PanelTail, usePanelShell } from "./use-panel-shell";
 import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
@@ -52,7 +53,7 @@ function Panel() {
   const covered = coversChat(view);
   const seenProblems = useSeenProblems(snapshot, !covered);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [tail, setTail] = useState<PanelTailLayout | null>(null);
+  const shell = usePanelShell(api);
   // Set when the Quick Bubble shortcut kept the panel because of unsent text.
   const [draftKept, setDraftKept] = useState(false);
   // An unread reply of the conversation on screen ends below what is visible.
@@ -224,14 +225,6 @@ function Panel() {
   }, [view, snapshot?.viewing?.id, snapshot?.messages]);
 
   useEffect(() => () => follow.current?.dispose(), []);
-
-  useEffect(() => {
-    if (!api) return undefined;
-    // Only the main process knows the authoritative position and screen work area.
-    return api.onLayout((next) => {
-      if ((next.edge === "left" || next.edge === "right") && Number.isFinite(next.top)) setTail(next);
-    });
-  }, []);
 
   usePanelCommands({
     api, panelView, dispatchView, endSession, composerRef, contextTriggerRef,
@@ -601,19 +594,14 @@ function Panel() {
   );
 
   return (
-    <main className="panel-root">
-      {tail && (
-        <span className={`panel-tail panel-tail-${tail.edge}`} style={{ top: tail.top }} aria-hidden="true">
-          <svg width="14" height="24" viewBox="0 0 14 24" aria-hidden="true">
-            <path d="M14 0C10 7 5 10 0 12c5 2 10 5 14 12Z" />
-          </svg>
-        </span>
-      )}
+    <main className={shell.docked ? `panel-root panel-docked panel-docked-${shell.docked}` : "panel-root"}>
+      {shell.tail && <PanelTail tail={shell.tail} />}
       <section className="panel-card">
         <PanelHeader statusLabel={statusLabel} statusTone={statusTone} context={headerContext}
           historyOpen={view === PanelView.HISTORY} settingsOpen={view === PanelView.SETTINGS} endTarget={headerEndSession(snapshot)} onEndSession={onHeaderEndSession}
           onToggleHistory={() => dispatchView(PanelAction.TOGGLE_HISTORY)}
           onToggleSettings={() => dispatchView(PanelAction.TOGGLE_SETTINGS)}
+          docked={shell.docked !== null} onToggleDock={() => void api?.setDocked(shell.docked === null)}
           onClose={() => void api?.closePanel()} />
 
         {view === PanelView.SETTINGS ? (

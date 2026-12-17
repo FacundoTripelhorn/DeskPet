@@ -35,6 +35,7 @@ export class PetPresence {
   bubble = false;
   quick = false;
   /** @type {Point | null} */ cat = null;
+  /** Set while the panel is docked; his spot then is not his remembered placement. @type {import("./dock-layout.mjs").DockLayout | null} */ docked = null;
   /** @type {Intent | null} */ intent = null;
   /** @type {PetLayout | null} */ layout = null;
   /** @type {PetWindow | null} */ appliedWindow = null;

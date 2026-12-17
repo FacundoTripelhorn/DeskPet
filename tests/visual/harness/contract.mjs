@@ -80,6 +80,7 @@ export const INVOKE_ROUTES = Object.freeze({
   "deskpet:review-request": ["pet"],
   "deskpet:open-problem": ["pet"],
   "deskpet:move-pet": ["pet"],
+  "deskpet:set-panel-docked": ["panel"],
   "deskpet:quit": ["panel"],
 });
 
@@ -105,3 +106,16 @@ export const RENDERER_EVENTS = Object.freeze({
 
 /** Every test profile lives in the OS temp folder under a name with this prefix. */
 export const USER_DATA_PREFIX = "deskpet-visual-";
+
+/** @typedef {{ x: number; y: number; width: number; height: number }} Rect */
+/**
+ * What the visual tests ask the harness to open (`harness.open`).
+ * @typedef {{
+ *   surface: import("../../../src/desktop/renderer-trust.mjs").RendererPage;
+ *   snapshot: Record<string, unknown>;
+ *   theme: "light" | "dark";
+ *   workArea: Rect;
+ *   cat: { x: number; y: number };
+ *   docked?: boolean;
+ * }} OpenOptions
+ */

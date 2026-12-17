@@ -11,6 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "..", "..");
 const read = (...parts) => readFileSync(path.join(root, ...parts), "utf8");
 const main = withIpcLiterals(read("src", "main", "index.ts"));
+const windowPolicy = read("src", "main", "window-policy.ts");
 const petPreload = withIpcLiterals(read("src", "preload", "pet.ts"));
 const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const bubble = read("src", "renderer", "QuickBubble.tsx");
@@ -259,7 +260,7 @@ test("the bubble honors forced colors and reduced motion", () => {
 });
 
 test("the production CSP is untouched and the bubble needs no inline script or remote font", () => {
-  const prod = main.slice(main.indexOf("const PROD_CSP"), main.indexOf("]", main.indexOf("const PROD_CSP")));
+  const prod = windowPolicy.slice(windowPolicy.indexOf("const PROD_CSP"), windowPolicy.indexOf("]", windowPolicy.indexOf("const PROD_CSP")));
   assert.match(prod, /"default-src 'self'"/);
   assert.match(prod, /"script-src 'self'"/);
   assert.match(prod, /"connect-src 'self'"/);
