@@ -1,4 +1,5 @@
 // @ts-check
+import { MenuKey } from "./menu-keys.mjs";
 
 /**
  * The snapshot fields the composer's gating reads.
@@ -82,7 +83,7 @@ export function resizeComposer(textarea, { min = 56, max = 128 } = {}) {
  * @param {ComposerKey | null | undefined} event
  */
 export function shouldSendOnKey(event) {
-  return event?.key === "Enter" && !event.shiftKey && !event.altKey && !imeComposing(event);
+  return event?.key === MenuKey.ENTER && !event.shiftKey && !event.altKey && !imeComposing(event);
 }
 
 /** The `keyCode` a browser reports for a key the IME is still processing. */

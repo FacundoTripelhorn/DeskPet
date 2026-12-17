@@ -12,12 +12,12 @@ import {
   groupByDay,
   matchesQuery,
   moveHighlight,
-  PaletteKey,
   paletteKeyAction,
   paletteTitle,
   rowMatches,
   rowMeta,
 } from "./history-palette.mjs";
+import { MenuKey } from "./menu-keys.mjs";
 
 const DESKPET = "deskpet";
 const DOTFILES = "dotfiles";
@@ -119,15 +119,15 @@ test("the highlight stops at both ends", () => {
 });
 
 test("the search field moves with Up and Down, opens with Enter, and leaves other keys alone", () => {
-  assert.deepEqual(paletteKeyAction({ key: PaletteKey.DOWN }), { move: 1 });
-  assert.deepEqual(paletteKeyAction({ key: PaletteKey.UP }), { move: -1 });
-  assert.deepEqual(paletteKeyAction({ key: PaletteKey.ENTER }), { open: true });
+  assert.deepEqual(paletteKeyAction({ key: MenuKey.DOWN }), { move: 1 });
+  assert.deepEqual(paletteKeyAction({ key: MenuKey.UP }), { move: -1 });
+  assert.deepEqual(paletteKeyAction({ key: MenuKey.ENTER }), { open: true });
   assert.equal(paletteKeyAction({ key: "Escape" }), null, "Escape is the panel's: it closes History");
   assert.equal(paletteKeyAction({ key: "a" }), null);
 });
 
 test("keys of an IME composition stay with the IME: Enter confirms text, arrows choose a candidate", () => {
-  for (const key of [PaletteKey.ENTER, PaletteKey.DOWN, PaletteKey.UP]) {
+  for (const key of [MenuKey.ENTER, MenuKey.DOWN, MenuKey.UP]) {
     assert.equal(paletteKeyAction({ key, isComposing: true }), null, key);
     assert.equal(paletteKeyAction({ key, nativeEvent: { isComposing: true } }), null, key);
     assert.equal(paletteKeyAction({ key, keyCode: 229 }), null, key);

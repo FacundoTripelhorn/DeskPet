@@ -158,9 +158,6 @@ export function rowMeta(item) {
   return `${shortContextLabel(item.context)} · ${count} ${count === 1 ? "message" : "messages"}`;
 }
 
-/** The keys the search field handles itself; Escape is the panel's (it closes History). */
-export const PaletteKey = Object.freeze({ DOWN: MenuKey.DOWN, UP: MenuKey.UP, ENTER: "Enter" });
-
 /**
  * What a key in the search field does: move the highlight by one row, open it, or nothing. Keys
  * of an IME composition are the IME's: Enter confirms the text, arrows choose a candidate.
@@ -170,9 +167,9 @@ export const PaletteKey = Object.freeze({ DOWN: MenuKey.DOWN, UP: MenuKey.UP, EN
 export function paletteKeyAction(event) {
   if (imeComposing(event)) return null;
   const { key } = event;
-  if (key === PaletteKey.DOWN) return { move: 1 };
-  if (key === PaletteKey.UP) return { move: -1 };
-  if (key === PaletteKey.ENTER) return { open: true };
+  if (key === MenuKey.DOWN) return { move: 1 };
+  if (key === MenuKey.UP) return { move: -1 };
+  if (key === MenuKey.ENTER) return { open: true };
   return null;
 }
 

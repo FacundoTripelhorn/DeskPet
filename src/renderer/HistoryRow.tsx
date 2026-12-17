@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { canRemove, historyBadge, removeTitle } from "./history.mjs";
-import { PaletteKey, paletteTitle, rowMeta } from "./history-palette.mjs";
+import { paletteTitle, rowMeta } from "./history-palette.mjs";
 import { MenuKey } from "./menu-keys.mjs";
 import type { HistoryItem } from "./types";
 
@@ -106,7 +106,7 @@ function RenameRow({ item, onRename, onDone }: { item: HistoryItem; onRename: Ro
   function onKey(event: KeyboardEvent<HTMLInputElement>) {
     // The palette's own keys (arrows, Enter, Escape) stay out of the name field.
     event.stopPropagation();
-    if (event.key === PaletteKey.ENTER) {
+    if (event.key === MenuKey.ENTER) {
       event.preventDefault();
       void save();
     } else if (event.key === MenuKey.ESCAPE) {
