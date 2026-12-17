@@ -16,6 +16,8 @@ const panelPreload = withIpcLiterals(read("src", "preload", "panel.ts"));
 const bubble = read("src", "renderer", "QuickBubble.tsx");
 const shortcuts = read("src", "desktop", "shortcut-registry.mjs");
 const petMain = read("src", "renderer", "pet-main.tsx");
+const place = read("src", "renderer", "bubble-place.ts");
+const desktopBubble = read("src", "renderer", "DesktopBubble.tsx");
 const css = readRendererStyles();
 
 const channels = (source) => [...source.matchAll(/"(deskpet:[a-z-]+)"/g)].map((match) => match[1]);
@@ -187,13 +189,14 @@ test("a focus request that reaches the page before its first snapshot survives t
 test("the pet page pins Dinosaurio with constants, so a bubble never moves him", () => {
   assert.match(petMain, /const catStyle: CSSProperties = \{ marginLeft: -FRAME_WIDTH \/ 2, top: PET_CAT_TOP \};/);
   // Nothing about the cat's position depends on the layout IPC or the snapshot.
-  const catLine = petMain.slice(petMain.indexOf("const catStyle"), petMain.indexOf("const bubbleStyle"));
+  const catLine = petMain.slice(petMain.indexOf("const catStyle"), petMain.indexOf("\n", petMain.indexOf("const catStyle")));
   assert.doesNotMatch(catLine, /layout|quick|snapshot|bottom/);
-  // Both bubbles are placed from the cat's frame, not from the window's edges.
-  assert.match(petMain, /top: PET_CAT_TOP \+ FRAME_HEIGHT \+ BUBBLE_GAP/);
-  assert.match(petMain, /bottom: `calc\(100% - \$\{PET_CAT_TOP - BUBBLE_GAP\}px\)`/);
-  assert.match(bubble, /bottom: `calc\(100% - \$\{PET_CAT_TOP \+ FRAME_HEIGHT - layout\.inset\}px\)`/);
-  assert.match(bubble, /top: PET_CAT_TOP \+ layout\.inset/);
+  // Every bubble is placed from the cat's frame, not from the window's edges, by one helper.
+  assert.match(place, /bottom: `calc\(100% - \$\{PET_CAT_TOP \+ FRAME_HEIGHT - place\.inset\}px\)`/);
+  assert.match(place, /top: PET_CAT_TOP \+ place\.inset/);
+  assert.match(bubble, /bubblePlaceStyle\(layout\)/);
+  assert.match(desktopBubble, /style: bubblePlaceStyle\(place\)/);
+  assert.match(petMain, /place=\{layout\.bubble \?\? UNPLACED_BUBBLE\}/);
   // No transition or animation that would only hide a jump.
   const petCss = css.slice(css.indexOf(".pet-cat {"), css.indexOf("}", css.indexOf(".pet-cat {")));
   assert.doesNotMatch(petCss, /transition|animation/);
@@ -241,7 +244,8 @@ test("the bubble draft lives outside the bubble so closing it keeps the text", (
 test("layout constants agree between the main process, the renderer and the CSS", () => {
   assert.equal(QUICK_WIDTH, 340);
   assert.match(css, /\.quick-bubble \{[^}]*width: 340px;/);
-  assert.match(bubble, /marginLeft: layout\.offsetX - 170/);
+  assert.match(css, /\.speech-bubble \{[^}]*width: 340px;/);
+  assert.match(place, /marginLeft: place\.offsetX - QUICK_WIDTH \/ 2/);
   assert.match(css, /\.qb-thread \{[^}]*max-height: 132px;/);
 });
 

@@ -38,7 +38,9 @@ const PROBLEM_COPY = Object.freeze({
   },
 });
 
-export const HELLO_TEXT = "Hi, I'm Dinosaurio. Click me to talk.";
+/** Hello's two lines (docs/interface.md 6.11): a bold greeting, then what to do. */
+export const HELLO_TITLE = "Hi, I'm Dinosaurio.";
+export const HELLO_BODY = "Click me to talk.";
 
 /**
  * Which problem the focused conversation shows, as a key that changes with each new one, or null.
