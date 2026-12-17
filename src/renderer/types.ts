@@ -32,7 +32,8 @@ export interface ShortcutRequest {
   press?: KeyPress;
 }
 
-export type PetAnimation = "idle" | "working" | "waiting" | "completed" | "error";
+export type PetAnimation =
+  | "idle" | "attentive" | "connecting" | "folder" | "working" | "waiting" | "completed" | "stalled" | "disconnected" | "error";
 export type PanelPhase = "idle" | "working" | "completed" | "cancelled" | "disconnected" | "error" | "stalled";
 
 export interface SessionRecord {

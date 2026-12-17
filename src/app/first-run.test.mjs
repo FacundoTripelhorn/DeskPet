@@ -361,7 +361,7 @@ test("Cursor exiting during the handshake reads as a failed connection and the r
 
     const broken = controller.snapshot();
     assert.equal(broken.phase, "idle", "nothing was connected, so nothing is 'disconnected'");
-    assert.equal(broken.pet, "idle");
+    assert.equal(broken.pet, "attentive", "idle with the panel open: he sits and looks at you");
     assert.equal(connectionNotice(broken).kind, "connection-failed");
     assert.equal(panelStatus(broken).text, "Connection failed");
     assert.equal(broken.messages.length, 0);

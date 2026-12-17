@@ -26,13 +26,13 @@
 
 .panel-tail-right svg { transform: scaleX(-1); }
 
-/* Match the proven 44x44 head crop of src/main/tray.ts, never the full body. */
+/* The approved header face fills the tile at exactly its size (docs/interface.md 7.3). */
 .panel-portrait {
   position: relative;
   display: block;
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
+  flex: 0 0 58px;
+  width: 58px;
+  height: 52px;
   overflow: hidden;
   background: var(--dp-surface-2);
   border: var(--dp-border) solid var(--dp-line);
@@ -41,15 +41,9 @@
   pointer-events: none;
 }
 
-.panel-portrait-source {
-  position: absolute;
+.panel-portrait-face {
   display: block;
-  width: 208px;
-  height: 109px;
   max-width: none;
-  left: -99px;
-  top: -20px;
-  image-rendering: pixelated;
 }
 
 .panel-title { display: grid; gap: 3px; }

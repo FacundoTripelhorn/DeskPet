@@ -1,5 +1,7 @@
 import type { ActiveRow } from "./active-now.mjs";
+import { PortraitUse } from "../pet/portraits.mjs";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
+import { faceForLiveStatus } from "./portrait-faces.mjs";
 import { contextText } from "./history.mjs";
 import { paletteTitle } from "./history-palette.mjs";
 import type { LiveConversation } from "./types";
@@ -68,7 +70,7 @@ function ActiveNowRow({ row, optionId, highlighted, onOpenLive, onEndSession }: 
         aria-current={row.shown ? "true" : undefined}
         onClick={() => onOpenLive(row)}
       >
-        <span className="history-portrait" aria-hidden="true"><DinosaurioPortrait decorative /></span>
+        <span className="history-portrait" aria-hidden="true"><DinosaurioPortrait use={PortraitUse.ROW} face={faceForLiveStatus(row.status)} decorative /></span>
         <span className="history-text">
           <span className="history-title" title={row.title}>
             {unread && <span className="unread-dot" aria-hidden="true" />}

@@ -1,3 +1,4 @@
+import { PORTRAIT_SIZE, PortraitUse } from "../../../src/pet/portraits.mjs";
 import { emptyPanel, firstRunPanel } from "../fixtures/snapshots";
 import { expect, test } from "../support/app";
 import {
@@ -37,7 +38,7 @@ test.describe("empty panel", () => {
     await expect(page.locator(".welcome")).toHaveCount(0);
 
     // The portrait image has decoded, so the tile is not empty in the screenshot.
-    await expect.poll(() => portrait.locator("img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(208);
+    await expect.poll(() => portrait.locator("img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(PORTRAIT_SIZE[PortraitUse.HEAD].width);
 
     for (const [name, control] of [["portrait", portrait], ["status", status], ["History", history], ["Settings", settings], ["Close", close], ["composer", composer], ["context chip", context], ["Send", send]] as const) {
       await expectFullyVisible(control, name);

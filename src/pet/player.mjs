@@ -1,26 +1,28 @@
 /**
  * Frame player for Dinosaurio.
- * Agent state (idle, working, waiting, completed, error) stays separate from
- * the visual clip. Working is never chosen as a rest behavior.
+ * Agent state (src/pet/catalog.mjs `PetAnimation`) stays separate from the visual clip.
+ * Working is never chosen as a rest behavior.
  * The player schedules one timeout per frame. It does not render or touch React.
  */
-import { CLIPS, REST_BEHAVIORS, clipForAgent } from "./catalog.mjs";
+import { CLIPS, PET_ANIMATIONS, PetAnimation, REST_BEHAVIORS, RestClip, clipForAgent } from "./catalog.mjs";
 
-const AGENTS = new Set(["idle", "working", "waiting", "completed", "error"]);
+/** @type {Set<string>} */
+const AGENTS = new Set(PET_ANIMATIONS);
 
 /** @typedef {import("./catalog.mjs").PetClip} PetClip */
+/** @typedef {{ clip: string, weight: number }} RestBehavior */
 /** @typedef {{ agent: string, clip: string, file: string, index: number, ms: number }} PetFrameState */
 /** @typedef {(state: PetFrameState) => void} PetListener */
 
 /** @param {string} value */
 function normalizeAgent(value) {
-  return AGENTS.has(value) ? value : "idle";
+  return AGENTS.has(value) ? value : PetAnimation.IDLE;
 }
 
 /**
  * @param {{
  *   clips?: Record<string, PetClip>,
- *   behaviors?: string[],
+ *   behaviors?: RestBehavior[],
  *   random?: () => number,
  *   reducedMotion?: boolean,
  *   schedule?: (fn: () => void, ms: number) => unknown,
@@ -37,7 +39,7 @@ export function createPetPlayer(options = {}) {
   const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
   const cancel = options.cancel ?? ((id) => clearTimeout(id));
 
-  let agent = normalizeAgent(options.initialAgent ?? "idle");
+  let agent = normalizeAgent(options.initialAgent ?? PetAnimation.IDLE);
   let clipName = clipForAgent(agent);
   let index = 0;
   let completedVisual = false;
@@ -81,17 +83,36 @@ export function createPetPlayer(options = {}) {
   }
 
   function resting() {
-    return agent === "idle" || (agent === "completed" && completedVisual);
+    return agent === PetAnimation.IDLE || (agent === PetAnimation.COMPLETED && completedVisual);
   }
 
+  /** A rest behavior, by weight: the first is the resting pose itself. */
   function pickRest() {
-    const roll = random();
-    if (roll < 0.55) return behaviors[0];
-    if (roll < 0.70) return behaviors[1];
-    if (roll < 0.82) return behaviors[2];
-    if (roll < 0.93) return behaviors[3];
-    if (roll < 0.985) return behaviors[4];
-    return behaviors[5] ?? behaviors[4];
+    const total = behaviors.reduce((sum, behavior) => sum + behavior.weight, 0);
+    let roll = random() * total;
+    for (const behavior of behaviors) {
+      roll -= behavior.weight;
+      if (roll < 0) return behavior.clip;
+    }
+    return behaviors[0].clip;
+  }
+
+  /** At a looping clip's end: rest behaviours take turns, everything else repeats its loop. */
+  function loopAgain(/** @type {PetClip} */ clip) {
+    if (resting() && clipName === RestClip.SLEEP) {
+      startClip(RestClip.REST);
+      return;
+    }
+    if (resting() && clipName === RestClip.REST) {
+      const next = pickRest();
+      if (next !== RestClip.REST) {
+        startClip(next);
+        return;
+      }
+    }
+    index = clip.loopFrom ?? 0;
+    emit();
+    arm();
   }
 
   function advance() {
@@ -104,28 +125,15 @@ export function createPetPlayer(options = {}) {
       return;
     }
     if (clip.loop) {
-      if (resting() && clipName === "sleep") {
-        startClip("idle");
-        return;
-      }
-      if (resting() && clipName === "idle") {
-        const next = pickRest();
-        if (next !== "idle") {
-          startClip(next);
-          return;
-        }
-      }
-      index = 0;
-      emit();
-      arm();
+      loopAgain(clip);
       return;
     }
-    if (clipName === "completed") {
+    if (clipName === PetAnimation.COMPLETED) {
       completedVisual = true;
-      startClip("idle");
+      startClip(RestClip.REST);
       return;
     }
-    if (resting()) startClip("idle");
+    if (resting()) startClip(RestClip.REST);
   }
 
   arm();
