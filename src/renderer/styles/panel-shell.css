@@ -104,7 +104,8 @@ button.header-action {
 }
 
 button.header-action:hover:not(:disabled),
-button.header-action[aria-expanded="true"] {
+button.header-action[aria-expanded="true"],
+button.header-action[aria-pressed="true"] {
   background: var(--dp-chip);
   color: var(--dp-text);
 }
@@ -113,4 +114,24 @@ button.header-action[aria-expanded="true"] {
   .panel-tail svg { fill: Canvas; stroke: CanvasText; }
   .panel-portrait { border-color: CanvasText; }
   .header-status-dot { border: 1px solid CanvasText; }
+}
+
+/* Docked (docs/interface.md 6.12): flush with the screen edge, full height, no tail, and no radius
+   or border on the screen side. Only the inner side keeps its edge and shadow. */
+.panel-docked {
+  padding: 0;
+}
+
+.panel-docked .panel-card {
+  border-radius: 0;
+  border-top: 0;
+  border-bottom: 0;
+}
+
+.panel-docked-right .panel-card {
+  border-right: 0;
+}
+
+.panel-docked-left .panel-card {
+  border-left: 0;
 }

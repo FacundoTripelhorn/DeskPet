@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
-import { PET_CAT_TOP } from "../desktop/geometry.mjs";
-import { FRAME_HEIGHT } from "../pet/catalog.mjs";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { bubblePlaceStyle, type BubblePlaceStyle } from "./bubble-place";
 import { resizeComposer, shouldSendOnKey } from "./composer.mjs";
 import { sendOutcome } from "./connection.mjs";
 import { messageNote } from "./history.mjs";
@@ -173,15 +172,7 @@ export function QuickBubble({ snapshot, layout, bridge, draft, setDraft, unsent,
 
   const { notice, error } = bubbleAlerts(snapshot, actionError);
   const above = layout.placement === "above";
-  const style: CSSProperties & Record<"--qb-pointer-x", string> = {
-    marginLeft: layout.offsetX - 170,
-    maxHeight: layout.maxHeight,
-    // `inset` is measured from the cat's frame, which sits PET_CAT_TOP from the window's top.
-    ...(above
-      ? { bottom: `calc(100% - ${PET_CAT_TOP + FRAME_HEIGHT - layout.inset}px)` }
-      : { top: PET_CAT_TOP + layout.inset }),
-    "--qb-pointer-x": `${layout.pointerX}px`,
-  };
+  const style: BubblePlaceStyle = { ...bubblePlaceStyle(layout), maxHeight: layout.maxHeight };
   const hint = model.working ? "Esc hides · Stop cancels" : model.empty ? "" : "Type to reply";
 
   return (

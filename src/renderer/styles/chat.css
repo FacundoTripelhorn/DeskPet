@@ -83,33 +83,74 @@
   margin-top: calc(var(--dp-space) + 2px);
 }
 
+/* Desktop bubbles (docs/interface.md 6.11) wear the Quick Bubble's shell: its width, padding and
+   pointer (quick-bubble.css), placed where main put them. */
 .speech-bubble {
   pointer-events: auto;
   appearance: none;
   -webkit-appearance: none;
-  display: block;
+  position: absolute;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 2px;
   box-sizing: border-box;
-  width: 220px;
-  max-width: 220px;
-  margin: 0 calc(var(--dp-space) * 2) var(--dp-space);
-  padding: calc(var(--dp-space) * 2) calc(var(--dp-space) * 2 + 2px);
+  width: 340px;
+  margin: 0;
+  padding: calc(var(--dp-space) * 2 + 2px);
   border: var(--dp-border) solid var(--dp-line);
   border-radius: var(--dp-radius-bubble);
   background: var(--dp-surface);
   color: var(--dp-text);
   box-shadow: var(--dp-shadow);
   text-align: left;
-  font-size: var(--dp-type-status-size);
-  line-height: 1.35;
+  font: inherit;
+  font-size: var(--dp-type-body-size);
+  line-height: var(--dp-type-body-leading);
   white-space: normal;
-  overflow: hidden;
   cursor: pointer;
 }
 
-.pet-stage .speech-bubble {
-  position: absolute;
-  left: 50%;
-  margin: 0;
+/* The hover colour reaches the pointer too, so the bubble stays one shape. */
+.speech-bubble:hover:not(:disabled) {
+  --dp-pointer-bg: var(--dp-chip);
+}
+
+.speech-row {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--dp-space) * 2);
+  min-width: 0;
+}
+
+.speech-body {
+  min-width: 0;
+}
+
+.speech-hello .speech-row {
+  align-items: center;
+}
+
+.speech-line {
+  display: block;
+}
+
+/* The header's 44px head crop, scaled down whole to 28px (28/44) so his face fits the tile. */
+.speech-face .panel-portrait {
+  flex-basis: 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: calc(var(--dp-radius-portrait) - 4px);
+}
+
+.speech-face .panel-portrait-source {
+  width: calc(208px * 28 / 44);
+  height: calc(109px * 28 / 44);
+  left: calc(-99px * 28 / 44);
+  top: calc(-20px * 28 / 44);
+  image-rendering: auto;
 }
 
 .speech-bubble-text {

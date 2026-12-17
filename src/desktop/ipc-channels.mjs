@@ -30,6 +30,8 @@ export const IpcChannel = Object.freeze({
   DISMISS_FAILED_START: "deskpet:dismiss-failed-start",
   END_SESSION: "deskpet:end-session",
   CLOSE_PANEL: "deskpet:close-panel",
+  /** The Dock button: `{ docked: boolean }`. Main moves the windows; nothing else changes. */
+  SET_PANEL_DOCKED: "deskpet:set-panel-docked",
   UPDATE_SETTINGS: "deskpet:update-settings",
   CHANGE_SHORTCUT: "deskpet:change-shortcut",
   SET_SHORTCUT_RECORDING: "deskpet:set-shortcut-recording",
@@ -49,6 +51,7 @@ export const IpcChannel = Object.freeze({
   QUICK_MARK_SEEN: "deskpet:quick-mark-seen",
   OPEN_UNREAD: "deskpet:open-unread",
   REVIEW_REQUEST: "deskpet:review-request",
+  OPEN_PROBLEM: "deskpet:open-problem",
   MOVE_PET: "deskpet:move-pet",
   // Page → main, one way (`send`).
   SET_PASSTHROUGH: "deskpet:set-passthrough",

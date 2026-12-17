@@ -60,14 +60,15 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 | Preloads and the bridge types the pages see | `src/preload/pet.ts`, `panel.ts`, `src/renderer/bridge.ts` |
 | IPC channel names (`IpcChannel`) the preloads and main share, every one of them (pure, so a preload can bundle it) | `src/desktop/ipc-channels.mjs` |
 | Which renderer URLs are trusted | `src/desktop/renderer-trust.mjs` |
-| CSP and `webPreferences` | `src/main/index.ts` |
+| CSP, always-on-top level | `src/main/window-policy.ts` |
+| `webPreferences` | `src/main/index.ts` |
 
 ### Desktop presence
 
 | What | Where |
 |---|---|
-| Window and bubble geometry, placement on screens | `src/desktop/geometry.mjs` (sizes, rectangles, displays), `window-layout.mjs` (bubbles and panel around the cat), `placement.mjs` (first-run and remembered spot) |
-| Show, hide, summon, remembered position | `src/desktop/presence.mjs`, `pet-visibility.mjs` (hide, summon), `pet-placement.mjs` (where he is), `pet-window-layout.mjs`, `window-watch.mjs` (always-on-top and display events), `position-store.mjs` |
+| Window and bubble geometry, placement on screens | `src/desktop/geometry.mjs` (sizes, rectangles, displays), `window-layout.mjs` (bubbles and panel around the cat), `dock-layout.mjs` (the docked panel and his seat beside it), `placement.mjs` (first-run and remembered spot); `src/main/panel-place.ts` puts the panel window there |
+| Show, hide, summon, remembered position | `src/desktop/presence.mjs`, `pet-visibility.mjs` (hide, summon), `pet-placement.mjs` (where he is), `pet-dock.mjs` (docking moves him without saving that spot), `pet-window-layout.mjs`, `window-watch.mjs` (always-on-top and display events), `position-store.mjs` |
 | Global shortcuts | `src/desktop/shortcut.mjs` (environment values, registration), `accelerator.mjs` (chords from key presses, checks, labels, reserved per platform), `shortcut-registry.mjs` (what is registered, changes with rollback, recording), `quick-bubble-shortcut.mjs`; Settings side: `src/app/controller-shortcuts.mjs`, `src/renderer/ShortcutSettings.tsx` |
 | Project folder dialog and where it opens | `src/desktop/directory-picker.mjs` |
 | Tray | `src/main/tray.ts` |
@@ -78,7 +79,7 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 |---|---|
 | Colour, type and spacing tokens | `src/renderer/tokens.css` |
 | Component styles: `styles.css` imports one file per feature, in cascade order | `src/renderer/styles.css`, `src/renderer/styles/` |
-| Panel, its header, Quick Bubble, History, settings, approval card | `src/renderer/panel-main.tsx`, `panel-view.mjs` (which view shows, and what Escape closes), `use-panel-commands.ts` (keys and commands from the tray, Quick Bubble and desktop), `use-approval-cards.ts` (revealing and reporting approval cards), `PanelHeader.tsx`, `QuickBubble.tsx`, `HistoryPanel.tsx`, `PanelSettings.tsx`, `PermissionCard.tsx` |
-| Pet page and Dinosaurio | `src/renderer/pet-main.tsx`, `use-pet-layout.ts`, `Dinosaurio.tsx`, `src/pet/` |
+| Panel, its header, Quick Bubble, History, settings, approval card | `src/renderer/panel-main.tsx`, `panel-view.mjs` (which view shows, and what Escape closes), `use-panel-commands.ts` (keys and commands from the tray, Quick Bubble and desktop), `use-approval-cards.ts` (revealing and reporting approval cards), `PanelHeader.tsx`, `QuickBubble.tsx`, `HistoryPanel.tsx` with `HistoryRow.tsx` and `history-palette.mjs` (search, chips, day groups), `PanelSettings.tsx`, `PermissionCard.tsx` |
+| Pet page and Dinosaurio | `src/renderer/pet-main.tsx`, `DesktopBubble.tsx` with `desktop-bubble.mjs` (which desktop bubble shows), `use-pet-layout.ts`, `use-badge-anchor.ts`, `Dinosaurio.tsx`, `src/pet/` |
 | Several live conversations: Active now, End session (History row and header menu), per-conversation drafts, the notes under the panel header ("Needs you" elsewhere, attention, at capacity, Couldn't start) | `src/renderer/ActiveNow.tsx`, `active-now.mjs`, `EndSession.tsx`, `SessionMenu.tsx`, `menu-keys.mjs`, `drafts.mjs`, `use-conversation-draft.ts`, `AttentionStrips.tsx`, `PanelStrips.tsx`, `attention.mjs` |
 | Visual tests and baselines | `tests/visual/specs/`, `tests/visual/__screenshots__/win32/` |

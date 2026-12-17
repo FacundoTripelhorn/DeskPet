@@ -255,7 +255,7 @@ test("type, focus, motion, and forced-colors are part of the sheet", () => {
 test("the renderer follows the system scheme and does not store a theme", () => {
   const panel = readFileSync(path.join(renderer, "panel-main.tsx"), "utf8");
   const pet = readFileSync(path.join(renderer, "pet-main.tsx"), "utf8");
-  const main = readFileSync(path.join(root, "src/main/index.ts"), "utf8");
+  const [main, policy] = ["index.ts", "window-policy.ts"].map((file) => readFileSync(path.join(root, "src/main", file), "utf8"));
   assert.match(panel, /import\s+["']\.\/styles\.css["']/);
   assert.match(pet, /import\s+["']\.\/styles\.css["']/);
   assert.match(readFileSync(path.join(renderer, "use-panel-commands.ts"), "utf8"), /ctrlKey \|\| event\.metaKey/);
@@ -265,8 +265,8 @@ test("the renderer follows the system scheme and does not store a theme", () => 
     assert.doesNotMatch(file, /localStorage|themeSource|data-theme|fonts\.googleapis/);
   }
   assert.doesNotMatch(main, /themeSource/);
-  assert.match(main, /font-src 'self'/);
-  assert.doesNotMatch(main, /font-src[^;\n]*https?:/);
+  assert.match(policy, /"font-src 'self'",/);
+  assert.doesNotMatch(policy, /font-src[^;\n"]*https?:/);
   for (const name of ["panel.html", "pet.html"]) {
     const html = readFileSync(path.join(renderer, name), "utf8");
     assert.match(html, /background:\s*transparent/);

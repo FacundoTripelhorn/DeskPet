@@ -1,4 +1,5 @@
 // @ts-check
+import { MenuKey } from "./menu-keys.mjs";
 
 /**
  * The snapshot fields the composer's gating reads.
@@ -82,9 +83,20 @@ export function resizeComposer(textarea, { min = 56, max = 128 } = {}) {
  * @param {ComposerKey | null | undefined} event
  */
 export function shouldSendOnKey(event) {
-  return event?.key === "Enter" && !event.shiftKey && !event.altKey
-    && !event.isComposing && !event.nativeEvent?.isComposing
-    && event.keyCode !== 229 && event.nativeEvent?.keyCode !== 229;
+  return event?.key === MenuKey.ENTER && !event.shiftKey && !event.altKey && !imeComposing(event);
+}
+
+/** The `keyCode` a browser reports for a key the IME is still processing. */
+const IME_PROCESS_KEY_CODE = 229;
+
+/**
+ * Whether a key belongs to an IME composition (Enter confirming a candidate, arrows choosing one),
+ * so a page must leave it to the IME.
+ * @param {ComposerKey | null | undefined} event
+ */
+export function imeComposing(event) {
+  return Boolean(event?.isComposing || event?.nativeEvent?.isComposing
+    || event?.keyCode === IME_PROCESS_KEY_CODE || event?.nativeEvent?.keyCode === IME_PROCESS_KEY_CODE);
 }
 
 /**

@@ -17,7 +17,7 @@ import { CLICK_RESULT_MS, STATE_POLL_MS, clickCat } from "./cat";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "..", "..", "..");
 const PROFILE_PREFIX = "deskpet-e2e-";
-const PAGE = Object.freeze({ PET: "pet.html", PANEL: "panel.html" });
+export const PAGE = Object.freeze({ PET: "pet.html", PANEL: "panel.html" });
 const PATH_VARIABLE = /^path$/i;
 /** DeskPet, Cursor, Electron and Node switches of the caller never reach the app. */
 const CALLER_SWITCHES = /^(DESKPET_|CURSOR_|ELECTRON_|NODE_OPTIONS$)/i;
