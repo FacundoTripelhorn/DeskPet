@@ -1,33 +1,35 @@
 import { useEffect, useState } from "react";
-import type { PetBridge, PetLayout, QuickLayout } from "./types";
+import type { BubblePlace, PetBridge, PetLayout, QuickLayout } from "./types";
 
 /*
- * The pet window's layout, sent by the main process: where the speech bubble and the Quick Bubble
+ * The pet window's layout, sent by the main process: where the desktop bubbles and the Quick Bubble
  * go around Dinosaurio. Anything malformed is dropped rather than trusted.
  */
 
-function readQuick(value: unknown): QuickLayout | null {
-  const quick = value as Partial<QuickLayout> | null | undefined;
-  if (!quick || (quick.placement !== "above" && quick.placement !== "below")) return null;
-  const numbers = [quick.offsetX, quick.pointerX, quick.inset, quick.maxHeight];
-  if (!numbers.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+const finite = (values: unknown[]) => values.every((n) => typeof n === "number" && Number.isFinite(n));
+
+function readPlace(value: unknown): BubblePlace | null {
+  const place = value as Partial<BubblePlace> | null | undefined;
+  if (!place || (place.placement !== "above" && place.placement !== "below")) return null;
+  if (!finite([place.offsetX, place.pointerX, place.inset])) return null;
   return {
-    placement: quick.placement,
-    offsetX: Math.round(quick.offsetX!),
-    pointerX: Math.round(quick.pointerX!),
-    inset: Math.round(quick.inset!),
-    maxHeight: Math.round(quick.maxHeight!),
+    placement: place.placement,
+    offsetX: Math.round(place.offsetX!),
+    pointerX: Math.round(place.pointerX!),
+    inset: Math.round(place.inset!),
   };
+}
+
+function readQuick(value: unknown): QuickLayout | null {
+  const place = readPlace(value);
+  const maxHeight = (value as Partial<QuickLayout> | null | undefined)?.maxHeight;
+  if (!place || !finite([maxHeight])) return null;
+  return { ...place, maxHeight: Math.round(maxHeight!) };
 }
 
 function readLayout(value: unknown): PetLayout {
   const layout = value as PetLayout | null;
-  const bubble = layout?.bubble;
-  const quick = readQuick(layout?.quick);
-  if (!bubble || (bubble.placement !== "above" && bubble.placement !== "below") || !Number.isFinite(bubble.offsetX)) {
-    return { bubble: null, quick };
-  }
-  return { bubble: { placement: bubble.placement, offsetX: Math.round(bubble.offsetX) }, quick };
+  return { bubble: readPlace(layout?.bubble), quick: readQuick(layout?.quick) };
 }
 
 export function usePetLayout(bridge: PetBridge | undefined): PetLayout {
