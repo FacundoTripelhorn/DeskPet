@@ -186,6 +186,8 @@ function PetWindow() {
     const dx = event.screenX - current.screenX;
     const dy = event.screenY - current.screenY;
     if (!current.moved && Math.hypot(dx, dy) < 5) return;
+    // The drag starts from where he is now: a walk may have moved him while the button was held.
+    if (!current.moved && snapshot?.petPosition) Object.assign(current, snapshot.petPosition);
     current.moved = true;
     void api?.movePet({ x: current.x + dx, y: current.y + dy });
   }
