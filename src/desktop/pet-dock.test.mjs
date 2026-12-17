@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LEFT, PRIMARY, harness } from "../../tests/support/presence-fakes.mjs";
 import { DockEdge } from "./dock-layout.mjs";
-import { dockPet, undockPet } from "./pet-dock.mjs";
+import { dockPet, forgetDock, undockPet, wantsDock } from "./pet-dock.mjs";
 
 const SAVED = { version: 1, cat: { x: 1400, y: 300 }, displayId: PRIMARY.id, relative: { x: 0.7, y: 0.3 }, hidden: false };
 const REASON = "test";
@@ -59,4 +59,14 @@ test("resetting his position undocks", () => {
   const { presence } = docked();
   presence.reset();
   assert.equal(presence.docked, null);
+});
+
+test("the dock is wanted from docking until the person undocks, and closing keeps it", () => {
+  const { presence } = docked();
+  assert.equal(wantsDock(presence), true);
+  undockPet(presence, REASON);
+  assert.equal(wantsDock(presence), true, "closing the panel undocks but keeps the wish");
+  forgetDock(presence);
+  assert.equal(wantsDock(presence), false, "the person's undock forgets it");
+  assert.equal(wantsDock(harness({ displays: [PRIMARY], record: SAVED }).presence), false, "nothing is wanted at start");
 });
