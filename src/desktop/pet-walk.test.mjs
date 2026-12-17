@@ -56,8 +56,18 @@ function walker({ presence = fakePresence(), random = FIRST, canWalk = () => tru
   const timers = fakeTimers();
   /** @type {Array<string | null>} */
   const facings = [];
-  const walk = new PetWalk({ presence, canWalk: () => canWalk(), onFacing: (facing) => facings.push(facing), random, schedule: timers.schedule, cancel: timers.cancel });
-  return { walk, timers, facings, presence };
+  /** @type {Array<{ x: number, y: number }>} */
+  const reported = [];
+  const walk = new PetWalk({
+    presence,
+    canWalk: () => canWalk(),
+    onFacing: (facing) => facings.push(facing),
+    onMoved: (cat) => reported.push(cat),
+    random,
+    schedule: timers.schedule,
+    cancel: timers.cancel,
+  });
+  return { walk, timers, facings, presence, reported };
 }
 
 test("his whole body stays inside the work area at both ends of his room", () => {
@@ -81,7 +91,7 @@ test("a walk goes a short way toward the side with room, and not at all without 
 });
 
 test("he rests a long while, then walks in small whole steps and stops where he meant to", () => {
-  const { walk, timers, facings, presence } = walker();
+  const { walk, timers, facings, presence, reported } = walker();
   walk.start();
   assert.ok((timers.pending()?.ms ?? 0) >= WalkPacing.GAP_MS.min);
   timers.run();
@@ -94,6 +104,9 @@ test("he rests a long while, then walks in small whole steps and stops where he 
     assert.ok(presence.cat.x - before <= walk.stride && presence.cat.y === ROW);
   }
   assert.equal(presence.cat.x, target);
+  // Every step is reported as a drag is, so the page always knows where he really is.
+  assert.equal(reported.length, presence.moves);
+  assert.deepEqual(reported.at(-1), { x: target, y: ROW });
   assert.deepEqual(facings, [Facing.RIGHT, null]);
   assert.ok((timers.pending()?.ms ?? 0) >= WalkPacing.GAP_MS.min, "he waits again after a walk");
 });
@@ -132,6 +145,7 @@ test("a drag interrupts at once, a held-back move ends the walk, and dispose sto
   assert.equal(held.facings[0], Facing.RIGHT);
   held.timers.run();
   assert.equal(held.walk.walking(), false);
+  assert.deepEqual(held.reported, [], "a move that went nowhere reports nothing");
 
   const gone = walker();
   gone.walk.start();

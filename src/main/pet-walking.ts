@@ -24,7 +24,12 @@ export function startPetWalking(controller: DeskPetController, presence: PetPres
     const pet: string = summaryPet(controller);
     return pet === PetAnimation.WALKING || RESTING.has(pet);
   };
-  const walk = new PetWalk({ presence, canWalk, onFacing: (facing) => setWalkFacing(controller, facing) });
+  const walk = new PetWalk({
+    presence,
+    canWalk,
+    onFacing: (facing) => setWalkFacing(controller, facing),
+    onMoved: (cat) => controller.movePet(cat),
+  });
   walk.start();
   return walk;
 }

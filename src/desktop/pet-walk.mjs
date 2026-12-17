@@ -13,6 +13,7 @@ import { Facing } from "../pet/catalog.mjs";
 /** @typedef {import("./geometry.mjs").Rect} Rect */
 /** @typedef {import("../pet/catalog.mjs").FacingValue} FacingValue */
 /** @typedef {{ min: number, max: number }} Range */
+/** @typedef {ReturnType<typeof setTimeout>} TimerHandle */
 
 export const WalkPacing = Object.freeze({
   /** How long he stays put between walks. */
@@ -70,7 +71,7 @@ export function walkTarget(cat, workArea, random) {
 
 /** Waits a while, walks a little way, stops, and waits again; see the module comment. */
 export class PetWalk {
-  /** @type {unknown} */ timer = null;
+  /** @type {TimerHandle | null} */ timer = null;
   /** @type {{ x: number, facing: FacingValue } | null} */ walk = null;
   stopped = false;
   // Whole DIP per move, so the window lands on the same pixels at every display scale.
@@ -81,15 +82,18 @@ export class PetWalk {
    *   presence: WalkPresence,
    *   canWalk: () => boolean,
    *   onFacing: (facing: FacingValue | null) => void,
+   *   onMoved: (cat: Point) => void,
    *   random?: () => number,
-   *   schedule?: (fn: () => void, ms: number) => unknown,
-   *   cancel?: (id: any) => void,
+   *   schedule?: (fn: () => void, ms: number) => TimerHandle,
+   *   cancel?: (id: TimerHandle) => void,
    * }} options
    */
-  constructor({ presence, canWalk, onFacing, random = Math.random, schedule = setTimeout, cancel = clearTimeout }) {
+  constructor({ presence, canWalk, onFacing, onMoved, random = Math.random, schedule = setTimeout, cancel = clearTimeout }) {
     this.presence = presence;
     this.canWalk = canWalk;
     this.onFacing = onFacing;
+    // Each step reports where he is, as a drag does, so a drag that starts mid-walk starts here.
+    this.onMoved = onMoved;
     this.random = random;
     this.schedule = schedule;
     this.cancel = cancel;
@@ -151,6 +155,7 @@ export class PetWalk {
     const remaining = this.walk.x - cat.x;
     const x = Math.abs(remaining) <= this.stride ? this.walk.x : cat.x + Math.sign(remaining) * this.stride;
     const placed = this.presence.moveTo({ x, y: cat.y });
+    if (placed.x !== cat.x || placed.y !== cat.y) this.onMoved(placed);
     // Arrived, or held back (a display edge, a dock): either way the walk is over.
     if (placed.x === this.walk.x || placed.x === cat.x || placed.y !== cat.y) return this.end();
     this.arm(() => this.step(), WalkPacing.STEP_MS);
