@@ -6,12 +6,14 @@ Dinosaurio is the first DeskPet character, an adult male golden/orange cat inspi
 
 - Completely golden/orange fur, with darker orange shading.
 - **No white fur anywhere**: no white chest, muzzle, paws, or tail tip.
-- Green eyes and a blue collar.
+- Green eyes and a blue collar with a teal tag.
 - Original pixel art. It is not a copy of a copyrighted character.
 - Adult cat proportions: four legs, expressive ears, a natural tail, and feline postures.
-- A recognizable silhouette at the desktop size, drawn with a limited palette and hard pixels.
+- A recognizable silhouette at the desktop size.
 
-The approved concept sheet is pixel art scaled by 2 and saved as JPEG. `scripts/render-dinosaurio.mjs` samples one color per 2×2 cell, drops the background, labels, borders, and JPEG fringe, and keeps the cat's shapes. Every pose then shares one scale and one ground line. The frames are transparent 208×109 PNGs. Do not redraw the cat, and do not ship the sheet's background or text.
+The approved art is the Hearth Balloon cat in `docs/design/dinosaurio/`: its frames, faces, provenance, rendering rule and state table are in `docs/interface.md` section 7. Do not redraw the cat; a new pose starts from those files.
+
+The app still ships the earlier sprites described below, sampled by `scripts/render-dinosaurio.mjs` from an older concept sheet, until it adopts the approved art.
 
 ## Sprites and playback
 

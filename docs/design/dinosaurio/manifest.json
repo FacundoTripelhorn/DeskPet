@@ -1,0 +1,270 @@
+{
+  "frames": {
+    "idle-1": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "idle-2": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "idle-3": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "idle-4": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "idle-5": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "idle-6": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "look-1": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "look-2": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "look-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "look-4": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "work-1": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "work-2": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "work-3": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "work-4": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "error-1": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "error-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "error-3": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "error-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "walk-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "walk-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "walk-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "walk-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "run-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "run-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "run-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "run-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "groom-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "groom-2": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "groom-3": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "groom-4": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "stretch-1": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "stretch-2": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "stretch-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "stretch-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "lie-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "lie-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "lie-3": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "lie-4": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "sleep-1": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "sleep-2": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "sleep-3": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "sleep-4": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "play-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "play-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "play-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "play-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "eat-1": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "eat-2": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "eat-3": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "eat-4": {
+      "source": "summary",
+      "status": "proposed"
+    },
+    "jump-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "jump-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "jump-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    },
+    "jump-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "proposed"
+    }
+  },
+  "portraits": {
+    "neutral": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "curious": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "happy": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "grumpy": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "surprised": {
+      "source": "prototype",
+      "status": "proposed"
+    },
+    "sleepy": {
+      "source": "prototype",
+      "status": "proposed"
+    }
+  }
+}

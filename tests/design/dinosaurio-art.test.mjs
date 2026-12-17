@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { decodePng } from "../../scripts/png-rgba.mjs";
+import { FRAME_HEIGHT, FRAME_WIDTH } from "../../src/pet/catalog.mjs";
+
+/*
+ * The approved Dinosaurio art (docs/interface.md section 7): every file is in the manifest and
+ * the manifest names only files that exist, frames keep the window's geometry and one ground
+ * line, and no frame grows white fur.
+ */
+
+const ART = path.resolve(import.meta.dirname, "../../docs/design/dinosaurio");
+const FRAMES = path.join(ART, "frames");
+const PORTRAITS = path.join(ART, "portraits");
+const manifest = JSON.parse(readFileSync(path.join(ART, "manifest.json"), "utf8"));
+
+const SCALE_2X = 2;
+const PNG = ".png";
+const SUFFIX_2X = "@2x";
+/** The last row with a mostly opaque pixel, at 2× (row 104 at 1×). */
+const GROUND_ROW_2X = 208;
+const OPAQUE_ALPHA = 128;
+const Source = Object.freeze({ PROTOTYPE: "prototype", SUMMARY: "summary" });
+const Status = Object.freeze({ PROPOSED: "proposed", APPROVED: "approved" });
+const FACES = Object.freeze(["neutral", "curious", "happy", "grumpy", "surprised", "sleepy"]);
+/** Portrait uses and their 1× sizes (docs/interface.md 7.3). */
+const PORTRAIT_SIZES = Object.freeze({ head: [58, 52], row: [30, 27], bub: [26, 23], tray: [24, 22] });
+/** "White": lighter than 230 on every channel and nearly grey. */
+const WHITE_MIN_CHANNEL = 230;
+const WHITE_MAX_SPREAD = 14;
+/** Whiskers and eye highlights are light grey; a white patch of fur would be far more. */
+const MAX_WHITE_PIXELS = 16;
+
+const pngNames = (dir) => readdirSync(dir).filter((name) => name.endsWith(PNG)).sort();
+const load = (file) => decodePng(readFileSync(file));
+
+function isWhite(rgba, i) {
+  const channels = [rgba[i], rgba[i + 1], rgba[i + 2]];
+  return Math.min(...channels) > WHITE_MIN_CHANNEL && Math.max(...channels) - Math.min(...channels) < WHITE_MAX_SPREAD;
+}
+
+test("the manifest lists exactly the frames and faces on disk, each with a known source and status", () => {
+  const frames = Object.keys(manifest.frames).map((name) => name + PNG).sort();
+  assert.deepEqual(pngNames(FRAMES), frames);
+  assert.deepEqual(Object.keys(manifest.portraits).sort(), [...FACES].sort());
+  const expected = FACES.flatMap((face) =>
+    Object.keys(PORTRAIT_SIZES).flatMap((use) => [`${use}-${face}${PNG}`, `${use}-${face}${SUFFIX_2X}${PNG}`]),
+  ).sort();
+  assert.deepEqual(pngNames(PORTRAITS), expected);
+  for (const entry of [...Object.values(manifest.frames), ...Object.values(manifest.portraits)]) {
+    assert.ok(Object.values(Source).includes(entry.source), entry.source);
+    assert.ok(Object.values(Status).includes(entry.status), entry.status);
+  }
+  for (const [name, entry] of Object.entries(manifest.frames)) {
+    if (entry.irisesRecoloured) assert.equal(entry.source, Source.SUMMARY, `${name}: only summary frames are recoloured`);
+  }
+});
+
+test("every frame is 2× the window, stands on one ground line and has no white fur", () => {
+  for (const name of pngNames(FRAMES)) {
+    const { width, height, rgba } = load(path.join(FRAMES, name));
+    assert.equal(width, FRAME_WIDTH * SCALE_2X, name);
+    assert.equal(height, FRAME_HEIGHT * SCALE_2X, name);
+    let lowest = -1;
+    let white = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (rgba[i + 3] >= OPAQUE_ALPHA) lowest = y;
+        if (rgba[i + 3] >= OPAQUE_ALPHA && isWhite(rgba, i)) white++;
+      }
+    }
+    assert.equal(lowest, GROUND_ROW_2X, `${name} ground row`);
+    assert.ok(white <= MAX_WHITE_PIXELS, `${name} has ${white} white pixels`);
+  }
+});
+
+test("every face has the size its use calls for, at 1× and @2x", () => {
+  for (const face of FACES) {
+    for (const [use, [width, height]] of Object.entries(PORTRAIT_SIZES)) {
+      const one = load(path.join(PORTRAITS, `${use}-${face}${PNG}`));
+      const two = load(path.join(PORTRAITS, `${use}-${face}${SUFFIX_2X}${PNG}`));
+      assert.deepEqual([one.width, one.height], [width, height], `${use}-${face}`);
+      assert.deepEqual([two.width, two.height], [width * SCALE_2X, height * SCALE_2X], `${use}-${face}${SUFFIX_2X}`);
+    }
+  }
+});
