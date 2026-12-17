@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld("deskpetPet", {
   openUnread: () => ipcRenderer.invoke(IpcChannel.OPEN_UNREAD),
   // Opens the panel on a waiting command request. The pet window cannot answer one.
   reviewRequest: () => ipcRenderer.invoke(IpcChannel.REVIEW_REQUEST),
+  // Opens the panel's chat on the focused conversation's problem. It reconnects nothing.
+  openProblem: () => ipcRenderer.invoke(IpcChannel.OPEN_PROBLEM),
   setPassthrough: (passthrough: boolean) => {
     ipcRenderer.send(IpcChannel.SET_PASSTHROUGH, passthrough === true);
   },

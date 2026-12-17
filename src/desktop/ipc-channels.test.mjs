@@ -29,7 +29,7 @@ const PINNED = Object.freeze({
     "deskpet:update-settings", "deskpet:change-shortcut", "deskpet:set-shortcut-recording", "deskpet:mark-seen", "deskpet:answer-permission", "deskpet:mark-read",
     "deskpet:mark-all-read", "deskpet:dismiss-first-run-help", "deskpet:open-install-guide", "deskpet:open-panel",
     "deskpet:pet-close-panel", "deskpet:set-quick-bubble", "deskpet:quick-send", "deskpet:quick-cancel",
-    "deskpet:quick-mark-seen", "deskpet:open-unread", "deskpet:review-request", "deskpet:move-pet", "deskpet:quit",
+    "deskpet:quick-mark-seen", "deskpet:open-unread", "deskpet:review-request", "deskpet:open-problem", "deskpet:move-pet", "deskpet:quit",
   ],
   oneWay: ["deskpet:set-passthrough", "deskpet:panel-draft", "deskpet:approval-presented"],
   toPages: [

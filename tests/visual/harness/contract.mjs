@@ -78,6 +78,7 @@ export const INVOKE_ROUTES = Object.freeze({
   "deskpet:quick-mark-seen": ["pet"],
   "deskpet:open-unread": ["pet"],
   "deskpet:review-request": ["pet"],
+  "deskpet:open-problem": ["pet"],
   "deskpet:move-pet": ["pet"],
   "deskpet:quit": ["panel"],
 });

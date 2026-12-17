@@ -49,6 +49,7 @@ export const IpcChannel = Object.freeze({
   QUICK_MARK_SEEN: "deskpet:quick-mark-seen",
   OPEN_UNREAD: "deskpet:open-unread",
   REVIEW_REQUEST: "deskpet:review-request",
+  OPEN_PROBLEM: "deskpet:open-problem",
   MOVE_PET: "deskpet:move-pet",
   // Page → main, one way (`send`).
   SET_PASSTHROUGH: "deskpet:set-passthrough",

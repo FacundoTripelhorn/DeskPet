@@ -41,6 +41,8 @@ export interface PetBridge {
   openUnread(): Promise<IpcResult>;
   /** Open the panel on a waiting command request. The pet window cannot answer it. */
   reviewRequest(): Promise<IpcResult>;
+  /** Open the panel's chat on the focused conversation's problem. It reconnects nothing. */
+  openProblem(): Promise<IpcResult>;
   movePet(position: { x: number; y: number }): Promise<IpcResult>;
   setPassthrough(passthrough: boolean): void;
 }

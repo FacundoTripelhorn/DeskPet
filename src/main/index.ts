@@ -30,6 +30,7 @@ import { createComposerFocusRequest, createQuickBubbleShortcut } from "../deskto
 import { createDirectoryPicker } from "../desktop/directory-picker.mjs";
 import type { PetLayout, Snapshot } from "../renderer/types";
 import { PanelView, type OpenableView } from "../renderer/panel-view.mjs";
+import { desktopBubbleMayShow } from "../renderer/desktop-bubble.mjs";
 import { createDeskPetTray, type DeskPetTray } from "./tray";
 import { settingsOptions } from "./settings";
 import { createShortcutRegistry, trayShortcuts } from "./shortcuts";
@@ -181,8 +182,7 @@ function assertSender(event: IpcMainInvokeEvent | IpcMainEvent, allowed: Array<B
 function broadcast(snapshot: Snapshot): void {
   // Resizing for either bubble keeps the cat in place, so petPosition does not change.
   presence?.setBubbles({
-    // The "Needs you" bubble uses the same room as a reply preview.
-    preview: Boolean(snapshot.speechPreview?.text) || snapshot.needsYou?.desktop === true,
+    preview: desktopBubbleMayShow(snapshot),
     quick: snapshot.quickBubbleOpen === true,
   });
   // The tray is the route to an unread reply even while Dinosaurio is hidden.
@@ -675,6 +675,16 @@ function installHandlers(): void {
       windows: () => [petWindow],
       run: (payload) => dispatchIpc(controller, IpcAction.OPEN_UNREAD, payload),
       after: () => showPanel(),
+    },
+    {
+      // The desktop problem bubble's "Open": the focused conversation's chat. No input.
+      channel: IpcChannel.OPEN_PROBLEM,
+      windows: () => [petWindow],
+      run: (payload) => dispatchIpc(controller, IpcAction.OPEN_PROBLEM, payload),
+      after: () => {
+        notifyShowRequest();
+        showPanel();
+      },
     },
     {
       // The bubble's and the pet's "Review" for a waiting command request. No input;

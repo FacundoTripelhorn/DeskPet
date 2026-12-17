@@ -118,6 +118,21 @@ export async function openUnread(controller, { elsewhere = false } = {}) {
   return setPanelOpen(controller, true);
 }
 
+/**
+ * Open the panel on the focused conversation itself (the desktop problem bubble's "Open"): a
+ * saved conversation being viewed gives way, so the problem is what the panel shows. It starts,
+ * resumes and reconnects nothing.
+ * @param {Controller} controller
+ */
+export function showFocusedConversation(controller) {
+  if (controller.closed) throw new Error(SHUTTING_DOWN);
+  if (controller.viewing) {
+    controller.viewToken += 1;
+    controller.closeViewing();
+  }
+  return setPanelOpen(controller, true);
+}
+
 /** @param {Controller} controller */
 export function clearSpeechPreview(controller) {
   if (controller.previewTimer) {

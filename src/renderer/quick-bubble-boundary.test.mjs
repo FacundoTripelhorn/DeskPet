@@ -31,6 +31,8 @@ test("the pet preload exposes exactly the old calls plus the narrow Quick Bubble
     "deskpet:get-snapshot",
     "deskpet:move-pet",
     "deskpet:open-panel",
+    // Open the panel's chat on the focused conversation's problem (no input). It starts nothing.
+    "deskpet:open-problem",
     // Open the panel on an unread reply (no input), and report replies the open
     // bubble shows (ids only; main checks the pet window's focus itself).
     "deskpet:open-unread",
@@ -88,8 +90,8 @@ test("the main process takes focus only when the bubble opens and never auto-app
   assert.match(main, /after: \(snapshot\) => syncPetFocus\(snapshot\.quickBubbleOpen === true\)/);
   const focus = main.slice(main.indexOf("function syncPetFocus"), main.indexOf("function wireContents"));
   assert.match(focus, /if \(open\) petWindow\.focus\(\)/);
-  // The desktop "Needs you" bubble takes the reply preview's room.
-  assert.match(main, /presence\?\.setBubbles\(\{[\s\S]*?preview: Boolean\(snapshot\.speechPreview\?\.text\) \|\| snapshot\.needsYou\?\.desktop === true,\s+quick: snapshot\.quickBubbleOpen === true/);
+  // Every desktop bubble (needs you, a problem, hello, a reply) takes the same room.
+  assert.match(main, /presence\?\.setBubbles\(\{[\s\S]*?preview: desktopBubbleMayShow\(snapshot\),\s+quick: snapshot\.quickBubbleOpen === true/);
   assert.doesNotMatch(main + bubble + petMain, /allow_once|allow_always|autoApprove|approvePermission/i);
 });
 

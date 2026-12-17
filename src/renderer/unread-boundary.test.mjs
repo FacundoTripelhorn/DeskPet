@@ -39,7 +39,8 @@ test("the badge is placed from each drawn frame, never from per-pet constants (a
   assert.match(dino, /context\.drawImage\(image, 0, 0\);\s+onAnchorRef\.current\?\.\(anchorFor\(file\)\);/);
   assert.match(dino, /anchor = badgeAnchor\(context\.getImageData\(0, 0, scratch\.width, scratch\.height\)\);/);
   // The page moves its own element; it does not re-render per frame.
-  assert.match(petMain, /badge\.style\.left = `\$\{anchor\.x\}px`;\s+badge\.style\.top = `\$\{anchor\.y\}px`;/);
+  assert.match(read("src", "renderer", "use-badge-anchor.ts"), /badge\.style\.left = `\$\{anchor\.x\}px`;\s+badge\.style\.top = `\$\{anchor\.y\}px`;/);
+  assert.match(petMain, /const \{ onAnchor, setBadge \} = useBadgeAnchor\(\);/);
   assert.doesNotMatch(petMain, /UNREAD_MARK|setState\([^)]*anchor/);
   // Size agrees between the rule and the stylesheet.
   assert.equal(BADGE_SIZE, 18);
