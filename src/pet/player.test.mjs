@@ -86,6 +86,22 @@ test("a completed one-shot returns to idle visuals while the agent stays complet
   player.dispose();
 });
 
+test("a walk is an interlude: a celebration already seen is not replayed after it", () => {
+  const { player, step } = harness({ initialAgent: PetAnimation.COMPLETED });
+  stepTimes(step, CLIPS.completed.frames.length);
+  assert.equal(player.getState().clip, RestClip.REST);
+  player.setAgentState(PetAnimation.WALKING);
+  assert.equal(player.getState().clip, PetAnimation.WALKING);
+  player.setAgentState(PetAnimation.COMPLETED);
+  assert.equal(player.getState().clip, RestClip.REST, "he lies down again, no second celebration");
+  // A reply that finishes after a walk from plain rest still celebrates.
+  player.setAgentState(PetAnimation.IDLE);
+  player.setAgentState(PetAnimation.WALKING);
+  player.setAgentState(PetAnimation.COMPLETED);
+  assert.equal(player.getState().clip, PetAnimation.COMPLETED);
+  player.dispose();
+});
+
 test("repeated transitions replay completed and keep error moving", () => {
   const { player, step } = harness();
   player.setAgentState("working");
