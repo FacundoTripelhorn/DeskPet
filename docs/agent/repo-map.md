@@ -66,8 +66,8 @@ Unit tests sit next to the code they test as `*.test.mjs`. The design prototype 
 
 | What | Where |
 |---|---|
-| Window and bubble geometry, placement on screens | `src/desktop/geometry.mjs` (sizes, rectangles, displays), `window-layout.mjs` (bubbles and panel around the cat), `placement.mjs` (first-run and remembered spot) |
-| Show, hide, summon, remembered position | `src/desktop/presence.mjs`, `pet-visibility.mjs` (hide, summon), `pet-placement.mjs` (where he is), `pet-window-layout.mjs`, `window-watch.mjs` (always-on-top and display events), `position-store.mjs` |
+| Window and bubble geometry, placement on screens | `src/desktop/geometry.mjs` (sizes, rectangles, displays), `window-layout.mjs` (bubbles and panel around the cat), `dock-layout.mjs` (the docked panel and his seat beside it), `placement.mjs` (first-run and remembered spot); `src/main/panel-place.ts` puts the panel window there |
+| Show, hide, summon, remembered position | `src/desktop/presence.mjs`, `pet-visibility.mjs` (hide, summon), `pet-placement.mjs` (where he is), `pet-dock.mjs` (docking moves him without saving that spot), `pet-window-layout.mjs`, `window-watch.mjs` (always-on-top and display events), `position-store.mjs` |
 | Global shortcuts | `src/desktop/shortcut.mjs` (environment values, registration), `accelerator.mjs` (chords from key presses, checks, labels, reserved per platform), `shortcut-registry.mjs` (what is registered, changes with rollback, recording), `quick-bubble-shortcut.mjs`; Settings side: `src/app/controller-shortcuts.mjs`, `src/renderer/ShortcutSettings.tsx` |
 | Project folder dialog and where it opens | `src/desktop/directory-picker.mjs` |
 | Tray | `src/main/tray.ts` |

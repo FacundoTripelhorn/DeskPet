@@ -11,7 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PanelTailLayout, PetLayout, Snapshot } from "../../../src/renderer/types";
+import type { PanelShellLayout, PetLayout, Snapshot } from "../../../src/renderer/types";
 import { FIXED_NOW } from "../fixtures/snapshots";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -64,7 +64,7 @@ export interface OpenInfo {
   url: string;
   requested: { width: number; height: number };
   content: { width: number; height: number };
-  layout: { panelTail?: PanelTailLayout; petLayout?: PetLayout } | null;
+  layout: { panelShell?: PanelShellLayout; petLayout?: PetLayout } | null;
 }
 
 export interface IpcCall { channel: string; payload: unknown }
@@ -78,7 +78,7 @@ export interface HarnessState {
 }
 
 interface HarnessApi {
-  open(options: { surface: Surface; snapshot: Snapshot; theme: Theme; workArea: Rect; cat: { x: number; y: number } }): OpenInfo;
+  open(options: { surface: Surface; snapshot: Snapshot; theme: Theme; workArea: Rect; cat: { x: number; y: number }; docked?: boolean }): OpenInfo;
   load(surface: Surface): void;
   setSnapshot(snapshot: Snapshot): void;
   present(): void;
@@ -94,6 +94,8 @@ declare global {
 export interface OpenOptions {
   workArea?: Rect;
   cat?: { x: number; y: number };
+  /** The panel only: docked to the work area's edge nearest the cat, as main docks it. */
+  docked?: boolean;
 }
 
 export interface VisualApp {
@@ -240,6 +242,7 @@ export const test = base.extend<{ theme: Theme; visual: VisualApp }>({
             theme,
             workArea: options.workArea ?? DISPLAY,
             cat: options.cat ?? CAT,
+            docked: options.docked === true,
           }),
         ]);
         lastInfo = info;
@@ -272,7 +275,8 @@ export const test = base.extend<{ theme: Theme; visual: VisualApp }>({
         // real fonts.
         await settle(page);
         await launched.evaluate(() => globalThis.__deskpetVisualHarness.present());
-        if (surface === "panel") await expect(page.locator(".panel-tail")).toBeVisible();
+        // The shell main sent is drawn: a floating panel's tail, or a docked panel's square edge.
+        if (surface === "panel") await expect(page.locator(options.docked ? ".panel-docked" : ".panel-tail")).toBeVisible();
         await settle(page);
         await expectEnvironment(page, theme, info.requested);
         return page;

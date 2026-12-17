@@ -135,6 +135,7 @@ test("the harness can reach no process, dialog, shell, tray or DeskPet service",
   const source = code(harness);
   const imports = [...source.matchAll(/^import [\s\S]*?from "([^"]+)";$/gm)].map((match) => match[1]).sort();
   assert.deepEqual(imports, [
+    "../../../src/desktop/dock-layout.mjs",
     "../../../src/desktop/renderer-trust.mjs",
     "../../../src/desktop/window-layout.mjs",
     "./contract.mjs",
