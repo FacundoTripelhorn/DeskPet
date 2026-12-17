@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  APPROVED, ART_DIR, PORTRAIT_DIR, SPRITE_DIR, catalogFrames, oneX, readManifest, spriteUrlsSource, trayIconsSource, traySize,
+  APPROVED, ART_DIR, PORTRAIT_DIR, SPRITE_DIR, catalogFrames, oneX, readManifest, spriteUrlsSource, trayIconsSource, traySize, unapprovedArt,
 } from "../../scripts/build-dinosaurio.mjs";
 import { decodePng } from "../../scripts/png-rgba.mjs";
 import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, PetAnimation, Pose, RETINA_SUFFIX, REST_BEHAVIORS, poseName, retinaFile } from "./catalog.mjs";
@@ -18,6 +18,7 @@ import { Face, PORTRAIT_SIZE, PortraitUse, TRAY_SIZES, portraitFile, trayFile } 
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ALPHA_SOLID = 128;
+const PROPOSED = "proposed";
 const RETINA_SCALE = 2;
 const GROUND_ROW = RETINA_SCALE * FRAME_HEIGHT - 10;
 const manifest = readManifest();
@@ -30,6 +31,13 @@ test("every catalog frame is approved art, at 1× and 2×, and nothing else is s
   for (const name of frames) assert.equal(manifest.frames[name]?.status, APPROVED, name);
   const expected = frames.flatMap((name) => [`${name}.png`, `${name}${RETINA_SUFFIX}.png`]).sort();
   assert.deepEqual(readdirSync(SPRITE_DIR).sort(), expected);
+});
+
+test("art that is not approved is named before the build writes anything", () => {
+  assert.deepEqual(unapprovedArt(manifest, frames), []);
+  const proposed = { status: PROPOSED };
+  const held = { frames: { ...manifest.frames, [frames[0]]: proposed }, portraits: { ...manifest.portraits, [Face.NEUTRAL]: proposed } };
+  assert.deepEqual(unapprovedArt(held, frames), [frames[0], Face.NEUTRAL]);
 });
 
 test("the 2× frames are the approved files and the 1× frames are made from them", () => {

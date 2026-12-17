@@ -93,10 +93,17 @@ export function traySize(buffer, size) {
   return encodePng(size, size, out.rgba);
 }
 
-/** @param {ArtSection} section @param {string} name */
-function requireApproved(section, name) {
-  const entry = section[name];
-  if (entry?.status !== APPROVED) throw new Error(`${name} is not approved art (status: ${entry?.status ?? "missing"}).`);
+/**
+ * Every frame and face the build would ship that the manifest does not mark approved, so the
+ * build can refuse before it changes any file.
+ * @param {ArtManifest} manifest
+ * @param {string[]} frames
+ * @returns {string[]}
+ */
+export function unapprovedArt(manifest, frames) {
+  const missing = (/** @type {ArtSection} */ section, /** @type {string[]} */ names) =>
+    names.filter((name) => section[name]?.status !== APPROVED);
+  return [...missing(manifest.frames, frames), ...missing(manifest.portraits, Object.values(Face))];
 }
 
 /** @param {string} dir */
@@ -105,23 +112,20 @@ function emptyDir(dir) {
   mkdirSync(dir, { recursive: true });
 }
 
-/** @param {ArtManifest} manifest @param {string[]} frames */
-function writeFrames(manifest, frames) {
+/** @param {string[]} frames */
+function writeFrames(frames) {
   emptyDir(SPRITE_DIR);
   for (const name of frames) {
-    requireApproved(manifest.frames, name);
     const source = path.join(ART_DIR, "frames", `${name}.png`);
     copyFileSync(source, path.join(SPRITE_DIR, `${name}${RETINA_SUFFIX}.png`));
     writeFileSync(path.join(SPRITE_DIR, `${name}.png`), oneX(readFileSync(source)));
   }
 }
 
-/** @param {ArtManifest} manifest */
-function writePortraits(manifest) {
+function writePortraits() {
   emptyDir(PORTRAIT_DIR);
   const faces = Object.values(Face);
   for (const face of faces) {
-    requireApproved(manifest.portraits, face);
     for (const use of Object.values(PortraitUse)) {
       for (const suffix of ["", RETINA_SUFFIX]) {
         const file = portraitFile(use, face, suffix);
@@ -202,9 +206,10 @@ export function trayIconsSource() {
 export function build() {
   const manifest = readManifest();
   const frames = catalogFrames();
-  for (const name of frames) requireApproved(manifest.frames, name);
-  writeFrames(manifest, frames);
-  writePortraits(manifest);
+  const refused = unapprovedArt(manifest, frames);
+  if (refused.length > 0) throw new Error(`Not approved art, nothing written: ${refused.join(", ")}.`);
+  writeFrames(frames);
+  writePortraits();
   writeFileSync(URLS_PATH, spriteUrlsSource(frames));
   writeFileSync(TRAY_ICONS_PATH, trayIconsSource());
   const written = readdirSync(SPRITE_DIR).length + readdirSync(PORTRAIT_DIR).length;
