@@ -36,9 +36,10 @@ const rule = (selector) => {
 test("the badge is placed from each drawn frame, never from per-pet constants (approved design E)", () => {
   const dino = read("src", "renderer", "Dinosaurio.tsx");
   // Every frame drawn reports its anchor, computed from that frame's own pixels and cached.
-  assert.match(dino, /drawFrame\(canvas, context, image\);\s+onAnchor\.current\?\.\(anchorFor\(file\)\);/);
+  // Mirrored while he walks left, the anchor comes from the same pixels flipped.
+  assert.match(dino, /drawFrame\(canvas, context, image, mirrored\.current\);\s+onAnchor\.current\?\.\(anchorFor\(file, mirrored\.current\)\);/);
   const cache = read("src", "renderer", "sprite-cache.ts");
-  assert.match(cache, /anchor = badgeAnchor\(context\.getImageData\(0, 0, scratch\.width, scratch\.height\)\);/);
+  assert.match(cache, /const pixels = context\.getImageData\(0, 0, scratch\.width, scratch\.height\);\s+anchor = badgeAnchor\(mirrored \? mirrorImage\(pixels\) : pixels\);/);
   // The page moves its own element; it does not re-render per frame.
   assert.match(read("src", "renderer", "use-badge-anchor.ts"), /badge\.style\.left = `\$\{anchor\.x\}px`;\s+badge\.style\.top = `\$\{anchor\.y\}px`;/);
   assert.match(petMain, /const \{ onAnchor, setBadge \} = useBadgeAnchor\(\);/);

@@ -135,5 +135,5 @@ test("a settings file from before shortcuts loads, and is written in the current
   assert.equal(controller.snapshot().settings.notice, null);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).version, PREVIOUS_VERSION, "loading alone does not rewrite it");
   await controller.changeShortcut({ action: ShortcutAction.HISTORY, change: ShortcutChange.DISABLE });
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...old, version: SETTINGS_VERSION, shortcuts: { [ShortcutAction.HISTORY]: null } });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...old, version: SETTINGS_VERSION, petWalks: true, shortcuts: { [ShortcutAction.HISTORY]: null } });
 });

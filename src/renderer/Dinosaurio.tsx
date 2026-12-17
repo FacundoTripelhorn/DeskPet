@@ -37,22 +37,27 @@ function usePixelRatio(): number {
  * device pixel; the 1× frame is drawn below a 1.5 ratio and the 2× frame from it, scaled to the
  * frame's size with smoothing on. At 100 % and 200 % that is each frame's exact pixels.
  */
-function drawFrame(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, image: HTMLImageElement) {
+function drawFrame(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, image: HTMLImageElement, mirrored: boolean) {
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
+  context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, canvas.width, canvas.height);
+  // Walking left: the right-facing frames flipped around the frame's centre.
+  if (mirrored) context.setTransform(-1, 0, 0, 1, canvas.width, 0);
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  context.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 interface PetCanvas {
   canvas: RefObject<HTMLCanvasElement | null>;
   animation: PetAnimation;
   onAnchor: RefObject<((anchor: BadgeAnchor) => void) | undefined>;
+  mirrored: RefObject<boolean>;
   ratio: number;
 }
 
 /** Plays the pet's frames into the canvas; React does not re-render per frame. */
-function usePetPlayer({ canvas: canvasRef, animation, onAnchor, ratio }: PetCanvas) {
+function usePetPlayer({ canvas: canvasRef, animation, onAnchor, mirrored, ratio }: PetCanvas) {
   const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
   const reducedMotion = useReducedMotion();
 
@@ -75,8 +80,8 @@ function usePetPlayer({ canvas: canvasRef, animation, onAnchor, ratio }: PetCanv
         if (frameMissing(file)) context.clearRect(0, 0, canvas.width, canvas.height);
         return;
       }
-      drawFrame(canvas, context, image);
-      onAnchor.current?.(anchorFor(file));
+      drawFrame(canvas, context, image, mirrored.current);
+      onAnchor.current?.(anchorFor(file, mirrored.current));
     };
     player.subscribe((frame: { file: string }) => draw(frame.file));
     void Promise.all(frameFiles.map((file) => loadFrame(file))).finally(() => draw(player.getState().file));
@@ -98,6 +103,7 @@ export function Dinosaurio({
   canvasRef,
   label = "Dinosaurio, a golden cat",
   onAnchor,
+  mirrored = false,
 }: {
   animation: PetAnimation;
   scale?: number;
@@ -109,12 +115,16 @@ export function Dinosaurio({
    * element, so the page does not re-render on each frame.
    */
   onAnchor?: (anchor: BadgeAnchor) => void;
+  /** Drawn flipped left to right: he is walking left. Applies from the next frame drawn. */
+  mirrored?: boolean;
 }) {
   const localRef = useRef<HTMLCanvasElement>(null);
   const onAnchorRef = useRef(onAnchor);
   onAnchorRef.current = onAnchor;
+  const mirroredRef = useRef(mirrored);
+  mirroredRef.current = mirrored;
   const ratio = usePixelRatio();
-  usePetPlayer({ canvas: localRef, animation, onAnchor: onAnchorRef, ratio });
+  usePetPlayer({ canvas: localRef, animation, onAnchor: onAnchorRef, mirrored: mirroredRef, ratio });
 
   function setRefs(node: HTMLCanvasElement | null) {
     localRef.current = node;

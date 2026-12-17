@@ -59,6 +59,24 @@ function PreviewChoice({ settings, onChange }: Props) {
   );
 }
 
+/** Dinosaurio's short walks along the bottom of the screen: on or off. */
+function WalkChoice({ settings, onChange }: Props) {
+  return (
+    <section className="settings-group" aria-label="Dinosaurio">
+      <h3>Dinosaurio</h3>
+      <label className="preview-toggle">
+        <input
+          type="checkbox"
+          checked={settings.petWalks}
+          onChange={(event) => onChange({ petWalks: event.target.checked })}
+        />
+        Let Dinosaurio take short walks
+      </label>
+      <p className="muted">Now and then, while resting, he walks a little way left or right and lies down again. He never walks while docked, while something is open beside him, or when Windows animations are off.</p>
+    </section>
+  );
+}
+
 /** The person's preferences. Every control here changes something real, and is saved. */
 export function SettingsPreferences(props: Props) {
   const notice = settingsNoticeText(props.settings.notice);
@@ -67,6 +85,7 @@ export function SettingsPreferences(props: Props) {
       {notice && <p className="settings-notice" role="status">{notice}</p>}
       <ThemeChoice {...props} />
       <PreviewChoice {...props} />
+      <WalkChoice {...props} />
     </>
   );
 }

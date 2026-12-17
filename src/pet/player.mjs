@@ -47,6 +47,9 @@ export function createPetPlayer(options = {}) {
   let clipName = clipForAgent(agent);
   let index = 0;
   let completedVisual = false;
+  /** The state a walk started from, and whether its celebration had already played. */
+  let beforeWalk = "";
+  let seenBeforeWalk = false;
   /** @type {unknown} */
   let timer = null;
   let disposed = false;
@@ -142,10 +145,17 @@ export function createPetPlayer(options = {}) {
       if (disposed) return state();
       const name = normalizeAgent(next);
       if (name === agent) return state();
+      // A walk is an interlude: back to the state it left, he lies down again without replaying
+      // that state's opening (a celebration already seen stays seen).
+      const back = agent === PetAnimation.WALKING && name === beforeWalk;
+      if (name === PetAnimation.WALKING) {
+        beforeWalk = agent;
+        seenBeforeWalk = completedVisual;
+      }
       agent = name;
-      completedVisual = false;
+      completedVisual = back && seenBeforeWalk;
       idle.restart();
-      startClip(clipForAgent(name));
+      startClip(back && resting() ? RestClip.REST : clipForAgent(name));
       return state();
     },
     getState: state,

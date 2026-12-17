@@ -6,6 +6,7 @@ import { shownContext } from "./controller-context.mjs";
 import { DEFAULT_TITLE } from "./conversation-record.mjs";
 import { Lifecycle } from "./conversation-runtime.mjs";
 import { choosingFolder } from "./folder-choice.mjs";
+import { walkFacing } from "./pet-walking.mjs";
 import { conversationPet, desktopPet } from "./pet-state.mjs";
 import { settingsSnapshot } from "./controller-settings.mjs";
 import { shortcutsSnapshot } from "./controller-shortcuts.mjs";
@@ -30,6 +31,24 @@ const RUN_ERROR = "run";
  * @returns {string}
  */
 export function summaryPet(controller) {
+  return desktopSummary(controller, walkFacing(controller) != null);
+}
+
+/**
+ * What Dinosaurio would show if he were not out for a walk: a walk goes on only while this
+ * stays the resting state it started from (src/main/pet-walking.ts).
+ * @param {Controller} controller
+ * @returns {string}
+ */
+export function petBesideWalk(controller) {
+  return desktopSummary(controller, false);
+}
+
+/**
+ * @param {Controller} controller
+ * @param {boolean} walking
+ */
+function desktopSummary(controller, walking) {
   const runtimes = controller.trackedRuntimes();
   /** @type {string[]} */
   const pets = [];
@@ -39,7 +58,7 @@ export function summaryPet(controller) {
   }
   if (pets.length === 0) pets.push(conversationPet(controller.runtime.pet, controller.runtime.setup != null));
   const attentive = controller.panelOpen || controller.quickBubbleOpen;
-  return desktopPet(pets, { choosingFolder: choosingFolder(controller), attentive });
+  return desktopPet(pets, { choosingFolder: choosingFolder(controller), attentive, walking });
 }
 
 /**
@@ -198,6 +217,7 @@ export function snapshot(controller) {
     context: shown.context,
     setup: controller.shownSetup(),
     pet: summaryPet(controller),
+    petFacing: walkFacing(controller),
     speechPreview: controller.speechPreview ? { ...controller.speechPreview } : null,
     settings: settingsSnapshot(controller),
     shortcuts: shortcutsSnapshot(controller),

@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { PET_CAT_TOP } from "../desktop/geometry.mjs";
 import { speechBubbleLayout } from "../desktop/window-layout.mjs";
 import { ALPHA_THRESHOLD, badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
-import { FRAME_WIDTH } from "../pet/catalog.mjs";
+import { Facing, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { needsYouDescription } from "./approval-view.mjs";
 import { DesktopBubble, useDesktopBubble } from "./DesktopBubble";
 import { Dinosaurio } from "./Dinosaurio";
@@ -186,6 +186,8 @@ function PetWindow() {
     const dx = event.screenX - current.screenX;
     const dy = event.screenY - current.screenY;
     if (!current.moved && Math.hypot(dx, dy) < 5) return;
+    // The drag starts from where he is now: a walk may have moved him while the button was held.
+    if (!current.moved && snapshot?.petPosition) Object.assign(current, snapshot.petPosition);
     current.moved = true;
     void api?.movePet({ x: current.x + dx, y: current.y + dy });
   }
@@ -270,6 +272,7 @@ function PetWindow() {
           canvasRef={canvasRef}
           label={description ? `Dinosaurio, a golden cat. ${description}` : undefined}
           onAnchor={onAnchor}
+          mirrored={snapshot?.petFacing === Facing.LEFT}
         />
         {/* Decoration only (the count is in his accessible name): never clickable, so drags and
             click-through work as before. */}
