@@ -1,112 +1,139 @@
 /**
- * Dinosaurio animation metadata. Pixel files live in ./sprites/dinosaurio.
- * Agent state is not the same thing as a visual behavior: working is the only
- * clip that may show the computer, and it is not in the rest pool.
+ * Dinosaurio animation metadata (docs/interface.md 7.2). Pixel files live in ./sprites/dinosaurio,
+ * built from the approved art by scripts/build-dinosaurio.mjs: `<name>.png` at 1× and
+ * `<name>@2x.png` at 2×. Agent state is not the same thing as a visual behaviour: only working
+ * shows the laptop, and it is never a rest behaviour.
  *
- * To add an animation, see docs/DINOSAURIO.md.
+ * To add an animation, see docs/DINOSAURIO.md. How long each pose lasts belongs to idle pacing.
  */
 
 export const FRAME_WIDTH = 208;
 export const FRAME_HEIGHT = 109;
 export const DESKTOP_SCALE = 1;
-export const HEADER_MARK_WIDTH = 44;
 
-export function headerMarkBox(frameWidth = FRAME_WIDTH, frameHeight = FRAME_HEIGHT) {
-  const width = HEADER_MARK_WIDTH;
-  const height = (width * frameHeight) / frameWidth;
-  return { width, height, scale: width / frameWidth };
-}
+/** What the desktop pet shows; the main process picks it from session events (src/app/pet-state.mjs). */
+export const PetAnimation = Object.freeze({
+  IDLE: "idle",
+  /** Idle while the panel or a bubble is open: he sits and looks at you. */
+  ATTENTIVE: "attentive",
+  CONNECTING: "connecting",
+  /** The folder picker is open: he searches a box for the folder. */
+  FOLDER: "folder",
+  WORKING: "working",
+  WAITING: "waiting",
+  COMPLETED: "completed",
+  STALLED: "stalled",
+  DISCONNECTED: "disconnected",
+  ERROR: "error",
+});
+export const PET_ANIMATIONS = Object.values(PetAnimation);
+
+/** Clips that only play while he rests, between loops of the resting pose. */
+export const RestClip = Object.freeze({ REST: "rest", GROOM: "groom", STRETCH: "stretch", SLEEP: "sleep" });
 
 /** @typedef {{ file: string, ms: number }} PetFrame */
-/** @typedef {{ loop: boolean, frames: PetFrame[] }} PetClip */
+/** @typedef {{ loop: boolean, loopFrom?: number, frames: PetFrame[] }} PetClip */
 
-/** @type {(file: string, ms: number) => PetFrame} */
-const frame = (file, ms) => ({ file, ms });
-/** @type {(name: string, count: number, ms: number) => PetFrame[]} */
-const sequence = (name, count, ms) => Array.from({ length: count }, (_, index) => frame(`${name}-${index + 1}.png`, ms));
+/** @type {(name: string, ms: number) => PetFrame} */
+const frame = (name, ms) => ({ file: `${name}.png`, ms });
+/** @type {(name: string, from: number, to: number, ms: number) => PetFrame[]} */
+const run = (name, from, to, ms) => Array.from({ length: to - from + 1 }, (_, index) => frame(`${name}-${from + index}`, ms));
 
+const BLINK_MS = 160;
+const NEEDS_FRAMES = [frame("needs-1", 450), frame("needs-2", 650)];
+const SEARCH_FRAMES = [frame("box-4", 180), frame("box-5", 180)];
+const DONE_FRAMES = [frame("done-1", 350), frame("done-2", 350), frame("done-3", 350), frame("done-2", 350)];
+
+/** @type {Record<string, PetClip>} */
 export const CLIPS = {
-  idle: {
+  [RestClip.REST]: {
     loop: true,
-    frames: sequence("idle", 9, 280),
+    frames: [frame("rest-1", 2600), frame("rest-2", BLINK_MS), frame("rest-1", 3200), frame("rest-2", BLINK_MS)],
   },
-  working: {
+  [PetAnimation.ATTENTIVE]: {
     loop: true,
+    frames: [frame("look-1", 2400), frame("blink-1", BLINK_MS), frame("look-1", 3000), frame("blink-1", BLINK_MS)],
+  },
+  [PetAnimation.CONNECTING]: {
+    loop: true,
+    frames: [frame("connect-1", 400), frame("connect-2", 400), frame("connect-3", 600)],
+  },
+  // He sees the box, jumps in, then searches and peeks out with a folder for as long as it lasts.
+  [PetAnimation.FOLDER]: {
+    loop: true,
+    loopFrom: 3,
     frames: [
-      frame("work-1.png", 520),
-      frame("work-2.png", 280),
-      frame("work-1.png", 480),
-      frame("work-2.png", 240),
+      frame("box-1", 800), frame("box-2", 350), frame("box-3", 300),
+      ...SEARCH_FRAMES, ...SEARCH_FRAMES, ...SEARCH_FRAMES,
+      frame("box-6", 1300), frame("box-7", 300),
     ],
   },
-  waiting: {
+  [PetAnimation.WORKING]: {
     loop: true,
-    frames: [frame("wait-1.png", 800)],
+    frames: run("work", 1, 4, 220),
   },
-  completed: {
-    loop: false,
-    frames: [frame("done-1.png", 640)],
-  },
-  error: {
+  // A silent meow, twice, then he listens: the meow is not a loop.
+  [PetAnimation.WAITING]: {
     loop: true,
-    frames: [frame("error-1.png", 480)],
+    loopFrom: 4,
+    frames: [...NEEDS_FRAMES, ...NEEDS_FRAMES, frame("look-1", 2200), frame("blink-1", BLINK_MS)],
   },
-  walk: {
+  [PetAnimation.COMPLETED]: {
     loop: false,
-    frames: [...sequence("walk", 3, 140), ...sequence("walk", 3, 140)],
+    frames: [...DONE_FRAMES, ...DONE_FRAMES],
   },
-  stretch: {
-    loop: false,
+  [PetAnimation.STALLED]: {
+    loop: true,
     frames: [
-      frame("stretch-1.png", 280),
-      frame("stretch-2.png", 460),
+      frame("stalled-1", 1800), frame("stalled-2", 600), frame("stalled-3", 250), frame("stalled-4", 250),
+      frame("stalled-3", 250), frame("stalled-4", 350), frame("stalled-2", 700),
     ],
   },
-  groom: {
-    loop: false,
-    frames: sequence("groom", 4, 240),
-  },
-  sleep: {
+  [PetAnimation.DISCONNECTED]: {
     loop: true,
-    frames: sequence("sleep", 4, 720),
+    frames: [frame("unplugged-1", 150), frame("unplugged-2", 500), frame("unplugged-1", 120), frame("unplugged-2", 900)],
   },
-  look: {
-    loop: false,
-    frames: sequence("look", 5, 260),
+  [PetAnimation.ERROR]: {
+    loop: true,
+    frames: [frame("warning-1", 450), frame("warning-2", 450)],
   },
-  run: {
+  [RestClip.GROOM]: {
     loop: false,
-    frames: sequence("run", 4, 110),
+    frames: run("groom", 1, 4, 240),
   },
-  jump: {
+  [RestClip.STRETCH]: {
     loop: false,
-    frames: sequence("jump", 3, 160),
+    frames: run("stretch", 1, 4, 280),
   },
-  lie: {
-    loop: false,
-    frames: sequence("lie", 3, 360),
-  },
-  interact: {
-    loop: false,
-    frames: sequence("interact", 4, 220),
-  },
-  think: {
-    loop: false,
-    frames: [frame("think-1.png", 700)],
-  },
-  emote: {
-    loop: false,
-    frames: sequence("emote", 4, 180),
+  // He lies down, then sleeps; one sleep cycle, then back to resting.
+  [RestClip.SLEEP]: {
+    loop: true,
+    loopFrom: 2,
+    frames: [frame("lie-3", 360), frame("lie-4", 360), ...run("sleep", 1, 4, 720)],
   },
 };
 
-export const AGENT_STATES = ["idle", "working", "waiting", "completed", "error"];
+/** Rest behaviours, each with its chance of following a loop of the resting pose. */
+export const REST_BEHAVIORS = [
+  { clip: RestClip.REST, weight: 0.7 },
+  { clip: RestClip.GROOM, weight: 0.12 },
+  { clip: RestClip.STRETCH, weight: 0.1 },
+  { clip: RestClip.SLEEP, weight: 0.08 },
+];
 
-/** Behaviors that may play only while the agent is not working or waiting. */
-export const REST_BEHAVIORS = ["idle", "groom", "stretch", "walk", "sleep", "look"];
+/** Clips he shows while idle: the footprint the window's body box must cover. */
+export const IDLE_CLIPS = [...REST_BEHAVIORS.map((behavior) => behavior.clip), PetAnimation.ATTENTIVE];
 
 /** @param {string} agent */
 export function clipForAgent(agent) {
-  if (agent === "working" || agent === "waiting" || agent === "completed" || agent === "error") return agent;
-  return "idle";
+  if (agent === PetAnimation.IDLE || !Object.hasOwn(CLIPS, agent)) return RestClip.REST;
+  return agent;
+}
+
+/** The suffix of every 2× file, frames and portraits alike. */
+export const RETINA_SUFFIX = "@2x";
+
+/** The 2× file of a frame. */
+export function retinaFile(/** @type {string} */ file) {
+  return file.replace(/\.png$/, `${RETINA_SUFFIX}.png`);
 }

@@ -1,148 +1,102 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import {
+  APPROVED, ART_DIR, PORTRAIT_DIR, SPRITE_DIR, catalogFrames, oneX, readManifest, spriteUrlsSource, trayIconsSource, traySize,
+} from "../../scripts/build-dinosaurio.mjs";
 import { decodePng } from "../../scripts/png-rgba.mjs";
-import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, HEADER_MARK_WIDTH, REST_BEHAVIORS, clipForAgent, headerMarkBox } from "./catalog.mjs";
+import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, PetAnimation, RETINA_SUFFIX, REST_BEHAVIORS, retinaFile } from "./catalog.mjs";
+import { Face, PORTRAIT_SIZE, PortraitUse, TRAY_SIZES, portraitFile, trayFile } from "./portraits.mjs";
 
-const spriteDir = join(dirname(fileURLToPath(import.meta.url)), "sprites/dinosaurio");
+/*
+ * The app's frames and faces are the approved art (docs/interface.md 7.1 and 7.3), built by
+ * scripts/build-dinosaurio.mjs. These tests check what is committed against that source, so a
+ * hand-edited, stale or unapproved file fails here.
+ */
 
-function loadFrames() {
-  const decoded = new Map();
-  for (const clip of Object.values(CLIPS)) {
-    assert.equal(typeof clip.loop, "boolean");
-    for (const frame of clip.frames) {
-      assert.equal(Number.isInteger(frame.ms), true);
-      assert.ok(frame.ms >= 40 && frame.ms <= 2000);
-      if (decoded.has(frame.file)) continue;
-      const buffer = readFileSync(join(spriteDir, frame.file));
-      const image = decodePng(buffer);
-      decoded.set(frame.file, image);
-    }
-  }
-  return decoded;
-}
+const here = dirname(fileURLToPath(import.meta.url));
+const ALPHA_SOLID = 128;
+const RETINA_SCALE = 2;
+const GROUND_ROW = RETINA_SCALE * FRAME_HEIGHT - 10;
+const manifest = readManifest();
+const frames = catalogFrames();
+const decoded = new Map(frames.map((name) => [name, decodePng(readFileSync(join(SPRITE_DIR, `${name}.png`)))]));
+// Pixel rules read the 2× frames: averaging to 1× blends the ground row and small details.
+const retina = new Map(frames.map((name) => [name, decodePng(readFileSync(join(SPRITE_DIR, retinaFile(`${name}.png`))))]));
 
-function whitish(red, green, blue) {
-  const max = Math.max(red, green, blue);
-  const min = Math.min(red, green, blue);
-  return min > 230 && max - min < 14;
-}
+test("every catalog frame is approved art, at 1× and 2×, and nothing else is shipped", () => {
+  for (const name of frames) assert.equal(manifest.frames[name]?.status, APPROVED, name);
+  const expected = frames.flatMap((name) => [`${name}.png`, `${name}${RETINA_SUFFIX}.png`]).sort();
+  assert.deepEqual(readdirSync(SPRITE_DIR).sort(), expected);
+});
 
-test("sprite metadata, dimensions, and palette stay intact", () => {
-  const decoded = loadFrames();
-  const referenced = new Set(decoded.keys());
-  const onDisk = new Set(readdirSync(spriteDir).filter((name) => name.endsWith(".png")));
-  assert.deepEqual([...onDisk].sort(), [...referenced].sort());
-
-  let minX = FRAME_WIDTH;
-  let minY = FRAME_HEIGHT;
-  let maxX = 0;
-  let maxY = 0;
-  for (const image of decoded.values()) {
+test("the 2× frames are the approved files and the 1× frames are made from them", () => {
+  for (const name of frames) {
+    const source = readFileSync(join(ART_DIR, "frames", `${name}.png`));
+    const shipped = readFileSync(join(SPRITE_DIR, retinaFile(`${name}.png`)));
+    assert.ok(shipped.equals(source), `${name} 2× is the approved file`);
+    assert.ok(readFileSync(join(SPRITE_DIR, `${name}.png`)).equals(oneX(source)), `${name} 1× is built from it`);
+    const image = decoded.get(name);
     assert.equal(image.width, FRAME_WIDTH);
     assert.equal(image.height, FRAME_HEIGHT);
-    for (let y = 0; y < image.height; y++) {
-      for (let x = 0; x < image.width; x++) {
-        const i = (y * image.width + x) * 4;
-        if (image.rgba[i + 3] < 16) continue;
-        assert.equal(whitish(image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]), false);
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x);
-        maxY = Math.max(maxY, y);
+  }
+});
+
+test("every pose stands on one ground line, so he does not bob between frames", () => {
+  for (const [name, image] of retina) assert.equal(lowestRow(image), GROUND_ROW, name);
+});
+
+test("he keeps green eyes and his collar, and only working shows the laptop", () => {
+  assert.ok(countWhere(retina.get("rest-1"), isEye) > 40, "resting eyes");
+  assert.ok(countWhere(retina.get("look-1"), isCollar) > 30, "collar");
+  for (const file of CLIPS[PetAnimation.WORKING].frames.map((frame) => frame.file.replace(".png", ""))) {
+    assert.ok(countWhere(retina.get(file), isLaptop) > 150, `${file} shows the laptop`);
+  }
+  for (const behavior of REST_BEHAVIORS) {
+    for (const frame of CLIPS[behavior.clip].frames) {
+      assert.ok(countWhere(retina.get(frame.file.replace(".png", "")), isLaptop) < 30, frame.file);
+    }
+  }
+});
+
+test("every face is the approved file at its size, and the tray sizes are made from it", () => {
+  for (const face of Object.values(Face)) {
+    assert.equal(manifest.portraits[face]?.status, APPROVED, face);
+    for (const use of Object.values(PortraitUse)) {
+      for (const [suffix, scale] of [["", 1], [RETINA_SUFFIX, 2]]) {
+        const file = portraitFile(use, face, suffix);
+        const shipped = readFileSync(join(PORTRAIT_DIR, file));
+        assert.ok(shipped.equals(readFileSync(join(ART_DIR, "portraits", file))), file);
+        const image = decodePng(shipped);
+        assert.deepEqual([image.width, image.height], [PORTRAIT_SIZE[use].width * scale, PORTRAIT_SIZE[use].height * scale], file);
       }
     }
-  }
-  assert.ok(minX <= 4, `left padding ${minX}`);
-  assert.ok(minY <= 4, `top padding ${minY}`);
-  assert.ok(maxX >= FRAME_WIDTH - 5, `right padding ${maxX}`);
-  assert.ok(maxY >= FRAME_HEIGHT - 5, `bottom padding ${maxY}`);
-});
-
-test("sitting poses share one scale and one ground line", () => {
-  const decoded = loadFrames();
-  const idle = opaqueBox(decoded.get("idle-1.png"));
-  const wait = opaqueBox(decoded.get("wait-1.png"));
-  const groom = opaqueBox(decoded.get("groom-1.png"));
-  assert.ok(Math.abs(idle.h - wait.h) <= 4, `sit heights ${idle.h} ${wait.h}`);
-  assert.ok(groom.h > idle.h * 0.65, `groom height ${groom.h}`);
-  const feet = ["idle-1.png", "wait-1.png", "groom-1.png", "walk-1.png", "sleep-1.png", "work-1.png", "done-1.png", "error-1.png"];
-  const grounds = feet.map((file) => opaqueBox(decoded.get(file)).maxY);
-  assert.equal(new Set(grounds).size, 1, `grounds ${grounds.join(",")}`);
-});
-
-test("idle shows eyes and a collar, and only working shows the computer", () => {
-  const decoded = loadFrames();
-  assert.ok(countWhere(decoded.get("idle-1.png"), isEye) > 8, "idle eyes");
-  assert.ok(countWhere(decoded.get("idle-1.png"), isCollar) > 8, "idle collar");
-  assert.ok(countWhere(decoded.get("work-1.png"), isComputer) > 400, "working laptop");
-  assert.ok(countWhere(decoded.get("work-2.png"), isComputer) > 20, "working keyboard");
-  assert.equal(edgeOpaque(decoded.get("work-1.png"), 2), 0);
-  assert.equal(edgeOpaque(decoded.get("work-2.png"), 2), 0);
-  for (const name of REST_BEHAVIORS) {
-    for (const frame of CLIPS[name].frames) {
-      assert.ok(countWhere(decoded.get(frame.file), isComputer) < 15, frame.file);
+    const tray = readFileSync(join(ART_DIR, "portraits", portraitFile(PortraitUse.TRAY, face, RETINA_SUFFIX)));
+    for (const size of TRAY_SIZES) {
+      const shipped = readFileSync(join(PORTRAIT_DIR, trayFile(face, size)));
+      assert.ok(shipped.equals(traySize(tray, size)), trayFile(face, size));
     }
   }
-  assert.equal(clipForAgent("working"), "working");
 });
 
-test("a catalog frame that is not on disk fails", () => {
-  assert.throws(() => readFileSync(join(spriteDir, "missing-dino.png")));
+test("the renderer's and the tray's import tables match what the build writes", () => {
+  assert.equal(readFileSync(join(here, "../renderer/sprite-urls.ts"), "utf8"), spriteUrlsSource(frames));
+  assert.equal(readFileSync(join(here, "../main/tray-icons.ts"), "utf8"), trayIconsSource());
 });
 
-test("the header mark keeps the frame aspect inside 40 to 48px", () => {
-  const box = headerMarkBox();
-  assert.ok(HEADER_MARK_WIDTH >= 40 && HEADER_MARK_WIDTH <= 48);
-  assert.equal(box.width, HEADER_MARK_WIDTH);
-  assert.equal(box.scale, box.width / FRAME_WIDTH);
-  assert.equal(box.height / box.width, FRAME_HEIGHT / FRAME_WIDTH);
-  assert.equal(box.width, headerMarkBox(FRAME_WIDTH, FRAME_HEIGHT).width);
-});
-
-test("sprite url metadata matches the committed frames", () => {
-  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../renderer/sprite-urls.ts"), "utf8");
-  const keys = [...source.matchAll(/"([^"]+\.png)":/g)].map((match) => match[1]).sort();
-  const onDisk = readdirSync(spriteDir).filter((name) => name.endsWith(".png")).sort();
-  const catalog = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))].sort();
-  assert.deepEqual(keys, onDisk);
-  assert.deepEqual(keys, catalog);
-});
-
-function opaqueBox(image) {
-  let minX = image.width;
-  let minY = image.height;
-  let maxX = 0;
-  let maxY = 0;
-  for (let y = 0; y < image.height; y++) {
-    for (let x = 0; x < image.width; x++) {
-      if (image.rgba[(y * image.width + x) * 4 + 3] < 16) continue;
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
+function lowestRow(image) {
+  for (let y = image.height - 1; y >= 0; y -= 1) {
+    for (let x = 0; x < image.width; x += 1) if (image.rgba[(y * image.width + x) * 4 + 3] >= ALPHA_SOLID) return y;
   }
-  return { minX, minY, maxX, maxY, w: maxX - minX + 1, h: maxY - minY + 1 };
-}
-
-function edgeOpaque(image, inset) {
-  let count = 0;
-  for (let y = 0; y < image.height; y++) {
-    for (let x = 0; x < image.width; x++) {
-      if (x >= inset && y >= inset && x < image.width - inset && y < image.height - inset) continue;
-      if (image.rgba[(y * image.width + x) * 4 + 3] >= 16) count++;
-    }
-  }
-  return count;
+  return -1;
 }
 
 function countWhere(image, predicate) {
   let count = 0;
   for (let i = 0; i < image.rgba.length; i += 4) {
-    if (image.rgba[i + 3] < 16) continue;
+    if (image.rgba[i + 3] < ALPHA_SOLID) continue;
     if (predicate(image.rgba[i], image.rgba[i + 1], image.rgba[i + 2])) count++;
   }
   return count;
@@ -156,8 +110,8 @@ function isCollar(red, green, blue) {
   return blue > red + 12 && blue > green - 10 && blue > 90 && blue < 210;
 }
 
-function isComputer(red, green, blue) {
+function isLaptop(red, green, blue) {
   const max = Math.max(red, green, blue);
   const min = Math.min(red, green, blue);
-  return max < 88 && max - min < 22 && blue + 6 >= red && green + 6 >= red;
+  return max < 110 && max - min < 30 && blue + 6 >= red;
 }

@@ -2,7 +2,8 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { shortCommand } from "./approval-view.mjs";
 import { bubblePlaceStyle } from "./bubble-place";
 import { DesktopBubbleKind, HELLO_BODY, HELLO_TITLE, desktopBubble, rememberBubbles, type DesktopBubble as Bubble } from "./desktop-bubble.mjs";
-import { DinosaurioPortrait } from "./DinosaurioPortrait";
+import { Face as Faces, PortraitUse } from "../pet/portraits.mjs";
+import { DinosaurioPortrait, type FaceName } from "./DinosaurioPortrait";
 import { Icon } from "./icons";
 import type { BubblePlace, Snapshot } from "./types";
 
@@ -37,10 +38,10 @@ interface DesktopBubbleProps {
 }
 
 /** Dinosaurio's small face beside a bubble's words; the words say what it is. */
-function Face({ children }: { children: ReactNode }) {
+function Face({ face, children }: { face: FaceName; children: ReactNode }) {
   return (
     <span className="speech-row">
-      <span className="speech-face"><DinosaurioPortrait decorative /></span>
+      <span className="speech-face"><DinosaurioPortrait use={PortraitUse.BUBBLE} face={face} decorative /></span>
       <span className="speech-body">{children}</span>
     </span>
   );
@@ -62,7 +63,7 @@ export function DesktopBubble({ bubble, place, onReview, onOpenPanel, onOpenProb
     case DesktopBubbleKind.NEEDS_YOU:
       return (
         <button {...common} className={`${shell} speech-needs`} onClick={act(onReview)}>
-          <Face>
+          <Face face={Faces.SURPRISED}>
             <span className="speech-bubble-text">
               {bubble.command !== null
                 ? <><strong>Needs you</strong> · Run <code>{shortCommand(bubble.command, 40)}</code>?</>
@@ -83,13 +84,13 @@ export function DesktopBubble({ bubble, place, onReview, onOpenPanel, onOpenProb
     case DesktopBubbleKind.HELLO:
       return (
         <button {...common} className={`${shell} speech-hello`} onClick={act(onHello)}>
-          <Face><strong>{HELLO_TITLE}</strong> <span className="speech-line">{HELLO_BODY}</span></Face>
+          <Face face={Faces.NEUTRAL}><strong>{HELLO_TITLE}</strong> <span className="speech-line">{HELLO_BODY}</span></Face>
         </button>
       );
     default:
       return (
         <button {...common} className={shell} onClick={act(onOpenPanel)}>
-          <Face><span className="speech-bubble-text">{bubble.text}</span></Face>
+          <Face face={Faces.HAPPY}><span className="speech-bubble-text">{bubble.text}</span></Face>
           <span className="speech-action">Click to read</span>
         </button>
       );

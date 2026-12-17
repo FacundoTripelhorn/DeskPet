@@ -94,7 +94,8 @@ test("work-area and resolution changes keep him reachable; unrelated changes do 
   screen.displays = [display(1, 0, 0, 1280, 720)];
   screen.emit("display-metrics-changed");
   const rel = relativeIn(presence.catPosition(), screen.displays[0].workArea);
-  assert.ok(rel.x > 0.95 && rel.y > 0.9, "still in the bottom-right corner");
+  const before = relativeIn(cat, PRIMARY.workArea);
+  assert.ok(Math.abs(rel.x - before.x) < 0.01 && Math.abs(rel.y - before.y) < 0.01, "still in the bottom-right corner");
 
   screen.displays = [PRIMARY];
   screen.emit("display-metrics-changed");
