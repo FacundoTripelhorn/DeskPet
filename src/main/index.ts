@@ -440,13 +440,30 @@ function installPassthrough(): void {
   });
 }
 
+interface InvokeRoute {
+  channel: string;
+  windows: () => Array<BrowserWindow | null>;
+  run: (payload: unknown) => Promise<Snapshot>;
+  after?: (snapshot: Snapshot) => void;
+}
+
+/** Run one invoke route for a checked sender. Errors reach the page only as public text. */
+async function invokeRoute(route: InvokeRoute, event: IpcMainInvokeEvent, payload: unknown) {
+  try {
+    assertSender(event, route.windows());
+    const snapshot = await route.run(payload);
+    route.after?.(snapshot);
+    return { ok: true, snapshot };
+  } catch (error) {
+    const message = publicError(error);
+    console.error(`DeskPet IPC failed: ${message}`);
+    const unsent = (error as { unsent?: unknown } | null)?.unsent === true;
+    return { ok: false, error: message, unsent };
+  }
+}
+
 function installHandlers(): void {
-  const routes: Array<{
-    channel: string;
-    windows: () => Array<BrowserWindow | null>;
-    run: (payload: unknown) => Promise<Snapshot>;
-    after?: (snapshot: Snapshot) => void;
-  }> = [
+  const routes: InvokeRoute[] = [
     {
       channel: IpcChannel.GET_SNAPSHOT,
       windows: () => [petWindow, panelWindow],
@@ -673,21 +690,7 @@ function installHandlers(): void {
     },
   ];
 
-  for (const route of routes) {
-    ipcMain.handle(route.channel, async (event, payload) => {
-      try {
-        assertSender(event, route.windows());
-        const snapshot = await route.run(payload);
-        route.after?.(snapshot);
-        return { ok: true, snapshot };
-      } catch (error) {
-        const message = publicError(error);
-        console.error(`DeskPet IPC failed: ${message}`);
-        const unsent = (error as { unsent?: unknown } | null)?.unsent === true;
-        return { ok: false, error: message, unsent };
-      }
-    });
-  }
+  for (const route of routes) ipcMain.handle(route.channel, (event, payload) => invokeRoute(route, event, payload));
 
 }
 
