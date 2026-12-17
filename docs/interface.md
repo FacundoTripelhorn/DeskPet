@@ -488,7 +488,7 @@ Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar wit
 | working | work 1 to 4 at the laptop | curious | neutral |
 | awaiting approval | a silent meow under a "!": needs 1 and needs 2 in turn, twice, then look 1 | surprised | surprised |
 | completed | done 1 (eyes closed, content, a check mark), then idle | happy | neutral |
-| stalled | stalled 1 to 4: bored of waiting, he dozes by an hourglass (1), perks up (2), bats it so it tips (3) and rocks back (4), then dozes again | sleepy | neutral |
+| stalled | stalled 1 to 4: bored of waiting, he rests lying by an hourglass (1), perks up (2), bats it so it tips (3) and rocks back (4), then rests again | sleepy | neutral |
 | disconnected | unplugged 1 and 2 (worried, by a cable pulled out of a power strip that sparks) | grumpy | neutral |
 | error | warning 1 (looking up, worried, at a warning sign) | grumpy | neutral |
 
