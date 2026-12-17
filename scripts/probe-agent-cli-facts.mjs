@@ -131,22 +131,36 @@ export function samePathText(a, b, platform = process.platform) {
   return norm(a) === norm(b);
 }
 
+/** How a reported working directory relates to the folder the process was started in. */
+export const CwdMatch = Object.freeze({ AS_SPAWNED: "as-spawned", CANONICAL: "canonical", OTHER: "other" });
+
 /**
- * Whether two `agent acp` processes share one agent instance (a leader or daemon), from the
- * `_meta` each `initialize` returned and the folder each was started in.
- * @param {{ first: any, second: any, cwds: [string, string], platform?: string }} input
+ * @param {{ reported: unknown, spawned: string, canonical: string, platform: string }} input
+ * @returns {string | null}
+ */
+export function cwdMatch({ reported, spawned, canonical, platform }) {
+  if (typeof reported !== "string") return null;
+  if (samePathText(reported, spawned, platform)) return CwdMatch.AS_SPAWNED;
+  if (samePathText(reported, canonical, platform)) return CwdMatch.CANONICAL;
+  return CwdMatch.OTHER;
+}
+
+/**
+ * Whether two agent processes share one agent instance (a leader or daemon), and how each
+ * reports its folder: as started (`spawned`, which may be an 8.3 short path on Windows) or
+ * resolved (`canonical`).
+ * @param {{ first: any, second: any, cwds: [string, string], canonical?: [string, string], platform?: string }} input
  * @returns {Array<[string, unknown]>}
  */
-export function sharedInstanceFacts({ first, second, cwds, platform = process.platform }) {
+export function sharedInstanceFacts({ first, second, cwds, canonical = cwds, platform = process.platform }) {
   const idA = first?.agentInstanceId;
   const idB = second?.agentInstanceId;
   const reported = typeof idA === "string" && typeof idB === "string";
   return [
     ["instance.idReported", reported],
     ["instance.shared", reported ? idA === idB : null],
-    ["instance.cwdReported", typeof first?.currentWorkingDirectory === "string"],
-    ["instance.firstCwdMatches", samePathText(first?.currentWorkingDirectory, cwds[0], platform)],
-    ["instance.secondCwdMatches", samePathText(second?.currentWorkingDirectory, cwds[1], platform)],
+    ["instance.firstCwd", cwdMatch({ reported: first?.currentWorkingDirectory, spawned: cwds[0], canonical: canonical[0], platform })],
+    ["instance.secondCwd", cwdMatch({ reported: second?.currentWorkingDirectory, spawned: cwds[1], canonical: canonical[1], platform })],
   ];
 }
 

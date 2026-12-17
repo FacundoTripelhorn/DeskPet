@@ -75,7 +75,7 @@ export function switchedMachine() {
       [`${GROK_BIN}\\agent.exe`]: "",
       [`${GROK_HOME_DIR}\\config.toml`]: "permission_mode = \"ask\"\napi_key = \"not-a-real-key\"\n\n[compat.claude]\nenabled = true\n",
     },
-    dirs: [`${LEGACY_DIR}\\versions\\${LEGACY_VERSION}`, `${GROK_HOME_DIR}\\agent-host\\sessions\\s1`],
+    dirs: [`${LEGACY_DIR}\\versions\\${LEGACY_VERSION}`, `${LEGACY_DIR}\\versions\\pending-launchers`, `${GROK_HOME_DIR}\\agent-host\\sessions\\s1`],
     env: { PATH: `${GROK_BIN};${LEGACY_DIR}`, XAI_API_KEY: "not-a-real-key" },
     launch: LEGACY_LAUNCH,
   });

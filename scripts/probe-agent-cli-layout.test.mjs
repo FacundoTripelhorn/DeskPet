@@ -32,6 +32,7 @@ test("a legacy-only machine: DeskPet runs the newest node.exe, PATH finds the le
 test("a switched machine: the wrappers point at Grok but DeskPet still resolves the frozen legacy build", () => {
   const facts = factsOf(switchedMachine());
   assert.equal(facts["legacy.wrapper.cursor-agent.cmd"], WrapperKind.SWITCHED);
+  assert.equal(facts["legacy.versions"], 1, "helper folders are not versions");
   assert.equal(facts["deskpet.launcher.runs"], "node-index");
   assert.deepEqual(facts["grok.bin"], ["agent-host", "grok", "agent"]);
   assert.equal(facts["grok.sessions"], 1);

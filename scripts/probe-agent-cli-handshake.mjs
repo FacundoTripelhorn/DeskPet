@@ -5,7 +5,7 @@
  * model; it does start the real CLI, which may contact its service to check the login.
  */
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Method } from "../src/providers/cursor/adapter-protocol.mjs";
@@ -31,6 +31,7 @@ import { categorizeProbeError } from "./probe-session-list-sanitize.mjs";
  *   kill?: (pid: number) => void,
  *   settleMs?: number,
  *   stopTimings?: Partial<typeof STOP_TIMINGS>,
+ *   requestTimeoutMs?: number,
  * }} HandshakeDeps
  */
 
@@ -50,6 +51,7 @@ const STOP_TIMINGS = Object.freeze({ graceMs: 3_000, killMs: 3_000, forceMs: 3_0
 const TEMP_PREFIX = "deskpet-agent-cli-";
 const TERMINAL_AUTH = "terminal";
 const UNVERIFIABLE = "unverifiable";
+const PROBE_ERROR = "probe-error";
 export const AuthOutcome = Object.freeze({ OK: "ok", NO_METHOD: "no-supported-method", TERMINAL: "terminal-login-required" });
 
 /** @param {string} label */
@@ -69,13 +71,20 @@ export function readVersion(target) {
 }
 
 /**
- * Start one connection and `initialize` it. Every agent request gets "method not found"; the
- * method names are kept for the report.
- * @param {Target} target @param {string} cwd
- * @param {Required<Pick<HandshakeDeps, "now" | "spawnFor" | "stopTimings">>} deps
+ * @typedef {Required<Pick<HandshakeDeps, "now" | "spawnFor" | "stopTimings" | "requestTimeoutMs">> & {
+ *   track: (connection: AcpConnection) => void,
+ * }} OpenDeps
  */
-async function openConnection(target, cwd, { now, spawnFor, stopTimings }) {
-  const connection = new AcpConnection({ cwd, spawnImpl: spawnFor(target), timeoutMs: REQUEST_TIMEOUT_MS, stopTimings });
+
+/**
+ * Start one connection and `initialize` it. The connection is tracked before anything can fail,
+ * so it is always disposed. Every agent request gets "method not found"; the method names are
+ * kept for the report.
+ * @param {Target} target @param {string} cwd @param {OpenDeps} deps
+ */
+async function openConnection(target, cwd, { now, spawnFor, stopTimings, requestTimeoutMs, track }) {
+  const connection = new AcpConnection({ cwd, spawnImpl: spawnFor(target), timeoutMs: requestTimeoutMs, stopTimings });
+  track(connection);
   /** @type {string[]} */
   const agentMethods = [];
   connection.on((message) => {
@@ -83,7 +92,7 @@ async function openConnection(target, cwd, { now, spawnFor, stopTimings }) {
     if (message.id != null && message.method) connection.respondError(message.id, METHOD_NOT_FOUND, "Not supported by the probe");
   });
   const started = now();
-  const result = await connection.request(Method.INITIALIZE, INITIALIZE_PARAMS, REQUEST_TIMEOUT_MS);
+  const result = await connection.request(Method.INITIALIZE, INITIALIZE_PARAMS, requestTimeoutMs);
   return { connection, result: /** @type {any} */ (result), initializeMs: now() - started, agentMethods };
 }
 
@@ -105,6 +114,17 @@ export async function authenticateFacts(prefix, connection, result) {
     const rpcError = /** @type {{ rpcError?: boolean }} */ (error)?.rpcError === true;
     return [typeFact, [`${prefix}.authenticate`, kind], [`${prefix}.authenticate.agentAnswered`, rpcError]];
   }
+}
+
+/**
+ * An ACP failure by its category; anything else is the probe's own error, never relabelled as
+ * the agent's.
+ * @param {unknown} error
+ */
+export function failureKind(error) {
+  const flags = /** @type {{ rpcError?: boolean, transportError?: boolean } | null} */ (error);
+  if (flags?.rpcError !== true && flags?.transportError !== true) return PROBE_ERROR;
+  return safeToken(categorizeProbeError(error).kind);
 }
 
 /** @param {number} ms */
@@ -165,7 +185,8 @@ async function removeTempDirs(prefix, dirs) {
  */
 async function secondConnectionFacts(prefix, { target, first, cwds }, deps) {
   const second = await openConnection(target, cwds[1], deps);
-  const shared = sharedInstanceFacts({ first: first.result?._meta, second: second.result?._meta, cwds });
+  const canonical = /** @type {[string, string]} */ (await Promise.all(cwds.map((dir) => realpath(dir))));
+  const shared = sharedInstanceFacts({ first: first.result?._meta, second: second.result?._meta, cwds, canonical });
   return { second, facts: shared.map(([key, value]) => /** @type {[string, unknown]} */ ([`${prefix}.${key}`, value])) };
 }
 
@@ -176,32 +197,33 @@ async function secondConnectionFacts(prefix, { target, first, cwds }, deps) {
 export async function handshakeTarget(target, deps) {
   const prefix = target.id;
   const log = (/** @type {Facts} */ facts) => formatFacts(facts).forEach(deps.log);
-  const full = {
-    now: deps.now ?? Date.now,
-    spawnFor: deps.spawnFor ?? ((/** @type {Target} */ entry) => targetSpawner(entry)),
-    stopTimings: { ...STOP_TIMINGS, ...deps.stopTimings },
-  };
-  log(versionFacts(prefix, await (deps.readVersion ?? readVersion)(target)));
-  const cwds = /** @type {[string, string]} */ ([await makeTempCwd("a"), await makeTempCwd("b")]);
   /** @type {AcpConnection[]} */
   const connections = [];
   /** @type {any[][]} */
   const trees = [];
+  /** @type {OpenDeps} */
+  const full = {
+    now: deps.now ?? Date.now,
+    spawnFor: deps.spawnFor ?? ((/** @type {Target} */ entry) => targetSpawner(entry)),
+    stopTimings: { ...STOP_TIMINGS, ...deps.stopTimings },
+    requestTimeoutMs: deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
+    track: (connection) => connections.push(connection),
+  };
+  log(versionFacts(prefix, await (deps.readVersion ?? readVersion)(target)));
+  const cwds = /** @type {[string, string]} */ ([await makeTempCwd("a"), await makeTempCwd("b")]);
   try {
     const first = await openConnection(target, cwds[0], full);
-    connections.push(first.connection);
     log([[`${prefix}.initializeMs`, first.initializeMs], ...initializeFacts(prefix, first.result)]);
     log(await authenticateFacts(prefix, first.connection, first.result));
     const firstTree = await recordTree(`${prefix}.tree`, first.connection.child?.pid, deps);
     trees.push(firstTree.tree);
     log([...firstTree.facts, [`${prefix}.workingSetMb`, await treeWorkingSetMb(firstTree.tree, { sample: deps.sample })]]);
     const { second, facts } = await secondConnectionFacts(prefix, { target, first, cwds }, full);
-    connections.push(second.connection);
     trees.push((await recordTree(`${prefix}.secondTree`, second.connection.child?.pid, deps)).tree);
     log(facts);
     log([[`${prefix}.agentMessages`, new NameList([...first.agentMethods, ...second.agentMethods])]]);
   } catch (error) {
-    log([[`${prefix}.failed`, safeToken(categorizeProbeError(error).kind)]]);
+    log([[`${prefix}.failed`, failureKind(error)]]);
   } finally {
     log(await disposeAndCheck(prefix, { connections, trees }, deps));
     log(await removeTempDirs(prefix, cwds));

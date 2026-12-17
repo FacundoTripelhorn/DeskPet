@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ABSENT, API_KEY_AUTH, CACHED_TOKEN, NONE, NameList, REDACTED, authMethodIds, chooseAuthMethod, formatFact, imageName,
+  ABSENT, API_KEY_AUTH, CACHED_TOKEN, CwdMatch, NONE, NameList, REDACTED, authMethodIds, chooseAuthMethod, formatFact, imageName,
   initializeFacts, processTreeFacts, safeName, safeToken, samePathText, sharedInstanceFacts, versionFacts,
 } from "./probe-agent-cli-facts.mjs";
 
@@ -72,25 +72,29 @@ test("samePathText ignores case and slashes on Windows only", () => {
 });
 
 test("sharedInstanceFacts tells one shared agent from two separate ones", () => {
-  const cwds = /** @type {[string, string]} */ (["C:\\t\\a", "C:\\t\\b"]);
+  const cwds = /** @type {[string, string]} */ (["C:\\Users\\PAT~1\\t\\a", "C:\\Users\\PAT~1\\t\\b"]);
+  const canonical = /** @type {[string, string]} */ (["C:\\Users\\Patricia\\t\\a", "C:\\Users\\Patricia\\t\\b"]);
   const separate = sharedInstanceFacts({
-    first: { agentInstanceId: "i1", currentWorkingDirectory: "c:\\t\\a" },
-    second: { agentInstanceId: "i2", currentWorkingDirectory: "C:\\t\\b" },
+    first: { agentInstanceId: "i1", currentWorkingDirectory: "c:\\users\\pat~1\\t\\a" },
+    second: { agentInstanceId: "i2", currentWorkingDirectory: "C:\\Users\\Patricia\\t\\b" },
     cwds,
+    canonical,
     platform: "win32",
   });
   assert.deepEqual(Object.fromEntries(separate), {
-    "instance.idReported": true, "instance.shared": false, "instance.cwdReported": true,
-    "instance.firstCwdMatches": true, "instance.secondCwdMatches": true,
+    "instance.idReported": true, "instance.shared": false,
+    "instance.firstCwd": CwdMatch.AS_SPAWNED, "instance.secondCwd": CwdMatch.CANONICAL,
   });
   const leader = Object.fromEntries(sharedInstanceFacts({
     first: { agentInstanceId: "i1", currentWorkingDirectory: "C:\\elsewhere" },
-    second: { agentInstanceId: "i1", currentWorkingDirectory: "C:\\elsewhere" },
+    second: { agentInstanceId: "i1" },
     cwds,
+    canonical,
     platform: "win32",
   }));
   assert.equal(leader["instance.shared"], true);
-  assert.equal(leader["instance.firstCwdMatches"], false);
+  assert.equal(leader["instance.firstCwd"], CwdMatch.OTHER);
+  assert.equal(leader["instance.secondCwd"], null);
   assert.equal(Object.fromEntries(sharedInstanceFacts({ first: {}, second: {}, cwds }))["instance.shared"], null);
 });
 

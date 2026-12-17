@@ -30,6 +30,8 @@ const LEGACY_WRAPPER_TARGET = "cursor-agent.ps1";
 const UNIFIED_WRAPPER_TARGET = "agent-host";
 const WRAPPER_NOTE_PREFIX = "windows-wrapper-resolution:";
 const NODE_IMAGE = /^node(\.exe)?$/i;
+/** A dated build folder; the switch also leaves helper folders such as `pending-launchers` beside them. */
+const VERSION_DIR = /^\d{4}\.\d{1,2}\.\d{1,2}-/;
 const GROK_BINARIES = Object.freeze(["agent-host", "grok", "agent"]);
 const PATH_NAMES = Object.freeze(["agent", "cursor-agent", "grok"]);
 const WINDOWS_PATH_EXTS = Object.freeze([".com", ".exe", ".bat", ".cmd", ".ps1"]);
@@ -102,7 +104,7 @@ export function legacyFacts(io) {
   return [
     ["legacy.root", io.exists(root)],
     ...wrappers.map((name) => /** @type {[string, unknown]} */ ([`legacy.wrapper.${name}`, wrapperKind(io.readText(path.join(root, name)))])),
-    ["legacy.versions", io.listDirs(path.join(root, "versions"))?.length ?? 0],
+    ["legacy.versions", (io.listDirs(path.join(root, "versions")) ?? []).filter((name) => VERSION_DIR.test(name)).length],
   ];
 }
 
