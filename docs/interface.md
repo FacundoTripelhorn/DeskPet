@@ -208,7 +208,7 @@ Shown inside the reply when Cursor asks to run a command or make another change 
 - **Risky requests** (install, network, delete, or a write outside the conversation's folder) use the danger colour for the border and icon, and **Allow once** becomes outlined in danger instead of filled.
 - **Hint:** "Typing below won't answer this." Neither button takes focus by itself, and Enter in the composer never answers the card. Tab reaches both buttons.
 - **After a decision** the card disappears and the step trail records it: "Ran npm test · 42 passed" or "Didn't run npm test · you said no". Stop while a card is waiting denies it and records "· stopped".
-- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet looks up once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
+- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet meows silently once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
 
 **Built, as approved: card A in the panel, banner Q1 in the Quick Bubble, D1 + D2 on the desktop.** Where the build differs from the list above, the build is what ships:
 
@@ -461,14 +461,15 @@ Settings & diagnostics opens over the conversation from the header or the tray's
 
 The approved art is `docs/design/dinosaurio/`. It is the source: the app's frames and portraits are made from these files and from no other image. There is no larger sheet to cut them from again.
 
-- `frames/`: 54 body frames at 2× (416×218): idle 1–6, look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each.
+- `frames/`: 55 body frames at 2× (416×218): idle 1–6, meow 1 (idle 1 with his mouth open), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each.
 - `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x.
-- `manifest.json`: for every frame and face, where it comes from (`prototype` or `summary`), whether its irises were recoloured, and its approval (`proposed` until the owner approves it, then `approved`).
+- `manifest.json`: for every frame and face, where it comes from (`prototype`, `summary` or `edited`), whether its irises were recoloured, and its approval (`proposed` until the owner approves it, then `approved`).
 
 Where the pixels come from:
 
 - **Prototype (15 frames and every face):** the third-revision sheet's own pixels, as cut for the prototype: idle 1–6, look 1, 2 and 4, work 1–4, error 1 and 3.
 - **Summary (the other 39 frames):** `docs/design/dinosaurio-frames.png`, a 256-colour picture of the same sheet on a cream background, is the only copy left. Each frame is cut from it and the cream is un-mixed from the edge pixels. The 256 colours turned the green eyes brown, so the irises of the 24 frames with open eyes are recoloured with the prototype frames' iris greens, matched by brightness. Pupils, highlights and outlines keep their pixels. Their whiskers are thinner than the prototype's, broken where the cream swallowed the lightest pixels.
+- **Edited (meow 1):** idle 1 with the open mouth of the surprised face, scaled into his muzzle and blended at its edges. Nothing else of idle 1 changes.
 - **Every frame:** fur pixels the original un-mixing left at alpha 240–254 are opaque, so he is not slightly see-through. Each pose stands on row 104 at 1× (208 at 2×), so he does not bob between frames. The 15 prototype frames keep the design's horizontal placement; the recovered sitting poses put their front paws where the prototype's do (x 96 at 1×, 192 at 2×); wide poses (walking, running, stretching, lying, sleeping, playing, eating, the laptop, jumping) centre on the frame. Specks away from the body are removed.
 
 Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar with the teal tag, feline proportions and no white fur (no fur pixel lighter than 230 on every channel; whiskers and eye highlights are light grey). Frames stay 208×109 at 1×, so the window, the hit test and click-through do not change.
@@ -480,19 +481,19 @@ Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar wit
 | Agent state | Desktop pose | Header portrait | Tray |
 |---|---|---|---|
 | idle, panel or bubble open | look 1 (sitting, attentive) | neutral | neutral |
-| idle, nothing open | idle 1 held; idle 2 (eyes closed), idle 3 and 4 (a glance aside) and idle 5 (a look up) as short accents; rest behaviours groom, stretch, and lie down then sleep | neutral | neutral |
-| connecting (a session starting) | look 2 (head tilted up, curious) | curious | neutral |
-| folder change | idle 3 (a glance aside), once, then back | curious | neutral |
+| idle, nothing open | lie 1 (lying down, eyes open) held, with lie 2 as a slow blink; rest behaviours groom, stretch, and lie 3 and 4 then sleep. Sitting accents idle 2 to 5 (eyes closed, a glance aside, a look up) when he is sitting | neutral | neutral |
+| connecting (a session starting) | look 2 and look 3 in turn: his head goes from one side to the other | curious | neutral |
+| folder change | walk 1 to 4, a few steps, then look 1 | curious | neutral |
 | working | work 1 to 4 at the laptop | curious | neutral |
-| awaiting approval | look 4 (looks up) once, then look 1 | surprised | surprised |
+| awaiting approval | a silent meow: idle 1 and meow 1 in turn, twice, then look 1 | surprised | surprised |
 | completed | idle 2 (eyes closed, content), then idle | happy | neutral |
 | stalled | error 3 (head tilted, confused) | sleepy | neutral |
 | error, disconnected | error 1 (worried, ears back) | grumpy | neutral |
 
-- He looks up once when something needs you, not in a loop (section 9).
-- The default idle never plays the rear view (idle 6) or turns him round: he rests in one pose. How long each pose lasts belongs to the idle pacing work, not to this table.
+- He meows (without sound) once when something needs you, not in a loop (section 9).
+- The default idle never plays the rear view (idle 6) or turns him round: he rests lying down. How long each pose lasts belongs to the idle pacing work, not to this table.
 - Connecting and folder change play only on the real operation, never as fake progress, and they are short so they do not look like working.
-- Not used yet: idle 6, look 3, error 2 and 4, and walk, run, jump, play and eat, which wait for desktop movement.
+- Not used yet: idle 6, look 4, error 2 and 4, and run, jump, play and eat, which wait for desktop movement.
 - No LLM calls drive any of this. Every pose and face follows a normalized session event.
 
 ### 7.3 Portraits
@@ -547,7 +548,7 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Running step | 1 s spinner rotation | Static icon |
 | Status timer | text updates once a second | Same |
 | Dinosaurio | existing clips | Holds the first frame (existing) |
-| Something needs you | Dinosaurio looks up once (1.4 s), then listens | Shows the listening pose |
+| Something needs you | Dinosaurio meows silently once (about 1.4 s), then listens | Shows the listening pose |
 | Unread reply | The badge appears after 450 ms, no fade; it moves only with the pet's own frames | Same: the pet holds one frame, so the badge holds still |
 
 No bouncing, pulsing badges or attention loops. The pet's frame changes are the only ambient motion.

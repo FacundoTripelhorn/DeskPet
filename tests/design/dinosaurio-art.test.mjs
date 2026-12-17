@@ -29,7 +29,7 @@ const SUFFIX_2X = "@2x";
 /** The last row with a mostly opaque pixel, at 2× (row 104 at 1×). */
 const GROUND_ROW_2X = 208;
 const OPAQUE_ALPHA = 128;
-const Source = Object.freeze({ PROTOTYPE: "prototype", SUMMARY: "summary" });
+const Source = Object.freeze({ PROTOTYPE: "prototype", SUMMARY: "summary", EDITED: "edited" });
 const Status = Object.freeze({ PROPOSED: "proposed", APPROVED: "approved" });
 /** @type {Set<string>} */
 const SOURCES = new Set(Object.values(Source));
