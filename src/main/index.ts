@@ -32,7 +32,7 @@ import { PanelView, type OpenableView } from "../renderer/panel-view.mjs";
 import { desktopBubbleMayShow } from "../renderer/desktop-bubble.mjs";
 import { readDockRequest } from "../desktop/dock-layout.mjs";
 import { undockPet } from "../desktop/pet-dock.mjs";
-import { PANEL_HEIGHT, PANEL_WIDTH, dockPanel, placePanelWindow, redockIfWanted } from "./panel-place";
+import { PANEL_HEIGHT, PANEL_WIDTH, dockOn, dockPanel, placePanelWindow, redockIfWanted } from "./panel-place";
 import { createDeskPetTray, type DeskPetTray } from "./tray";
 import { settingsOptions } from "./settings";
 import { createShortcutRegistry, trayShortcuts } from "./shortcuts";
@@ -830,6 +830,7 @@ const quickBubbleShortcut = createQuickBubbleShortcut({
 function setPanelDocked(docked: boolean, source: string): Promise<void> {
   return dockPanel(docked, source, {
     presence, quitting: () => quitting, summon: () => summonPet(source, false), openPanel: () => controller.setPanelOpen(true), showPanel,
+    onDockChange: () => tray?.setDocked(dockOn(presence)),
   });
 }
 
@@ -927,10 +928,7 @@ async function start(): Promise<void> {
     ensureWindow: ensurePetWindow,
     sendLayout: sendPetLayout,
     onCatMoved: (cat: { x: number; y: number }) => controller.movePet(cat),
-    afterLayout: () => {
-      placePanelIfVisible();
-      tray?.setDocked(Boolean(presence?.docked));
-    },
+    afterLayout: () => { placePanelIfVisible(); tray?.setDocked(dockOn(presence)); },
     onHiddenChange: (hidden: boolean) => handleHiddenChange(hidden),
     log: presenceLog,
   });

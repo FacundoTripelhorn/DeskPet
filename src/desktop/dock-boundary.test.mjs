@@ -30,12 +30,15 @@ test("it docks only when asked, and closing the panel undocks", () => {
   assert.doesNotMatch(main + place, /dockPet\(presence\)[^;]*restore|store\.load\(\)[\s\S]{0,80}dockPet/);
   // Reopening docks again only while it is open and wanted; only the person's Undock forgets it.
   assert.match(main, /redockIfWanted\(presence, controller\.snapshot\(\)\.panelOpen === true\);\s+placePanel\(\);/);
-  assert.match(place, /if \(!docked\) \{\s+forgetDock\(presence\);/);
+  assert.match(place, /if \(!docked\) \{\s+forgetDock\(presence\);\s+undockPet\(presence, source\);\s+deps\.onDockChange\(\);/);
+  // The tray offers Undock while the panel is closed but will reopen docked.
+  assert.match(place, /presence\.docked \|\| wantsDock\(presence\)/);
+  assert.match(main, /afterLayout: \(\) => \{ placePanelIfVisible\(\); tray\?\.setDocked\(dockOn\(presence\)\); \}/);
+  assert.match(main, /onDockChange: \(\) => tray\?\.setDocked\(dockOn\(presence\)\)/);
 });
 
 test("the tray offers the other way, and the header shows the state", () => {
   assert.match(tray, /\{ label: "Undock panel", click: \(\) => actions\.setDocked\(false\) \}/);
   assert.match(tray, /\{ label: "Dock panel to screen edge", click: \(\) => actions\.setDocked\(true\) \}/);
-  assert.match(main, /tray\?\.setDocked\(Boolean\(presence\?\.docked\)\);/);
   assert.match(header, /aria-label="Dock to screen edge"\s+aria-pressed=\{docked\}/);
 });

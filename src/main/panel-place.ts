@@ -32,6 +32,13 @@ export interface DockPanelDeps {
   summon(): Promise<void>;
   openPanel(): void;
   showPanel(): void;
+  /** The tray's Dock / Undock item follows the person's choice, also while the panel is closed. */
+  onDockChange(): void;
+}
+
+/** Whether the panel is docked, or will dock when it opens: what the tray offers to undo. */
+export function dockOn(presence: PetPresence | null): boolean {
+  return Boolean(presence && (presence.docked || wantsDock(presence)));
 }
 
 /**
@@ -44,6 +51,7 @@ export async function dockPanel(docked: boolean, source: string, deps: DockPanel
   if (!docked) {
     forgetDock(presence);
     undockPet(presence, source);
+    deps.onDockChange();
     return;
   }
   if (presence.isHidden()) await deps.summon();
