@@ -2,377 +2,377 @@
   "frames": {
     "idle-1": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "idle-2": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "idle-3": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "idle-4": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "idle-5": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "idle-6": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "meow-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "blink-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "look-1": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "look-2": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "look-3": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "look-4": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "work-1": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "work-2": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "work-3": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "work-4": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "error-1": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "error-2": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "error-3": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "error-4": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "walk-1": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "walk-2": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "walk-3": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "walk-4": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "run-1": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "run-2": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "run-3": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "run-4": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "groom-1": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "groom-2": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "groom-3": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "groom-4": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "stretch-1": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "stretch-2": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "stretch-3": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "stretch-4": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "lie-1": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "lie-2": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "lie-3": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "lie-4": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "sleep-1": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "sleep-2": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "sleep-3": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "sleep-4": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "play-1": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "play-2": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "play-3": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "play-4": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "eat-1": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "eat-2": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "eat-3": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "eat-4": {
       "source": "summary",
-      "status": "proposed"
+      "status": "approved"
     },
     "jump-1": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "jump-2": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "jump-3": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "jump-4": {
       "source": "summary",
       "irisesRecoloured": true,
-      "status": "proposed"
+      "status": "approved"
     },
     "rest-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "rest-2": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "connect-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "connect-2": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "connect-3": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "needs-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "needs-2": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "done-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "done-2": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "done-3": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "stalled-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "stalled-2": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "stalled-3": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "stalled-4": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "unplugged-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "unplugged-2": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "warning-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "warning-2": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "box-1": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "box-2": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "box-3": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "box-4": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "box-5": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "box-6": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     },
     "box-7": {
       "source": "edited",
-      "status": "proposed"
+      "status": "approved"
     }
   },
   "portraits": {
     "neutral": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "curious": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "happy": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "grumpy": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "surprised": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     },
     "sleepy": {
       "source": "prototype",
-      "status": "proposed"
+      "status": "approved"
     }
   }
 }
