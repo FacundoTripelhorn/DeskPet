@@ -41,10 +41,11 @@ test("a queued instruction does not pretend the pet is working", () => {
   assert.equal(panelPhaseForEvent("cancelled", { type: "instruction_discarded" }), "cancelled");
 });
 
-test("a failure after disconnect stays disconnected in the panel", () => {
+test("a failure after disconnect stays disconnected in the panel and on the pet", () => {
   assert.equal(panelPhaseForEvent("disconnected", { type: "run_failed" }), "disconnected");
   assert.equal(panelPhaseForEvent("disconnected", { type: "assistant_delta" }), "disconnected");
   assert.equal(petAnimationForEvent("error", { type: "run_failed" }), "error");
+  assert.equal(petAnimationForEvent("disconnected", { type: "run_failed" }), "disconnected");
 });
 
 test("unknown events keep the current animation", () => {

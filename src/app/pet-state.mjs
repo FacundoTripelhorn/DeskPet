@@ -55,6 +55,18 @@ export function dominantPet(states) {
  * @param {Record<string, any> | null | undefined} event
  */
 export function petAnimationForEvent(current, event) {
+  const next = runAnimation(current, event);
+  // As in the panel: once Cursor is gone, the turn's own failure or late output does not replace
+  // the unplugged pose; only a turn's end (completed or cancelled) moves him on.
+  const ended = next === PetAnimation.IDLE || next === PetAnimation.COMPLETED;
+  return current === PetAnimation.DISCONNECTED && !ended ? PetAnimation.DISCONNECTED : next;
+}
+
+/**
+ * @param {string | undefined} current
+ * @param {Record<string, any> | null | undefined} event
+ */
+function runAnimation(current, event) {
   switch (event?.type) {
     case ProviderEvent.RUN_STARTED:
       return PetAnimation.WORKING;

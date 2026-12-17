@@ -330,7 +330,7 @@ test("a Cursor process crash disconnects the UI and does not spawn a replacement
     await assert.rejects(running, (error) => error.message === DIAGNOSTIC.disconnected);
     await waitFor(() => controller.snapshot().phase === "disconnected");
     const snapshot = controller.snapshot();
-    assert.equal(snapshot.pet, "error");
+    assert.equal(snapshot.pet, "disconnected");
     assert.equal(snapshot.phase, "disconnected");
     assert.equal(snapshot.sessions[0].active, false);
     assert.equal(agent.spawnCount, 1);
