@@ -243,6 +243,90 @@
       "source": "summary",
       "irisesRecoloured": true,
       "status": "proposed"
+    },
+    "rest-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "rest-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "connect-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "connect-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "connect-3": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "needs-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "needs-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "done-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "stalled-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "stalled-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "stalled-3": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "unplugged-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "unplugged-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "warning-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "box-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "box-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "box-3": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "box-4": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "box-5": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "box-6": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "box-7": {
+      "source": "edited",
+      "status": "proposed"
     }
   },
   "portraits": {
