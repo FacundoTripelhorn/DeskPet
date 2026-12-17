@@ -34,7 +34,7 @@ process ledger.
 | Sessions, controller, storage | `src/app/`, `src/session/` | `node --test "src/app/**/*.test.mjs" "src/session/**/*.test.mjs"` |
 | Desktop placement and shortcuts | `src/desktop/` | `node --test "src/desktop/**/*.test.mjs"` |
 | Anything a page renders | `src/renderer/`, `src/pet/`, `src/preload/` | `just test`, then `just test-visual` on Windows |
-| IPC, CSP or `webPreferences` | `src/app/ipc.mjs`, `src/main/index.ts` | `just test`: a test fails when the visual harness's copies drift from `src/main/index.ts` |
+| IPC, CSP or `webPreferences` | `src/app/ipc.mjs`, `src/main/index.ts`, `window-policy.ts` | `just test`: a test fails when the visual harness's copies drift from `src/main/index.ts` or `window-policy.ts` |
 | Docs only | `docs/`, `AGENTS.md`, `README.md` | None; check links |
 
 ## What only the owner can verify

@@ -32,7 +32,7 @@ opens a small chat.
 
 | Component | Path | Responsibility |
 |---|---|---|
-| Electron main | `src/main/index.ts`, `tray.ts` | Windows, CSP and `webPreferences`, IPC wiring, tray, single instance, quit |
+| Electron main | `src/main/index.ts`, `tray.ts`, `window-policy.ts` | Windows, CSP and `webPreferences`, IPC wiring, tray, single instance, quit |
 | IPC routes | `src/app/ipc.mjs`, `ipc-actions.mjs`, `validate.mjs` | The fixed route table: which window may call what, the action names, payload validation |
 | Controller | `src/app/controller.mjs`, `controller-snapshot.mjs`, `controller-context.mjs`, `controller-continue.mjs`, `continue-restore.mjs`, `controller-start.mjs`, `controller-history.mjs`, `controller-reads.mjs`, `controller-actions.mjs`, `controller-approvals.mjs`, `controller-status.mjs`, `controller-runtimes.mjs`, `controller-surfaces.mjs`, `controller-shutdown.mjs`, `controller-first-run.mjs`, `controller-options.mjs`, `manager-views.mjs`, `resume-availability.mjs` | Presentation: which conversation is shown, panel and bubble state, History browsing, status checks, the snapshot sent to the pages |
 | Session manager | `src/app/session-manager.mjs`, `process-tracker.mjs`, `start-refusal.mjs`, `recovery-gate.mjs`, `status-probe.mjs` | Creates and disposes every Cursor adapter; enforces the session limit and workspace locks; registry of every process it started |
