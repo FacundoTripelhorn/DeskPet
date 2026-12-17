@@ -28,6 +28,9 @@ test("it docks only when asked, and closing the panel undocks", () => {
   // Opened before docking, so the publish that docking causes does not undock it again.
   assert.match(place, /deps\.openPanel\(\);\s+if \(dockPet\(presence\)\) deps\.showPanel\(\);/);
   assert.doesNotMatch(main + place, /dockPet\(presence\)[^;]*restore|store\.load\(\)[\s\S]{0,80}dockPet/);
+  // Reopening docks again only while it is open and wanted; only the person's Undock forgets it.
+  assert.match(main, /redockIfWanted\(presence, controller\.snapshot\(\)\.panelOpen === true\);\s+placePanel\(\);/);
+  assert.match(place, /if \(!docked\) \{\s+forgetDock\(presence\);/);
 });
 
 test("the tray offers the other way, and the header shows the state", () => {

@@ -11,6 +11,26 @@ import { reconcilePlacement } from "./pet-placement.mjs";
 /** @typedef {import("./dock-layout.mjs").DockLayout} DockLayout */
 
 /**
+ * Who asked for the docked panel and has not undocked it since. Closing the panel undocks it,
+ * but it opens docked again until the person undocks it or DeskPet quits. Held in memory only.
+ * @type {WeakSet<PetPresence>}
+ */
+const dockWanted = new WeakSet();
+
+/** @param {PetPresence} presence */
+export function wantsDock(presence) {
+  return dockWanted.has(presence);
+}
+
+/**
+ * The person undocked the panel: the next open floats it beside Dinosaurio again.
+ * @param {PetPresence} presence
+ */
+export function forgetDock(presence) {
+  dockWanted.delete(presence);
+}
+
+/**
  * Dock on the work area he is on. Refused while he is hidden or has no place yet.
  * @param {PetPresence} presence
  * @returns {DockLayout | null}
@@ -21,6 +41,7 @@ export function dockPet(presence) {
   if (!workArea) return null;
   const layout = dockLayout(presence.docked ? presence.intent?.cat ?? presence.cat : presence.cat, workArea);
   presence.docked = layout;
+  dockWanted.add(presence);
   presence.cat = { ...layout.cat };
   presence.apply();
   presence.log(`Docked the panel to the ${layout.edge} edge.`);

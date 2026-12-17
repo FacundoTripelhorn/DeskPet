@@ -1,5 +1,5 @@
 import type { BrowserWindow } from "electron";
-import { dockPet, undockPet } from "../desktop/pet-dock.mjs";
+import { dockPet, forgetDock, undockPet, wantsDock } from "../desktop/pet-dock.mjs";
 import type { PetPresence } from "../desktop/presence.mjs";
 import { panelShellLayout } from "../desktop/window-layout.mjs";
 import type { PanelShellLayout } from "../renderer/types";
@@ -42,6 +42,7 @@ export async function dockPanel(docked: boolean, source: string, deps: DockPanel
   const { presence } = deps;
   if (deps.quitting() || !presence) return;
   if (!docked) {
+    forgetDock(presence);
     undockPet(presence, source);
     return;
   }
@@ -50,4 +51,12 @@ export async function dockPanel(docked: boolean, source: string, deps: DockPanel
   // Open first: a closed panel undocks, and docking publishes his new spot.
   deps.openPanel();
   if (dockPet(presence)) deps.showPanel();
+}
+
+/**
+ * Before the panel shows: dock it again if the person docked it and has not undocked it since
+ * (closing it only put Dinosaurio back). Only while the panel is open, which keeps it docked.
+ */
+export function redockIfWanted(presence: PetPresence | null, panelOpen: boolean): void {
+  if (presence && panelOpen && !presence.docked && wantsDock(presence)) dockPet(presence);
 }

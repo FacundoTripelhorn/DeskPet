@@ -32,7 +32,7 @@ import { PanelView, type OpenableView } from "../renderer/panel-view.mjs";
 import { desktopBubbleMayShow } from "../renderer/desktop-bubble.mjs";
 import { readDockRequest } from "../desktop/dock-layout.mjs";
 import { undockPet } from "../desktop/pet-dock.mjs";
-import { PANEL_HEIGHT, PANEL_WIDTH, dockPanel, placePanelWindow } from "./panel-place";
+import { PANEL_HEIGHT, PANEL_WIDTH, dockPanel, placePanelWindow, redockIfWanted } from "./panel-place";
 import { createDeskPetTray, type DeskPetTray } from "./tray";
 import { settingsOptions } from "./settings";
 import { createShortcutRegistry, trayShortcuts } from "./shortcuts";
@@ -133,7 +133,7 @@ function broadcast(snapshot: Snapshot): void {
     preview: desktopBubbleMayShow(snapshot),
     quick: snapshot.quickBubbleOpen === true,
   });
-  // The docked panel lasts while it is open: closing it puts Dinosaurio back (docs/interface.md 6.12).
+  // Closing the docked panel puts Dinosaurio back; it docks again when it reopens (docs/interface.md 6.12).
   // Undocking moves him, so this snapshot's petPosition is stale: publish a fresh one instead.
   if (!snapshot.panelOpen && presence?.docked && undockPet(presence, "panel-closed")) {
     broadcast(controller.snapshot() as unknown as Snapshot);
@@ -187,6 +187,7 @@ function placePanelIfVisible(): void {
 
 function showPanel(): void {
   if (!panelWindow || panelWindow.isDestroyed()) return;
+  redockIfWanted(presence, controller.snapshot().panelOpen === true);
   placePanel();
   panelWindow.setAlwaysOnTop(true, TOPMOST_LEVEL);
   panelWindow.show();
