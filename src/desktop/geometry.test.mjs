@@ -55,11 +55,10 @@ const PANEL = { width: 380, height: 560 };
 const insideWorkArea = (cat, area) => containsRect(area, bodyRect(cat));
 
 test("the cat body box covers every idle frame's opaque pixels", () => {
-  const idleFrames = IDLE_CLIPS.flatMap((name) => CLIPS[name].frames);
   const spriteDir = join(dirname(fileURLToPath(import.meta.url)), "../pet/sprites/dinosaurio");
   const box = { x: CAT_BODY.x, y: CAT_BODY.y, width: CAT_BODY.width, height: CAT_BODY.height };
   assert.ok(containsRect({ x: 0, y: 0, width: FRAME_WIDTH, height: FRAME_HEIGHT }, box));
-  for (const frame of idleFrames) {
+  for (const frame of IDLE_CLIPS.flatMap((name) => CLIPS[name].frames)) {
     const image = decodePng(readFileSync(join(spriteDir, frame.file)));
     for (let y = 0; y < image.height; y++) {
       for (let x = 0; x < image.width; x++) {

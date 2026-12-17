@@ -247,7 +247,6 @@ test("type, focus, motion, and forced-colors are part of the sheet", () => {
   assert.match(tokensCss, /prefers-reduced-motion:\s*reduce/);
   assert.match(stylesCss, /forced-colors:\s*active/);
   assert.match(stylesCss, /CanvasText/);
-  // His frames follow the approved rendering rule: smoothed, never nearest-neighbour (7.1).
   assert.doesNotMatch(stylesCss, /image-rendering:\s*(pixelated|crisp-edges)/);
   assert.match(stylesCss, /\.pet-stage\s*\{[^}]*background:\s*transparent[^}]*pointer-events:\s*none/s);
   assert.match(stylesCss, /\.panel-root\s*\{[^}]*background:\s*transparent/s);
