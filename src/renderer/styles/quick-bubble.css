@@ -24,8 +24,10 @@
   user-select: text;
 }
 
-/* The 16px rotated square points at Dinosaurio's body. */
-.quick-bubble::after {
+/* The 16px rotated square points at Dinosaurio's body; the desktop bubbles share it. A bubble with
+   its own colours sets --dp-pointer-bg and --dp-pointer-line. */
+.quick-bubble::after,
+.speech-bubble::after {
   content: "";
   position: absolute;
   left: var(--qb-pointer-x);
@@ -33,20 +35,22 @@
   width: 16px;
   height: 16px;
   box-sizing: border-box;
-  background: var(--dp-surface);
+  background: var(--dp-pointer-bg, var(--dp-surface));
   transform: rotate(45deg);
 }
 
-.quick-above::after {
+.quick-above::after,
+.speech-above::after {
   bottom: -8px;
-  border-right: var(--dp-border) solid var(--dp-line);
-  border-bottom: var(--dp-border) solid var(--dp-line);
+  border-right: var(--dp-border) solid var(--dp-pointer-line, var(--dp-line));
+  border-bottom: var(--dp-border) solid var(--dp-pointer-line, var(--dp-line));
 }
 
-.quick-below::after {
+.quick-below::after,
+.speech-below::after {
   top: -8px;
-  border-left: var(--dp-border) solid var(--dp-line);
-  border-top: var(--dp-border) solid var(--dp-line);
+  border-left: var(--dp-border) solid var(--dp-pointer-line, var(--dp-line));
+  border-top: var(--dp-border) solid var(--dp-pointer-line, var(--dp-line));
 }
 
 .qb-thread {

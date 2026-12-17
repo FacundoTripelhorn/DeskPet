@@ -55,13 +55,27 @@
 /* The other desktop bubbles (docs/interface.md 6.11): a problem, hello, and a finished reply's line. */
 .speech-action {
   display: block;
-  margin-top: 2px;
   color: var(--dp-text-subtle);
+  font-size: var(--dp-type-secondary-size);
   font-weight: 600;
 }
 
+.speech-problem .speech-action {
+  color: inherit;
+}
+
+/* Like the design's problem balloon: the warning colours, the pointer included. */
 .speech-problem {
-  border-color: color-mix(in srgb, var(--dp-danger) 45%, var(--dp-line));
+  --dp-pointer-bg: var(--dp-warn-bg);
+  --dp-pointer-line: var(--dp-warn-line);
+  border-color: var(--dp-warn-line);
+  background: var(--dp-warn-bg);
+  color: var(--dp-warn-text);
+}
+
+.speech-problem:hover:not(:disabled) {
+  --dp-pointer-bg: var(--dp-warn-bg);
+  background: var(--dp-warn-bg);
 }
 
 .speech-problem-title {
@@ -72,9 +86,9 @@
   font-weight: 600;
 }
 
-/* With its title, the body keeps to three lines so the bubble fits BUBBLE_MAX_HEIGHT. */
+/* With its title, the body keeps to two lines so the bubble fits BUBBLE_MAX_HEIGHT. */
 .speech-problem .speech-bubble-text {
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
 }
 
 .speech-problem-title .dp-icon {

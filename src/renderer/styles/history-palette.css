@@ -100,7 +100,7 @@ button.filter-chip[aria-pressed="true"] {
   height: 32px;
 }
 
-/* The header's portrait crop, shown smaller: the tile keeps its 1x pixels and clips them. */
+/* The header's 44px head crop, scaled down whole to 32px (32/44) so his face fits the tile. */
 .history-portrait .panel-portrait {
   flex-basis: 32px;
   width: 32px;
@@ -109,8 +109,11 @@ button.filter-chip[aria-pressed="true"] {
 }
 
 .history-portrait .panel-portrait-source {
-  left: -105px;
-  top: -24px;
+  width: calc(208px * 32 / 44);
+  height: calc(109px * 32 / 44);
+  left: calc(-99px * 32 / 44);
+  top: calc(-20px * 32 / 44);
+  image-rendering: auto;
 }
 
 .history-plus {

@@ -247,19 +247,24 @@ export interface PanelShellLayout {
 
 /** Sent by the main process when the speech bubble placement changes. */
 export interface PetLayout {
-  bubble: { placement: "above" | "below"; offsetX: number } | null;
+  /** Where a desktop bubble sits: placed like the Quick Bubble, without its height limit. */
+  bubble: BubblePlace | null;
   /** Where the Quick Bubble sits in the pet window, from the main process. */
   quick: QuickLayout | null;
 }
 
-export interface QuickLayout {
+/** Where a bubble with a pointer sits beside Dinosaurio's body (the Quick Bubble and the desktop bubbles). */
+export interface BubblePlace {
   placement: "above" | "below";
   /** Bubble center relative to the window center, in DIP. */
   offsetX: number;
   /** Pointer tip, from the bubble's left edge. */
   pointerX: number;
-  /** Distance from the window edge nearest the bubble's anchor to the bubble's edge. */
+  /** Distance from the cat frame's edge nearest the bubble to the bubble's edge. */
   inset: number;
+}
+
+export interface QuickLayout extends BubblePlace {
   /** The tallest the bubble may be here without leaving the work area. */
   maxHeight: number;
 }

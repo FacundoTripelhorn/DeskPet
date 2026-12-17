@@ -1,9 +1,10 @@
 import { StrictMode, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { BUBBLE_GAP, BUBBLE_WIDTH, PET_CAT_TOP } from "../desktop/geometry.mjs";
+import { PET_CAT_TOP } from "../desktop/geometry.mjs";
+import { speechBubbleLayout } from "../desktop/window-layout.mjs";
 import { ALPHA_THRESHOLD, badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
-import { FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
+import { FRAME_WIDTH } from "../pet/catalog.mjs";
 import { needsYouDescription } from "./approval-view.mjs";
 import { DesktopBubble, useDesktopBubble } from "./DesktopBubble";
 import { Dinosaurio } from "./Dinosaurio";
@@ -16,6 +17,8 @@ import { useSnapshot } from "./use-snapshot";
 import "./styles.css";
 
 const api = window.deskpetPet;
+/** Before main's first layout arrives: above him, with no work area to shift away from. */
+const UNPLACED_BUBBLE = speechBubbleLayout({ x: 0, y: 0 });
 
 function PetWindow() {
   const snapshot = useSnapshot(api);
@@ -230,12 +233,6 @@ function PetWindow() {
   // frame PET_CAT_TOP from its top. So he is pinned with constants, correct from the first frame
   // and whatever order the layout and snapshot arrive in. Bubbles are placed from his frame.
   const catStyle: CSSProperties = { marginLeft: -FRAME_WIDTH / 2, top: PET_CAT_TOP };
-  const bubbleStyle: CSSProperties = {
-    marginLeft: (layout.bubble?.offsetX ?? 0) - BUBBLE_WIDTH / 2,
-    ...(layout.bubble?.placement === "below"
-      ? { top: PET_CAT_TOP + FRAME_HEIGHT + BUBBLE_GAP }
-      : { bottom: `calc(100% - ${PET_CAT_TOP - BUBBLE_GAP}px)` }),
-  };
 
   return (
     <div
@@ -247,7 +244,7 @@ function PetWindow() {
       {bubble && (
         <DesktopBubble
           bubble={bubble}
-          style={bubbleStyle}
+          place={layout.bubble ?? UNPLACED_BUBBLE}
           onReview={() => void api.reviewRequest()}
           onOpenPanel={() => void api.openPanel()}
           onOpenProblem={() => void api.openProblem()}

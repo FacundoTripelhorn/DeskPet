@@ -1,8 +1,10 @@
-import { useEffect, useState, type CSSProperties, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { shortCommand } from "./approval-view.mjs";
-import { DesktopBubbleKind, HELLO_TEXT, desktopBubble, rememberBubbles, type DesktopBubble as Bubble } from "./desktop-bubble.mjs";
+import { bubblePlaceStyle } from "./bubble-place";
+import { DesktopBubbleKind, HELLO_BODY, HELLO_TITLE, desktopBubble, rememberBubbles, type DesktopBubble as Bubble } from "./desktop-bubble.mjs";
+import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { Icon } from "./icons";
-import type { Snapshot } from "./types";
+import type { BubblePlace, Snapshot } from "./types";
 
 /**
  * The one desktop bubble the snapshot calls for (`docs/interface.md` 6.11), with what this page
@@ -22,7 +24,8 @@ export function useDesktopBubble(snapshot: Snapshot | null, quickOpen: boolean):
 
 interface DesktopBubbleProps {
   bubble: Bubble;
-  style: CSSProperties;
+  /** Where main placed it: like the Quick Bubble, with its pointer on Dinosaurio. */
+  place: BubblePlace;
   /** Needs you: opens the panel on the waiting request. */
   onReview(): void;
   /** A problem or a finished reply: opens the panel. */
@@ -33,28 +36,45 @@ interface DesktopBubbleProps {
   onHello(): void;
 }
 
+/** Dinosaurio's small face beside a bubble's words; the words say what it is. */
+function Face({ children }: { children: ReactNode }) {
+  return (
+    <span className="speech-row">
+      <span className="speech-face"><DinosaurioPortrait decorative /></span>
+      <span className="speech-body">{children}</span>
+    </span>
+  );
+}
+
 /** A desktop bubble. Each one opens something; none answers a request or starts Cursor. */
-export function DesktopBubble({ bubble, style, onReview, onOpenPanel, onOpenProblem, onHello }: DesktopBubbleProps) {
+export function DesktopBubble({ bubble, place, onReview, onOpenPanel, onOpenProblem, onHello }: DesktopBubbleProps) {
   const act = (action: () => void) => (event: MouseEvent) => {
     event.stopPropagation();
     action();
   };
-  const common = { type: "button" as const, style, onPointerDown: (event: { stopPropagation(): void }) => event.stopPropagation() };
+  const common = {
+    type: "button" as const,
+    style: bubblePlaceStyle(place),
+    onPointerDown: (event: { stopPropagation(): void }) => event.stopPropagation(),
+  };
+  const shell = `speech-bubble speech-${place.placement}`;
   switch (bubble.kind) {
     case DesktopBubbleKind.NEEDS_YOU:
       return (
-        <button {...common} className="speech-bubble speech-needs" onClick={act(onReview)}>
-          <span className="speech-bubble-text">
-            {bubble.command !== null
-              ? <><strong>Needs you</strong> · Run <code>{shortCommand(bubble.command, 40)}</code>?</>
-              : <><strong>Needs you</strong> · in another conversation</>}
-          </span>
+        <button {...common} className={`${shell} speech-needs`} onClick={act(onReview)}>
+          <Face>
+            <span className="speech-bubble-text">
+              {bubble.command !== null
+                ? <><strong>Needs you</strong> · Run <code>{shortCommand(bubble.command, 40)}</code>?</>
+                : <><strong>Needs you</strong> · in another conversation</>}
+            </span>
+          </Face>
           <span className="speech-needs-open">Open to answer ›</span>
         </button>
       );
     case DesktopBubbleKind.PROBLEM:
       return (
-        <button {...common} className="speech-bubble speech-problem" onClick={act(onOpenProblem)}>
+        <button {...common} className={`${shell} speech-problem`} onClick={act(onOpenProblem)}>
           <span className="speech-problem-title"><Icon name="warning" />{bubble.title}</span>
           <span className="speech-bubble-text">{bubble.body}</span>
           <span className="speech-action">Open ›</span>
@@ -62,14 +82,14 @@ export function DesktopBubble({ bubble, style, onReview, onOpenPanel, onOpenProb
       );
     case DesktopBubbleKind.HELLO:
       return (
-        <button {...common} className="speech-bubble speech-hello" onClick={act(onHello)}>
-          <span className="speech-bubble-text">{HELLO_TEXT}</span>
+        <button {...common} className={`${shell} speech-hello`} onClick={act(onHello)}>
+          <Face><strong>{HELLO_TITLE}</strong> <span className="speech-line">{HELLO_BODY}</span></Face>
         </button>
       );
     default:
       return (
-        <button {...common} className="speech-bubble" onClick={act(onOpenPanel)}>
-          <span className="speech-bubble-text">{bubble.text}</span>
+        <button {...common} className={shell} onClick={act(onOpenPanel)}>
+          <Face><span className="speech-bubble-text">{bubble.text}</span></Face>
           <span className="speech-action">Click to read</span>
         </button>
       );
