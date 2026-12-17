@@ -461,7 +461,7 @@ Settings & diagnostics opens over the conversation from the header or the tray's
 
 The approved art is `docs/design/dinosaurio/`. It is the source: the app's frames and portraits are made from these files and from no other image. There is no larger sheet to cut them from again.
 
-- `frames/`: 77 frames at 2× (416×218). 55 are body poses: idle 1–6, meow 1 (idle 1 with his mouth open), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. The other 22 are the scenes listed below.
+- `frames/`: 81 frames at 2× (416×218). 56 are body poses: idle 1–6, meow 1 (idle 1 with his mouth open), blink 1 (look 1 with his eyes closed), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. The other 25 are the scenes listed below.
 - `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x.
 - `manifest.json`: for every frame and face, where it comes from (`prototype`, `summary` or `edited`), whether its irises were recoloured, and its approval (`proposed` until the owner approves it, then `approved`).
 
@@ -469,8 +469,8 @@ Where the pixels come from:
 
 - **Prototype (15 frames and every face):** the third-revision sheet's own pixels, as cut for the prototype: idle 1–6, look 1, 2 and 4, work 1–4, error 1 and 3.
 - **Summary (the other 39 frames):** `docs/design/dinosaurio-frames.png`, a 256-colour picture of the same sheet on a cream background, is the only copy left. Each frame is cut from it and the cream is un-mixed from the edge pixels. The 256 colours turned the green eyes brown, so the irises of the 24 frames with open eyes are recoloured with the prototype frames' iris greens, matched by brightness. Pupils, highlights and outlines keep their pixels. Their whiskers are thinner than the prototype's, broken where the cream swallowed the lightest pixels.
-- **Edited (meow 1):** idle 1 with the open mouth of the surprised face, scaled into his muzzle and blended at its edges. Nothing else of idle 1 changes.
-- **Scenes (edited):** 22 more frames put a drawn prop with an approved pose, so a state says what is happening: a cushion (rest 1–2), a signal filling up (connect 1–3), a speech bubble with "!" (needs 1–2) or a check mark (done 1), an hourglass he plays with out of boredom (stalled 1–4), a cable pulled out of a power strip, sparking (unplugged 1–2), a warning sign (warning 1), and a cardboard box he dives into and peeks out of with a folder in his mouth (box 1–7). The props are flat pixel drawings in the art's own colours: cardboard browns, the collar's blues, and paper cream for bubbles (never white). The cat's pixels in a scene are the pose's own, with three exceptions: box 6 and 7 hide his body below the box's rim, box 6 draws his muzzle over the folder's edge so he holds it in his teeth, and stalled 2–4 are play 1–3 with the yarn removed.
+- **Edited (meow 1, blink 1):** meow 1 is idle 1 with the open mouth of the surprised face, scaled into his muzzle and blended at its edges. Blink 1 is look 1 with each eye covered by the fur just above and below it and a lid line drawn across. Nothing else of either pose changes.
+- **Scenes (edited):** 25 more frames put a drawn prop with an approved pose, so a state says what is happening: a cushion (rest 1–2), a signal filling up (connect 1–3), a speech bubble with "!" (needs 1–2) or a check mark with twinkles (done 1–3), an hourglass he plays with out of boredom (stalled 1–4), a cable pulled out of a power strip, sparking (unplugged 1–2), a warning sign that bobs (warning 1–2), and a cardboard box he dives into and peeks out of with a folder in his mouth (box 1–7). The props are flat pixel drawings in the art's own colours: cardboard browns, the collar's blues, and paper cream for bubbles (never white). The cat's pixels in a scene are the pose's own, with three exceptions: box 6 and 7 hide his body below the box's rim, box 6 draws his muzzle over the folder's edge so he holds it in his teeth, and stalled 2–4 are play 1–3 with the yarn removed.
 - **Every frame:** fur pixels the original un-mixing left at alpha 240–254 are opaque, so he is not slightly see-through. Each pose stands on row 104 at 1× (208 at 2×), so he does not bob between frames. The 15 prototype frames keep the design's horizontal placement; the recovered sitting poses put their front paws where the prototype's do (x 96 at 1×, 192 at 2×); wide poses (walking, running, stretching, lying, sleeping, playing, eating, the laptop, jumping) centre on the frame. Specks away from the body are removed.
 
 Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar with the teal tag, feline proportions and no white fur (no fur pixel lighter than 230 on every channel; whiskers and eye highlights are light grey). Frames stay 208×109 at 1×, so the window, the hit test and click-through do not change.
@@ -481,17 +481,18 @@ Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar wit
 
 | Agent state | Desktop pose | Header portrait | Tray |
 |---|---|---|---|
-| idle, panel or bubble open | look 1 (sitting, attentive) | neutral | neutral |
+| idle, panel or bubble open | look 1 (sitting, attentive), blinking now and then (blink 1) | neutral | neutral |
 | idle, nothing open | rest 1 (lying on his cushion) held, rest 2 as a slow blink; rest behaviours groom, stretch, and lie 3 and 4 then sleep. Sitting accents idle 2 to 5 (eyes closed, a glance aside, a look up) when he is sitting | neutral | neutral |
 | connecting (a session starting) | connect 1 to 3: his head goes from one side to the other while the signal fills | curious | neutral |
 | folder change | box 1 to 7: he sees a box, jumps in, searches (the box shakes), peeks out with a folder in his mouth (calm face) and ducks back in; he stays in the box, and if the change takes longer box 4 to 7 repeat, as if he went back for another | curious | neutral |
 | working | work 1 to 4 at the laptop | curious | neutral |
 | awaiting approval | a silent meow under a "!": needs 1 and needs 2 in turn, twice, then look 1 | surprised | surprised |
-| completed | done 1 (eyes closed, content, a check mark), then idle | happy | neutral |
+| completed | done 1 to 3 (eyes closed, content, a check mark that bobs while stars twinkle), then idle | happy | neutral |
 | stalled | stalled 1 to 4: bored of waiting, he rests lying by an hourglass (1), perks up (2), bats it so it tips (3) and rocks back (4), then rests again | sleepy | neutral |
 | disconnected | unplugged 1 and 2 (worried, by a cable pulled out of a power strip that sparks) | grumpy | neutral |
-| error | warning 1 (looking up, worried, at a warning sign) | grumpy | neutral |
+| error | warning 1 and 2 (looking up, worried, at a warning sign that bobs) | grumpy | neutral |
 
+- Every state moves, even if only a little: a blink, a bob or a twinkle. No state is a still image.
 - He meows (without sound) once when something needs you, not in a loop (section 9).
 - The default idle never plays the rear view (idle 6) or turns him round: he rests lying down. How long each pose lasts belongs to the idle pacing work, not to this table.
 - Connecting, folder change, disconnected and error play only on the real event, never as fake progress, and they are short so they do not look like working.

@@ -28,6 +28,10 @@
       "source": "edited",
       "status": "proposed"
     },
+    "blink-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
     "look-1": {
       "source": "prototype",
       "status": "proposed"
@@ -276,6 +280,14 @@
       "source": "edited",
       "status": "proposed"
     },
+    "done-2": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "done-3": {
+      "source": "edited",
+      "status": "proposed"
+    },
     "stalled-1": {
       "source": "edited",
       "status": "proposed"
@@ -301,6 +313,10 @@
       "status": "proposed"
     },
     "warning-1": {
+      "source": "edited",
+      "status": "proposed"
+    },
+    "warning-2": {
       "source": "edited",
       "status": "proposed"
     },
