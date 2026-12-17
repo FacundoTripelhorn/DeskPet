@@ -129,6 +129,21 @@ test("anything that needs him ends the walk on its next step", () => {
   assert.ok(timers.pending());
 });
 
+test("a walk ends when something else moves him, and never walks him back", () => {
+  const { walk, timers, facings, presence } = walker();
+  walk.start();
+  timers.run();
+  timers.run();
+  const RESET_SPOT = { x: 400, y: 600 };
+  presence.cat = { ...RESET_SPOT };
+  const movesBefore = presence.moves;
+  timers.run();
+  assert.equal(walk.walking(), false);
+  assert.deepEqual(presence.cat, RESET_SPOT);
+  assert.equal(presence.moves, movesBefore);
+  assert.deepEqual(facings, [Facing.RIGHT, null]);
+});
+
 test("a drag interrupts at once, a held-back move ends the walk, and dispose stops everything", () => {
   const dragged = walker();
   dragged.walk.start();

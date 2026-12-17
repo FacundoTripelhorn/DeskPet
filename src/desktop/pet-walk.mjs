@@ -73,6 +73,7 @@ export function walkTarget(cat, workArea, random) {
 export class PetWalk {
   /** @type {TimerHandle | null} */ timer = null;
   /** @type {{ x: number, facing: FacingValue } | null} */ walk = null;
+  /** Where the walk last put him. Anywhere else means something else moved him. @type {Point | null} */ at = null;
   stopped = false;
   // Whole DIP per move, so the window lands on the same pixels at every display scale.
   stride = Math.max(1, Math.round((WalkPacing.SPEED * WalkPacing.STEP_MS) / MS_PER_SECOND));
@@ -145,6 +146,7 @@ export class PetWalk {
     const area = cat && this.canWalk() ? this.presence.displayFor(cat)?.workArea : null;
     this.walk = cat && area ? walkTarget(cat, area, this.random) : null;
     if (!this.walk) return this.rest();
+    this.at = cat;
     this.onFacing(this.walk.facing);
     this.arm(() => this.step(), WalkPacing.STEP_MS);
   }
@@ -152,9 +154,12 @@ export class PetWalk {
   step() {
     const cat = this.presence.catPosition();
     if (!this.walk || !cat || !this.canWalk()) return this.end();
+    // A reset, a display change or a dock moved him: the walk's target no longer means anything.
+    if (cat.x !== this.at?.x || cat.y !== this.at?.y) return this.end();
     const remaining = this.walk.x - cat.x;
     const x = Math.abs(remaining) <= this.stride ? this.walk.x : cat.x + Math.sign(remaining) * this.stride;
     const placed = this.presence.moveTo({ x, y: cat.y });
+    this.at = placed;
     if (placed.x !== cat.x || placed.y !== cat.y) this.onMoved(placed);
     // Arrived, or held back (a display edge, a dock): either way the walk is over.
     if (placed.x === this.walk.x || placed.x === cat.x || placed.y !== cat.y) return this.end();
@@ -164,6 +169,7 @@ export class PetWalk {
   end() {
     if (this.walk) this.onFacing(null);
     this.walk = null;
+    this.at = null;
     this.rest();
   }
 }
