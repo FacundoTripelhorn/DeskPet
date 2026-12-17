@@ -5,9 +5,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
 import { ALPHA_CHANNEL, ALPHA_THRESHOLD, RGBA_CHANNELS, mirrorImage } from "../pet/badge-anchor.mjs";
-import { CLIPS, Facing, PetAnimation } from "../pet/catalog.mjs";
+import { CLIPS, Facing, Pace, PetAnimation } from "../pet/catalog.mjs";
 import { CAT_BODY, bodyRect, containsRect } from "./geometry.mjs";
-import { PetWalk, WalkPacing, walkRoom, walkTarget } from "./pet-walk.mjs";
+import { PetWalk, WALK_MOVE_MS, WALK_STRIDE, WalkPacing, walkRoom, walkTarget } from "./pet-walk.mjs";
 
 /* Dinosaurio's short walks: inside the work area, in whole steps, and over at any interruption. */
 
@@ -100,7 +100,7 @@ test("he rests a long while, then walks in small whole steps and stops where he 
   const target = MIDDLE + WalkPacing.DISTANCE.min;
   while (walk.walking()) {
     const before = presence.cat.x;
-    assert.equal(timers.run()?.ms, WalkPacing.STEP_MS);
+    assert.equal(timers.run()?.ms, WALK_MOVE_MS);
     assert.ok(presence.cat.x - before <= walk.stride && presence.cat.y === ROW);
   }
   assert.equal(presence.cat.x, target);
@@ -127,6 +127,12 @@ test("anything that needs him ends the walk on its next step", () => {
   timers.run();
   assert.equal(walk.walking(), false);
   assert.ok(timers.pending());
+});
+
+test("he moves as far per walk frame as his planted paws do, so his feet do not slide", () => {
+  const perFrame = (Pace.STEP / WALK_MOVE_MS) * WALK_STRIDE;
+  assert.ok(Math.abs(perFrame - WalkPacing.PAW_SHIFT) < 1, `${perFrame} DIP per frame`);
+  for (const frame of CLIPS[PetAnimation.WALKING].frames) assert.equal(frame.ms, Pace.STEP);
 });
 
 test("a walk ends when something else moves him, and never walks him back", () => {

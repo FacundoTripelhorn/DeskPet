@@ -7,7 +7,7 @@
  * like a drag. Timers and randomness are injected.
  */
 import { CAT_BODY } from "./geometry.mjs";
-import { Facing } from "../pet/catalog.mjs";
+import { Facing, Pace } from "../pet/catalog.mjs";
 
 /** @typedef {import("./geometry.mjs").Point} Point */
 /** @typedef {import("./geometry.mjs").Rect} Rect */
@@ -20,15 +20,18 @@ export const WalkPacing = Object.freeze({
   GAP_MS: Object.freeze({ min: 180_000, max: 480_000 }),
   /** How far one walk goes, in DIP. */
   DISTANCE: Object.freeze({ min: 80, max: 240 }),
-  /** One window move. */
-  STEP_MS: 80,
-  /** His pace, in DIP per second: a slow cat's walk. */
-  SPEED: 36,
+  /**
+   * How far his planted paws move back in one walk frame (walk 1 to 4 at 1×). He moves that far
+   * per frame, one DIP at a time, so his feet stay put on the ground instead of sliding.
+   */
+  PAW_SHIFT: 5,
   /** His body keeps this far from the work area's edges. */
   EDGE: 8,
 });
 
-const MS_PER_SECOND = 1000;
+/** One window move: a whole DIP, so the window lands on the same pixels at every display scale. */
+export const WALK_STRIDE = 1;
+export const WALK_MOVE_MS = Math.round((Pace.STEP * WALK_STRIDE) / WalkPacing.PAW_SHIFT);
 
 /**
  * The window positions along his row where his whole body stays inside the work area.
@@ -75,8 +78,7 @@ export class PetWalk {
   /** @type {{ x: number, facing: FacingValue } | null} */ walk = null;
   /** Where the walk last put him. Anywhere else means something else moved him. @type {Point | null} */ at = null;
   stopped = false;
-  // Whole DIP per move, so the window lands on the same pixels at every display scale.
-  stride = Math.max(1, Math.round((WalkPacing.SPEED * WalkPacing.STEP_MS) / MS_PER_SECOND));
+  stride = WALK_STRIDE;
 
   /**
    * @param {{
@@ -148,7 +150,7 @@ export class PetWalk {
     if (!this.walk) return this.rest();
     this.at = cat;
     this.onFacing(this.walk.facing);
-    this.arm(() => this.step(), WalkPacing.STEP_MS);
+    this.arm(() => this.step(), WALK_MOVE_MS);
   }
 
   step() {
@@ -163,7 +165,7 @@ export class PetWalk {
     if (placed.x !== cat.x || placed.y !== cat.y) this.onMoved(placed);
     // Arrived, or held back (a display edge, a dock): either way the walk is over.
     if (placed.x === this.walk.x || placed.x === cat.x || placed.y !== cat.y) return this.end();
-    this.arm(() => this.step(), WalkPacing.STEP_MS);
+    this.arm(() => this.step(), WALK_MOVE_MS);
   }
 
   end() {

@@ -54,7 +54,7 @@ Time is the length of the loops he has played, not the clock, so tests step it e
 
 ### Walking
 
-Now and then, while he is only resting, he gets up and walks a little way left or right at his own height (`src/desktop/pet-walk.mjs`, in the main process). It waits 3 to 8 minutes between walks, picks 80 to 240 DIP toward the side with room, and moves the window 3 DIP every 80 ms, keeping his body box inside the work area. The snapshot says he is walking and which way he faces; the pet page plays walk 1 to 4 and draws them mirrored when he goes left, with the badge anchor taken from the mirrored pixels. Anything that needs him ends the walk on its next step. The **Let Dinosaurio take short walks** setting and Windows' reduced animations turn it off.
+Now and then, while he is only resting, he gets up and walks a little way left or right at his own height (`src/desktop/pet-walk.mjs`, in the main process). It waits 3 to 8 minutes between walks, picks 80 to 240 DIP toward the side with room, and moves the window one DIP at a time, keeping his body box inside the work area. Each walk frame lasts 420 ms, and in that time he moves as far as his planted paws do (`PAW_SHIFT`, 5 DIP), about 12 DIP a second, so his feet stay put on the ground instead of sliding. If the walk art changes, measure the paws again. The snapshot says he is walking and which way he faces; the pet page plays walk 1 to 4 and draws them mirrored when he goes left, with the badge anchor taken from the mirrored pixels. Anything that needs him ends the walk on its next step. The **Let Dinosaurio take short walks** setting and Windows' reduced animations turn it off.
 
 Every state animates at least a little. `prefers-reduced-motion: reduce` holds the first frame of the current clip.
 
