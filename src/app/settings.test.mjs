@@ -12,13 +12,14 @@ import {
   validateSettingsPatch,
 } from "./settings.mjs";
 
-const SAVED = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.NIGHT, desktopPreviews: false, previewSeconds: PREVIEW_SECONDS[0], shortcuts: { [ShortcutAction.SUMMON]: "CommandOrControl+Alt+K", [ShortcutAction.HISTORY]: null } });
+const SAVED = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.NIGHT, desktopPreviews: false, previewSeconds: PREVIEW_SECONDS[0], petWalks: false, shortcuts: { [ShortcutAction.SUMMON]: "CommandOrControl+Alt+K", [ShortcutAction.HISTORY]: null } });
 const PREVIOUS_VERSION = 1;
+const SHORTCUTS_VERSION = 2;
 const UNLISTED_SECONDS = 9;
 const NEWER_VERSION = SETTINGS_VERSION + 1;
 
-test("the defaults follow Windows, show previews, and keep the eight-second preview", () => {
-  assert.deepEqual(DEFAULT_SETTINGS, { theme: Theme.SYSTEM, desktopPreviews: true, previewSeconds: 8, shortcuts: {} });
+test("the defaults follow Windows, show previews, keep the eight-second preview, and let him walk", () => {
+  assert.deepEqual(DEFAULT_SETTINGS, { theme: Theme.SYSTEM, desktopPreviews: true, previewSeconds: 8, petWalks: true, shortcuts: {} });
   assert.ok(PREVIEW_SECONDS.includes(DEFAULT_SETTINGS.previewSeconds));
 });
 
@@ -29,8 +30,10 @@ test("every theme maps to one Electron theme source", () => {
 test("a saved record is read only when every field is valid", () => {
   assert.deepEqual(parseSettingsRecord(SAVED), SAVED);
   assert.deepEqual(parseSettingsRecord({ ...SAVED, extra: "ignored" }), SAVED, "unknown fields are dropped");
-  const { shortcuts: _shortcuts, ...previous } = SAVED;
-  assert.deepEqual(parseSettingsRecord({ ...previous, version: PREVIOUS_VERSION }), { ...SAVED, shortcuts: {} }, "a file from before shortcuts still loads");
+  const { shortcuts: _shortcuts, petWalks: _walks, ...previous } = SAVED;
+  const walking = { petWalks: DEFAULT_SETTINGS.petWalks };
+  assert.deepEqual(parseSettingsRecord({ ...previous, version: PREVIOUS_VERSION }), { ...SAVED, ...walking, shortcuts: {} }, "a file from before shortcuts still loads");
+  assert.deepEqual(parseSettingsRecord({ ...previous, shortcuts: SAVED.shortcuts, version: SHORTCUTS_VERSION }), { ...SAVED, ...walking }, "a file from before walking still loads");
   for (const bad of [
     null,
     [],
@@ -39,6 +42,8 @@ test("a saved record is read only when every field is valid", () => {
     { ...SAVED, theme: "sepia" },
     { ...SAVED, desktopPreviews: "yes" },
     { ...SAVED, previewSeconds: UNLISTED_SECONDS },
+    { ...SAVED, petWalks: "yes" },
+    { ...previous, version: SETTINGS_VERSION, shortcuts: SAVED.shortcuts },
     { version: SETTINGS_VERSION, theme: Theme.DAY },
     { ...SAVED, shortcuts: { quit: "CommandOrControl+Q" } },
     { ...SAVED, shortcuts: { [ShortcutAction.SUMMON]: 5 } },

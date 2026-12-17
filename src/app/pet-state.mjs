@@ -138,11 +138,17 @@ export function conversationPet(pet, settingUp) {
 
 /**
  * What the desktop shows: the conversations' highest-priority pet, the folder search while the
- * picker is open, and the attentive pose while idle with the panel or a bubble open.
+ * picker is open, the attentive pose while idle with the panel or a bubble open, and his walk
+ * while one is under way (it only starts when he is resting: src/desktop/pet-walk.mjs).
  * @param {string[]} pets
- * @param {{ choosingFolder: boolean, attentive: boolean }} desktop
+ * @param {{ choosingFolder: boolean, attentive: boolean, walking?: boolean }} desktop
  */
-export function desktopPet(pets, { choosingFolder, attentive }) {
+export function desktopPet(pets, { choosingFolder, attentive, walking = false }) {
   const pet = dominantPet(choosingFolder ? [...pets, PetAnimation.FOLDER] : pets);
-  return attentive && pet === PetAnimation.IDLE ? PetAnimation.ATTENTIVE : pet;
+  if (attentive && pet === PetAnimation.IDLE) return PetAnimation.ATTENTIVE;
+  return walking && RESTING.has(pet) ? PetAnimation.WALKING : pet;
 }
+
+/** Desktop states in which he is only resting: a walk may start or go on. */
+/** @type {Set<string>} */
+export const RESTING = new Set([PetAnimation.IDLE, PetAnimation.COMPLETED]);

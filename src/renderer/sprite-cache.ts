@@ -1,4 +1,4 @@
-import { badgeAnchor } from "../pet/badge-anchor.mjs";
+import { badgeAnchor, mirrorImage } from "../pet/badge-anchor.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH, retinaFile } from "../pet/catalog.mjs";
 import { SPRITE_URLS } from "./sprite-urls";
 
@@ -58,8 +58,10 @@ export interface BadgeAnchor {
  * Nothing pet-specific: any sprite set that loads gets the same rule (src/pet/badge-anchor.mjs).
  */
 const anchors = new Map<string, BadgeAnchor>();
-export function anchorFor(file: string): BadgeAnchor {
-  const known = anchors.get(file);
+const MIRRORED_KEY = ":mirrored";
+export function anchorFor(file: string, mirrored = false): BadgeAnchor {
+  const key = mirrored ? `${file}${MIRRORED_KEY}` : file;
+  const known = anchors.get(key);
   if (known) return known;
   const image = images.get(file);
   let anchor = badgeAnchor({ width: FRAME_WIDTH, height: FRAME_HEIGHT, data: [] });
@@ -71,13 +73,14 @@ export function anchorFor(file: string): BadgeAnchor {
       const context = scratch.getContext("2d");
       if (context) {
         context.drawImage(image, 0, 0);
-        anchor = badgeAnchor(context.getImageData(0, 0, scratch.width, scratch.height));
+        const pixels = context.getImageData(0, 0, scratch.width, scratch.height);
+        anchor = badgeAnchor(mirrored ? mirrorImage(pixels) : pixels);
       }
     } catch (error) {
       // A frame that cannot be read keeps the fallback corner; say so once.
       console.warn(`Badge anchor for ${file} unavailable: ${error instanceof Error ? error.name : "unknown"}`);
     }
-    anchors.set(file, anchor);
+    anchors.set(key, anchor);
   }
   return anchor;
 }

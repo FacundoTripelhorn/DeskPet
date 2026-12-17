@@ -79,3 +79,14 @@ test("the desktop adds the folder search and the attentive pose without hiding w
   assert.equal(desktopPet([PetAnimation.STALLED, PetAnimation.WORKING], calm), PetAnimation.STALLED);
   assert.equal(desktopPet([PetAnimation.COMPLETED, PetAnimation.CONNECTING], calm), PetAnimation.CONNECTING);
 });
+
+test("his walk shows only while he would otherwise be resting", () => {
+  const walking = { choosingFolder: false, attentive: false, walking: true };
+  assert.equal(desktopPet([PetAnimation.IDLE], walking), PetAnimation.WALKING);
+  assert.equal(desktopPet([PetAnimation.COMPLETED], walking), PetAnimation.WALKING);
+  assert.equal(desktopPet([PetAnimation.IDLE], { ...walking, attentive: true }), PetAnimation.ATTENTIVE);
+  for (const busy of [PetAnimation.WORKING, PetAnimation.WAITING, PetAnimation.ERROR, PetAnimation.CONNECTING]) {
+    assert.equal(desktopPet([busy], walking), busy);
+  }
+  assert.equal(desktopPet([PetAnimation.IDLE], { ...walking, choosingFolder: true }), PetAnimation.FOLDER);
+});
