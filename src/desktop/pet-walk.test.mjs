@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
 import { ALPHA_CHANNEL, ALPHA_THRESHOLD, RGBA_CHANNELS, mirrorImage } from "../pet/badge-anchor.mjs";
-import { CLIPS, Facing, PetAnimation } from "../pet/catalog.mjs";
+import { CLIPS, Facing, PetAnimation, retinaFile } from "../pet/catalog.mjs";
 import { CAT_BODY, bodyRect, containsRect } from "./geometry.mjs";
 import { PetWalk, RUN, WALK, WalkPacing, walkRoom, walkTarget } from "./pet-walk.mjs";
 
@@ -209,16 +209,19 @@ test("a drag interrupts at once, a held-back move ends the walk, and dispose sto
   assert.deepEqual(gone.facings, [Facing.RIGHT, null]);
 });
 
-test("the walk and run frames fit his body box facing either way", () => {
+test("the walk and run frames fit his body box facing either way at both densities", () => {
   const spriteDir = join(dirname(fileURLToPath(import.meta.url)), "../pet/sprites/dinosaurio");
   for (const frame of [WALK, RUN].flatMap(({ gait }) => CLIPS[gait].frames)) {
-    const decoded = decodePng(readFileSync(join(spriteDir, frame.file)));
-    const image = { width: decoded.width, height: decoded.height, data: decoded.rgba };
-    for (const pixels of [image, mirrorImage(image)]) {
-      for (let y = 0; y < pixels.height; y++) {
-        for (let x = 0; x < pixels.width; x++) {
-          if (pixels.data[(y * pixels.width + x) * RGBA_CHANNELS + ALPHA_CHANNEL] <= ALPHA_THRESHOLD) continue;
-          assert.ok(containsRect(CAT_BODY, { x, y, width: 1, height: 1 }), `${frame.file} pixel ${x},${y} outside the body box`);
+    for (const [file, scale] of [[frame.file, 1], [retinaFile(frame.file), 2]]) {
+      const decoded = decodePng(readFileSync(join(spriteDir, file)));
+      const image = { width: decoded.width, height: decoded.height, data: decoded.rgba };
+      for (const pixels of [image, mirrorImage(image)]) {
+        for (let y = 0; y < pixels.height; y++) {
+          for (let x = 0; x < pixels.width; x++) {
+            if (pixels.data[(y * pixels.width + x) * RGBA_CHANNELS + ALPHA_CHANNEL] <= ALPHA_THRESHOLD) continue;
+            const dip = { x: Math.floor(x / scale), y: Math.floor(y / scale), width: 1, height: 1 };
+            assert.ok(containsRect(CAT_BODY, dip), `${file} pixel ${x},${y} outside the body box`);
+          }
         }
       }
     }
