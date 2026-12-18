@@ -37,9 +37,9 @@ export const CAT_BODY = { x: 53, y: 31, width: 102, height: 74 };
 
 /**
  * Quick Bubble (docs/interface.md 2 and 6.10), all in DIP.
- * The width and maximum height are the design's. The bubble is laid out around
- * `CAT_BODY`, the cat's real footprint, not the 208x109 frame, so its pointer
- * lands on him and not on the transparent margin above his head.
+ * The width and maximum height are the design's. Its pointer centres on
+ * `CAT_BODY` horizontally. Vertically the whole frame stays clear for the
+ * jump into the box and the symbols above his head.
  * The window is sized for the *maximum* bubble and never changes size while a
  * reply streams: the bubble grows inside the window, and every transparent
  * pixel around it stays click-through.
@@ -71,9 +71,9 @@ export const QUICK_POINTER_MARGIN = 28;
  */
 export const PET_ABOVE = Math.max(
   PET_TOP_PAD,
-  QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM + QUICK_REACH - CAT_BODY.y,
+  QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM + QUICK_REACH,
 );
-export const PET_BELOW = CAT_BODY.y + CAT_BODY.height + QUICK_REACH + QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM - FRAME_HEIGHT;
+export const PET_BELOW = QUICK_REACH + QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM;
 export const PET_CAT_TOP = PET_ABOVE;
 export const PET_WINDOW_HEIGHT = PET_ABOVE + FRAME_HEIGHT + PET_BELOW;
 

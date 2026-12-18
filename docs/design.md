@@ -491,7 +491,7 @@ use real Cursor usage.
   Windows) is accepted, because refusing is safe.
 - **Files, not SQLite.** One JSON file per conversation is enough for one
   person, is readable by hand, and can be recovered file by file.
-- **Fixed pet window size.** The window is about 428 × 705 DIP of transparent,
+- **Fixed pet window size.** The window is about 412 × 727 DIP of transparent,
   click-through space, so it never resizes when a bubble opens. Resizing made
   Windows show a stale frame and Dinosaurio jumped.
 - **Always-on-top level `pop-up-menu` on Windows.** Electron's lower levels

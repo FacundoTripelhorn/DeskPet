@@ -541,8 +541,8 @@ test("the window size changes only when the cat moves near an edge, never with t
 test("a desktop bubble goes below him unless its tallest form fits above", () => {
   const top = PRIMARY.workArea.y;
   assert.ok(BUBBLE_MAX_HEIGHT <= QUICK_MAX_HEIGHT, "the window's room for the Quick Bubble holds every desktop bubble");
-  // His body's top, less the pointer's reach, must leave the tallest bubble QUICK_EDGE inside.
-  const just = { x: 300, y: top + QUICK_EDGE + BUBBLE_MAX_HEIGHT + QUICK_REACH - CAT_BODY.y };
+  // The frame top, less the pointer reach, must leave the tallest bubble QUICK_EDGE inside.
+  const just = { x: 300, y: top + QUICK_EDGE + BUBBLE_MAX_HEIGHT + QUICK_REACH };
   assert.equal(speechBubbleLayout(just, PRIMARY.workArea).placement, Placement.ABOVE);
   const short = { x: 300, y: just.y - 1 };
   assert.equal(speechBubbleLayout(short, PRIMARY.workArea).placement, Placement.BELOW, "one pixel short of the tallest bubble");

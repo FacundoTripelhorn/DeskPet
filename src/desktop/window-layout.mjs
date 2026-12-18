@@ -49,7 +49,7 @@ const PANEL_MIN_HEIGHT = 420;
  *   not fit above. The choice uses the maximum height, not the current content,
  *   so a growing reply never makes it jump. If neither side has room for the
  *   maximum, the roomier side wins and `maxHeight` shrinks to what is left.
- * - It never leaves the work area and never overlaps the idle body.
+ * - The pointer clears the entire frame, including the jump and the tallest props.
  *
  * `inset` is the distance from the cat frame's bottom edge (above) or top edge
  * (below) to the bubble's edge nearest the cat, which is where the renderer pins it.
@@ -85,19 +85,16 @@ function bubblePlace(cat, workArea, tallest) {
   const pointerX = Math.round(clamp(bodyCenterX - left, QUICK_POINTER_MARGIN, QUICK_WIDTH - QUICK_POINTER_MARGIN));
 
   const reach = QUICK_REACH;
-  const bodyTop = cat.y + CAT_BODY.y;
-  const bodyBottom = bodyTop + CAT_BODY.height;
-  const roomAbove = workArea ? bodyTop - reach - (workArea.y + QUICK_EDGE) : Infinity;
-  const roomBelow = workArea ? workArea.y + workArea.height - QUICK_EDGE - (bodyBottom + reach) : Infinity;
+  // A clip may change while the bubble is open. Leave room for all poses without moving the window.
+  const roomAbove = workArea ? cat.y - reach - (workArea.y + QUICK_EDGE) : Infinity;
+  const roomBelow = workArea ? workArea.y + workArea.height - QUICK_EDGE - (cat.y + FRAME_HEIGHT + reach) : Infinity;
   /** @type {PlacementName} */
   let placement = Placement.ABOVE;
   if (roomAbove < tallest) {
     if (roomBelow >= tallest || roomBelow > roomAbove) placement = Placement.BELOW;
   }
   const room = placement === Placement.ABOVE ? roomAbove : roomBelow;
-  const inset = placement === Placement.ABOVE
-    ? FRAME_HEIGHT - CAT_BODY.y + reach
-    : CAT_BODY.y + CAT_BODY.height + reach;
+  const inset = FRAME_HEIGHT + reach;
   return { placement, offsetX, pointerX, inset, room };
 }
 
