@@ -6,8 +6,11 @@
  *
  *   node scripts/probe-agent-cli.mjs                     install and config facts; starts nothing
  *   node scripts/probe-agent-cli.mjs --handshake --i-approve-cli-run [--target <id>]
- *                                                        also starts each CLI: initialize, authenticate,
- *                                                        process tree, leftovers. No prompt is sent.
+ *                                                        starts each CLI: initialize, authenticate,
+ *                                                        process tree, leftovers. No prompt.
+ *   node scripts/probe-agent-cli.mjs --live --i-approve-usage [--target <id>]
+ *                                                        short prompts: permissions, hostile Claude
+ *                                                        auto settings, approval tripwire. Uses usage.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { agentSpawnSpec, resolveAgentLaunch } from "../src/providers/cursor/launch.mjs";
@@ -16,6 +19,7 @@ import { configFacts } from "./probe-agent-cli-config.mjs";
 import { formatFacts } from "./probe-agent-cli-facts.mjs";
 import { handshakeTarget } from "./probe-agent-cli-handshake.mjs";
 import { layoutFacts } from "./probe-agent-cli-layout.mjs";
+import { liveTarget } from "./probe-agent-cli-live.mjs";
 import { TARGET_IDS, buildTargets } from "./probe-agent-cli-targets.mjs";
 import { categorizeProbeError } from "./probe-session-list-sanitize.mjs";
 
@@ -24,31 +28,44 @@ import { categorizeProbeError } from "./probe-session-list-sanitize.mjs";
 export const Flag = Object.freeze({
   HELP: "--help",
   HANDSHAKE: "--handshake",
+  LIVE: "--live",
   APPROVE_CLI_RUN: "--i-approve-cli-run",
+  APPROVE_USAGE: "--i-approve-usage",
   TARGET: "--target",
 });
 const NOT_A_DIRECTORY = "ENOTDIR";
-/** Missing-file errors that mean "not there"; anything else is "there but unreadable". */
 const MISSING = new Set([SystemError.NO_SUCH_FILE, NOT_A_DIRECTORY]);
 const UNREADABLE_TEXT = "";
 const ENTRY_NAME = "/probe-agent-cli.mjs";
 
 /**
  * @param {string[]} argv
- * @returns {{ help: boolean, handshake: boolean, approved: boolean, target: string | null, error: string | null }}
+ * @returns {{ help: boolean, handshake: boolean, live: boolean, approved: boolean, usageApproved: boolean, target: string | null, error: string | null }}
  */
 export function parseArgs(argv) {
-  const args = { help: false, handshake: false, approved: false, target: /** @type {string | null} */ (null), error: /** @type {string | null} */ (null) };
+  const args = {
+    help: false, handshake: false, live: false, approved: false, usageApproved: false,
+    target: /** @type {string | null} */ (null), error: /** @type {string | null} */ (null),
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === Flag.HELP) args.help = true;
     else if (arg === Flag.HANDSHAKE) args.handshake = true;
+    else if (arg === Flag.LIVE) args.live = true;
     else if (arg === Flag.APPROVE_CLI_RUN) args.approved = true;
+    else if (arg === Flag.APPROVE_USAGE) args.usageApproved = true;
     else if (arg === Flag.TARGET) args.target = argv[(i += 1)] ?? null;
     else args.error = `Unknown argument. Use ${Flag.HELP}.`;
   }
-  if (args.target != null && !TARGET_IDS.includes(args.target)) args.error = `${Flag.TARGET} must be one of: ${TARGET_IDS.join(", ")}`;
-  if (args.handshake && !args.approved) args.error = `${Flag.HANDSHAKE} starts the real CLI with your account; add ${Flag.APPROVE_CLI_RUN}.`;
+  if (args.target != null && !TARGET_IDS.includes(args.target)) {
+    args.error = `${Flag.TARGET} must be one of: ${TARGET_IDS.join(", ")}`;
+  }
+  if (args.handshake && !args.approved && !args.usageApproved) {
+    args.error = `${Flag.HANDSHAKE} starts the real CLI with your account; add ${Flag.APPROVE_CLI_RUN}.`;
+  }
+  if (args.live && !args.usageApproved) {
+    args.error = `${Flag.LIVE} sends prompts and uses account usage; add ${Flag.APPROVE_USAGE}.`;
+  }
   return args;
 }
 
@@ -86,11 +103,13 @@ export function realIo() {
 
 function printHelp() {
   process.stdout.write([
-    "Usage: node scripts/probe-agent-cli.mjs [--handshake --i-approve-cli-run] [--target <id>]",
+    "Usage: node scripts/probe-agent-cli.mjs [--handshake --i-approve-cli-run] [--live --i-approve-usage] [--target <id>]",
     "",
     "Without flags: install and config facts only. Starts nothing, uses no account.",
-    `${Flag.HANDSHAKE}: also starts each installed CLI twice (initialize, authenticate, process tree,`,
-    "  leftovers after dispose). Sends no prompt; it does use your logged-in CLI.",
+    `${Flag.HANDSHAKE}: starts each installed CLI twice (initialize, authenticate, process tree, leftovers).`,
+    "  No prompt; it does use your logged-in CLI.",
+    `${Flag.LIVE}: short prompts for permissions, a hostile Claude auto setting, and the approval tripwire.`,
+    "  Uses account usage.",
     `Targets: ${TARGET_IDS.join(", ")}`,
     "",
   ].join("\n"));
@@ -98,7 +117,10 @@ function printHelp() {
 
 /**
  * @param {ReturnType<typeof parseArgs>} args
- * @param {{ io?: LayoutIo, log?: (line: string) => void, deskpetSpec?: typeof agentSpawnSpec, handshake?: typeof handshakeTarget }} [deps]
+ * @param {{
+ *   io?: LayoutIo, log?: (line: string) => void, deskpetSpec?: typeof agentSpawnSpec,
+ *   handshake?: typeof handshakeTarget, live?: typeof liveTarget,
+ * }} [deps]
  */
 export async function runProbe(args, deps = {}) {
   const io = deps.io ?? realIo();
@@ -106,9 +128,13 @@ export async function runProbe(args, deps = {}) {
   formatFacts([...layoutFacts(io), ...configFacts(io)]).forEach(log);
   const targets = buildTargets(io, deps.deskpetSpec ?? agentSpawnSpec);
   formatFacts(targets.map((target) => [`target.${target.id}`, target.available])).forEach(log);
-  if (!args.handshake) return;
   const chosen = targets.filter((target) => target.available && (args.target == null || target.id === args.target));
-  for (const target of chosen) await (deps.handshake ?? handshakeTarget)(target, { log });
+  if (args.handshake) {
+    for (const target of chosen) await (deps.handshake ?? handshakeTarget)(target, { log });
+  }
+  if (args.live) {
+    for (const target of chosen) await (deps.live ?? liveTarget)(target, { log });
+  }
 }
 
 async function main() {
