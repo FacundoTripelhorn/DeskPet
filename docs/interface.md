@@ -293,7 +293,7 @@ This needs new pet-window bridge calls (send, cancel, answer permission, open pa
 
 Opening the bubble used to grow the transparent pet window (about 224×125 to 428×400 DIP) and move its origin about 102 DIP left and 275 up. Windows briefly presented the previous frame at the new origin, so Dinosaurio flashed up and to the left for a frame or two, and on closing he vanished for a frame. A renderer fix cannot help, because the stale frame is shown before the renderer runs. The window now has **one fixed layout** for every bubble state:
 
-- It always reserves room for the tallest Quick Bubble above him **and** below him (with its shadow), which also covers the reply preview: 727 DIP tall, his frame 309 DIP from the top (`PET_CAT_TOP`), centered horizontally. Width covers both bubbles' sideways shift, 412 DIP away from screen edges.
+- It always reserves room for the tallest Quick Bubble above him **and** below him (with its shadow), which also covers the reply preview: 709 DIP tall, his frame 291 DIP from the top (`PET_CAT_TOP`), centered horizontally. Width covers both bubbles' sideways shift, 412 DIP away from screen edges.
 - Opening or closing the Quick Bubble or the reply preview, and switching to or from the panel, only changes what the page draws. No `setBounds`, no move, no resize. A summon that finds the window already in place makes no native call either.
 - The page pins the cat with constants (`top: PET_CAT_TOP`, centered) and places both bubbles from his frame, so he is right from the first frame whatever order the layout and snapshot arrive in.
 - The window still moves with him when he is dragged or a display changes, and its width changes only near a work-area edge, during a drag.

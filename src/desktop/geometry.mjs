@@ -56,6 +56,9 @@ export const QUICK_GAP = 2;
 export const QUICK_REACH = QUICK_GAP + QUICK_POINTER;
 /** Transparent room around the bubble so its drop shadow is not cut off by the window. */
 export const QUICK_SHADOW_ROOM = 36;
+// The light and dark shadows fall at least 18 DIP down (tokens.css). Reserving their
+// lower extent on both sides would make the pet window taller than a 720 DIP screen.
+const SHADOW_DROP = 18;
 /** The bubble keeps this far from the work area's edges. */
 export const QUICK_EDGE = 4;
 /** The pointer stays this far from the bubble's side (the corner radius plus room). */
@@ -71,7 +74,7 @@ export const QUICK_POINTER_MARGIN = 28;
  */
 export const PET_ABOVE = Math.max(
   PET_TOP_PAD,
-  QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM + QUICK_REACH,
+  QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM - SHADOW_DROP + QUICK_REACH,
 );
 export const PET_BELOW = QUICK_REACH + QUICK_MAX_HEIGHT + QUICK_SHADOW_ROOM;
 export const PET_CAT_TOP = PET_ABOVE;
