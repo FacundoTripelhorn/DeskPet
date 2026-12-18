@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { PET_CAT_TOP } from "../desktop/geometry.mjs";
 import { speechBubbleLayout } from "../desktop/window-layout.mjs";
 import { ALPHA_THRESHOLD, badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
-import { Facing, FRAME_WIDTH } from "../pet/catalog.mjs";
+import { Facing, FRAME_WIDTH, PetAnimation } from "../pet/catalog.mjs";
 import { needsYouDescription } from "./approval-view.mjs";
 import { DesktopBubble, useDesktopBubble } from "./DesktopBubble";
 import { Dinosaurio } from "./Dinosaurio";
@@ -268,6 +268,7 @@ function PetWindow() {
       )}
       <div className="pet-cat" style={catStyle}>
         <Dinosaurio
+          key={animation === PetAnimation.HISTORY ? snapshot?.viewing?.id : undefined}
           animation={animation}
           canvasRef={canvasRef}
           label={description ? `Dinosaurio, a golden cat. ${description}` : undefined}

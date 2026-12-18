@@ -4,11 +4,12 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  APPROVED, ART_DIR, PORTRAIT_DIR, SPRITE_DIR, catalogFrames, oneX, readManifest, spriteUrlsSource, trayIconsSource, traySize, unapprovedArt,
+  APPROVED, ART_DIR, FRAME_TABLES, frameUrlsSource, PORTRAIT_DIR, SPRITE_DIR, catalogFrames, oneX, readManifest, spriteUrlsSource, trayIconsSource, traySize, unapprovedArt,
 } from "../../scripts/build-dinosaurio.mjs";
+import { expectedRow } from "../../tests/design/ground-rows.mjs";
 import { decodePng } from "../../scripts/png-rgba.mjs";
 import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, PetAnimation, Pose, RETINA_SUFFIX, REST_BEHAVIORS, poseName, retinaFile } from "./catalog.mjs";
-import { Face, PORTRAIT_SIZE, PortraitUse, TRAY_SIZES, portraitFile, trayFile } from "./portraits.mjs";
+import { Face, RowFace, PORTRAIT_SIZE, PortraitUse, TRAY_SIZES, portraitFile, trayFile } from "./portraits.mjs";
 
 /*
  * The app's frames and faces are the approved art (docs/interface.md 7.1 and 7.3), built by
@@ -52,8 +53,8 @@ test("the 2× frames are the approved files and the 1× frames are made from the
   }
 });
 
-test("every pose stands on one ground line, so he does not bob between frames", () => {
-  for (const [name, image] of retina) assert.equal(lowestRow(image), GROUND_ROW, name);
+test("ground contact and the height of each bound match the approved art", () => {
+  for (const [name, image] of retina) assert.equal(lowestRow(image), expectedRow(name, GROUND_ROW), name);
 });
 
 test("he keeps green eyes and his collar, and only working shows the laptop", () => {
@@ -70,9 +71,10 @@ test("he keeps green eyes and his collar, and only working shows the laptop", ()
 });
 
 test("every face is the approved file at its size, and the tray sizes are made from it", () => {
-  for (const face of Object.values(Face)) {
+  for (const face of [...Object.values(Face), RowFace.WORKING]) {
     assert.equal(manifest.portraits[face]?.status, APPROVED, face);
-    for (const use of Object.values(PortraitUse)) {
+    const rowOnly = face === RowFace.WORKING;
+    for (const use of rowOnly ? [PortraitUse.ROW] : Object.values(PortraitUse)) {
       for (const [suffix, scale] of [["", 1], [RETINA_SUFFIX, 2]]) {
         const file = portraitFile(use, face, suffix);
         const shipped = readFileSync(join(PORTRAIT_DIR, file));
@@ -81,6 +83,7 @@ test("every face is the approved file at its size, and the tray sizes are made f
         assert.deepEqual([image.width, image.height], [PORTRAIT_SIZE[use].width * scale, PORTRAIT_SIZE[use].height * scale], file);
       }
     }
+    if (rowOnly) continue;
     const tray = readFileSync(join(ART_DIR, "portraits", portraitFile(PortraitUse.TRAY, face, RETINA_SUFFIX)));
     for (const size of TRAY_SIZES) {
       const shipped = readFileSync(join(PORTRAIT_DIR, trayFile(face, size)));
@@ -92,7 +95,10 @@ test("every face is the approved file at its size, and the tray sizes are made f
 test("the renderer's and the tray's import tables match what the build writes", () => {
   // Git may check the tables out with CRLF line endings on Windows.
   const text = (file) => readFileSync(join(here, file), "utf8").replace(/\r\n/g, "\n");
-  assert.equal(text("../renderer/sprite-urls.ts"), spriteUrlsSource(frames));
+  for (const { module, suffix } of FRAME_TABLES) {
+    assert.equal(text(`../renderer/${module}.ts`), frameUrlsSource(frames, suffix));
+  }
+  assert.equal(text("../renderer/sprite-urls.ts"), spriteUrlsSource());
   assert.equal(text("../main/tray-icons.ts"), trayIconsSource());
 });
 

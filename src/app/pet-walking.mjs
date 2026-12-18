@@ -4,31 +4,37 @@
  * the snapshot carries it so the pet page plays his walk, mirrored when he goes left.
  */
 
-import { Facing } from "../pet/catalog.mjs";
+import { Facing, PetAnimation } from "../pet/catalog.mjs";
 
 export { Facing };
 
 /** @typedef {import("../pet/catalog.mjs").FacingValue} FacingValue */
 
-/** Controllers whose pet is walking now, and his facing. @type {WeakMap<object, FacingValue>} */
+/** @typedef {import("../pet/catalog.mjs").Gait} Gait */
+/** @type {WeakMap<object, { facing: FacingValue, gait: Gait }>} */
 const walks = new WeakMap();
 
-/**
- * @param {object} controller
- * @returns {FacingValue | null}
- */
+/** @param {object} controller */
 export function walkFacing(controller) {
-  return walks.get(controller) ?? null;
+  return walks.get(controller)?.facing ?? null;
+}
+
+/** @param {object} controller */
+export function walkGait(controller) {
+  return walks.get(controller)?.gait ?? null;
 }
 
 /**
- * Starts, turns or ends his walk, publishing only when that changes what the page shows.
+ * Publish facing and gait together so a run never starts with a walking frame.
  * @param {{ publish(): void }} controller
  * @param {FacingValue | null} facing
+ * @param {Gait | null} gait
  */
-export function setWalkFacing(controller, facing) {
-  if (walkFacing(controller) === facing) return;
-  if (facing) walks.set(controller, facing);
+export function setWalkFacing(controller, facing, gait = facing ? PetAnimation.WALKING : null) {
+  const next = facing && gait ? { facing, gait } : null;
+  const current = walks.get(controller);
+  if (current?.facing === next?.facing && current?.gait === next?.gait) return;
+  if (next) walks.set(controller, next);
   else walks.delete(controller);
   controller.publish();
 }

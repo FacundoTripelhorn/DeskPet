@@ -12,8 +12,16 @@ export const Face = Object.freeze({
   SLEEPY: "sleepy",
 });
 
+/** Only a live session row uses this portrait. */
+export const RowFace = Object.freeze({ WORKING: "working" });
+
 /** Where a face is shown; each use has its own crop and size. */
 export const PortraitUse = Object.freeze({ HEAD: "head", ROW: "row", BUBBLE: "bub", TRAY: "tray" });
+
+/** @param {string} use */
+export function facesFor(use) {
+  return use === PortraitUse.ROW ? [...Object.values(Face), ...Object.values(RowFace)] : Object.values(Face);
+}
 
 /** Each use's size at 1×, in CSS pixels. */
 export const PORTRAIT_SIZE = Object.freeze({

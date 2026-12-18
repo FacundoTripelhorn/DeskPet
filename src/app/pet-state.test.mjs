@@ -81,7 +81,11 @@ test("the desktop adds the folder search and the attentive pose without hiding w
 });
 
 test("his walk shows only while he would otherwise be resting", () => {
-  const walking = { choosingFolder: false, attentive: false, walking: true };
+  const walking = { choosingFolder: false, attentive: false, gait: PetAnimation.WALKING };
+  const running = { ...walking, gait: PetAnimation.RUNNING };
+  assert.equal(desktopPet([PetAnimation.IDLE], running), PetAnimation.RUNNING);
+  assert.equal(desktopPet([PetAnimation.WORKING], running), PetAnimation.WORKING);
+  assert.equal(desktopPet([PetAnimation.COMPLETED], { ...running, attentive: true }), PetAnimation.COMPLETED);
   assert.equal(desktopPet([PetAnimation.IDLE], walking), PetAnimation.WALKING);
   assert.equal(desktopPet([PetAnimation.COMPLETED], walking), PetAnimation.WALKING);
   assert.equal(desktopPet([PetAnimation.IDLE], { ...walking, attentive: true }), PetAnimation.ATTENTIVE);
@@ -89,4 +93,12 @@ test("his walk shows only while he would otherwise be resting", () => {
     assert.equal(desktopPet([busy], walking), busy);
   }
   assert.equal(desktopPet([PetAnimation.IDLE], { ...walking, choosingFolder: true }), PetAnimation.FOLDER);
+});
+
+test("reading a saved conversation only replaces the attentive pose", () => {
+  const reading = { choosingFolder: false, attentive: true, viewing: true };
+  assert.equal(desktopPet([PetAnimation.IDLE], reading), PetAnimation.HISTORY);
+  assert.equal(desktopPet([PetAnimation.WORKING], reading), PetAnimation.WORKING);
+  assert.equal(desktopPet([PetAnimation.WAITING], reading), PetAnimation.WAITING);
+  assert.equal(desktopPet([PetAnimation.IDLE], { ...reading, choosingFolder: true }), PetAnimation.FOLDER);
 });

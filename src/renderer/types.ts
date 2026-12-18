@@ -34,7 +34,7 @@ export interface ShortcutRequest {
 }
 
 export type PetAnimation =
-  | "idle" | "attentive" | "walking" | "connecting" | "folder" | "working" | "waiting" | "completed" | "stalled" | "disconnected"
+  | "idle" | "attentive" | "history" | "walking" | "running" | "connecting" | "folder" | "working" | "waiting" | "completed" | "stalled" | "disconnected"
   | "error";
 export type PanelPhase = "idle" | "working" | "completed" | "cancelled" | "disconnected" | "error" | "stalled";
 
@@ -181,7 +181,7 @@ export interface Snapshot {
   activeSessionId: string | null;
   phase: PanelPhase;
   pet: PetAnimation;
-  /** Which way he walks while `pet` is walking; the walk frames face right. */
+  /** Which way he walks while `pet` is walking or running; the walk frames face right. */
   petFacing?: FacingValue | null;
   messages: ChatMessage[];
   activity: string | null;
