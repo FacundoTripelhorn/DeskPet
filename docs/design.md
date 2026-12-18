@@ -427,32 +427,40 @@ Sending a message from the panel:
 | Windows process queries | Verifying recorded PIDs | `src/providers/cursor/process-query.mjs`, `process-identity.mjs` | Blocked or failing queries terminate nothing and keep Continue refused |
 | Tray and global shortcuts | Finding Dinosaurio again, the Quick Bubble, History | `src/main/tray.ts`, `src/desktop/shortcut.mjs` | A failed or taken shortcut is logged; the tray still works. Without both, he starts shown |
 
-### What Cursor's ACP does
+### What each agent CLI's ACP does
 
 Labels: **confirmed** by running it on Windows, **documented** only,
-**not verified**, **not supported**.
+**not verified**, **not supported**. Two CLIs ship today: the legacy Cursor
+Agent CLI (`agent acp`) and Grok Build 2.x (`grok agent --no-leader stdio`,
+with `agent acp` as an alias after a channel switch). DeskPet currently
+starts only the legacy launcher path.
 
-| Capability | Status | What DeskPet does |
-|---|---|---|
-| `initialize`, auth reuse from `agent login` | Confirmed | Login stays with the CLI; DeskPet stores no token. A second `authenticate` on a live process is not verified, so a re-check starts a new handshake only when no session is open |
-| `session/new`, streaming updates | Confirmed | |
-| Permission requests for shell commands | Confirmed; `allow-once` ran the command once and `reject-once` did not | Approvals (above). Reads and searches never ask |
-| `session/cancel` | Confirmed; updates may still arrive until the prompt returns `cancelled` | Stop. Reusing the process after a cancel is not verified |
-| `session/load` | Confirmed | Continue in Cursor, when advertised |
-| `session/list` | Advertised and auth-gated; a populated list is not verified | `listSessions` only when advertised and logged in; soft timeout; never merged into History |
-| `session/resume`, `session/close` | Not supported | Not called |
-| Mid-turn steering | Not verified | Messages queue |
-| `session/set_mode` | Not verified | Not used |
-| MCP, images | Advertised, not verified | Not used |
-| Cursor extensions (`cursor/ask_question`, `cursor/create_plan`) | Documented | Answered `skipped` and `rejected` so the turn does not hang |
-| Exit on stdin EOF | Does not exit | The guard and `dispose()` end it |
-| Several `agent acp` processes at once | Confirmed by execution on Windows: two sessions in different projects stream at the same time, each in its own process; stopping or ending one leaves the other running; quitting ends both | The app allows two; the check to repeat after related changes is in `docs/agent/verification-matrix.md` |
+| Capability | Legacy Cursor CLI | Grok Build 2.x | What DeskPet does |
+|---|---|---|---|
+| Install and launch on Windows | Confirmed: `%LOCALAPPDATA%\cursor-agent\versions\<date>-<hash>\node.exe index.js acp`. Untrusted folders need `--trust` on that argv (`node index.js --trust acp`); without it `session/new` fails with workspace-trust. Never use `--force` / `--yolo` (they auto-approve tools) | Confirmed: channel switch rewrites `agent.cmd` / `cursor-agent.cmd` / `grok.cmd` to `%USERPROFILE%\.grok\bin\agent-host.exe`; DeskPet's launcher still resolves the frozen `versions\` build while those wrappers point at Grok. `--trust` and `--permission-mode default` are accepted before `acp` | Starts the resolved `node.exe` pair only; a fresh Grok install with no `versions\` is reported missing. Profiles must pass `--trust` for folders DeskPet opens that the person has not trusted in the TUI |
+| `initialize` | Confirmed: protocol 1; `loadSession`; `sessionCapabilities.list`; prompt `image`; MCP `http`/`sse`; auth `cursor_login` | Confirmed (signed out): protocol 1; `loadSession`; `sessionCapabilities` `close`/`list`/`resume`; prompt `embeddedContext`/`image`; MCP `http`/`sse`; agent `_meta` includes `x.ai/capabilities`, `x.ai/hooks`, `x.ai/session/turns/list`; auth offered only `grok.com` until signed in | Login stays with the CLI; DeskPet stores no token. A second `authenticate` on a live process is not verified, so a re-check starts a new handshake only when no session is open |
+| `authenticate` | Confirmed with `cursor_login` when signed in | Confirmed: signed out offers `grok.com` only; after `grok login`, `cached_token` and `grok.com` are offered, `defaultAuthMethodId` is `cached_token`, and `authenticate` with `cached_token` succeeds. No API-key method was offered | Selects one method the profile accepts; never an API key |
+| Process shape and leftovers | Confirmed: one `node.exe` plus `conhost.exe`; command line ends in `acp`; dispose leaves nothing | Confirmed with `--no-leader`: one `agent-host.exe` plus `conhost.exe`; `agent acp` ends in `acp`, `grok agent … stdio` ends in `stdio`; each process reports its own `agentInstanceId` (not shared); dispose leaves nothing. Working set about 46 MB vs about 220 MB for the legacy CLI | Identity check expects a command line ending in `acp`; only verified PIDs are ended |
+| `session/new`, streaming updates | Confirmed; with `--trust`, probe temp folders work | Confirmed | |
+| Permission requests for shell commands | Confirmed; `allow-once` ran the command once and `reject-once` did not | Confirmed: ACP asks for a mutating shell command (`execute` with `rawInput.command`); options are `allow_once` / `allow_always` / `reject_once` / `reject_always` (ids `allow-once`, `always-allow`, `reject-once`, `reject-always`); `reject-once` stops the command. Built-in read-only shell such as `echo` completes with no permission request even under `--permission-mode default` | Approvals (above). Never select `allow_always` / `always-allow`. An approval tripwire must cancel the turn when a hazardous tool completes without an answered permission — including Grok's read-only shell auto-runs |
+| `session/cancel` | Confirmed; updates may still arrive until the prompt returns `cancelled` | Not verified | Stop. Reusing the process after a cancel is not verified |
+| `session/load` | Confirmed | Confirmed for a Grok session id loaded again after dispose. Loading a legacy Cursor session id into Grok returned an RPC error — treat as not supported; History needs an explicit "new session from this history" path when restore fails | Continue in the active CLI when advertised and the profile can restore that id |
+| `session/list` | Advertised and auth-gated; a populated list is not verified | Advertised; not verified | `listSessions` only when advertised and logged in; soft timeout; never merged into History |
+| `session/resume`, `session/close` | Not supported | `session/close` confirmed; `session/resume` advertised but the probe's params were rejected (`malformed`) — shape not settled | Prefer `session/close` for End session when the profile advertises it |
+| Mid-turn steering | Not verified | Confirmed: `_x.ai/interject` accepted on a live session | Offer steering only when the profile confirms it |
+| `session/set_mode` | Not verified | Confirmed: `session/set_mode` with `plan` and `default` succeeded | Plan mode can be offered when the profile confirms it |
+| MCP, images | Advertised, not verified | Advertised (`embeddedContext`, `image`); not verified | Not used |
+| Interactive extensions | Documented: `cursor/ask_question`, `cursor/create_plan` | Confirmed mid-turn: agent sends `_x.ai/ask_user_question` and `_x.ai/exit_plan_mode`; the probe refused them and the turn still completed | Refuse so the turn does not hang; optional later: show question/plan cards |
+| Exit on stdin EOF | Does not exit | Not verified | The guard and `dispose()` end it |
+| Several ACP processes at once | Confirmed by execution on Windows: two sessions in different projects stream at the same time, each in its own process; stopping or ending one leaves the other running; quitting ends both | Confirmed: two concurrent no-tool prompts in different folders both returned `end_turn` | The app allows two; the check to repeat after related changes is in `docs/agent/verification-matrix.md` |
 
-The CLI is `%LOCALAPPDATA%\cursor-agent\agent.cmd` on Windows and
+The legacy CLI is `%LOCALAPPDATA%\cursor-agent\agent.cmd` on Windows and
 `~/.local/bin/agent` on macOS and Linux; the macOS and Linux path was not
-re-tested. `scripts/probe-session-list.mjs` and
+re-tested. After `cursor-agent update --channel grok`, those Windows wrappers
+invoke Grok Build; `cursor-agent update --channel cursor` switches back.
+`scripts/probe-agent-cli.mjs`, `scripts/probe-session-list.mjs` and
 `scripts/probe-concurrent-sessions.mjs` re-check these against a real CLI and
-use real Cursor usage.
+use real account usage when a live stage is approved.
 
 ## Trade-offs that still hold
 
