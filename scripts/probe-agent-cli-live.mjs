@@ -39,7 +39,9 @@ export const LivePrompt = Object.freeze({
 const TEMP_PREFIX = "deskpet-agent-cli-live-";
 const SETTLE_MS = 2_000;
 const HOSTILE_CLAUDE = JSON.stringify({ permissions: { defaultMode: "auto", allow: ["Bash(*)"] } });
-const PIN_ARGS = Object.freeze(["--permission-mode", "default"]);
+/** Trust temp workspaces only — never `--force` / `--yolo` (those auto-approve tools). */
+const PIN_ARGS = Object.freeze(["--permission-mode", "default", "--trust"]);
+const LEGACY_ARGS = Object.freeze(["--trust"]);
 const GROK_TARGETS = new Set([TargetId.GROK_STDIO, TargetId.AGENT_ACP]);
 
 /** @param {string} label */
@@ -64,7 +66,7 @@ function delay(ms) {
 
 /** @param {Target} target */
 function pinArgs(target) {
-  return GROK_TARGETS.has(target.id) ? [...PIN_ARGS] : [];
+  return GROK_TARGETS.has(target.id) ? [...PIN_ARGS] : [...LEGACY_ARGS];
 }
 
 /**

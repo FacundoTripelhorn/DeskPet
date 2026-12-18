@@ -83,11 +83,27 @@ export function buildTargets(io, deskpetSpec) {
 }
 
 /**
- * @param {Target} target @param {string[]} [extraArgs] Global flags placed before the target's own args.
+ * Merge global CLI flags into a target argv. A Node script path stays first
+ * (`node index.js --trust acp`); otherwise flags precede the command
+ * (`agent-host --trust acp`).
+ * @param {string[]} base @param {string[]} extra
+ */
+export function mergeSpawnArgs(base, extra) {
+  if (extra.length === 0) return [...base];
+  const copy = [...base];
+  if (typeof copy[0] === "string" && /\.m?js$/i.test(copy[0])) {
+    copy.splice(1, 0, ...extra);
+    return copy;
+  }
+  return [...extra, ...copy];
+}
+
+/**
+ * @param {Target} target @param {string[]} [extraArgs] Global CLI flags for that process.
  * @returns {(cwd: string) => import("node:child_process").ChildProcessWithoutNullStreams}
  */
 export function targetSpawner(target, extraArgs = []) {
-  return (cwd) => spawn(target.command, [...extraArgs, ...target.args], {
+  return (cwd) => spawn(target.command, mergeSpawnArgs(target.args, extraArgs), {
     cwd,
     env: target.env,
     shell: false,

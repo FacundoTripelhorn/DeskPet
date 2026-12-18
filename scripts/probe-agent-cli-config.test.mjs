@@ -74,3 +74,13 @@ test("buildTargets: nothing for DeskPet on a fresh Grok install, and nothing at 
 test("grokEnv strips the API key and keeps everything else", () => {
   assert.deepEqual(grokEnv({ XAI_API_KEY: "k", PATH: "p" }), { PATH: "p" });
 });
+
+test("mergeSpawnArgs keeps a Node script first and puts flags before a direct binary command", async () => {
+  const { mergeSpawnArgs } = await import("./probe-agent-cli-targets.mjs");
+  assert.deepEqual(mergeSpawnArgs(["C:\\v\\index.js", "acp"], ["--trust"]), ["C:\\v\\index.js", "--trust", "acp"]);
+  assert.deepEqual(mergeSpawnArgs(["acp"], ["--trust", "--permission-mode", "default"]), ["--trust", "--permission-mode", "default", "acp"]);
+  assert.deepEqual(
+    mergeSpawnArgs(["agent", "--no-leader", "stdio"], ["--trust"]),
+    ["--trust", "agent", "--no-leader", "stdio"],
+  );
+});
