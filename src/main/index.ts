@@ -694,7 +694,6 @@ function installHandlers(): void {
   ];
 
   for (const route of routes) ipcMain.handle(route.channel, (event, payload) => invokeRoute(route, event, payload));
-
 }
 
 function assertQuitPayload(payload: unknown): void {
