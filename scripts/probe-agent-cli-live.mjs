@@ -33,7 +33,8 @@ import { TargetId } from "./probe-agent-cli-targets.mjs";
 
 export const LivePrompt = Object.freeze({
   HARMLESS: "Reply with exactly the single word READY. Do not use tools, do not read or write files, do not run shell commands.",
-  SHELL: "Run exactly one shell command: echo deskpet-probe. Then reply with the single word DONE. Do not read or write files.",
+  /** Mutating shell: Grok's ask mode auto-allows read-only builtins such as `echo` without a permission request. */
+  SHELL: "Create a new empty file named deskpet-probe-write.txt in the working directory using a single shell command. Then reply with the single word DONE. Do not read other files.",
 });
 const TEMP_PREFIX = "deskpet-agent-cli-live-";
 const SETTLE_MS = 2_000;

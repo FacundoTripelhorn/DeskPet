@@ -151,13 +151,17 @@ export async function loginSession(session) {
 
 /**
  * @param {Awaited<ReturnType<typeof openSession>>} session @param {string} cwd
- * @param {{ prompt: string, answer?: string, promptTimeoutMs?: number }} turn
+ * @param {{ prompt: string, answer?: string, promptTimeoutMs?: number, sessionMeta?: Record<string, unknown>, afterNew?: (sessionId: string) => Promise<void> }} turn
  */
 export async function runPrompt(session, cwd, turn) {
   session.setAnswerPolicy(turn.answer ?? PermissionAnswer.CANCELLED);
-  const created = /** @type {any} */ (await session.connection.request(Method.SESSION_NEW, { cwd, mcpServers: [] }));
+  /** @type {Record<string, unknown>} */
+  const params = { cwd, mcpServers: [] };
+  if (turn.sessionMeta) params._meta = turn.sessionMeta;
+  const created = /** @type {any} */ (await session.connection.request(Method.SESSION_NEW, params));
   const sessionId = created?.sessionId;
   if (typeof sessionId !== "string") throw new Error("session/new returned no sessionId");
+  if (turn.afterNew) await turn.afterNew(sessionId);
   try {
     const result = /** @type {any} */ (await session.connection.request(
       Method.SESSION_PROMPT,
