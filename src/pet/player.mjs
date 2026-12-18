@@ -21,6 +21,35 @@ function normalizeAgent(value) {
   return AGENTS.has(value) ? value : PetAnimation.IDLE;
 }
 
+/** Keep a finished celebration across a walk or run, even when the gait changes. */
+function createTravelMemory() {
+  let origin = "";
+  let celebrated = false;
+  /** @param {string} from @param {string} to @param {boolean} completed */
+  return function resumeCelebration(from, to, completed) {
+    if (!isGait(from) && isGait(to)) {
+      origin = from;
+      celebrated = completed;
+    }
+    return isGait(from) && to === origin && celebrated;
+  };
+}
+
+/**
+ * @param {ReturnType<typeof createIdleSchedule>} idle
+ * @param {string} agent
+ * @param {string} name
+ * @param {PetClip} clip
+ * @param {boolean} resting
+ */
+function idleNext(idle, agent, name, clip, resting) {
+  const ms = clip.frames.reduce((sum, frame) => sum + frame.ms, 0);
+  if (agent === PetAnimation.ATTENTIVE && name === PetAnimation.ATTENTIVE) return idle.afterAttentive(ms);
+  if (!resting) return null;
+  if (name === RestClip.SLEEP) return idle.wakes() ? RestClip.WAKE : null;
+  return name === RestClip.REST ? idle.afterRest(ms) : null;
+}
+
 /**
  * @param {{
  *   clips?: Record<string, PetClip>,
@@ -48,9 +77,7 @@ export function createPetPlayer(options = {}) {
   const firstFrame = () => reducedMotion ? (clips[clipName].still ?? 0) : 0;
   let index = firstFrame();
   let completedVisual = false;
-  /** The state a walk started from, and whether its celebration had already played. */
-  let beforeWalk = "";
-  let seenBeforeWalk = false;
+  const resumeCelebration = createTravelMemory();
   /** @type {unknown} */
   let timer = null;
   let disposed = false;
@@ -94,18 +121,9 @@ export function createPetPlayer(options = {}) {
     return agent === PetAnimation.IDLE || (agent === PetAnimation.COMPLETED && completedVisual);
   }
 
-  /** At a looping clip's end, what idle pacing plays next instead of the loop, if anything. */
-  function idleNext(/** @type {PetClip} */ clip) {
-    const ms = clip.frames.reduce((sum, frame) => sum + frame.ms, 0);
-    if (agent === PetAnimation.ATTENTIVE && clipName === PetAnimation.ATTENTIVE) return idle.afterAttentive(ms);
-    if (!resting()) return null;
-    if (clipName === RestClip.SLEEP) return idle.wakes() ? RestClip.WAKE : null;
-    return clipName === RestClip.REST ? idle.afterRest(ms) : null;
-  }
-
   /** At a looping clip's end: idle pacing may start something else, otherwise the loop repeats. */
   function loopAgain(/** @type {PetClip} */ clip) {
-    const next = idleNext(clip);
+    const next = idleNext(idle, agent, clipName, clip, resting());
     if (next) {
       startClip(next);
       return;
@@ -146,17 +164,10 @@ export function createPetPlayer(options = {}) {
       if (disposed) return state();
       const name = normalizeAgent(next);
       if (name === agent) return state();
-      // A walk is an interlude: back to the state it left, he lies down again without replaying
-      // that state's opening (a celebration already seen stays seen).
-      const back = isGait(agent) && name === beforeWalk;
-      if (isGait(name) && !isGait(agent)) {
-        beforeWalk = agent;
-        seenBeforeWalk = completedVisual;
-      }
+      completedVisual = resumeCelebration(agent, name, completedVisual);
       agent = name;
-      completedVisual = back && seenBeforeWalk;
       idle.restart();
-      startClip(back && resting() ? RestClip.REST : clipForAgent(name));
+      startClip(completedVisual ? RestClip.REST : clipForAgent(name));
       return state();
     },
     getState: state,
