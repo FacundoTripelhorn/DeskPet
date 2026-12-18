@@ -141,12 +141,12 @@ export function conversationPet(pet, settingUp) {
  * picker is open, the attentive pose while idle with the panel or a bubble open, and his walk
  * while one is under way (it only starts when he is resting: src/desktop/pet-walk.mjs).
  * @param {string[]} pets
- * @param {{ choosingFolder: boolean, attentive: boolean, walking?: boolean }} desktop
+ * @param {{ choosingFolder: boolean, attentive: boolean, viewing?: boolean, gait?: import("../pet/catalog.mjs").Gait | null }} desktop
  */
-export function desktopPet(pets, { choosingFolder, attentive, walking = false }) {
+export function desktopPet(pets, { choosingFolder, attentive, viewing = false, gait = null }) {
   const pet = dominantPet(choosingFolder ? [...pets, PetAnimation.FOLDER] : pets);
-  if (attentive && pet === PetAnimation.IDLE) return PetAnimation.ATTENTIVE;
-  return walking && RESTING.has(pet) ? PetAnimation.WALKING : pet;
+  if (attentive && pet === PetAnimation.IDLE) return viewing ? PetAnimation.HISTORY : PetAnimation.ATTENTIVE;
+  return gait && !attentive && RESTING.has(pet) ? gait : pet;
 }
 
 /** Desktop states in which he is only resting: a walk may start or go on. */

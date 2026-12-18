@@ -14,7 +14,7 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSy
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLIPS, RETINA_SUFFIX } from "../src/pet/catalog.mjs";
-import { Face, PortraitUse, TRAY_SIZES, portraitFile, trayFile } from "../src/pet/portraits.mjs";
+import { Face, PortraitUse, TRAY_SIZES, facesFor, portraitFile, trayFile } from "../src/pet/portraits.mjs";
 import { decodePng, encodePng } from "./png-rgba.mjs";
 import { downsampleHalf, resizeSquare } from "./resample.mjs";
 
@@ -103,7 +103,7 @@ export function traySize(buffer, size) {
 export function unapprovedArt(manifest, frames) {
   const missing = (/** @type {ArtSection} */ section, /** @type {string[]} */ names) =>
     names.filter((name) => section[name]?.status !== APPROVED);
-  return [...missing(manifest.frames, frames), ...missing(manifest.portraits, Object.values(Face))];
+  return [...missing(manifest.frames, frames), ...missing(manifest.portraits, facesFor(PortraitUse.ROW))];
 }
 
 /** @param {string} dir */
@@ -124,14 +124,15 @@ function writeFrames(frames) {
 
 function writePortraits() {
   emptyDir(PORTRAIT_DIR);
-  const faces = Object.values(Face);
-  for (const face of faces) {
-    for (const use of Object.values(PortraitUse)) {
+  for (const use of Object.values(PortraitUse)) {
+    for (const face of facesFor(use)) {
       for (const suffix of ["", RETINA_SUFFIX]) {
         const file = portraitFile(use, face, suffix);
         copyFileSync(path.join(ART_DIR, "portraits", file), path.join(PORTRAIT_DIR, file));
       }
     }
+  }
+  for (const face of Object.values(Face)) {
     const tray = readFileSync(path.join(ART_DIR, "portraits", portraitFile(PortraitUse.TRAY, face, RETINA_SUFFIX)));
     for (const size of TRAY_SIZES) writeFileSync(path.join(PORTRAIT_DIR, trayFile(face, size)), traySize(tray, size));
   }
@@ -139,27 +140,38 @@ function writePortraits() {
 
 const RENDERER_USES = [PortraitUse.HEAD, PortraitUse.ROW, PortraitUse.BUBBLE];
 
-/**
- * The renderer's import table: every frame at 1× and 2×, and every face it shows.
+const HEADER = "// Written by scripts/build-dinosaurio.mjs. Do not edit by hand.";
+export const FRAME_TABLES = [
+  { module: "frames-standard", suffix: "" },
+  { module: "frames-retina", suffix: RETINA_SUFFIX },
+];
+
+/** One import table per scale, so each generated module stays small.
  * @param {string[]} frames
- * @returns {string}
+ * @param {string} suffix
  */
-export function spriteUrlsSource(frames) {
-  const lines = ["// Written by scripts/build-dinosaurio.mjs. Do not edit by hand.", ""];
-  const spriteEntries = [];
-  const portraitEntries = [];
-  let index = 0;
-  for (const name of frames) {
-    for (const suffix of ["", RETINA_SUFFIX]) {
-      const file = `${name}${suffix}.png`;
-      lines.push(`import sprite${index} from "../pet/sprites/dinosaurio/${file}";`);
-      spriteEntries.push(`  "${file}": sprite${index},`);
-      index += 1;
-    }
+export function frameUrlsSource(frames, suffix) {
+  const lines = [HEADER, ""];
+  const entries = [];
+  for (const [index, name] of frames.entries()) {
+    const file = `${name}${suffix}.png`;
+    lines.push(`import sprite${index} from "../pet/sprites/dinosaurio/${file}";`);
+    entries.push(`  "${file}": sprite${index},`);
   }
-  index = 0;
+  return [...lines, "", "export const FRAMES: Record<string, string> = {", ...entries, "};", ""].join("\n");
+}
+
+/** The renderer's import table for approved portraits and both frame sizes. */
+export function spriteUrlsSource() {
+  const lines = [HEADER, ""];
+  const portraitEntries = [];
+  const spriteEntries = FRAME_TABLES.map(({ module }, index) => {
+    lines.push(`import { FRAMES as frames${index} } from "./${module}";`);
+    return `  ...frames${index},`;
+  });
+  let index = 0;
   for (const use of RENDERER_USES) {
-    for (const face of Object.values(Face)) {
+    for (const face of facesFor(use)) {
       for (const suffix of ["", RETINA_SUFFIX]) {
         const file = portraitFile(use, face, suffix);
         lines.push(`import portrait${index} from "../pet/portraits/${file}";`);
@@ -210,10 +222,13 @@ export function build() {
   if (refused.length > 0) throw new Error(`Not approved art, nothing written: ${refused.join(", ")}.`);
   writeFrames(frames);
   writePortraits();
-  writeFileSync(URLS_PATH, spriteUrlsSource(frames));
+  for (const { module, suffix } of FRAME_TABLES) {
+    writeFileSync(path.join(path.dirname(URLS_PATH), `${module}.ts`), frameUrlsSource(frames, suffix));
+  }
+  writeFileSync(URLS_PATH, spriteUrlsSource());
   writeFileSync(TRAY_ICONS_PATH, trayIconsSource());
   const written = readdirSync(SPRITE_DIR).length + readdirSync(PORTRAIT_DIR).length;
-  process.stdout.write(`Wrote ${frames.length} frames and ${Object.values(Face).length} faces (${written} files).\n`);
+  process.stdout.write(`Wrote ${frames.length} frames and ${facesFor(PortraitUse.ROW).length} faces (${written} files).\n`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) build();

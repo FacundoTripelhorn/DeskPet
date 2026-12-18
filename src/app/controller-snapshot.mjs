@@ -6,7 +6,7 @@ import { shownContext } from "./controller-context.mjs";
 import { DEFAULT_TITLE } from "./conversation-record.mjs";
 import { Lifecycle } from "./conversation-runtime.mjs";
 import { choosingFolder } from "./folder-choice.mjs";
-import { walkFacing } from "./pet-walking.mjs";
+import { walkFacing, walkGait } from "./pet-walking.mjs";
 import { conversationPet, desktopPet } from "./pet-state.mjs";
 import { settingsSnapshot } from "./controller-settings.mjs";
 import { shortcutsSnapshot } from "./controller-shortcuts.mjs";
@@ -31,7 +31,7 @@ const RUN_ERROR = "run";
  * @returns {string}
  */
 export function summaryPet(controller) {
-  return desktopSummary(controller, walkFacing(controller) != null);
+  return desktopSummary(controller, walkGait(controller));
 }
 
 /**
@@ -41,14 +41,14 @@ export function summaryPet(controller) {
  * @returns {string}
  */
 export function petBesideWalk(controller) {
-  return desktopSummary(controller, false);
+  return desktopSummary(controller, null);
 }
 
 /**
  * @param {Controller} controller
- * @param {boolean} walking
+ * @param {import("../pet/catalog.mjs").Gait | null} gait
  */
-function desktopSummary(controller, walking) {
+function desktopSummary(controller, gait) {
   const runtimes = controller.trackedRuntimes();
   /** @type {string[]} */
   const pets = [];
@@ -58,7 +58,8 @@ function desktopSummary(controller, walking) {
   }
   if (pets.length === 0) pets.push(conversationPet(controller.runtime.pet, controller.runtime.setup != null));
   const attentive = controller.panelOpen || controller.quickBubbleOpen;
-  return desktopPet(pets, { choosingFolder: choosingFolder(controller), attentive, walking });
+  const viewing = controller.panelOpen && controller.viewing != null;
+  return desktopPet(pets, { choosingFolder: choosingFolder(controller), attentive, viewing, gait });
 }
 
 /**

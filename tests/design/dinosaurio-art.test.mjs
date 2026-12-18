@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { expectedRow } from "./ground-rows.mjs";
 import { decodePng } from "../../scripts/png-rgba.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH } from "../../src/pet/catalog.mjs";
 
@@ -35,6 +36,7 @@ const Status = Object.freeze({ PROPOSED: "proposed", APPROVED: "approved" });
 const SOURCES = new Set(Object.values(Source));
 /** @type {Set<string>} */
 const STATUSES = new Set(Object.values(Status));
+const ROW_WORKING = "working";
 const FACES = Object.freeze(["neutral", "curious", "happy", "grumpy", "surprised", "sleepy"]);
 /** Portrait uses and their 1× sizes (docs/interface.md 7.3). */
 const PORTRAIT_SIZES = Object.freeze({ head: [58, 52], row: [30, 27], bub: [26, 23], tray: [24, 22] });
@@ -43,6 +45,11 @@ const WHITE_MIN_CHANNEL = 230;
 const WHITE_MAX_SPREAD = 14;
 /** Whiskers and eye highlights are light grey; a white patch of fur would be far more. */
 const MAX_WHITE_PIXELS = 16;
+// Exact limits for the approved paper card, broken cable and running highlights at 2×.
+const HIGHLIGHTS = new Map([
+  ["archive-6.png", 26], ["archive-7.png", 17], ["archive-8.png", 32],
+  ["cable-13.png", 27], ["sprint-1.png", 19],
+]);
 
 /** @type {(dir: string) => string[]} */
 const pngNames = (dir) => readdirSync(dir).filter((name) => name.endsWith(PNG)).sort();
@@ -62,10 +69,12 @@ function isWhite(rgba, i) {
 test("the manifest lists exactly the frames and faces on disk, each with a known source and status", () => {
   const frames = Object.keys(manifest.frames).map((name) => name + PNG).sort();
   assert.deepEqual(pngNames(FRAMES), frames);
-  assert.deepEqual(Object.keys(manifest.portraits).sort(), [...FACES].sort());
+  assert.deepEqual(Object.keys(manifest.portraits).sort(), [...FACES, ROW_WORKING].sort());
   const expected = FACES.flatMap((face) =>
     Object.keys(PORTRAIT_SIZES).flatMap((use) => [`${use}-${face}${PNG}`, `${use}-${face}${SUFFIX_2X}${PNG}`]),
-  ).sort();
+  );
+  expected.push("row-working.png", "row-working@2x.png");
+  expected.sort();
   assert.deepEqual(pngNames(PORTRAITS), expected);
   for (const entry of [...Object.values(manifest.frames), ...Object.values(manifest.portraits)]) {
     assert.ok(SOURCES.has(entry.source), entry.source);
@@ -76,7 +85,7 @@ test("the manifest lists exactly the frames and faces on disk, each with a known
   }
 });
 
-test("every frame is 2× the window, stands on one ground line and has no white fur", () => {
+test("every frame is 2× the window, keeps its ground or flight height and has no white fur", () => {
   for (const name of pngNames(FRAMES)) {
     const { width, height, rgba } = load(path.join(FRAMES, name));
     assert.equal(width, FRAME_WIDTH * SCALE_2X, name);
@@ -90,8 +99,8 @@ test("every frame is 2× the window, stands on one ground line and has no white 
         if (rgba[i + 3] >= OPAQUE_ALPHA && isWhite(rgba, i)) white++;
       }
     }
-    assert.equal(lowest, GROUND_ROW_2X, `${name} ground row`);
-    assert.ok(white <= MAX_WHITE_PIXELS, `${name} has ${white} white pixels`);
+    assert.equal(lowest, expectedRow(name.slice(0, -PNG.length), GROUND_ROW_2X), `${name} ground row`);
+    assert.ok(white <= (HIGHLIGHTS.get(name) ?? MAX_WHITE_PIXELS), `${name} has ${white} white pixels`);
   }
 });
 

@@ -466,17 +466,18 @@ Settings & diagnostics opens over the conversation from the header or the tray's
 
 The approved art is `docs/design/dinosaurio/`. It is the source: the app's frames and portraits are made from these files and from no other image. There is no larger sheet to cut them from again.
 
-- `frames/`: 81 frames at 2× (416×218). 56 are body poses: idle 1–6, meow 1 (idle 1 with his mouth open), blink 1 (look 1 with his eyes closed), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. The other 25 are the scenes listed below.
-- `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x.
+- `frames/`: 160 frames at 2× (416×218). The original 56 body poses include idle 1–6, meow 1 (idle 1 with his mouth open), blink 1 (look 1 with his eyes closed), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. There are 25 original scene drawings and 79 additional drawings for the movement and scenes below.
+- `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x. The working session row also has its own laptop portrait at both densities.
 - `manifest.json`: for every frame and face, where it comes from (`prototype`, `summary` or `edited`), whether its irises were recoloured, and its approval (`proposed` until the owner approves it, then `approved`).
 
 Where the pixels come from:
 
-- **Prototype (15 frames and every face):** the third-revision sheet's own pixels, as cut for the prototype: idle 1–6, look 1, 2 and 4, work 1–4, error 1 and 3.
-- **Summary (the other 39 frames):** `docs/design/dinosaurio-frames.png`, a 256-colour picture of the same sheet on a cream background, is the only copy left. Each frame is cut from it and the cream is un-mixed from the edge pixels. The 256 colours turned the green eyes brown, so the irises of the 24 frames with open eyes are recoloured with the prototype frames' iris greens, matched by brightness. Pupils, highlights and outlines keep their pixels. Their whiskers are thinner than the prototype's, broken where the cream swallowed the lightest pixels.
+- **Prototype (15 frames and six shared faces):** the third-revision sheet's own pixels, as cut for the prototype: idle 1–6, look 1, 2 and 4, work 1–4, error 1 and 3.
+- **Summary (39 frames):** `docs/design/dinosaurio-frames.png`, a 256-colour picture of the same sheet on a cream background, is the only copy left. Each frame is cut from it and the cream is un-mixed from the edge pixels. The 256 colours turned the green eyes brown, so the irises of the 24 frames with open eyes are recoloured with the prototype frames' iris greens, matched by brightness. Pupils, highlights and outlines keep their pixels. Their whiskers are thinner than the prototype's, broken where the cream swallowed the lightest pixels.
 - **Edited (meow 1, blink 1):** meow 1 is idle 1 with the open mouth of the surprised face, scaled into his muzzle and blended at its edges. Blink 1 is look 1 with each eye covered by the fur just above and below it and a lid line drawn across. Nothing else of either pose changes.
-- **Scenes (edited):** 25 more frames put a drawn prop with an approved pose, so a state says what is happening: a cushion (rest 1–2), a signal filling up (connect 1–3), a speech bubble with "!" (needs 1–2) or a check mark with twinkles (done 1–3), an hourglass he plays with out of boredom (stalled 1–4), a cable pulled out of a power strip, sparking (unplugged 1–2), a warning sign that bobs (warning 1–2), and a cardboard box he dives into and peeks out of with a folder in his mouth (box 1–7). The props are flat pixel drawings in the art's own colours: cardboard browns, the collar's blues, and paper cream for bubbles (never white). The cat's pixels in a scene are the pose's own, with four exceptions: rest 2 is rest 1 with his eyes closed the way blink 1 is made, box 6 and 7 hide his body below the box's rim, box 6 draws his muzzle over the folder's edge so he holds it in his teeth, and stalled 2–4 are play 1–3 with the yarn removed.
-- **Every frame:** fur pixels the original un-mixing left at alpha 240–254 are opaque, so he is not slightly see-through. Each pose stands on row 104 at 1× (208 at 2×), so he does not bob between frames. The 15 prototype frames keep the design's horizontal placement; the recovered sitting poses put their front paws where the prototype's do (x 96 at 1×, 192 at 2×); wide poses (walking, running, stretching, lying, sleeping, playing, eating, the laptop, jumping) centre on the frame. Specks away from the body are removed.
+- **Original scenes (edited):** 25 frames put a drawn prop with an approved pose, so a state says what is happening: a cushion (rest 1–2), a signal filling up (connect 1–3), a speech bubble with "!" (needs 1–2) or a check mark with twinkles (done 1–3), an hourglass he plays with out of boredom (stalled 1–4), a cable pulled out of a power strip, sparking (unplugged 1–2), a warning sign that bobs (warning 1–2), and a cardboard box he dives into and peeks out of with a folder in his mouth (box 1–7). The props are flat pixel drawings in the art's own colours: cardboard browns, the collar's blues, and paper cream for bubbles (never white). The cat's pixels in a scene are the pose's own, with four exceptions: rest 2 is rest 1 with his eyes closed the way blink 1 is made, box 6 and 7 hide his body below the box's rim, box 6 draws his muzzle over the folder's edge so he holds it in his teeth, and stalled 2–4 are play 1–3 with the yarn removed.
+- **Additional approved drawings (edited).** Walk 5 and 6 complete the opposite step. Sprint 1–12 include two airborne poses. Search 1–37 and cable 1–20 replace the original box and unplugged clips in the app. Archive 1–8 show the filing cabinet when a saved chat opens. The original sources remain in the art directory.
+- **Every frame:** fur pixels the original un-mixing left at alpha 240–254 are opaque, so he is not slightly see-through. The standing baseline is row 104 at 1× (208 at 2×). During a bound the paws leave the ground. Props can extend below his paws. The art tests record those heights per drawing. The 15 prototype frames keep the design's horizontal placement; the recovered sitting poses put their front paws where the prototype's do (x 96 at 1×, 192 at 2×); wide poses (walking, running, stretching, lying, sleeping, playing, eating, the laptop, jumping) centre on the frame. Specks away from the body are removed.
 
 Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar with the teal tag, feline proportions and no white fur (no fur pixel lighter than 230 on every channel; whiskers and eye highlights are light grey). Frames stay 208×109 at 1×, so the window, the hit test and click-through do not change.
 
@@ -488,27 +489,28 @@ Identity, unchanged: an adult golden/orange tabby, green eyes, a blue collar wit
 |---|---|---|---|
 | idle, panel or bubble open | look 1 (sitting, attentive), blinking now and then (blink 1); every 8 to 20 seconds a small gesture: idle 4 (a glance aside), idle 3 (a tilt), idle 2 (eyes closed, content) or idle 5 (a look up), never the same twice running | neutral | neutral |
 | idle, nothing open | rest 1 (lying on his cushion) held, rest 2 as a slow blink; after 45 to 120 seconds of rest, one rest behaviour: groom, stretch, or a nap (lie 3 and 4, then 6 to 12 breaths of sleep, then lie 4 and 3 to wake), never the same twice running | neutral | neutral |
-| idle, nothing open, out for a walk | walk 1 to 4, mirrored when he goes left: now and then he walks a short way along his row and lies down again where he stops | neutral | neutral |
+| idle, out for a walk | walk 1, 2, 3, 5, 6, 4 or sprint 1–12, mirrored for travel to the left | neutral | neutral |
+| reading saved History while otherwise attentive | archive 1–8 once, then he watches the panel | neutral | neutral |
 | connecting (a session starting) | connect 1 to 3: his head goes from one side to the other while the signal fills | curious | neutral |
-| folder change | box 1 to 7: he sees a box, jumps in, searches (the box shakes), peeks out with a folder in his mouth (calm face) and ducks back in; he stays in the box, and if the change takes longer box 4 to 7 repeat, as if he went back for another | curious | neutral |
+| folder change | he jumps into the box once, searches for a folder and surfaces with it, repeating the search while the picker is open | curious | neutral |
 | working | work 1 to 4 at the laptop | curious | neutral |
 | awaiting approval | a silent meow under a "!": needs 1 and needs 2 in turn, twice, then look 1 | surprised | surprised |
 | completed | done 1 to 3 (eyes closed, content, a check mark that bobs while stars twinkle), then idle | happy | neutral |
 | stalled | stalled 1 to 4: bored of waiting, he rests lying by an hourglass (1), perks up (2), bats it so it tips (3) and rocks back (4), then rests again | sleepy | neutral |
-| disconnected | unplugged 1 and 2 (worried, by a cable pulled out of a power strip that sparks) | grumpy | neutral |
+| disconnected | he breaks the cable while its plug stays in the power strip, then reacts to the broken ends | grumpy | neutral |
 | error | warning 1 and 2 (looking up, worried, at a warning sign that bobs) | grumpy | neutral |
 
 - Every state moves, even if only a little: a blink, a bob or a twinkle. No state is a still image.
 - He meows (without sound) once when something needs you, not in a loop (section 9).
 - The default idle never plays the rear view (idle 6) or turns him round: he rests lying down. Idle pacing is drawn at random within these ranges each time (`IdlePacing` in `src/pet/catalog.mjs`), so nothing repeats on a beat, and any state change interrupts it at once.
 - Connecting, folder change, disconnected and error play only on the real event, never as fake progress, and they are short so they do not look like working.
-- **Walking.** Every 3 to 8 minutes, while he is only resting (no agent state, nothing open beside him, not docked or hidden), he walks 80 to 240 DIP left or right at his own height, at a slow cat's pace of about 12 DIP a second, matched to his paws so they never slide (`WalkPacing` in `src/desktop/pet-walk.mjs`). His body stays inside the work area and he turns toward the side with room. Any agent event, a click, a bubble, the panel, a drag or hiding him ends the walk at once, where he stands. Where he stops is remembered as a drag is. He does not walk when **Let Dinosaurio take short walks** is off (6.16) or when Windows' animations are off.
+- **Walking.** Every 3 to 8 minutes, while he is only resting (no agent state, nothing open beside him, not docked or hidden), he walks 80 to 240 DIP left or right at his own height, at about 32 DIP per second. On trips of at least 160 DIP he has a 20% chance of running at about 121 DIP per second (`WalkPacing` in `src/desktop/pet-walk.mjs`). His body stays inside the work area and he turns toward the side with room. Any agent event, a click, a bubble, the panel, a drag or hiding him ends the walk at once, where he stands. Where he stops is remembered as a drag is. He does not walk when **Let Dinosaurio take short walks** is off (6.16) or when Windows' animations are off.
 - Not used yet: idle 6, look 4, error 3 and 4, run, eat and play 4. Jump 1 and 2 appear only inside the box scene, and play 1–3 only inside the stalled scene.
 - No LLM calls drive any of this. Every pose and face follows a normalized session event.
 
 ### 7.3 Portraits
 
-Portraits are the six faces in `portraits/`, shown at exactly their size; the app does not resample them. They share one crop box, so his head does not jump when the face changes. Blink and wink are on the design's sheet but are not used and not in the approved art.
+The six shared faces and the working row portrait in `portraits/` are displayed at their intended sizes. In Active now, only the working row shows his head behind the laptop. They share one crop box, so his head does not jump when the face changes. Blink and wink are on the design's sheet but are not used and not in the approved art.
 
 | Use | Size (1×) | Also |
 |---|---|---|
@@ -557,7 +559,7 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Streaming caret | 1 s step blink | Static block |
 | Running step | 1 s spinner rotation | Static icon |
 | Status timer | text updates once a second | Same |
-| Dinosaurio | existing clips | Holds the first frame (existing) |
+| Dinosaurio | Animated clips | Holds the folder, broken cable or retrieved card for those scenes. Other clips hold the first frame. Walking and running are off. |
 | Something needs you | Dinosaurio meows silently once (about 1.4 s), then listens | Shows the listening pose |
 | Unread reply | The badge appears after 450 ms, no fade; it moves only with the pet's own frames | Same: the pet holds one frame, so the badge holds still |
 

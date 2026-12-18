@@ -4,7 +4,7 @@
  * Working is never chosen as a rest behavior.
  * The player schedules one timeout per frame. It does not render or touch React.
  */
-import { CLIPS, PET_ANIMATIONS, PetAnimation, RestClip, clipForAgent } from "./catalog.mjs";
+import { CLIPS, PET_ANIMATIONS, PetAnimation, RestClip, clipForAgent, isGait } from "./catalog.mjs";
 import { createIdleSchedule } from "./idle-schedule.mjs";
 
 /** @type {Set<string>} */
@@ -45,7 +45,8 @@ export function createPetPlayer(options = {}) {
 
   let agent = normalizeAgent(options.initialAgent ?? PetAnimation.IDLE);
   let clipName = clipForAgent(agent);
-  let index = 0;
+  const firstFrame = () => reducedMotion ? (clips[clipName].still ?? 0) : 0;
+  let index = firstFrame();
   let completedVisual = false;
   /** The state a walk started from, and whether its celebration had already played. */
   let beforeWalk = "";
@@ -84,7 +85,7 @@ export function createPetPlayer(options = {}) {
   /** @param {string} name */
   function startClip(name) {
     clipName = name;
-    index = 0;
+    index = firstFrame();
     emit();
     arm();
   }
@@ -134,7 +135,7 @@ export function createPetPlayer(options = {}) {
     }
     // A finished behaviour or gesture goes back to the pose it started from.
     if (resting()) startClip(RestClip.REST);
-    else if (agent === PetAnimation.ATTENTIVE) startClip(PetAnimation.ATTENTIVE);
+    else if (agent === PetAnimation.ATTENTIVE || agent === PetAnimation.HISTORY) startClip(PetAnimation.ATTENTIVE);
   }
 
   arm();
@@ -147,8 +148,8 @@ export function createPetPlayer(options = {}) {
       if (name === agent) return state();
       // A walk is an interlude: back to the state it left, he lies down again without replaying
       // that state's opening (a celebration already seen stays seen).
-      const back = agent === PetAnimation.WALKING && name === beforeWalk;
-      if (name === PetAnimation.WALKING) {
+      const back = isGait(agent) && name === beforeWalk;
+      if (isGait(name) && !isGait(agent)) {
         beforeWalk = agent;
         seenBeforeWalk = completedVisual;
       }

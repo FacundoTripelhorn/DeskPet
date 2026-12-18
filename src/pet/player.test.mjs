@@ -86,22 +86,70 @@ test("a completed one-shot returns to idle visuals while the agent stays complet
   player.dispose();
 });
 
-test("a walk is an interlude: a celebration already seen is not replayed after it", () => {
-  const { player, step } = harness({ initialAgent: PetAnimation.COMPLETED });
-  stepTimes(step, CLIPS.completed.frames.length);
-  assert.equal(player.getState().clip, RestClip.REST);
-  player.setAgentState(PetAnimation.WALKING);
-  assert.equal(player.getState().clip, PetAnimation.WALKING);
-  player.setAgentState(PetAnimation.COMPLETED);
-  assert.equal(player.getState().clip, RestClip.REST, "he lies down again, no second celebration");
-  // A reply that finishes after a walk from plain rest still celebrates.
-  player.setAgentState(PetAnimation.IDLE);
-  player.setAgentState(PetAnimation.WALKING);
-  player.setAgentState(PetAnimation.COMPLETED);
-  assert.equal(player.getState().clip, PetAnimation.COMPLETED);
+test("celebrations survive both gaits without replaying", () => {
+  for (const gait of [PetAnimation.WALKING, PetAnimation.RUNNING]) {
+    const { player, step } = harness({ initialAgent: PetAnimation.COMPLETED });
+    stepTimes(step, CLIPS.completed.frames.length);
+    assert.equal(player.getState().clip, RestClip.REST);
+    player.setAgentState(gait);
+    assert.equal(player.getState().clip, gait);
+    player.setAgentState(PetAnimation.COMPLETED);
+    assert.equal(player.getState().clip, RestClip.REST);
+    player.setAgentState(PetAnimation.IDLE);
+    player.setAgentState(gait);
+    player.setAgentState(PetAnimation.COMPLETED);
+    assert.equal(player.getState().clip, PetAnimation.COMPLETED);
+    player.dispose();
+  }
+});
+
+test("both gaits play the full approved cycle without restarting on repeated snapshots", () => {
+  for (const [gait, count, duration] of [[PetAnimation.WALKING, 6, 1120], [PetAnimation.RUNNING, 12, 660]]) {
+    const { player, step } = harness({ initialAgent: gait });
+    const files = new Set();
+    let elapsed = 0;
+    for (let n = 0; n < count; n++) {
+      player.setAgentState(gait);
+      files.add(player.getState().file);
+      elapsed += player.getState().ms;
+      step();
+    }
+    assert.equal(files.size, count);
+    assert.equal(elapsed, duration);
+    assert.equal(player.getState().index, 0);
+    player.dispose();
+  }
+});
+
+test("the jump and cable break happen once, then only the search and reaction repeat", () => {
+  for (const [agent, start, file] of [[PetAnimation.FOLDER, 17, "search-18.png"], [PetAnimation.DISCONNECTED, 15, "cable-15.png"]]) {
+    const { player, step } = harness({ initialAgent: agent });
+    stepTimes(step, start);
+    for (let pass = 0; pass < 3; pass++) {
+      assert.equal(player.getState().file, file);
+      stepTimes(step, CLIPS[agent].frames.length - start);
+    }
+    player.dispose();
+  }
+});
+
+test("reduced motion shows the folder and the broken cable immediately without a timer", () => {
+  const { player, pending } = harness({ reducedMotion: true, initialAgent: PetAnimation.FOLDER });
+  assert.equal(player.getState().file, "search-37.png");
+  assert.equal(pending(), false);
+  player.setAgentState(PetAnimation.DISCONNECTED);
+  assert.equal(player.getState().file, "cable-19.png");
+  assert.equal(pending(), false);
   player.dispose();
 });
 
+test("History gets one card and returns to watching the panel", () => {
+  const { player, step } = harness({ initialAgent: PetAnimation.HISTORY });
+  stepTimes(step, CLIPS.history.frames.length);
+  player.setAgentState(PetAnimation.HISTORY);
+  assert.equal(player.getState().clip, PetAnimation.ATTENTIVE);
+  player.dispose();
+});
 test("repeated transitions replay completed and keep error moving", () => {
   const { player, step } = harness();
   player.setAgentState("working");

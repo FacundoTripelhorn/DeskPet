@@ -5,9 +5,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
 import { ALPHA_CHANNEL, ALPHA_THRESHOLD, RGBA_CHANNELS, mirrorImage } from "../pet/badge-anchor.mjs";
-import { CLIPS, Facing, Pace, PetAnimation } from "../pet/catalog.mjs";
+import { CLIPS, Facing, PetAnimation } from "../pet/catalog.mjs";
 import { CAT_BODY, bodyRect, containsRect } from "./geometry.mjs";
-import { PetWalk, WALK_MOVE_MS, WALK_STRIDE, WalkPacing, walkRoom, walkTarget } from "./pet-walk.mjs";
+import { PetWalk, RUN, WALK, WalkPacing, walkRoom, walkTarget } from "./pet-walk.mjs";
 
 /* Dinosaurio's short walks: inside the work area, in whole steps, and over at any interruption. */
 
@@ -56,18 +56,20 @@ function walker({ presence = fakePresence(), random = FIRST, canWalk = () => tru
   const timers = fakeTimers();
   /** @type {Array<string | null>} */
   const facings = [];
+  /** @type {Array<string | null>} */
+  const gaits = [];
   /** @type {Array<{ x: number, y: number }>} */
   const reported = [];
   const walk = new PetWalk({
     presence,
     canWalk: () => canWalk(),
-    onFacing: (facing) => facings.push(facing),
+    onFacing: (facing, gait) => { facings.push(facing); gaits.push(gait); },
     onMoved: (cat) => reported.push(cat),
     random,
     schedule: timers.schedule,
     cancel: timers.cancel,
   });
-  return { walk, timers, facings, presence, reported };
+  return { walk, timers, facings, gaits, presence, reported };
 }
 
 test("his whole body stays inside the work area at both ends of his room", () => {
@@ -100,8 +102,8 @@ test("he rests a long while, then walks in small whole steps and stops where he 
   const target = MIDDLE + WalkPacing.DISTANCE.min;
   while (walk.walking()) {
     const before = presence.cat.x;
-    assert.equal(timers.run()?.ms, WALK_MOVE_MS);
-    assert.ok(presence.cat.x - before <= walk.stride && presence.cat.y === ROW);
+    assert.equal(timers.run()?.ms, WALK.delay);
+    assert.ok(presence.cat.x - before <= WALK.stride && presence.cat.y === ROW);
   }
   assert.equal(presence.cat.x, target);
   // Every step is reported as a drag is, so the page always knows where he really is.
@@ -129,10 +131,41 @@ test("anything that needs him ends the walk on its next step", () => {
   assert.ok(timers.pending());
 });
 
-test("he moves as far per walk frame as his planted paws do, so his feet do not slide", () => {
-  const perFrame = (Pace.STEP / WALK_MOVE_MS) * WALK_STRIDE;
-  assert.ok(Math.abs(perFrame - WalkPacing.PAW_SHIFT) < 1, `${perFrame} DIP per frame`);
-  for (const frame of CLIPS[PetAnimation.WALKING].frames) assert.equal(frame.ms, Pace.STEP);
+test("window motion tracks each full loop within half a millisecond per move", () => {
+  for (const motion of [WALK, RUN]) {
+    const frames = CLIPS[motion.gait].frames;
+    const duration = frames.reduce((sum, frame) => sum + frame.ms, 0);
+    assert.ok(Math.abs(duration * motion.stride / motion.distance - motion.delay) <= 0.5);
+    assert.ok(Number.isInteger(motion.stride));
+    assert.ok(motion.delay >= 80);
+  }
+});
+
+test("a long trip can run to the left and land exactly on the target, even on a partial stride", () => {
+  const draws = [0, 0.9, 0.77, 0];
+  const { walk, timers, facings, gaits, presence } = walker({ random: () => draws.shift() ?? 0 });
+  walk.start();
+  timers.run();
+  assert.deepEqual(gaits, [PetAnimation.RUNNING]);
+  assert.deepEqual(facings, [Facing.LEFT]);
+  const distance = 203;
+  for (let n = 0; n < Math.ceil(distance / RUN.stride); n++) assert.equal(timers.run()?.ms, RUN.delay);
+  assert.equal(walk.walking(), false);
+  assert.deepEqual(presence.cat, { x: MIDDLE - distance, y: ROW });
+  assert.deepEqual(gaits, [PetAnimation.RUNNING, null]);
+});
+
+test("a reply interrupts a run and prevents the next move", () => {
+  let free = true;
+  const draws = [0, 0, 0.8, 0];
+  const { walk, timers, gaits, presence } = walker({ random: () => draws.shift() ?? 0, canWalk: () => free });
+  walk.start();
+  timers.run();
+  timers.run();
+  free = false;
+  timers.run();
+  assert.deepEqual(gaits, [PetAnimation.RUNNING, null]);
+  assert.equal(presence.moves, 1);
 });
 
 test("a walk ends when something else moves him, and never walks him back", () => {
@@ -176,9 +209,9 @@ test("a drag interrupts at once, a held-back move ends the walk, and dispose sto
   assert.deepEqual(gone.facings, [Facing.RIGHT, null]);
 });
 
-test("the walk frames fit his body box facing either way", () => {
+test("the walk and run frames fit his body box facing either way", () => {
   const spriteDir = join(dirname(fileURLToPath(import.meta.url)), "../pet/sprites/dinosaurio");
-  for (const frame of CLIPS[PetAnimation.WALKING].frames) {
+  for (const frame of [WALK, RUN].flatMap(({ gait }) => CLIPS[gait].frames)) {
     const decoded = decodePng(readFileSync(join(spriteDir, frame.file)));
     const image = { width: decoded.width, height: decoded.height, data: decoded.rgba };
     for (const pixels of [image, mirrorImage(image)]) {

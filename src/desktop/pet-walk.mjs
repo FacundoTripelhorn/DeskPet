@@ -7,11 +7,12 @@
  * like a drag. Timers and randomness are injected.
  */
 import { CAT_BODY } from "./geometry.mjs";
-import { Facing, Pace } from "../pet/catalog.mjs";
+import { CLIPS, Facing, PetAnimation } from "../pet/catalog.mjs";
 
 /** @typedef {import("./geometry.mjs").Point} Point */
 /** @typedef {import("./geometry.mjs").Rect} Rect */
 /** @typedef {import("../pet/catalog.mjs").FacingValue} FacingValue */
+/** @typedef {import("../pet/catalog.mjs").Gait} Gait */
 /** @typedef {{ min: number, max: number }} Range */
 /** @typedef {ReturnType<typeof setTimeout>} TimerHandle */
 
@@ -20,18 +21,26 @@ export const WalkPacing = Object.freeze({
   GAP_MS: Object.freeze({ min: 180_000, max: 480_000 }),
   /** How far one walk goes, in DIP. */
   DISTANCE: Object.freeze({ min: 80, max: 240 }),
-  /**
-   * How far his planted paws move back in one walk frame (walk 1 to 4 at 1×). He moves that far
-   * per frame, one DIP at a time, so his feet stay put on the ground instead of sliding.
-   */
-  PAW_SHIFT: 5,
+  /** Only a longer trip has room for two full bounds. */
+  RUN_CHANCE: 0.2,
   /** His body keeps this far from the work area's edges. */
   EDGE: 8,
 });
 
-/** One window move: a whole DIP, so the window lands on the same pixels at every display scale. */
-export const WALK_STRIDE = 1;
-export const WALK_MOVE_MS = Math.round((Pace.STEP * WALK_STRIDE) / WalkPacing.PAW_SHIFT);
+/**
+ * Match whole-DIP moves to the complete cycle, including its longer contact frames.
+ * @param {Gait} gait
+ * @param {number} distance DIP per cycle
+ * @param {number} steps window moves per cycle
+ */
+function motion(gait, distance, steps) {
+  const duration = CLIPS[gait].frames.reduce((sum, frame) => sum + frame.ms, 0);
+  return Object.freeze({ gait, distance, stride: distance / steps, delay: Math.round(duration / steps) });
+}
+
+export const WALK = motion(PetAnimation.WALKING, 36, 12);
+export const RUN = motion(PetAnimation.RUNNING, 80, 8);
+const MIN_RUN_DISTANCE = RUN.distance * 2;
 
 /**
  * The window positions along his row where his whole body stays inside the work area.
@@ -78,13 +87,13 @@ export class PetWalk {
   /** @type {{ x: number, facing: FacingValue } | null} */ walk = null;
   /** Where the walk last put him. Anywhere else means something else moved him. @type {Point | null} */ at = null;
   stopped = false;
-  stride = WALK_STRIDE;
+  motion = WALK;
 
   /**
    * @param {{
    *   presence: WalkPresence,
    *   canWalk: () => boolean,
-   *   onFacing: (facing: FacingValue | null) => void,
+   *   onFacing: (facing: FacingValue | null, gait: Gait | null) => void,
    *   onMoved: (cat: Point) => void,
    *   random?: () => number,
    *   schedule?: (fn: () => void, ms: number) => TimerHandle,
@@ -119,7 +128,7 @@ export class PetWalk {
   dispose() {
     this.stopped = true;
     this.clearTimer();
-    if (this.walk) this.onFacing(null);
+    if (this.walk) this.onFacing(null, null);
     this.walk = null;
   }
 
@@ -147,10 +156,12 @@ export class PetWalk {
     const cat = this.presence.catPosition();
     const area = cat && this.canWalk() ? this.presence.displayFor(cat)?.workArea : null;
     this.walk = cat && area ? walkTarget(cat, area, this.random) : null;
-    if (!this.walk) return this.rest();
+    if (!cat || !this.walk) return this.rest();
+    const roomToRun = Math.abs(this.walk.x - cat.x) >= MIN_RUN_DISTANCE;
+    this.motion = roomToRun && this.random() < WalkPacing.RUN_CHANCE ? RUN : WALK;
     this.at = cat;
-    this.onFacing(this.walk.facing);
-    this.arm(() => this.step(), WALK_MOVE_MS);
+    this.onFacing(this.walk.facing, this.motion.gait);
+    this.arm(() => this.step(), this.motion.delay);
   }
 
   step() {
@@ -159,17 +170,17 @@ export class PetWalk {
     // A reset, a display change or a dock moved him: the walk's target no longer means anything.
     if (cat.x !== this.at?.x || cat.y !== this.at?.y) return this.end();
     const remaining = this.walk.x - cat.x;
-    const x = Math.abs(remaining) <= this.stride ? this.walk.x : cat.x + Math.sign(remaining) * this.stride;
+    const x = Math.abs(remaining) <= this.motion.stride ? this.walk.x : cat.x + Math.sign(remaining) * this.motion.stride;
     const placed = this.presence.moveTo({ x, y: cat.y });
     this.at = placed;
     if (placed.x !== cat.x || placed.y !== cat.y) this.onMoved(placed);
     // Arrived, or held back (a display edge, a dock): either way the walk is over.
     if (placed.x === this.walk.x || placed.x === cat.x || placed.y !== cat.y) return this.end();
-    this.arm(() => this.step(), WALK_MOVE_MS);
+    this.arm(() => this.step(), this.motion.delay);
   }
 
   end() {
-    if (this.walk) this.onFacing(null);
+    if (this.walk) this.onFacing(null, null);
     this.walk = null;
     this.at = null;
     this.rest();

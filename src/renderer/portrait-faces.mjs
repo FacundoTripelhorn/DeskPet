@@ -3,7 +3,7 @@
  * its status tone, Active now rows their live status, the bubbles their kind.
  */
 import { LiveStatus } from "../app/live-status.mjs";
-import { Face } from "../pet/portraits.mjs";
+import { Face, RowFace } from "../pet/portraits.mjs";
 
 /** Faces for the header status line's tones (connection.mjs `panelStatus`). */
 const TONE_FACE = Object.freeze({
@@ -22,7 +22,7 @@ export function faceForTone(tone) {
 
 /** Faces for a live conversation's own status: a finished one is happy, unlike a plain ready one. */
 const LIVE_FACE = Object.freeze({
-  [LiveStatus.WORKING]: Face.CURIOUS,
+  [LiveStatus.WORKING]: RowFace.WORKING,
   [LiveStatus.NEEDS_YOU]: Face.SURPRISED,
   [LiveStatus.COMPLETED]: Face.HAPPY,
   [LiveStatus.FAILED]: Face.GRUMPY,

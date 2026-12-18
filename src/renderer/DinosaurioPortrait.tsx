@@ -1,5 +1,5 @@
 import { RETINA_SUFFIX } from "../pet/catalog.mjs";
-import { Face, PORTRAIT_SIZE, PortraitUse, portraitFile } from "../pet/portraits.mjs";
+import { Face, PORTRAIT_SIZE, PortraitUse, RowFace, portraitFile } from "../pet/portraits.mjs";
 import { PORTRAIT_URLS } from "./sprite-urls";
 
 export type FaceName = (typeof Face)[keyof typeof Face];
@@ -10,11 +10,10 @@ export type PortraitUseName = (typeof PortraitUse)[keyof typeof PortraitUse];
  * @2x file serves screens from about 1.5× (the browser switches between 1.25 and 1.5), as the
  * rendering rule does for his frames. `decorative` drops the accessible name where the words around it already say what it is.
  */
-export function DinosaurioPortrait({ use = PortraitUse.HEAD, face = Face.NEUTRAL, decorative = false }: {
-  use?: PortraitUseName;
-  face?: FaceName;
-  decorative?: boolean;
-}) {
+export function DinosaurioPortrait({ use = PortraitUse.HEAD, face = Face.NEUTRAL, decorative = false }: (
+  | { use?: PortraitUseName; face?: FaceName }
+  | { use: typeof PortraitUse.ROW; face: (typeof RowFace)[keyof typeof RowFace] }
+) & { decorative?: boolean }) {
   const { width, height } = PORTRAIT_SIZE[use];
   const oneX = PORTRAIT_URLS[portraitFile(use, face)];
   const twoX = PORTRAIT_URLS[portraitFile(use, face, RETINA_SUFFIX)];

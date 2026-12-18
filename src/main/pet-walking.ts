@@ -5,7 +5,7 @@ import { RESTING } from "../app/pet-state.mjs";
 import { setWalkFacing } from "../app/pet-walking.mjs";
 import { PetWalk } from "../desktop/pet-walk.mjs";
 import type { PetPresence } from "../desktop/presence.mjs";
-import type { FacingValue } from "../pet/catalog.mjs";
+import type { FacingValue, Gait } from "../pet/catalog.mjs";
 
 /** Windows' "Show animations" off, or reduced motion elsewhere: he does not walk. */
 function prefersReducedMotion(): boolean {
@@ -27,9 +27,9 @@ export function startPetWalking(controller: DeskPetController, presence: PetPres
     const pet: string = petBesideWalk(controller);
     return walkFrom == null ? RESTING.has(pet) : pet === walkFrom;
   };
-  const onFacing = (facing: FacingValue | null): void => {
+  const onFacing = (facing: FacingValue | null, gait: Gait | null): void => {
     walkFrom = facing == null ? null : (walkFrom ?? petBesideWalk(controller));
-    setWalkFacing(controller, facing);
+    setWalkFacing(controller, facing, gait);
   };
   const walk = new PetWalk({
     presence,
