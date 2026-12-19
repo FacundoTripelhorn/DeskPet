@@ -79,3 +79,16 @@ for (const clip of [RestClip.PLAY, RestClip.EAT]) {
     player.dispose();
   });
 }
+
+test("the folder picker does not make an already finished turn celebrate again", () => {
+  const { player, step } = harness({ initialAgent: PetAnimation.COMPLETED });
+  stepTimes(step, CLIPS.completed.frames.length);
+  player.setAgentState(PetAnimation.FOLDER);
+  player.setAgentState(PetAnimation.COMPLETED, { attentive: true });
+  assert.equal(player.getState().clip, PetAnimation.ATTENTIVE);
+  player.setAgentState(PetAnimation.FOLDER);
+  player.setAgentState(PetAnimation.WORKING);
+  player.setAgentState(PetAnimation.COMPLETED);
+  assert.equal(player.getState().clip, PetAnimation.COMPLETED);
+  player.dispose();
+});

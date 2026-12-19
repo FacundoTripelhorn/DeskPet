@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AuthReason, mapAuth, notSignedIn } from "./auth-status.mjs";
 import { CONTEXT_LOCKED, assertContextChangeAllowed, contextDirectory } from "./controller-context.mjs";
-import { CLI_AVAILABLE, CLI_NOT_ON_PATH, applyAuth, connectionFailure, noteFailure, readCli } from "./controller-status.mjs";
+import { CLI_AVAILABLE, CLI_NOT_ON_PATH, checkingCursor, refreshStatus, applyAuth, connectionFailure, noteFailure, readCli } from "./controller-status.mjs";
 import { DIAGNOSTIC } from "./conversation-runtime.mjs";
 
 const PRIVATE_PATH = "C:\\Users\\someone\\AppData\\agent.cmd";
@@ -52,4 +52,19 @@ test("a started conversation keeps its context, and General chat is the default 
   const { controller } = stubController({ conversationStarted: () => true, projectDirectory: null, generalChatDirectory: () => process.cwd() });
   assert.throws(() => assertContextChangeAllowed(controller), (error) => error.message === CONTEXT_LOCKED);
   assert.equal(contextDirectory(controller), process.cwd());
+});
+
+test("the checking cue lasts only for the active status check", async () => {
+  const events = [];
+  const { controller } = stubController({
+    manager: { setupInProgress: () => false, liveAuth: () => ({ authenticated: true }) },
+    runtime: { clearStatusError() {} },
+    publish() { events.push(checkingCursor(controller)); },
+    snapshot() { return { checkingCursor: checkingCursor(controller) }; },
+  });
+  assert.equal(checkingCursor(controller), false);
+  const check = refreshStatus(controller);
+  assert.equal(checkingCursor(controller), true);
+  assert.equal((await check).checkingCursor, false);
+  assert.deepEqual(events, [true, false]);
 });

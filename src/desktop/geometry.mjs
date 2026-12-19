@@ -33,7 +33,7 @@ export const DEFAULT_INSET = 36;
  * every clip he shows while idle (catalog `IDLE_CLIPS`). This box must stay inside the work area so Dinosaurio can
  * always be grabbed; transparent margins may hang past a screen edge.
  */
-export const CAT_BODY = { x: 53, y: 31, width: 102, height: 74 };
+export const CAT_BODY = { x: 51, y: 31, width: 106, height: 74 };
 
 /**
  * Quick Bubble (docs/interface.md 2 and 6.10), all in DIP.

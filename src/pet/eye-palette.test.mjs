@@ -2,14 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { decodePng } from "../../scripts/png-rgba.mjs";
+import { ART_DIR, catalogFrames, oneX } from "../../scripts/build-dinosaurio.mjs";
+import { join } from "node:path";
 import { applyEyePalette } from "./eye-palette.mjs";
 import { EYES } from "./eye-regions.mjs";
 
 test("open eyes render yellow at both densities without changing the silhouette or props", () => {
+  const shipped = new Set(catalogFrames());
   for (const [frame, region] of Object.entries(EYES)) {
     for (const suffix of ["", "@2x"]) {
       const path = new URL(`./sprites/dinosaurio/${frame}${suffix}.png`, import.meta.url);
-      const { width, rgba } = decodePng(readFileSync(path));
+      const source = readFileSync(join(ART_DIR, "frames", frame + ".png"));
+      const png = shipped.has(frame) ? readFileSync(path) : suffix ? source : oneX(source);
+      const { width, rgba } = decodePng(png);
       const before = Buffer.from(rgba);
       const scale = suffix ? 1 : 2;
       applyEyePalette(rgba, width, { frame });

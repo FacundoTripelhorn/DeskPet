@@ -2,6 +2,7 @@
  * The snapshot the renderer draws from: the focused conversation, History, unread replies,
  * requests waiting elsewhere, and the saved conversation being viewed. Reading it changes nothing.
  */
+import { checkingCursor } from "./controller-status.mjs";
 import { shownContext } from "./controller-context.mjs";
 import { DEFAULT_TITLE } from "./conversation-record.mjs";
 import { Lifecycle } from "./conversation-runtime.mjs";
@@ -213,6 +214,7 @@ export function snapshot(controller) {
   const { used, maxLiveSessions: limit } = controller.manager;
   return {
     cli: { ...controller.cli },
+    checkingCursor: checkingCursor(controller),
     auth: { ...controller.auth },
     projectDirectory: shown.projectDirectory,
     context: shown.context,

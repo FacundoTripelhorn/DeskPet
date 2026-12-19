@@ -464,10 +464,10 @@ Settings & diagnostics opens over the conversation from the header or the tray's
 
 ### 7.1 Approved art
 
-The approved art is `docs/design/dinosaurio/`. It is the source: the app's frames and portraits are made from these files and from no other image. There is no larger sheet to cut them from again.
+The source files live in `docs/design/dinosaurio/`. The app uses only entries marked `approved` in the manifest. The offline viewer described in `docs/DINOSAURIO.md` includes proposed art.
 
-- `frames/`: 160 frames at 2× (416×218). The original 56 body poses include idle 1–6, meow 1 (idle 1 with his mouth open), blink 1 (look 1 with his eyes closed), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. There are 25 original scene drawings and 79 additional drawings for the movement and scenes below.
-- `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x. The working session row also has its own laptop portrait at both densities.
+- `frames/`: 160 approved frames and 194 proposals at 2× (416×218). The original 56 body poses include idle 1–6, meow 1 (idle 1 with his mouth open), blink 1 (look 1 with his eyes closed), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. There are 25 original scene drawings and 79 additional drawings for the movement and scenes below.
+- `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x. The working session row also has its own laptop portrait at both densities. Nine proposed row portraits cover the other live statuses.
 - `manifest.json`: for every frame and face, where it comes from (`prototype`, `summary` or `edited`), whether its irises were recoloured, and its approval (`proposed` until the owner approves it, then `approved`).
 
 Where the pixels come from:
@@ -490,7 +490,7 @@ Identity: an adult golden/orange tabby, yellow eyes, a blue collar with the teal
 | Agent state | Desktop pose | Header portrait | Tray |
 |---|---|---|---|
 | idle, panel or bubble open | look 1 (sitting, attentive), blinking now and then (blink 1); every 8 to 20 seconds a small gesture: idle 4 (a glance aside), idle 3 (a tilt), idle 2 (eyes closed, content) or idle 5 (a look up), never the same twice running | neutral | neutral |
-| idle, nothing open | rest 1 (lying on his cushion) held, rest 2 as a slow blink; after 45 to 120 seconds of rest, one rest behaviour: groom, play with yarn, eat, stretch, or a nap (lie 3 and 4, then 6 to 12 breaths of sleep, then lie 4 and 3 to wake), never the same twice running | neutral | neutral |
+| idle, nothing open | rest 1 (lying on his cushion) held, rest 2 as a slow blink; after 45 to 120 seconds of rest, one rest behaviour: groom, play with yarn, eat, stretch, or a nap (lie 3 and 4, then 6 to 12 breaths of sleep, then lie 4 and 3 to wake with an occasional stretch), never the same twice running | neutral | neutral |
 | idle, out for a walk | walk 1, 2, 3, 5, 6, 4 or sprint 1–12, mirrored for travel to the left | neutral | neutral |
 | reading saved History while otherwise attentive | archive 1–8 once, then he watches the panel | neutral | neutral |
 | connecting (a session starting) | connect 1 to 3: his head goes from one side to the other while the signal fills | curious | neutral |

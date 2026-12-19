@@ -1,3 +1,4 @@
+import { LiveStatus } from "../../src/app/live-status.mjs";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -36,7 +37,7 @@ const Status = Object.freeze({ PROPOSED: "proposed", APPROVED: "approved" });
 const SOURCES = new Set(Object.values(Source));
 /** @type {Set<string>} */
 const STATUSES = new Set(Object.values(Status));
-const ROW_WORKING = "working";
+const ROW_FACES = Object.values(LiveStatus);
 const FACES = Object.freeze(["neutral", "curious", "happy", "grumpy", "surprised", "sleepy"]);
 /** Portrait uses and their 1× sizes (docs/interface.md 7.3). */
 const PORTRAIT_SIZES = Object.freeze({ head: [58, 52], row: [30, 27], bub: [26, 23], tray: [24, 22] });
@@ -69,11 +70,11 @@ function isWhite(rgba, i) {
 test("the manifest lists exactly the frames and faces on disk, each with a known source and status", () => {
   const frames = Object.keys(manifest.frames).map((name) => name + PNG).sort();
   assert.deepEqual(pngNames(FRAMES), frames);
-  assert.deepEqual(Object.keys(manifest.portraits).sort(), [...FACES, ROW_WORKING].sort());
+  assert.deepEqual(Object.keys(manifest.portraits).sort(), [...FACES, ...ROW_FACES].sort());
   const expected = FACES.flatMap((face) =>
     Object.keys(PORTRAIT_SIZES).flatMap((use) => [`${use}-${face}${PNG}`, `${use}-${face}${SUFFIX_2X}${PNG}`]),
   );
-  expected.push("row-working.png", "row-working@2x.png");
+  for (const face of ROW_FACES) expected.push(`row-${face}.png`, `row-${face}@2x.png`);
   expected.sort();
   assert.deepEqual(pngNames(PORTRAITS), expected);
   for (const entry of [...Object.values(manifest.frames), ...Object.values(manifest.portraits)]) {
@@ -105,8 +106,9 @@ test("every frame is 2× the window, keeps its ground or flight height and has n
 });
 
 test("every face has the size its use calls for, at 1× and @2x", () => {
-  for (const face of FACES) {
+  for (const face of [...FACES, ...ROW_FACES]) {
     for (const [use, [width, height]] of Object.entries(PORTRAIT_SIZES)) {
+      if (ROW_FACES.includes(face) && use !== "row") continue;
       const one = load(path.join(PORTRAITS, `${use}-${face}${PNG}`));
       const two = load(path.join(PORTRAITS, `${use}-${face}${SUFFIX_2X}${PNG}`));
       assert.deepEqual([one.width, one.height], [width, height], `${use}-${face}`);

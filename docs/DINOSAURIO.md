@@ -14,6 +14,12 @@ Dinosaurio is the first DeskPet character, an adult male golden/orange cat inspi
 The approved art is the Hearth Balloon cat in `docs/design/dinosaurio/`: its frames, faces, provenance, rendering rule and state table are in `docs/interface.md` section 7. Do not redraw the cat; a new pose starts from those files.
 
 
+## Reviewing drawings
+
+Run `node scripts/review-dinosaurio.mjs` and open `dist/Dinosaurio.html` in a browser. Choose a scene, step through the drawings or change playback speed. The page works offline. It reads design sources, includes proposals and shows a sample permission badge. It never starts a session or changes the app's assets.
+
+The review sequence table in `src/pet/review-catalog.mjs` adds the candidate drawings to the existing catalog for tests and review. Its ten live portraits use the status names from `LiveStatus`. The desktop player accepts cues for a new draft, a Cursor check, missing CLI, sign-in, thinking and cancellation only if the corresponding clip is available. Work, alerts and the folder picker keep priority. Only the shipping catalog goes into the app.
+
 ## Sprites and playback
 
 At display time the desktop, portraits and tray use the yellow iris palette from `src/pet/eye-palette.mjs`. The source PNGs keep their original ramp. The 2× bounds in `src/pet/eye-regions.mjs` keep the palette off scene props.
@@ -51,7 +57,7 @@ The pet animates only from real events (`src/app/pet-state.mjs`):
 He should feel like an adult cat: mostly resting, rarely doing something, never frantic. `src/pet/idle-schedule.mjs` decides when, from the ranges in `IdlePacing` (`src/pet/catalog.mjs`), drawn again each time:
 
 - **Rest:** 45 to 120 seconds on the cushion before one behaviour (`REST_BEHAVIORS`, by weight): groom, play with yarn, eat, stretch, or a nap. Then a new rest.
-- **Nap:** he lies down, sleeps 6 to 12 breaths, then wakes (lie 4, lie 3) and rests again.
+- **Nap:** he lies down, sleeps 6 to 12 breaths, then wakes (lie 4, lie 3). He stretches after about 35% of naps and returns to rest.
 - **Attentive:** 8 to 20 seconds of looking at you between small gestures (`ACCENTS`): a glance aside, a tilt, eyes closed, a look up.
 - Neither a behaviour nor a gesture comes twice in a row.
 
@@ -60,6 +66,8 @@ Time is the length of the loops he has played, not the clock, so tests step it e
 ### Walking
 
 While resting with nothing open, he may travel 80 to 240 DIP along his row every 3 to 8 minutes. The main process picks the direction with room and keeps his body in the work area. On trips of at least 160 DIP, one in five draws selects a run. Both gaits respect **Let Dinosaurio take short walks** and Windows reduced motion. A click, drag, open surface or agent event interrupts the trip.
+
+Returning from a trip or the folder picker does not replay a celebration that already finished.
 
 The walk keeps the original four drawings in order, inserting 5 and 6 before 4. A walk covers 36 DIP in twelve moves per cycle. A run covers 80 DIP in eight. The timer in `src/desktop/pet-walk.mjs` derives its delay from the duration of the entire clip. The snapshot carries the gait and direction together. The renderer mirrors both the pixels and the badge anchor for travel to the left.
 
