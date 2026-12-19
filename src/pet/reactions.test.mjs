@@ -119,3 +119,14 @@ test("an unavailable proposal leaves the released player on its real agent anima
   assert.equal(p.clip(), Pet.COMPLETED);
   p.dispose();
 });
+
+test("a stale cue cannot mask a newer request or start work while idle", () => {
+  const p = clock();
+  p.setAgentState(Pet.WAITING, { ...CURRENT, cue: Scene.THINK });
+  assert.equal(p.clip(), Pet.WAITING);
+  p.setAgentState(Pet.DISCONNECTED, { ...CURRENT, cue: Scene.HELLO });
+  assert.equal(p.clip(), Pet.DISCONNECTED);
+  p.setAgentState(Pet.IDLE, { cue: Scene.THINK });
+  assert.equal(p.clip(), RestClip.REST);
+  p.dispose();
+});
