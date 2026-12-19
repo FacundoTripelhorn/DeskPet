@@ -1,3 +1,5 @@
+import { ArchiveTime, CableTime, SearchTime, SprintTime } from "./scene-timing.mjs";
+
 /**
  * Dinosaurio animation metadata (docs/interface.md 7.2). Pixel files live in ./sprites/dinosaurio,
  * built from the approved art by scripts/build-dinosaurio.mjs: `<name>.png` at 1× and
@@ -45,7 +47,7 @@ export const Facing = Object.freeze({ LEFT: "left", RIGHT: "right" });
 /** @typedef {typeof Facing[keyof typeof Facing]} FacingValue */
 
 /** Clips that only play while he rests, between long stretches of the resting pose. */
-export const RestClip = Object.freeze({ REST: "rest", GROOM: "groom", STRETCH: "stretch", SLEEP: "sleep", WAKE: "wake" });
+export const RestClip = Object.freeze({ REST: "rest", GROOM: "groom", PLAY: "play", EAT: "eat", STRETCH: "stretch", SLEEP: "sleep", WAKE: "wake" });
 
 /** Small sitting gestures now and then while he is attentive (docs/interface.md 7.2). */
 export const Accent = Object.freeze({ CONTENT: "content", TILT: "tilt", GLANCE: "glance", LOOK_UP: "look-up" });
@@ -55,8 +57,8 @@ export const Accent = Object.freeze({ CONTENT: "content", TILT: "tilt", GLANCE: 
 
 /** The approved art's pose names: a frame's file is `<pose>-<number>.png`. */
 export const Pose = Object.freeze({
-  REST: "rest", IDLE: "idle", LOOK: "look", BLINK: "blink", CONNECT: "connect", SEARCH: "search", WORK: "work", NEEDS: "needs",
-  ARCHIVE: "archive", WALK: "walk", SPRINT: "sprint", DONE: "done", STALLED: "stalled", CABLE: "cable", WARNING: "warning", GROOM: "groom",
+  REST: "rest", IDLE: "idle", LOOK: "look", BLINK: "blink", CONNECT: "connect", SEARCH: "search", WORK: "work", MEOW: "meow",
+  ARCHIVE: "archive", WALK: "walk", SPRINT: "sprint", DONE: "done", STALLED: "stalled", CABLE: "cable", WARNING: "warning", GROOM: "groom", PLAY: "play", EAT: "eat",
   STRETCH: "stretch", LIE: "lie", SLEEP: "sleep",
 });
 
@@ -67,13 +69,14 @@ export const Pace = Object.freeze({
   TYPE: 220, MEOW: 450, MEOW_HOLD: 650, DONE_STEP: 350,
   STALL_REST: 1800, STALL_PERK: 600, STALL_BAT: 250, STALL_ROCK: 350, STALL_SETTLE: 700,
   WARNING_BOB: 450,
+  WATCH: 530, REACH: 230, SWAT: 140, FOLLOW: 440, BITE: 360, LICK: 540, DRINK: 480,
   GROOM_STEP: 240, STRETCH_STEP: 280, LIE_STEP: 360, SLEEP_STEP: 900, WAKE_STEP: 420,
   ACCENT_HOLD: 1500, CONTENT_HOLD: 1900, STEP: 180, CONTACT: 200,
 });
 
 /**
  * How often he does something while idle. Each range is drawn again every time, so nothing
- * repeats on a beat: he rests for a long while before grooming, stretching or a nap, a nap lasts
+ * repeats on a beat: he rests for a long while before a short activity or a nap, a nap lasts
  * several breaths, and he sits still between small gestures.
  */
 export const IdlePacing = Object.freeze({
@@ -102,7 +105,7 @@ function sequence(pose, timings) {
 
 const LOOK = frame(Pose.LOOK, 1, Pace.LOOK_HOLD);
 const BLINK = frame(Pose.BLINK, 1, Pace.BLINK);
-const NEEDS_FRAMES = [frame(Pose.NEEDS, 1, Pace.MEOW), frame(Pose.NEEDS, 2, Pace.MEOW_HOLD)];
+const NEEDS_FRAMES = [frame(Pose.MEOW, 1, Pace.MEOW), frame(Pose.IDLE, 1, Pace.MEOW_HOLD)];
 const MEOWS = [...NEEDS_FRAMES, ...NEEDS_FRAMES];
 const DONE_FRAMES = [...run(Pose.DONE, 3, Pace.DONE_STEP), frame(Pose.DONE, 2, Pace.DONE_STEP)];
 const LYING_DOWN = [frame(Pose.LIE, 3, Pace.LIE_STEP), frame(Pose.LIE, 4, Pace.LIE_STEP)];
@@ -126,7 +129,9 @@ export const CLIPS = {
     loop: false,
     still: 7,
     frames: sequence(Pose.ARCHIVE, [
-      [1, 540], [2, 240], [3, 210], [4, 260], [5, 390], [6, 200], [7, 430], [8, 1050],
+      [1, ArchiveTime.OPEN_DRAWER], [2, ArchiveTime.FIND_CARD], [3, ArchiveTime.LIFT_CARD],
+      [4, ArchiveTime.TURN_CARD], [5, ArchiveTime.CHECK_CARD], [6, ArchiveTime.PULL_CARD],
+      [7, ArchiveTime.PRESENT_CARD], [8, ArchiveTime.HOLD_CARD],
     ]),
   },
   // The walk frames face right; walking left mirrors them (src/renderer/Dinosaurio.tsx).
@@ -140,8 +145,10 @@ export const CLIPS = {
   [PetAnimation.RUNNING]: {
     loop: true,
     frames: sequence(Pose.SPRINT, [
-      [1, 50], [2, 50], [3, 50], [4, 80], [5, 60], [6, 60],
-      [7, 50], [8, 50], [9, 50], [10, 60], [11, 50], [12, 50],
+      [1, SprintTime.STRIDE], [2, SprintTime.STRIDE], [3, SprintTime.STRIDE],
+      [4, SprintTime.BOUND], [5, SprintTime.LAND], [6, SprintTime.LAND],
+      [7, SprintTime.STRIDE], [8, SprintTime.STRIDE], [9, SprintTime.STRIDE],
+      [10, SprintTime.LAND], [11, SprintTime.STRIDE], [12, SprintTime.STRIDE],
     ]),
   },
   [PetAnimation.CONNECTING]: {
@@ -154,13 +161,23 @@ export const CLIPS = {
     loopFrom: 17,
     still: 45, // He has found the folder.
     frames: sequence(Pose.SEARCH, [
-      [1, 400], [2, 130], [3, 220], [4, 100], [5, 50], [6, 50], [7, 50], [8, 50],
-      [9, 50], [10, 50], [11, 50], [12, 60], [13, 100], [14, 100], [15, 140], [16, 220],
-      [17, 160], [18, 380], [19, 160], [20, 230], [21, 140], [22, 190], [23, 310], [22, 120],
-      [24, 160], [25, 200], [24, 120], [19, 140], [26, 240], [19, 140], [18, 120], [27, 250],
-      [28, 180], [29, 140], [30, 140], [31, 250], [30, 110], [31, 180], [30, 120], [29, 170],
-      [32, 160], [33, 360], [34, 210], [35, 140], [36, 150], [37, 1180], [36, 150], [35, 140],
-      [34, 130], [33, 160],
+      [1, SearchTime.NOTICE], [2, SearchTime.CROUCH], [3, SearchTime.READY],
+      [4, SearchTime.LIFT], [5, SearchTime.JUMP], [6, SearchTime.JUMP],
+      [7, SearchTime.JUMP], [8, SearchTime.JUMP], [9, SearchTime.JUMP],
+      [10, SearchTime.JUMP], [11, SearchTime.JUMP], [12, SearchTime.DROP],
+      [13, SearchTime.LIFT], [14, SearchTime.LIFT], [15, SearchTime.TURN],
+      [16, SearchTime.READY], [17, SearchTime.REACH], [18, SearchTime.LOOK],
+      [19, SearchTime.REACH], [20, SearchTime.INSPECT], [21, SearchTime.TURN],
+      [22, SearchTime.DIG], [23, SearchTime.PEEK], [22, SearchTime.SHIFT],
+      [24, SearchTime.REACH], [25, SearchTime.RUMMAGE], [24, SearchTime.SHIFT],
+      [19, SearchTime.TURN], [26, SearchTime.CHECK], [19, SearchTime.TURN],
+      [18, SearchTime.SHIFT], [27, SearchTime.PULL], [28, SearchTime.RAISE],
+      [29, SearchTime.TURN], [30, SearchTime.TURN], [31, SearchTime.PULL],
+      [30, SearchTime.ADJUST], [31, SearchTime.RAISE], [30, SearchTime.SHIFT],
+      [29, SearchTime.TURN_BACK], [32, SearchTime.REACH], [33, SearchTime.DISCOVER],
+      [34, SearchTime.EXTRACT], [35, SearchTime.TURN], [36, SearchTime.TURN_HEAD],
+      [37, SearchTime.SHOW_FOLDER], [36, SearchTime.TURN_HEAD], [35, SearchTime.TURN],
+      [34, SearchTime.CROUCH], [33, SearchTime.REACH],
     ]),
   },
   [PetAnimation.WORKING]: {
@@ -189,10 +206,15 @@ export const CLIPS = {
     loopFrom: 15,
     still: 20, // The cable has already snapped.
     frames: sequence(Pose.CABLE, [
-      [1, 520], [2, 160], [3, 200], [4, 130], [5, 140], [4, 100], [6, 160], [7, 120],
-      [8, 100], [9, 110], [10, 150], [11, 100], [12, 80], [13, 80], [14, 90], [15, 440],
-      [16, 500], [15, 140], [17, 560], [18, 220], [19, 840], [18, 80], [20, 280], [18, 100],
-      [19, 940], [18, 140],
+      [1, CableTime.NOTICE], [2, CableTime.LEAN], [3, CableTime.GRAB],
+      [4, CableTime.TUG], [5, CableTime.RELEASE], [4, CableTime.PULL],
+      [6, CableTime.LEAN], [7, CableTime.TENSE], [8, CableTime.PULL],
+      [9, CableTime.SHAKE], [10, CableTime.BITE], [11, CableTime.PULL],
+      [12, CableTime.SNAP], [13, CableTime.SNAP], [14, CableTime.SPARK],
+      [15, CableTime.RECOIL], [16, CableTime.INSPECT], [15, CableTime.RELEASE],
+      [17, CableTime.STARTLE], [18, CableTime.BLINK], [19, CableTime.WATCH],
+      [18, CableTime.SNAP], [20, CableTime.PAUSE], [18, CableTime.PULL],
+      [19, CableTime.SETTLE], [18, CableTime.RELEASE],
     ]),
   },
   [PetAnimation.ERROR]: {
@@ -202,6 +224,16 @@ export const CLIPS = {
   [RestClip.GROOM]: {
     loop: false,
     frames: run(Pose.GROOM, 4, Pace.GROOM_STEP),
+  },
+  [RestClip.PLAY]: {
+    loop: false,
+    frames: sequence(Pose.PLAY, [[1, Pace.WATCH], [2, Pace.REACH], [3, Pace.SWAT], [4, Pace.FOLLOW]]),
+  },
+  [RestClip.EAT]: {
+    loop: false,
+    frames: sequence(Pose.EAT, [
+      [1, Pace.BITE], [2, Pace.BITE], [1, Pace.BITE], [2, Pace.BITE], [3, Pace.LICK], [4, Pace.DRINK], [3, Pace.LICK],
+    ]),
   },
   [RestClip.STRETCH]: {
     loop: false,
@@ -225,8 +257,10 @@ export const CLIPS = {
 
 /** What he may do after a long rest, each with its weight; never the same twice in a row. */
 export const REST_BEHAVIORS = [
-  { clip: RestClip.GROOM, weight: 0.45 },
-  { clip: RestClip.STRETCH, weight: 0.3 },
+  { clip: RestClip.GROOM, weight: 0.32 },
+  { clip: RestClip.PLAY, weight: 0.13 },
+  { clip: RestClip.EAT, weight: 0.08 },
+  { clip: RestClip.STRETCH, weight: 0.22 },
   { clip: RestClip.SLEEP, weight: 0.25 },
 ];
 

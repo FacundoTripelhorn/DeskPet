@@ -57,7 +57,7 @@ test("ground contact and the height of each bound match the approved art", () =>
   for (const [name, image] of retina) assert.equal(lowestRow(image), expectedRow(name, GROUND_ROW), name);
 });
 
-test("he keeps green eyes and his collar, and only working shows the laptop", () => {
+test("the source keeps the iris ramp and collar, and only working shows the laptop", () => {
   assert.ok(countWhere(retina.get(poseName(Pose.REST, 1)), isEye) > 40, "resting eyes");
   assert.ok(countWhere(retina.get(poseName(Pose.LOOK, 1)), isCollar) > 30, "collar");
   for (const file of CLIPS[PetAnimation.WORKING].frames.map((frame) => frame.file.replace(".png", ""))) {
