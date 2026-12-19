@@ -4,7 +4,7 @@
  * Working is never chosen as a rest behavior.
  * The player schedules one timeout per frame. It does not render or touch React.
  */
-import { CLIPS, PET_ANIMATIONS, PetAnimation, RestClip, clipForAgent, isGait } from "./catalog.mjs";
+import { CLIPS, Scene, IdlePacing, PET_ANIMATIONS, PetAnimation, RestClip, clipForAgent, isGait } from "./catalog.mjs";
 import { createIdleSchedule } from "./idle-schedule.mjs";
 
 /** @type {Set<string>} */
@@ -21,17 +21,22 @@ function normalizeAgent(value) {
   return AGENTS.has(value) ? value : PetAnimation.IDLE;
 }
 
-/** Keep a finished celebration across a walk or run, even when the gait changes. */
-function createTravelMemory() {
+/** @param {string} state */
+function temporary(state) {
+  return isGait(state) || state === PetAnimation.FOLDER;
+}
+
+/** A walk or a folder picker temporarily covers a completed turn. */
+function createPresentationMemory() {
   let origin = "";
   let celebrated = false;
   /** @param {string} from @param {string} to @param {boolean} completed */
   return function resumeCelebration(from, to, completed) {
-    if (!isGait(from) && isGait(to)) {
+    if (!temporary(from) && temporary(to)) {
       origin = from;
       celebrated = completed;
     }
-    return isGait(from) && to === origin && celebrated;
+    return temporary(from) && to === origin && celebrated;
   };
 }
 
@@ -80,7 +85,10 @@ export function createPetPlayer(options = {}) {
   let attentive = false;
   /** @type {string | null} */
   let historyId = null;
-  const resumeCelebration = createTravelMemory();
+  let cue = /** @type {string | null} */ (null);
+  let conversation = /** @type {string | undefined} */ (undefined);
+  let greeted = /** @type {string | undefined} */ (undefined);
+  const resumeCelebration = createPresentationMemory();
   /** @type {unknown} */
   let timer = null;
   let disposed = false;
@@ -120,6 +128,16 @@ export function createPetPlayer(options = {}) {
     arm();
   }
 
+  function playCue() {
+    if (!cue) return false;
+    if (cue === Scene.HELLO) {
+      if (greeted === conversation) return false;
+      greeted = conversation;
+    }
+    startClip(cue);
+    return true;
+  }
+
   function afterCompletion() {
     if (historyId !== null) return PetAnimation.HISTORY;
     return attentive ? PetAnimation.ATTENTIVE : RestClip.REST;
@@ -154,6 +172,9 @@ export function createPetPlayer(options = {}) {
       loopAgain(clip);
       return;
     }
+    if (clipName === Scene.CLOSE) return startClip(PetAnimation.COMPLETED);
+    if (clipName === Scene.THINK) return startClip(PetAnimation.WORKING);
+    if (clipName === RestClip.WAKE && clips[RestClip.STRETCH] && random() < IdlePacing.WAKE_STRETCH_CHANCE) return startClip(RestClip.STRETCH);
     if (clipName === PetAnimation.COMPLETED) {
       completedVisual = true;
       startClip(afterCompletion());
@@ -171,16 +192,25 @@ export function createPetPlayer(options = {}) {
      * Completion persists in the controller until the next turn. Change the presentation
      * after its one-shot without changing the conversation or replaying the celebration.
      * @param {string} next
-     * @param {{ attentive?: boolean, historyId?: string | null }} surface
+     * @param {{ attentive?: boolean, historyId?: string | null, cue?: string | null, conversationId?: string }} surface
      */
     setAgentState(next, surface = {}) {
       if (disposed) return state();
       const name = normalizeAgent(next);
       const previousId = historyId;
+      const nextCue = surface.cue && Object.hasOwn(clips, surface.cue) ? surface.cue : null;
+      const changed = nextCue !== cue || surface.conversationId !== conversation;
+      conversation = surface.conversationId;
+      cue = nextCue;
       const wasAttentive = attentive;
       historyId = surface.historyId ?? null;
       attentive = Boolean(surface.attentive || historyId !== null);
       if (name === agent) {
+        if (changed && playCue()) return state();
+        if (changed && Object.values(Scene).some((scene) => scene === clipName && scene !== Scene.CLOSE)) {
+          startClip(clipForAgent(name));
+          return state();
+        }
         if (historyId === previousId && attentive === wasAttentive) return state();
         if (agent === PetAnimation.HISTORY && previousId !== historyId) startClip(agent);
         if (agent === PetAnimation.COMPLETED && (completedVisual || reducedMotion)) {
@@ -190,11 +220,14 @@ export function createPetPlayer(options = {}) {
         }
         return state();
       }
+      const close = !reducedMotion && clips[Scene.CLOSE] && clipName === PetAnimation.WORKING &&
+        name === PetAnimation.COMPLETED && index >= (clips[clipName].loopFrom ?? 0);
       completedVisual = resumeCelebration(agent, name, completedVisual);
       agent = name;
       idle.restart();
       if (agent === PetAnimation.COMPLETED && reducedMotion && attentive) completedVisual = true;
-      startClip(completedVisual ? afterCompletion() : clipForAgent(name));
+      if (close) startClip(Scene.CLOSE);
+      else if (!playCue()) startClip(completedVisual ? afterCompletion() : clipForAgent(name));
       return state();
     },
     getState: state,

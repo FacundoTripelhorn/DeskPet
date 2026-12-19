@@ -7,6 +7,7 @@ import { ALPHA_THRESHOLD, badgeDescription, badgeLabel } from "../pet/badge-anch
 import { Facing, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { needsYouDescription } from "./approval-view.mjs";
 import { DesktopBubble, useDesktopBubble } from "./DesktopBubble";
+import { desktopCue } from "./desktop-cue.mjs";
 import { Dinosaurio } from "./Dinosaurio";
 import { useBadgeAnchor } from "./use-badge-anchor";
 import { QuickBubble } from "./QuickBubble";
@@ -270,6 +271,8 @@ function PetWindow() {
           attentive={Boolean(snapshot?.panelOpen || quickOpen)}
           historyId={snapshot?.panelOpen ? snapshot?.viewing?.id : null}
           animation={animation}
+          cue={desktopCue(snapshot)}
+          conversationId={snapshot?.conversation.id}
           canvasRef={canvasRef}
           label={description ? `Dinosaurio, a golden cat. ${description}` : undefined}
           onAnchor={onAnchor}

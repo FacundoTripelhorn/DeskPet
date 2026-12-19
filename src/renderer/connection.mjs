@@ -61,6 +61,12 @@ export function connectionNotice(snapshot) {
   };
 }
 
+/** @param {{ activity?: string | null, messages: { role: string, status: string, content: string }[] }} snapshot */
+export function isThinking(snapshot) {
+  const streaming = [...snapshot.messages].reverse().find((message) => message.role === "assistant" && message.status === "streaming");
+  return !snapshot.activity && !streaming?.content;
+}
+
 /**
  * One truthful header status. No timer, no invented progress, no approval claim.
  * `checking` is the panel's own "Check again" in flight.
@@ -81,9 +87,7 @@ export function panelStatus(snapshot, { checking = false } = {}) {
   if ((snapshot.approvals?.length ?? 0) > 0 && phase !== "disconnected") return { text: "Needs you", tone: "needs" };
   if (phase === "idle") return { text: snapshot.messages.length ? "Ready" : "Listening", tone: "idle" };
   if (phase === "working") {
-    const streaming = [...snapshot.messages].reverse().find((message) => message.role === "assistant" && message.status === "streaming");
-    const thinking = !snapshot.activity && (!streaming || streaming.content.length === 0);
-    return { text: thinking ? "Thinking…" : PHASE_LABEL.working, tone: "working" };
+    return { text: isThinking(snapshot) ? "Thinking…" : PHASE_LABEL.working, tone: "working" };
   }
   return { text: PHASE_LABEL[phase] ?? PHASE_LABEL.error, tone: phase };
 }

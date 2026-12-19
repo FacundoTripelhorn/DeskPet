@@ -166,6 +166,7 @@ export interface LiveConversation {
 }
 
 export interface Snapshot {
+  checkingCursor?: boolean;
   cli: { available: boolean; detail: string };
   auth: {
     checked: boolean;

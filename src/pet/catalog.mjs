@@ -47,13 +47,18 @@ export const Facing = Object.freeze({ LEFT: "left", RIGHT: "right" });
 /** @typedef {typeof Facing[keyof typeof Facing]} FacingValue */
 
 /** Clips that only play while he rests, between long stretches of the resting pose. */
-export const RestClip = Object.freeze({ REST: "rest", GROOM: "groom", PLAY: "play", EAT: "eat", STRETCH: "stretch", SLEEP: "sleep", WAKE: "wake" });
+export const RestClip = Object.freeze({ REST: "rest", KNEAD: "knead", YAWN: "yawn", GROOM: "groom", PLAY: "play", EAT: "eat", STRETCH: "stretch", SLEEP: "sleep", WAKE: "wake" });
 
 /** Small sitting gestures now and then while he is attentive (docs/interface.md 7.2). */
 export const Accent = Object.freeze({ CONTENT: "content", TILT: "tilt", GLANCE: "glance", LOOK_UP: "look-up" });
 
 /** @typedef {{ file: string, ms: number }} PetFrame */
 /** @typedef {{ loop: boolean, loopFrom?: number, still?: number, frames: PetFrame[] }} PetClip */
+
+/** One-shot presentations independent of the provider state. */
+export const Scene = Object.freeze({
+  HELLO: "hello", THINK: "think", INSPECT: "inspect", KEY: "key", STOP: "stop", NOT_FOUND: "not-found", CLOSE: "close",
+});
 
 /** The approved art's pose names: a frame's file is `<pose>-<number>.png`. */
 export const Pose = Object.freeze({
@@ -81,6 +86,7 @@ export const Pace = Object.freeze({
  */
 export const IdlePacing = Object.freeze({
   REST_DWELL: Object.freeze({ min: 45_000, max: 120_000 }),
+  WAKE_STRETCH_CHANCE: 0.35,
   SLEEP_LOOPS: Object.freeze({ min: 6, max: 12 }),
   ACCENT_GAP: Object.freeze({ min: 8_000, max: 20_000 }),
 });

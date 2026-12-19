@@ -49,6 +49,8 @@ function drawFrame(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D,
 }
 
 interface Surface {
+  cue?: string | null;
+  conversationId?: string;
   attentive?: boolean;
   historyId?: string | null;
 }
@@ -62,7 +64,7 @@ interface PetCanvas extends Surface {
 }
 
 /** Plays the pet's frames into the canvas; React does not re-render per frame. */
-function usePetPlayer({ canvas: canvasRef, animation, onAnchor, mirrored, ratio, attentive, historyId }: PetCanvas) {
+function usePetPlayer({ canvas: canvasRef, animation, onAnchor, mirrored, ratio, attentive, historyId, cue, conversationId }: PetCanvas) {
   const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
   const reducedMotion = useReducedMotion();
   const density = useRef(ratio);
@@ -109,8 +111,8 @@ function usePetPlayer({ canvas: canvasRef, animation, onAnchor, mirrored, ratio,
   }, [ratio]);
 
   useEffect(() => {
-    playerRef.current?.setAgentState(animation, { attentive, historyId });
-  }, [animation, reducedMotion, attentive, historyId]);
+    playerRef.current?.setAgentState(animation, { attentive, historyId, cue, conversationId });
+  }, [animation, reducedMotion, attentive, historyId, cue, conversationId]);
 }
 
 export function Dinosaurio({
@@ -122,6 +124,8 @@ export function Dinosaurio({
   mirrored = false,
   attentive,
   historyId,
+  cue,
+  conversationId,
 }: Surface & {
   animation: PetAnimation;
   scale?: number;
@@ -142,7 +146,7 @@ export function Dinosaurio({
   const mirroredRef = useRef(mirrored);
   mirroredRef.current = mirrored;
   const ratio = usePixelRatio();
-  usePetPlayer({ canvas: localRef, animation, onAnchor: onAnchorRef, mirrored: mirroredRef, ratio, attentive, historyId });
+  usePetPlayer({ canvas: localRef, animation, onAnchor: onAnchorRef, mirrored: mirroredRef, ratio, attentive, historyId, cue, conversationId });
 
   function setRefs(node: HTMLCanvasElement | null) {
     localRef.current = node;
