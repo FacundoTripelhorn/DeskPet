@@ -32,7 +32,7 @@ The app ships that approved art. `scripts/build-dinosaurio.mjs` copies it into t
 
 It stops if any file it would ship is not `approved` in `docs/design/dinosaurio/manifest.json`.
 
-Sequences, durations, `loop` and `loopFrom` live in `src/pet/catalog.mjs`. The player in `src/pet/player.mjs` chooses a clip. React draws the current frame to a canvas and does not rerender on every frame. Display scale changes repaint the current pose without resetting the timer or replaying a finished action.
+Sequences, durations, `loop` and `loopFrom` live in `src/pet/catalog.mjs`. The player in `src/pet/player.mjs` chooses a clip. React draws the current frame to a canvas and does not rerender on every frame. Display scale changes repaint the current pose without resetting the timer or replaying a finished action. A once-per-second check of the visible window’s pixel ratio covers monitor changes that do not deliver a resolution event, even on a static pose.
 
 The pet animates only from real events (`src/app/pet-state.mjs`):
 
