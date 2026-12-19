@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { paintCharacter } from "./pet-palette";
 import { RETINA_SUFFIX } from "../pet/catalog.mjs";
 import { Face, PORTRAIT_SIZE, PortraitUse, RowFace, portraitFile } from "../pet/portraits.mjs";
 import { PORTRAIT_URLS } from "./sprite-urls";
@@ -17,21 +19,24 @@ export function DinosaurioPortrait({ use = PortraitUse.HEAD, face = Face.NEUTRAL
   const { width, height } = PORTRAIT_SIZE[use];
   const oneX = PORTRAIT_URLS[portraitFile(use, face)];
   const twoX = PORTRAIT_URLS[portraitFile(use, face, RETINA_SUFFIX)];
+  const portrait = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const image = new Image();
+    const draw = () => {
+      if (portrait.current) paintCharacter(portrait.current, image);
+    };
+    image.onload = draw;
+    image.srcset = `${oneX} 1x, ${twoX} 2x`;
+    image.src = oneX;
+    return () => { image.onload = null; };
+  }, [oneX, twoX]);
   return (
     <span
       className={`panel-portrait portrait-${use}`}
       role={decorative ? undefined : "img"}
-      aria-label={decorative ? undefined : "Dinosaurio, golden cat with green eyes"}
+      aria-label={decorative ? undefined : "Dinosaurio, golden cat with yellow eyes"}
     >
-      <img
-        className="panel-portrait-face"
-        src={oneX}
-        srcSet={`${oneX} 1x, ${twoX} 2x`}
-        alt=""
-        draggable={false}
-        width={width}
-        height={height}
-      />
+      <canvas ref={portrait} className="panel-portrait-face" style={{ width, height }} aria-hidden="true" />
     </span>
   );
 }

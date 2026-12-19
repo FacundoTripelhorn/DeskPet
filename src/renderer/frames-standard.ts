@@ -74,8 +74,8 @@ import sprite70 from "../pet/sprites/dinosaurio/work-1.png";
 import sprite71 from "../pet/sprites/dinosaurio/work-2.png";
 import sprite72 from "../pet/sprites/dinosaurio/work-3.png";
 import sprite73 from "../pet/sprites/dinosaurio/work-4.png";
-import sprite74 from "../pet/sprites/dinosaurio/needs-1.png";
-import sprite75 from "../pet/sprites/dinosaurio/needs-2.png";
+import sprite74 from "../pet/sprites/dinosaurio/meow-1.png";
+import sprite75 from "../pet/sprites/dinosaurio/idle-1.png";
 import sprite76 from "../pet/sprites/dinosaurio/done-1.png";
 import sprite77 from "../pet/sprites/dinosaurio/done-2.png";
 import sprite78 from "../pet/sprites/dinosaurio/done-3.png";
@@ -109,20 +109,28 @@ import sprite105 from "../pet/sprites/dinosaurio/groom-1.png";
 import sprite106 from "../pet/sprites/dinosaurio/groom-2.png";
 import sprite107 from "../pet/sprites/dinosaurio/groom-3.png";
 import sprite108 from "../pet/sprites/dinosaurio/groom-4.png";
-import sprite109 from "../pet/sprites/dinosaurio/stretch-1.png";
-import sprite110 from "../pet/sprites/dinosaurio/stretch-2.png";
-import sprite111 from "../pet/sprites/dinosaurio/stretch-3.png";
-import sprite112 from "../pet/sprites/dinosaurio/stretch-4.png";
-import sprite113 from "../pet/sprites/dinosaurio/lie-3.png";
-import sprite114 from "../pet/sprites/dinosaurio/lie-4.png";
-import sprite115 from "../pet/sprites/dinosaurio/sleep-1.png";
-import sprite116 from "../pet/sprites/dinosaurio/sleep-2.png";
-import sprite117 from "../pet/sprites/dinosaurio/sleep-3.png";
-import sprite118 from "../pet/sprites/dinosaurio/sleep-4.png";
-import sprite119 from "../pet/sprites/dinosaurio/idle-2.png";
-import sprite120 from "../pet/sprites/dinosaurio/idle-3.png";
-import sprite121 from "../pet/sprites/dinosaurio/idle-4.png";
-import sprite122 from "../pet/sprites/dinosaurio/idle-5.png";
+import sprite109 from "../pet/sprites/dinosaurio/play-1.png";
+import sprite110 from "../pet/sprites/dinosaurio/play-2.png";
+import sprite111 from "../pet/sprites/dinosaurio/play-3.png";
+import sprite112 from "../pet/sprites/dinosaurio/play-4.png";
+import sprite113 from "../pet/sprites/dinosaurio/eat-1.png";
+import sprite114 from "../pet/sprites/dinosaurio/eat-2.png";
+import sprite115 from "../pet/sprites/dinosaurio/eat-3.png";
+import sprite116 from "../pet/sprites/dinosaurio/eat-4.png";
+import sprite117 from "../pet/sprites/dinosaurio/stretch-1.png";
+import sprite118 from "../pet/sprites/dinosaurio/stretch-2.png";
+import sprite119 from "../pet/sprites/dinosaurio/stretch-3.png";
+import sprite120 from "../pet/sprites/dinosaurio/stretch-4.png";
+import sprite121 from "../pet/sprites/dinosaurio/lie-3.png";
+import sprite122 from "../pet/sprites/dinosaurio/lie-4.png";
+import sprite123 from "../pet/sprites/dinosaurio/sleep-1.png";
+import sprite124 from "../pet/sprites/dinosaurio/sleep-2.png";
+import sprite125 from "../pet/sprites/dinosaurio/sleep-3.png";
+import sprite126 from "../pet/sprites/dinosaurio/sleep-4.png";
+import sprite127 from "../pet/sprites/dinosaurio/idle-2.png";
+import sprite128 from "../pet/sprites/dinosaurio/idle-3.png";
+import sprite129 from "../pet/sprites/dinosaurio/idle-4.png";
+import sprite130 from "../pet/sprites/dinosaurio/idle-5.png";
 
 export const FRAMES: Record<string, string> = {
   "rest-1.png": sprite0,
@@ -199,8 +207,8 @@ export const FRAMES: Record<string, string> = {
   "work-2.png": sprite71,
   "work-3.png": sprite72,
   "work-4.png": sprite73,
-  "needs-1.png": sprite74,
-  "needs-2.png": sprite75,
+  "meow-1.png": sprite74,
+  "idle-1.png": sprite75,
   "done-1.png": sprite76,
   "done-2.png": sprite77,
   "done-3.png": sprite78,
@@ -234,18 +242,26 @@ export const FRAMES: Record<string, string> = {
   "groom-2.png": sprite106,
   "groom-3.png": sprite107,
   "groom-4.png": sprite108,
-  "stretch-1.png": sprite109,
-  "stretch-2.png": sprite110,
-  "stretch-3.png": sprite111,
-  "stretch-4.png": sprite112,
-  "lie-3.png": sprite113,
-  "lie-4.png": sprite114,
-  "sleep-1.png": sprite115,
-  "sleep-2.png": sprite116,
-  "sleep-3.png": sprite117,
-  "sleep-4.png": sprite118,
-  "idle-2.png": sprite119,
-  "idle-3.png": sprite120,
-  "idle-4.png": sprite121,
-  "idle-5.png": sprite122,
+  "play-1.png": sprite109,
+  "play-2.png": sprite110,
+  "play-3.png": sprite111,
+  "play-4.png": sprite112,
+  "eat-1.png": sprite113,
+  "eat-2.png": sprite114,
+  "eat-3.png": sprite115,
+  "eat-4.png": sprite116,
+  "stretch-1.png": sprite117,
+  "stretch-2.png": sprite118,
+  "stretch-3.png": sprite119,
+  "stretch-4.png": sprite120,
+  "lie-3.png": sprite121,
+  "lie-4.png": sprite122,
+  "sleep-1.png": sprite123,
+  "sleep-2.png": sprite124,
+  "sleep-3.png": sprite125,
+  "sleep-4.png": sprite126,
+  "idle-2.png": sprite127,
+  "idle-3.png": sprite128,
+  "idle-4.png": sprite129,
+  "idle-5.png": sprite130,
 };

@@ -6,7 +6,7 @@ Dinosaurio is the first DeskPet character, an adult male golden/orange cat inspi
 
 - Completely golden/orange fur, with darker orange shading.
 - **No white fur anywhere**: no white chest, muzzle, paws, or tail tip.
-- Green eyes and a blue collar with a teal tag.
+- Yellow eyes and a blue collar with a teal tag.
 - Original pixel art. It is not a copy of a copyrighted character.
 - Adult cat proportions: four legs, expressive ears, a natural tail, and feline postures.
 - A recognizable silhouette at the desktop size.
@@ -16,6 +16,8 @@ The approved art is the Hearth Balloon cat in `docs/design/dinosaurio/`: its fra
 
 ## Sprites and playback
 
+At display time the desktop, portraits and tray use the yellow iris palette from `src/pet/eye-palette.mjs`. The source PNGs keep their original ramp. The 2× bounds in `src/pet/eye-regions.mjs` keep the palette off scene props.
+
 The app ships that approved art. `scripts/build-dinosaurio.mjs` copies it into the app:
 
 - `src/pet/sprites/dinosaurio/<frame>@2x.png` is the approved 2× file, unchanged, and `<frame>.png` is the 1× frame made from it by a 2×2 average on premultiplied alpha. Only the frames the catalog plays are shipped.
@@ -24,13 +26,13 @@ The app ships that approved art. `scripts/build-dinosaurio.mjs` copies it into t
 
 It stops if any file it would ship is not `approved` in `docs/design/dinosaurio/manifest.json`.
 
-Sequences, durations, `loop` and `loopFrom` live in `src/pet/catalog.mjs`. The player in `src/pet/player.mjs` chooses a clip. React draws the current frame to a canvas and does not rerender on every frame.
+Sequences, durations, `loop` and `loopFrom` live in `src/pet/catalog.mjs`. The player in `src/pet/player.mjs` chooses a clip. React draws the current frame to a canvas and does not rerender on every frame. Display scale changes repaint the current pose without resetting the timer or replaying a finished action.
 
 The pet animates only from real events (`src/app/pet-state.mjs`):
 
 | Pet state | When | Clip |
 |---|---|---|
-| idle | nothing is happening | rest: lying on the cushion and blinking; after a long rest he grooms, stretches or naps |
+| idle | nothing is happening | rest: lying on the cushion and blinking; after a long rest he grooms, plays with yarn, eats, stretches or naps |
 | attentive | idle while the panel or the Quick Bubble is open | sitting, looking at you, blinking, with a small gesture now and then |
 | connecting | a conversation is setting up its agent | head side to side under a filling Wi-Fi sign |
 | history | reading a saved chat in an otherwise idle panel | he retrieves a card from a filing cabinet once and watches the panel |
@@ -38,8 +40,8 @@ The pet animates only from real events (`src/app/pet-state.mjs`):
 | walking | idle, away from an edge | six poses at 1,120 ms per cycle |
 | running | an occasional longer trip | twelve poses at 660 ms per cycle |
 | working | the agent is running a turn | typing on the laptop |
-| waiting | a command waits for your answer | a silent meow with "!", then sitting attentive |
-| completed | a turn finished | a check bubble and sparkles, once, then rest |
+| waiting | a command waits for your answer | a silent meow with a single live permission badge, then sitting attentive |
+| completed | a turn finished | a check bubble and sparkles once, then history, attentive or rest according to the open surface |
 | stalled | a run has gone quiet | lying down, batting an hourglass |
 | disconnected | the agent process is gone | he breaks a cable with its plug still in the power strip, then reacts to the broken ends |
 | error | a run failed | beside a bobbing warning sign |
@@ -48,7 +50,7 @@ The pet animates only from real events (`src/app/pet-state.mjs`):
 
 He should feel like an adult cat: mostly resting, rarely doing something, never frantic. `src/pet/idle-schedule.mjs` decides when, from the ranges in `IdlePacing` (`src/pet/catalog.mjs`), drawn again each time:
 
-- **Rest:** 45 to 120 seconds on the cushion before one behaviour (`REST_BEHAVIORS`, by weight): groom, stretch, or a nap. Then a new rest.
+- **Rest:** 45 to 120 seconds on the cushion before one behaviour (`REST_BEHAVIORS`, by weight): groom, play with yarn, eat, stretch, or a nap. Then a new rest.
 - **Nap:** he lies down, sleeps 6 to 12 breaths, then wakes (lie 4, lie 3) and rests again.
 - **Attentive:** 8 to 20 seconds of looking at you between small gestures (`ACCENTS`): a glance aside, a tilt, eyes closed, a look up.
 - Neither a behaviour nor a gesture comes twice in a row.

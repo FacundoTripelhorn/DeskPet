@@ -1,3 +1,4 @@
+import { applyEyePalette } from "../pet/eye-palette.mjs";
 import { Menu, nativeImage, Tray, type MenuItemConstructorOptions, type NativeImage } from "electron";
 import { Face, TRAY_SIZES, trayFace } from "../pet/portraits.mjs";
 import { trayTooltip } from "../desktop/shortcut.mjs";
@@ -48,7 +49,11 @@ export function trayIcon(face: FaceName = Face.NEUTRAL): NativeImage {
   const smallest = TRAY_SIZES[0];
   for (const size of TRAY_SIZES) {
     const image = nativeImage.createFromDataURL(TRAY_ICONS[face][size]);
-    if (!image.isEmpty()) icon.addRepresentation({ scaleFactor: size / smallest, buffer: image.toPNG() });
+    if (image.isEmpty()) continue;
+    const pixels = image.toBitmap();
+    applyEyePalette(pixels, size, { bgra: true });
+    const painted = nativeImage.createFromBitmap(pixels, { width: size, height: size });
+    icon.addRepresentation({ scaleFactor: size / smallest, buffer: painted.toPNG() });
   }
   return icon;
 }

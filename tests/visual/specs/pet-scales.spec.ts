@@ -75,3 +75,36 @@ test("Dinosaurio keeps his size, badge and hit area across display scale changes
     await session.detach();
   }
 });
+
+// The cushion sits below the middle of the canvas. The celebration reaches well above it.
+async function silhouette(page: Page) {
+  return page.locator(CANVAS).evaluate((element, alpha) => {
+    const canvas = element as HTMLCanvasElement;
+    const { width, height } = canvas;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+    for (let offset = 3; offset < data.length; offset += 4) {
+      if (data[offset] > alpha) return offset < data.length / 2 ? "celebrating" : "resting";
+    }
+    return "empty";
+  }, ALPHA_THRESHOLD);
+}
+
+test("a display change does not replay a completed celebration", async ({ visual }) => {
+  const page = await visual.openPet(snapshot({ panelOpen: false }));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const session = await page.context().newCDPSession(page);
+  try {
+    await expect.poll(() => silhouette(page)).toBe("resting");
+    await visual.setSnapshot(snapshot({ panelOpen: false, pet: "completed", phase: "completed" }));
+    await expect.poll(() => silhouette(page)).toBe("celebrating");
+    await expect.poll(() => silhouette(page)).toBe("resting");
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: center.width, height: center.height, deviceScaleFactor: 2, mobile: false,
+    });
+    await expect.poll(() => frame(page)).toMatchObject({ width: FRAME_WIDTH * 2, painted: true });
+    expect(await silhouette(page)).toBe("resting");
+  } finally {
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await session.detach();
+  }
+});

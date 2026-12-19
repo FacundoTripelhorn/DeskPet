@@ -77,6 +77,9 @@ export function createPetPlayer(options = {}) {
   const firstFrame = () => reducedMotion ? (clips[clipName].still ?? 0) : 0;
   let index = firstFrame();
   let completedVisual = false;
+  let attentive = false;
+  /** @type {string | null} */
+  let historyId = null;
   const resumeCelebration = createTravelMemory();
   /** @type {unknown} */
   let timer = null;
@@ -117,13 +120,18 @@ export function createPetPlayer(options = {}) {
     arm();
   }
 
+  function afterCompletion() {
+    if (historyId !== null) return PetAnimation.HISTORY;
+    return attentive ? PetAnimation.ATTENTIVE : RestClip.REST;
+  }
+
   function resting() {
-    return agent === PetAnimation.IDLE || (agent === PetAnimation.COMPLETED && completedVisual);
+    return agent === PetAnimation.IDLE || (agent === PetAnimation.COMPLETED && completedVisual && !attentive);
   }
 
   /** At a looping clip's end: idle pacing may start something else, otherwise the loop repeats. */
   function loopAgain(/** @type {PetClip} */ clip) {
-    const next = idleNext(idle, agent, clipName, clip, resting());
+    const next = idleNext(idle, completedVisual && attentive ? PetAnimation.ATTENTIVE : agent, clipName, clip, resting());
     if (next) {
       startClip(next);
       return;
@@ -148,26 +156,45 @@ export function createPetPlayer(options = {}) {
     }
     if (clipName === PetAnimation.COMPLETED) {
       completedVisual = true;
-      startClip(RestClip.REST);
+      startClip(afterCompletion());
       return;
     }
     // A finished behaviour or gesture goes back to the pose it started from.
     if (resting()) startClip(RestClip.REST);
-    else if (agent === PetAnimation.ATTENTIVE || agent === PetAnimation.HISTORY) startClip(PetAnimation.ATTENTIVE);
+    else if (attentive || agent === PetAnimation.ATTENTIVE || agent === PetAnimation.HISTORY) startClip(PetAnimation.ATTENTIVE);
   }
 
   arm();
 
   return {
-    /** @param {string} next */
-    setAgentState(next) {
+    /**
+     * Completion persists in the controller until the next turn. Change the presentation
+     * after its one-shot without changing the conversation or replaying the celebration.
+     * @param {string} next
+     * @param {{ attentive?: boolean, historyId?: string | null }} surface
+     */
+    setAgentState(next, surface = {}) {
       if (disposed) return state();
       const name = normalizeAgent(next);
-      if (name === agent) return state();
+      const previousId = historyId;
+      const wasAttentive = attentive;
+      historyId = surface.historyId ?? null;
+      attentive = Boolean(surface.attentive || historyId !== null);
+      if (name === agent) {
+        if (historyId === previousId && attentive === wasAttentive) return state();
+        if (agent === PetAnimation.HISTORY && previousId !== historyId) startClip(agent);
+        if (agent === PetAnimation.COMPLETED && (completedVisual || reducedMotion)) {
+          completedVisual = true;
+          idle.restart();
+          startClip(afterCompletion());
+        }
+        return state();
+      }
       completedVisual = resumeCelebration(agent, name, completedVisual);
       agent = name;
       idle.restart();
-      startClip(completedVisual ? RestClip.REST : clipForAgent(name));
+      if (agent === PetAnimation.COMPLETED && reducedMotion && attentive) completedVisual = true;
+      startClip(completedVisual ? afterCompletion() : clipForAgent(name));
       return state();
     },
     getState: state,

@@ -1,3 +1,4 @@
+import { paintCharacter } from "./pet-palette";
 import { badgeAnchor, mirrorImage } from "../pet/badge-anchor.mjs";
 import { FRAME_HEIGHT, FRAME_WIDTH, retinaFile } from "../pet/catalog.mjs";
 import { SPRITE_URLS } from "./sprite-urls";
@@ -6,6 +7,7 @@ import { SPRITE_URLS } from "./sprite-urls";
 export const RETINA_FROM_RATIO = 1.5;
 
 const images = new Map<string, HTMLImageElement>();
+const drawn = new Map<string, HTMLCanvasElement>();
 const loads = new Map<string, Promise<HTMLImageElement | null>>();
 const missing = new Set<string>();
 
@@ -38,9 +40,17 @@ export function loadFrame(file: string): Promise<unknown> {
 }
 
 /** The image to draw for a frame at this ratio, falling back to the other density. */
-export function frameImage(file: string, ratio: number): HTMLImageElement | undefined {
+export function frameImage(file: string, ratio: number): HTMLCanvasElement | undefined {
   const wanted = ratio < RETINA_FROM_RATIO ? file : retinaFile(file);
-  return images.get(wanted) ?? images.get(file) ?? images.get(retinaFile(file));
+  const key = images.has(wanted) ? wanted : images.has(file) ? file : retinaFile(file);
+  const image = images.get(key);
+  if (!image) return undefined;
+  const cached = drawn.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement("canvas");
+  paintCharacter(canvas, image, file.replace(/\.png$/, ""));
+  drawn.set(key, canvas);
+  return canvas;
 }
 
 /** Whether neither density of a frame could be loaded. */
