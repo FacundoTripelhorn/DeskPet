@@ -12,6 +12,7 @@ const BODY_Y = 0.75;
 // Chromium processes the resolution media query as part of the viewport change.
 const center = petLayout(CAT).bounds;
 const edge = petLayout(CAT, { workArea: DISPLAY }).bounds;
+const SAME_WIDTH_SCALES = [1, 1.5, 2, 1];
 const DISPLAYS = [
   { width: edge.width, deviceScaleFactor: 1 },
   { width: center.width, deviceScaleFactor: 1.5 },
@@ -103,6 +104,32 @@ test("a display change does not replay a completed celebration", async ({ visual
     });
     await expect.poll(() => frame(page)).toMatchObject({ width: FRAME_WIDTH * 2, painted: true });
     expect(await silhouette(page)).toBe("resting");
+  } finally {
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await session.detach();
+  }
+});
+
+test("a static pose repaints at a new density without any change in window size", async ({ visual }) => {
+  const page = await visual.openPet(snapshot({ panelOpen: false, unread: { total: 1, conversations: [] } }));
+  const session = await page.context().newCDPSession(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  try {
+    await expect.poll(() => frame(page)).toMatchObject({ width: FRAME_WIDTH, painted: true });
+    const anchor = await idleAnchor(page);
+    expect(anchor.found).toBe(true);
+    for (const deviceScaleFactor of SAME_WIDTH_SCALES) {
+      await session.send("Emulation.setDeviceMetricsOverride", {
+        width: center.width, height: center.height, deviceScaleFactor, mobile: false,
+      });
+      await expect.poll(() => frame(page)).toEqual({
+        width: Math.round(FRAME_WIDTH * deviceScaleFactor),
+        height: Math.round(FRAME_HEIGHT * deviceScaleFactor),
+        cssWidth: FRAME_WIDTH, cssHeight: FRAME_HEIGHT, painted: true,
+      });
+      await expect(page.locator(".pet-badge")).toHaveCSS("left", `${anchor.x}px`);
+      await expect(page.locator(".pet-badge")).toHaveCSS("top", `${anchor.y}px`);
+    }
   } finally {
     await session.send("Emulation.clearDeviceMetricsOverride");
     await session.detach();
