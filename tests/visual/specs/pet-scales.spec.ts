@@ -90,7 +90,7 @@ async function silhouette(page: Page) {
 }
 
 test("a display change does not replay a completed celebration", async ({ visual }) => {
-  const page = await visual.openPet(snapshot({ panelOpen: false }));
+  const page = await visual.openPet(snapshot({ panelOpen: false, unread: { total: 1, conversations: [] } }));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const session = await page.context().newCDPSession(page);
   try {
