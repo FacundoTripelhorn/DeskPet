@@ -496,8 +496,8 @@ Identity: an adult golden/orange tabby, yellow eyes, a blue collar with the teal
 | connecting (a session starting) | connect 1 to 3: his head goes from one side to the other while the signal fills | curious | neutral |
 | folder change | he jumps into the box once, searches for a folder and surfaces with it, repeating the search while the picker is open | curious | neutral |
 | working | work 1 to 4 at the laptop | curious | neutral |
-| awaiting approval | a silent meow under a "!": needs 1 and needs 2 in turn, twice, then look 1 | surprised | surprised |
-| completed | done 1 to 3 (eyes closed, content, a check mark that bobs while stars twinkle), then idle | happy | neutral |
+| awaiting approval | meow 1 and idle 1 twice, then look 1 and blink 1. Only the live badge shows "!" | surprised | surprised |
+| completed | done 1 to 3 (eyes closed, content, a check mark that bobs while stars twinkle), then the open history, attentive or resting pose | happy | neutral |
 | stalled | stalled 1 to 4: bored of waiting, he rests lying by an hourglass (1), perks up (2), bats it so it tips (3) and rocks back (4), then rests again | sleepy | neutral |
 | disconnected | he breaks the cable while its plug stays in the power strip, then reacts to the broken ends | grumpy | neutral |
 | error | warning 1 and 2 (looking up, worried, at a warning sign that bobs) | grumpy | neutral |
