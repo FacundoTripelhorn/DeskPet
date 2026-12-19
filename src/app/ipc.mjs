@@ -13,6 +13,7 @@ import {
   validateRename,
   validateSeen,
 } from "./validate.mjs";
+import { withFolderChoice } from "./folder-choice.mjs";
 import { Surface } from "./surface.mjs";
 import { IpcAction, isIpcAction } from "./ipc-actions.mjs";
 
@@ -79,6 +80,7 @@ export const INSTALL_GUIDE_FAILED = "Could not open Cursor's install guide.";
  * @property {CheckAction} movePet
  * @property {CheckAction} reportApprovalsPresented
  * @property {CheckAction} setPanelOpen
+ * @property {() => void} publish
  */
 
 /**
@@ -123,6 +125,13 @@ export function dispatchIpc(controller, action, payload, deps = {}) {
   return /** @type {Promise<Snapshot>} */ (routeIpc({ controller, action, payload, deps }));
 }
 
+/** @param {IpcDeps} deps */
+function directoryPicker(deps) {
+  const choose = deps.chooseDirectory;
+  if (typeof choose !== "function") throw new Error("Directory selection is unavailable.");
+  return async () => choose();
+}
+
 /** @param {{ controller: IpcController, action: unknown, payload: unknown, deps: IpcDeps }} request */
 async function routeIpc(request) {
   const { controller, action, payload, deps } = request;
@@ -138,11 +147,9 @@ async function routeIpc(request) {
       return controller.refreshStatus();
     case IpcAction.PICK_DIRECTORY: {
       assertEmpty(payload);
-      if (typeof deps.chooseDirectory !== "function") {
-        throw new Error("Directory selection is unavailable.");
-      }
+      const choose = directoryPicker(deps);
       controller.assertContextChangeAllowed();
-      const picked = await deps.chooseDirectory();
+      const picked = await withFolderChoice(controller, choose);
       if (picked == null || picked === "") return controller.snapshot();
       return controller.setProjectDirectory(picked);
     }
@@ -151,10 +158,9 @@ async function routeIpc(request) {
       return controller.useGeneralChat();
     case IpcAction.SWITCH_PROJECT_CONTEXT: {
       assertEmpty(payload);
-      if (typeof deps.chooseDirectory !== "function") throw new Error("Directory selection is unavailable.");
       // It only chooses the next draft's folder. The working conversation is not cancelled,
       // disposed, or replaced (`docs/design.md`, "Focus and the snapshot").
-      const selected = await deps.chooseDirectory();
+      const selected = await withFolderChoice(controller, directoryPicker(deps));
       if (!selected) return controller.snapshot();
       return controller.switchContext(selected);
     }

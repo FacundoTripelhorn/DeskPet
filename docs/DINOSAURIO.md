@@ -6,49 +6,73 @@ Dinosaurio is the first DeskPet character, an adult male golden/orange cat inspi
 
 - Completely golden/orange fur, with darker orange shading.
 - **No white fur anywhere**: no white chest, muzzle, paws, or tail tip.
-- Green eyes and a blue collar.
+- Yellow eyes and a blue collar with a teal tag.
 - Original pixel art. It is not a copy of a copyrighted character.
 - Adult cat proportions: four legs, expressive ears, a natural tail, and feline postures.
-- A recognizable silhouette at the desktop size, drawn with a limited palette and hard pixels.
+- A recognizable silhouette at the desktop size.
 
-The approved concept sheet is pixel art scaled by 2 and saved as JPEG. `scripts/render-dinosaurio.mjs` samples one color per 2×2 cell, drops the background, labels, borders, and JPEG fringe, and keeps the cat's shapes. Every pose then shares one scale and one ground line. The frames are transparent 208×109 PNGs. Do not redraw the cat, and do not ship the sheet's background or text.
+The approved art is the Hearth Balloon cat in `docs/design/dinosaurio/`: its frames, faces, provenance, rendering rule and state table are in `docs/interface.md` section 7. Do not redraw the cat; a new pose starts from those files.
+
 
 ## Sprites and playback
 
-Frames live in `src/pet/sprites/dinosaurio/`. Sequences, durations, and loop flags live in `src/pet/catalog.mjs`. The player in `src/pet/player.mjs` chooses a clip. React draws the current frame to a canvas and does not rerender on every frame.
+At display time the desktop, portraits and tray use the yellow iris palette from `src/pet/eye-palette.mjs`. The source PNGs keep their original ramp. The 2× bounds in `src/pet/eye-regions.mjs` keep the palette off scene props.
 
-Agent state stays `idle`, `working`, `waiting`, `completed`, or `error`. That mapping is still `src/app/pet-state.mjs`. Visual behavior is separate:
+The app ships that approved art. `scripts/build-dinosaurio.mjs` copies it into the app:
 
-- Idle plays the sheet's idle turn. Between idle loops the pet may walk, stretch, groom, look around, or sleep. Walk uses the three side-view frames. The rear view, which reads as legs and a tail, is not in the loop.
-- Working shows the cat with the laptop on both frames. The second pose uses the sheet's other cat with the first pose's laptop flipped so the screen and keyboard face that cat. The screen prompt is mirrored with the flip so it still reads left to right. It plays only while the agent state is working.
-- Waiting sits attentive. It plays only while the agent state is waiting.
-- Completed plays the success pose once, then returns to idle visuals. The agent state stays completed until the next session event.
-- Error holds the sheet's error pose. It plays only while the agent state is error.
+- `src/pet/sprites/dinosaurio/<frame>@2x.png` is the approved 2× file, unchanged, and `<frame>.png` is the 1× frame made from it by a 2×2 average on premultiplied alpha. Only the frames the catalog plays are shipped.
+- `src/pet/portraits/` holds the six faces at the header (58×52), row (30×27), bubble (26×23) and tray (24×22) sizes, each at 1× and @2x, plus the tray icon at 16, 20 and 32 px. The working row alone has a seventh portrait, with his head above the laptop.
+- It writes the standard and retina frame tables in `src/renderer/`, their index and portraits in `src/renderer/sprite-urls.ts`, and the tray table in `src/main/tray-icons.ts`.
 
-`prefers-reduced-motion: reduce` holds the first frame of the current clip.
+It stops if any file it would ship is not `approved` in `docs/design/dinosaurio/manifest.json`.
 
-The desktop window shows each frame at 1× (208×109) with nearest-neighbor scaling. Every pose is already normalized to one cat size, so the window does not enlarge the frames again. The panel header draws that same canvas at 44px wide, keeping the 208:109 aspect, nearest-neighbor, with no blur and no second set of assets. The header box does not change when the agent state changes. Frame changes do not resize the desktop window.
+Sequences, durations, `loop` and `loopFrom` live in `src/pet/catalog.mjs`. The player in `src/pet/player.mjs` chooses a clip. React draws the current frame to a canvas and does not rerender on every frame. Display scale changes repaint the current pose without resetting the timer or replaying a finished action.
 
-## Sprites in development, and regeneration
+The pet animates only from real events (`src/app/pet-state.mjs`):
 
-Committed frames in `src/pet/sprites/dinosaurio/` are what the app builds and runs. `npm test`, `npm run typecheck`, and `npm run build` do not need the concept sheet, and they do not run the sampler.
+| Pet state | When | Clip |
+|---|---|---|
+| idle | nothing is happening | rest: lying on the cushion and blinking; after a long rest he grooms, plays with yarn, eats, stretches or naps |
+| attentive | idle while the panel or the Quick Bubble is open | sitting, looking at you, blinking, with a small gesture now and then |
+| connecting | a conversation is setting up its agent | head side to side under a filling Wi-Fi sign |
+| history | reading a saved chat in an otherwise idle panel | he retrieves a card from a filing cabinet once and watches the panel |
+| folder | the folder picker is open | he jumps into the box once, then searches and peeks out with a folder |
+| walking | idle, away from an edge | six poses at 1,120 ms per cycle |
+| running | an occasional longer trip | twelve poses at 660 ms per cycle |
+| working | the agent is running a turn | typing on the laptop |
+| waiting | a command waits for your answer | a silent meow with a single live permission badge, then sitting attentive |
+| completed | a turn finished | a check bubble and sparkles once, then history, attentive or rest according to the open surface |
+| stalled | a run has gone quiet | lying down, batting an hourglass |
+| disconnected | the agent process is gone | he breaks a cable with its plug still in the power strip, then reacts to the broken ends |
+| error | a run failed | beside a bobbing warning sign |
 
-Regeneration is separate. It needs the approved 1536×1024 concept sheet and `ffmpeg` on PATH (JPEG to raw RGBA). There is no other image it will accept.
+### Idle pacing
 
-```
-node scripts/render-dinosaurio.mjs --reference <path-to-approved-sheet>
-```
+He should feel like an adult cat: mostly resting, rarely doing something, never frantic. `src/pet/idle-schedule.mjs` decides when, from the ranges in `IdlePacing` (`src/pet/catalog.mjs`), drawn again each time:
 
-Without `--reference`, the script stops with that usage and does not change the committed PNGs. It decodes the sheet in a temporary directory from `os.tmpdir()`, checks the dimensions, and only then replaces sprites. A failed decode leaves the committed frames in place.
+- **Rest:** 45 to 120 seconds on the cushion before one behaviour (`REST_BEHAVIORS`, by weight): groom, play with yarn, eat, stretch, or a nap. Then a new rest.
+- **Nap:** he lies down, sleeps 6 to 12 breaths, then wakes (lie 4, lie 3) and rests again.
+- **Attentive:** 8 to 20 seconds of looking at you between small gestures (`ACCENTS`): a glance aside, a tilt, eyes closed, a look up.
+- Neither a behaviour nor a gesture comes twice in a row.
 
-`--out <dir>` writes sprites and previews to a scratch directory outside this repo and does not replace committed files. `--skip-compare` skips the side-by-side reference preview and says so. The comparison is not required to produce the frames.
+Time is the length of the loops he has played, not the clock, so tests step it exactly and it pauses when the player does. Any agent state change interrupts pacing at once and starts each rest over.
+
+### Walking
+
+While resting with nothing open, he may travel 80 to 240 DIP along his row every 3 to 8 minutes. The main process picks the direction with room and keeps his body in the work area. On trips of at least 160 DIP, one in five draws selects a run. Both gaits respect **Let Dinosaurio take short walks** and Windows reduced motion. A click, drag, open surface or agent event interrupts the trip.
+
+The walk keeps the original four drawings in order, inserting 5 and 6 before 4. A walk covers 36 DIP in twelve moves per cycle. A run covers 80 DIP in eight. The timer in `src/desktop/pet-walk.mjs` derives its delay from the duration of the entire clip. The snapshot carries the gait and direction together. The renderer mirrors both the pixels and the badge anchor for travel to the left.
+
+With `prefers-reduced-motion: reduce`, the player holds the clip’s `still` index or the first frame and never arms a timer. The folder, cable and filing cabinet use their outcome as the still. With motion enabled, `loopFrom` skips the initial jump and the cable break on subsequent passes.
+
+The desktop canvas is 208×109 CSS pixels. It draws the 1× frame below a device pixel ratio of 1.5 and the 2× frame from there, scaled to the canvas with smoothing on (rendering rule A, `docs/interface.md` 7.1). The backing store is the frame size times the device pixel ratio, so the window size does not change between frames or ratios.
+
+Faces use a canvas at their exact display size, with the source chosen by `srcset` (1×, 2×). The panel header follows the status tone, live rows in History follow their own state, saved rows stay neutral, and the tray shows the surprised face while something needs you.
 
 ## How to add an animation
 
-1. Add or adjust a panel in `scripts/render-dinosaurio.mjs`. Keep the 2× grid, the shared ground line, and colors sampled from the sheet. No neutral white fur, no text baked into the frame, and no extra empty margin beyond the shared anchor.
-2. Run `node scripts/render-dinosaurio.mjs --reference <path-to-approved-sheet>`. It writes the PNGs, `sprite-urls.ts`, and the preview sheets under `docs/previews/`, and prints the shared frame size. `ffmpeg` has to be on PATH.
-3. Register the frames in `src/pet/catalog.mjs` with a per-frame duration in milliseconds and `loop: true` or `loop: false`. Copy the printed frame size into `FRAME_WIDTH` and `FRAME_HEIGHT`.
-4. If the clip is a rest behavior, add its name to `REST_BEHAVIORS` in that order: idle, groom, stretch, walk, sleep, look. Do not put `working` there.
-5. If it should answer an agent state, point `clipForAgent` at it. Do not change `petAnimationForEvent` unless the session event itself changes.
-6. Leave `src/renderer/sprite-urls.ts` to the renderer script, which rewrites it from the frames it just wrote.
-7. Run `npm test`. The sprite tests check dimensions, missing files, the palette, and that the computer pixels stay on the working frames.
+1. Add the new frames to `docs/design/dinosaurio/frames/` at 2× (416×218), on the shared ground line, and list them in `manifest.json`. They stay `proposed` until the owner approves them; then set them to `approved`.
+2. Register the frames in `src/pet/catalog.mjs` with a per-frame duration in milliseconds, `loop`, and `loopFrom` if the loop should skip an intro.
+3. If the clip is a rest behavior or an attentive gesture, add it to `REST_BEHAVIORS` or `ACCENTS` with a weight. If it answers a pet state, add the state to `PetAnimation` and map the real event to it in `src/app/pet-state.mjs`.
+4. Run `node scripts/build-dinosaurio.mjs`. It writes the frames and import tables.
+5. Run `npm test`. The sprite tests check that every shipped file is the approved art or built from it, ground contact, flight heights, the eyes and collar, and that the laptop shows only while working.

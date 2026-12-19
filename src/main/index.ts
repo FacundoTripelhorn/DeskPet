@@ -5,7 +5,6 @@ import {
   globalShortcut,
   ipcMain,
   screen,
-  session,
   shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -36,7 +35,8 @@ import { PANEL_HEIGHT, PANEL_WIDTH, dockOn, dockPanel, placePanelWindow, redockI
 import { createDeskPetTray, type DeskPetTray } from "./tray";
 import { settingsOptions } from "./settings";
 import { createShortcutRegistry, trayShortcuts } from "./shortcuts";
-import { DEBUG_ZORDER, TOPMOST_LEVEL, contentSecurityPolicy } from "./window-policy";
+import { DEBUG_ZORDER, TOPMOST_LEVEL, installSessionPolicy } from "./window-policy";
+import { startPetWalking } from "./pet-walking";
 
 const DEV_URL = "http://127.0.0.1:5173/";
 const POSITION_FILE = "pet-position.json";
@@ -97,6 +97,7 @@ const controller = new DeskPetController({
 let petWindow: BrowserWindow | null = null;
 let panelWindow: BrowserWindow | null = null;
 let presence: PetPresence | null = null;
+let petWalk: ReturnType<typeof startPetWalking> | null = null;
 let tray: DeskPetTray | null = null;
 let openViewPending: OpenableView | null = null;
 /**
@@ -669,7 +670,8 @@ function installHandlers(): void {
       channel: IpcChannel.MOVE_PET,
       windows: () => [petWindow],
       run: (payload) => dispatchIpc(controller, IpcAction.MOVE_PET, payload, {
-        placePet: (position: { x: number; y: number }) => (presence ? presence.moveTo(position) : position),
+        // A drag ends his walk first, so the two never fight over the window.
+        placePet: (position: { x: number; y: number }) => (presence ? (petWalk?.interrupt(), presence.moveTo(position)) : position),
       }),
     },
     {
@@ -692,7 +694,6 @@ function installHandlers(): void {
   ];
 
   for (const route of routes) ipcMain.handle(route.channel, (event, payload) => invokeRoute(route, event, payload));
-
 }
 
 function assertQuitPayload(payload: unknown): void {
@@ -874,6 +875,7 @@ async function releaseDesktopPresence(): Promise<void> {
   tray = null;
   petTopmost?.dispose();
   panelTopmost?.dispose();
+  petWalk?.dispose();
   const current = presence;
   presence = null;
   await current?.dispose();
@@ -894,23 +896,12 @@ async function quitApp(): Promise<void> {
   }
 }
 
-function installSessionPolicy(): void {
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => {
-    callback(false);
-  });
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    const headers = { ...details.responseHeaders };
-    headers["Content-Security-Policy"] = [contentSecurityPolicy(isDev)];
-    callback({ responseHeaders: headers });
-  });
-}
-
 async function start(): Promise<void> {
   // First, and only once this instance holds the single-instance lock: end any Cursor process an
   // earlier run left behind. Every spawn, status check and Continue waits for it.
   void controller.startProcessRecovery();
   if (process.platform === "win32") app.setAppUserModelId("com.deskpet.app");
-  installSessionPolicy();
+  installSessionPolicy(isDev);
   installPassthrough();
   installHandlers();
   // Reading History never starts Cursor; the snapshot updates when it is ready.
@@ -940,6 +931,7 @@ async function start(): Promise<void> {
   const cat = presence.catPosition();
   if (cat) controller.movePet(cat);
   presence.attach();
+  petWalk = startPetWalking(controller, presence);
   presenceLog(`Always-on-top level ${TOPMOST_LEVEL}; saved position ${saved.status}; hidden=${presence.isHidden()}.`);
   shortcutRegistry.start(controller.prefs.settings.shortcuts);
   installTray();

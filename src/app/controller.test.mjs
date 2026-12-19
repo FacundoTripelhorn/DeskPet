@@ -330,7 +330,7 @@ test("a Cursor process crash disconnects the UI and does not spawn a replacement
     await assert.rejects(running, (error) => error.message === DIAGNOSTIC.disconnected);
     await waitFor(() => controller.snapshot().phase === "disconnected");
     const snapshot = controller.snapshot();
-    assert.equal(snapshot.pet, "error");
+    assert.equal(snapshot.pet, "disconnected");
     assert.equal(snapshot.phase, "disconnected");
     assert.equal(snapshot.sessions[0].active, false);
     assert.equal(agent.spawnCount, 1);
@@ -582,7 +582,7 @@ test("a quiet prompt says the turn stalled and keeps the session open", async ()
     assert.match(stalled.error, /stalled/i);
     assert.match(stalled.error, /still open/i);
     assert.equal(stalled.phase, "stalled");
-    assert.equal(stalled.pet, "error");
+    assert.equal(stalled.pet, "stalled");
     assert.equal(stalled.sessions[0].active, true);
     assert.equal(stalled.sessions[0].providerSessionId, "sess-1");
     assert.equal(controller.runtime.adapter.disconnected, false);
@@ -1054,7 +1054,7 @@ test("the first message with no folder starts one general-chat session and is se
     const connecting = controller.snapshot();
     assert.equal(connecting.setup, "connecting");
     assert.equal(connecting.phase, "idle");
-    assert.equal(connecting.pet, "idle");
+    assert.equal(connecting.pet, "connecting", "a session setting up shows him connecting");
     assert.deepEqual(userTexts(connecting), ["Hello Dinosaurio"]);
     assert.equal(connecting.messages[0].status, "pending");
 

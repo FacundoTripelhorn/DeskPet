@@ -18,6 +18,12 @@ const CLICK_MARGIN = 3;
  * opaque pixel nearest the middle of the frame on screen now.
  */
 export async function clickCat(pet: Page): Promise<void> {
+  const point = await catTarget(pet);
+  await pet.mouse.click(point.x, point.y);
+}
+
+/** Shared by clicks and drags so both use a painted pixel on the current frame. */
+export async function catTarget(pet: Page): Promise<{ x: number; y: number }> {
   let point = await catPoint(pet);
   const deadline = Date.now() + CLICK_RESULT_MS;
   // Right after launch the canvas can exist before its first sprite is drawn.
@@ -26,7 +32,7 @@ export async function clickCat(pet: Page): Promise<void> {
     point = await catPoint(pet);
   }
   if (!point) throw new Error("Dinosaurio has no opaque pixel to click.");
-  await pet.mouse.click(point.x, point.y);
+  return point;
 }
 
 /** The point on screen of the opaque pixel to click, or null while nothing is drawn. */

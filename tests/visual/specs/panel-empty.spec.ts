@@ -1,3 +1,4 @@
+import { PORTRAIT_SIZE, PortraitUse } from "../../../src/pet/portraits.mjs";
 import { emptyPanel, firstRunPanel } from "../fixtures/snapshots";
 import { expect, test } from "../support/app";
 import {
@@ -19,7 +20,7 @@ test.describe("empty panel", () => {
 
     const card = page.locator(".panel-card");
     const header = page.locator(".panel-header");
-    const portrait = page.getByRole("img", { name: "Dinosaurio, golden cat with green eyes" });
+    const portrait = page.getByRole("img", { name: "Dinosaurio, golden cat with yellow eyes" });
     const status = header.getByRole("status");
     const history = page.getByRole("button", { name: "History" });
     const settings = page.getByRole("button", { name: "Settings and diagnostics" });
@@ -36,8 +37,12 @@ test.describe("empty panel", () => {
     await expect(send).toBeDisabled();
     await expect(page.locator(".welcome")).toHaveCount(0);
 
-    // The portrait image has decoded, so the tile is not empty in the screenshot.
-    await expect.poll(() => portrait.locator("img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(208);
+    // Check the painted portrait itself, not just the accessible wrapper.
+    await expect.poll(() => portrait.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+      const { width, height } = canvas;
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+      return { width, height, painted: data.some((value, index) => index % 4 === 3 && value > 0) };
+    })).toEqual({ ...PORTRAIT_SIZE[PortraitUse.HEAD], painted: true });
 
     for (const [name, control] of [["portrait", portrait], ["status", status], ["History", history], ["Settings", settings], ["Close", close], ["composer", composer], ["context chip", context], ["Send", send]] as const) {
       await expectFullyVisible(control, name);

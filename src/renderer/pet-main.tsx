@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { PET_CAT_TOP } from "../desktop/geometry.mjs";
 import { speechBubbleLayout } from "../desktop/window-layout.mjs";
 import { ALPHA_THRESHOLD, badgeDescription, badgeLabel } from "../pet/badge-anchor.mjs";
-import { FRAME_WIDTH } from "../pet/catalog.mjs";
+import { Facing, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { needsYouDescription } from "./approval-view.mjs";
 import { DesktopBubble, useDesktopBubble } from "./DesktopBubble";
 import { Dinosaurio } from "./Dinosaurio";
@@ -19,6 +19,18 @@ import "./styles.css";
 const api = window.deskpetPet;
 /** Before main's first layout arrives: above him, with no work area to shift away from. */
 const UNPLACED_BUBBLE = speechBubbleLayout({ x: 0, y: 0 });
+
+function overCatAt(canvas: HTMLCanvasElement | null, clientX: number, clientY: number): boolean {
+  if (!canvas) return false;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  const x = Math.floor(((clientX - rect.left) * canvas.width) / rect.width);
+  const y = Math.floor(((clientY - rect.top) * canvas.height) / rect.height);
+  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return false;
+  const context = canvas.getContext("2d");
+  if (!context) return false;
+  return context.getImageData(x, y, 1, 1).data[3] > ALPHA_THRESHOLD;
+}
 
 function PetWindow() {
   const snapshot = useSnapshot(api);
@@ -76,7 +88,7 @@ function PetWindow() {
     const onPointer = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       const insideBubble = Boolean(target?.closest(".quick-bubble"));
-      const overCat = target === canvasRef.current && overCatAt(event.clientX, event.clientY);
+      const overCat = target === canvasRef.current && overCatAt(canvasRef.current, event.clientX, event.clientY);
       if (shouldDismissOnPointer({ insideBubble, overCat })) dismiss();
     };
     // The window is click-through outside the bubble and cat, so a click on the desktop or another
@@ -110,7 +122,7 @@ function PetWindow() {
     const onMove = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       const insideBubble = Boolean(target?.closest(".speech-bubble, .quick-bubble"));
-      const overCat = target === canvasRef.current && overCatAt(event.clientX, event.clientY);
+      const overCat = target === canvasRef.current && overCatAt(canvasRef.current, event.clientX, event.clientY);
       setPassthrough(shouldPassThrough({ insideBubble, overCat, dragging: drag.current !== null }));
     };
     const onLeave = () => {
@@ -139,23 +151,10 @@ function PetWindow() {
 
   const animation = snapshot?.pet ?? "idle";
 
-  function overCatAt(clientX: number, clientY: number): boolean {
-    const canvas = canvasRef.current;
-    if (!canvas) return false;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return false;
-    const x = Math.floor(((clientX - rect.left) * canvas.width) / rect.width);
-    const y = Math.floor(((clientY - rect.top) * canvas.height) / rect.height);
-    if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return false;
-    const context = canvas.getContext("2d");
-    if (!context) return false;
-    return context.getImageData(x, y, 1, 1).data[3] > ALPHA_THRESHOLD;
-  }
-
   function overCat(event: ReactPointerEvent<HTMLElement>): boolean {
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".speech-bubble, .quick-bubble")) return true;
-    return overCatAt(event.clientX, event.clientY);
+    return overCatAt(canvasRef.current, event.clientX, event.clientY);
   }
 
   function setPassthrough(next: boolean) {
@@ -186,6 +185,8 @@ function PetWindow() {
     const dx = event.screenX - current.screenX;
     const dy = event.screenY - current.screenY;
     if (!current.moved && Math.hypot(dx, dy) < 5) return;
+    // The drag starts from where he is now: a walk may have moved him while the button was held.
+    if (!current.moved && snapshot?.petPosition) Object.assign(current, snapshot.petPosition);
     current.moved = true;
     void api?.movePet({ x: current.x + dx, y: current.y + dy });
   }
@@ -266,10 +267,13 @@ function PetWindow() {
       )}
       <div className="pet-cat" style={catStyle}>
         <Dinosaurio
+          attentive={Boolean(snapshot?.panelOpen || quickOpen)}
+          historyId={snapshot?.panelOpen ? snapshot?.viewing?.id : null}
           animation={animation}
           canvasRef={canvasRef}
           label={description ? `Dinosaurio, a golden cat. ${description}` : undefined}
           onAnchor={onAnchor}
+          mirrored={snapshot?.petFacing === Facing.LEFT}
         />
         {/* Decoration only (the count is in his accessible name): never clickable, so drags and
             click-through work as before. */}
