@@ -77,17 +77,20 @@ test("Dinosaurio keeps his size, badge and hit area across display scale changes
   }
 });
 
-// The cushion sits below the middle of the canvas. The celebration reaches well above it.
+// The completed scene's check bubble starts in the top seventh of the frame; resting and sitting
+// poses start below its top third, so the first opaque row tells them apart.
+const CELEBRATION_TOP = 0.25;
+
 async function silhouette(page: Page) {
-  return page.locator(CANVAS).evaluate((element, alpha) => {
+  return page.locator(CANVAS).evaluate((element, { alpha, top }) => {
     const canvas = element as HTMLCanvasElement;
     const { width, height } = canvas;
     const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
     for (let offset = 3; offset < data.length; offset += 4) {
-      if (data[offset] > alpha) return offset < data.length / 2 ? "celebrating" : "resting";
+      if (data[offset] > alpha) return offset < data.length * top ? "celebrating" : "resting";
     }
     return "empty";
-  }, ALPHA_THRESHOLD);
+  }, { alpha: ALPHA_THRESHOLD, top: CELEBRATION_TOP });
 }
 
 test("a display change does not replay a completed celebration", async ({ visual }) => {
