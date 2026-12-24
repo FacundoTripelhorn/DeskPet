@@ -257,6 +257,14 @@ export function clipForAgent(agent) {
 /** The suffix of every 2× file, frames and portraits alike. */
 export const RETINA_SUFFIX = "@2x";
 
+/** Below this device pixel ratio the 1× art is drawn, from it the 2× (docs/interface.md 7.1). */
+export const RETINA_FROM_RATIO = 1.5;
+
+/** The file suffix of the density to draw at a device pixel ratio: "" for 1×, the retina suffix for 2×. */
+export function densitySuffix(/** @type {number} */ ratio) {
+  return ratio < RETINA_FROM_RATIO ? "" : RETINA_SUFFIX;
+}
+
 /** The 2× file of a frame. */
 export function retinaFile(/** @type {string} */ file) {
   return file.replace(/\.png$/, `${RETINA_SUFFIX}.png`);

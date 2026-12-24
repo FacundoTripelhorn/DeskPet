@@ -1,10 +1,7 @@
 import { paintCharacter } from "./pet-palette";
 import { badgeAnchor, mirrorImage } from "../pet/badge-anchor.mjs";
-import { FRAME_HEIGHT, FRAME_WIDTH, retinaFile } from "../pet/catalog.mjs";
+import { FRAME_HEIGHT, FRAME_WIDTH, RETINA_FROM_RATIO, retinaFile } from "../pet/catalog.mjs";
 import { SPRITE_URLS } from "./sprite-urls";
-
-/** Below this device pixel ratio the 1× frame is drawn, from it the 2× (docs/interface.md 7.1). */
-export const RETINA_FROM_RATIO = 1.5;
 
 const images = new Map<string, HTMLImageElement>();
 const drawn = new Map<string, HTMLCanvasElement>();
