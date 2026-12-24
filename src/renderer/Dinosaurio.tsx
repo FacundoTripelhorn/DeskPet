@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { CLIPS, DESKTOP_SCALE, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { createPetPlayer } from "../pet/player.mjs";
+import { usePixelRatio } from "./pixel-ratio";
 import { anchorFor, frameImage, frameMissing, loadFrame, type BadgeAnchor } from "./sprite-cache";
 import type { PetAnimation } from "./types";
 
 export type { BadgeAnchor } from "./sprite-cache";
 
-const SCALE_CHECK_MS = 1_000;
-const DEFAULT_RATIO = 1;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const frameFiles = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))];
 
@@ -20,31 +19,6 @@ function useReducedMotion(): boolean {
     return () => media.removeEventListener("change", onChange);
   }, []);
   return reduced;
-}
-
-/** The display's device pixel ratio, following moves between monitors and zoom changes. */
-function usePixelRatio(): number {
-  const [ratio, setRatio] = useState(() => window.devicePixelRatio || DEFAULT_RATIO);
-  useEffect(() => {
-    const media = window.matchMedia(`(resolution: ${ratio}dppx)`);
-    // Chromium may skip the media event when only the scale changes. A static
-    // reduced-motion pose has no frame callback on which to discover the new ratio.
-    const check = () => {
-      if (document.hidden) return;
-      const current = window.devicePixelRatio || DEFAULT_RATIO;
-      if (current !== ratio) setRatio(current);
-    };
-    media.addEventListener("change", check);
-    document.addEventListener("visibilitychange", check);
-    const timer = window.setInterval(check, SCALE_CHECK_MS);
-    check();
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", check);
-      media.removeEventListener("change", check);
-    };
-  }, [ratio]);
-  return ratio;
 }
 
 /**

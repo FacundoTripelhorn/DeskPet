@@ -75,7 +75,7 @@ With `prefers-reduced-motion: reduce`, the player holds the clip’s `still` ind
 
 The desktop canvas is 208×109 CSS pixels. It draws the 1× frame below a device pixel ratio of 1.5 and the 2× frame from there, scaled to the canvas with smoothing on (rendering rule A, `docs/interface.md` 7.1). The backing store is the frame size times the device pixel ratio, so the window size does not change between frames or ratios.
 
-Faces use a canvas at their exact display size, with the source chosen by `srcset` (1×, 2×). The panel header follows the status tone, live rows in History follow their own state, saved rows stay neutral, and the tray shows the surprised face while something needs you.
+Faces use a canvas at their exact display size. Like the frames, they draw the 1× file below a device pixel ratio of 1.5 and the 2× file from there, at its full pixel size, and follow ratio changes. The panel header follows the status tone, live rows in History follow their own state, saved rows stay neutral, and the tray shows the surprised face while something needs you.
 
 ## How to add an animation
 

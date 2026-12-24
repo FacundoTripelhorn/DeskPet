@@ -8,7 +8,7 @@ import {
 } from "../../scripts/build-dinosaurio.mjs";
 import { expectedRow } from "../../tests/design/ground-rows.mjs";
 import { decodePng } from "../../scripts/png-rgba.mjs";
-import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, PetAnimation, Pose, RETINA_SUFFIX, REST_BEHAVIORS, RestClip, poseName, retinaFile } from "./catalog.mjs";
+import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, PetAnimation, Pose, RETINA_FROM_RATIO, RETINA_SUFFIX, REST_BEHAVIORS, RestClip, densitySuffix, poseName, retinaFile } from "./catalog.mjs";
 import { Face, RowFace, PORTRAIT_SIZE, PortraitUse, TRAY_SIZES, portraitFile, trayFile } from "./portraits.mjs";
 
 /*
@@ -67,6 +67,11 @@ test("the source keeps the iris ramp and collar, and only working shows the lapt
   for (const behavior of REST_BEHAVIORS) {
     for (const frame of CLIPS[behavior.clip].frames) assert.doesNotMatch(frame.file, LAPTOP_DRAWING, frame.file);
   }
+});
+
+test("the 2× file serves screens from a 1.5 ratio, like the frames", () => {
+  for (const ratio of [1, 1.25]) assert.equal(densitySuffix(ratio), "", String(ratio));
+  for (const ratio of [RETINA_FROM_RATIO, 1.75, 2, 3]) assert.equal(densitySuffix(ratio), RETINA_SUFFIX, String(ratio));
 });
 
 test("every face is the approved file at its size, and the tray sizes are made from it", () => {
