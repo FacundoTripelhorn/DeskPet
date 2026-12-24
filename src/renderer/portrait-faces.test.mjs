@@ -10,17 +10,11 @@ const UNKNOWN = "something-new";
 // The header's tone for a finished turn (connection.mjs `panelStatus`).
 const COMPLETED_TONE = "completed";
 
-test("a live row that finished is happy, while a plain ready row stays neutral", () => {
-  assert.equal(faceForLiveStatus(LiveStatus.COMPLETED), Face.HAPPY);
-  assert.equal(faceForLiveStatus(LiveStatus.READY), Face.NEUTRAL);
-  assert.equal(faceForLiveStatus(LiveStatus.WORKING), RowFace.WORKING);
-  assert.equal(faceForLiveStatus(LiveStatus.NEEDS_YOU), Face.SURPRISED);
-  for (const status of [LiveStatus.FAILED, LiveStatus.START_FAILED, LiveStatus.DISCONNECTED]) {
-    assert.equal(faceForLiveStatus(status), Face.GRUMPY, status);
-  }
-  for (const status of [LiveStatus.STARTING, LiveStatus.RESTORING, LiveStatus.ENDING, UNKNOWN]) {
-    assert.equal(faceForLiveStatus(status), Face.NEUTRAL, status);
-  }
+test("every live row shows its own status portrait, and an unknown status stays neutral", () => {
+  for (const status of Object.values(LiveStatus)) assert.equal(faceForLiveStatus(status), status);
+  assert.deepEqual(Object.values(RowFace), Object.values(LiveStatus));
+  assert.equal(faceForLiveStatus(LiveStatus.COMPLETED), RowFace.COMPLETED);
+  assert.equal(faceForLiveStatus(UNKNOWN), Face.NEUTRAL);
 });
 
 test("the header follows its status tone, and an unknown tone stays neutral", () => {

@@ -3,6 +3,8 @@
  * approved art by scripts/build-dinosaurio.mjs: `<use>-<face>.png` at 1×, `<use>-<face>@2x.png`
  * at 2×, and the tray's `tray-<face>-<size>.png`. They are shown at exactly their size.
  */
+import { LiveStatus } from "../app/live-status.mjs";
+
 export const Face = Object.freeze({
   NEUTRAL: "neutral",
   CURIOUS: "curious",
@@ -12,8 +14,8 @@ export const Face = Object.freeze({
   SLEEPY: "sleepy",
 });
 
-/** Only a live session row uses this portrait. */
-export const RowFace = Object.freeze({ WORKING: "working" });
+/** Only live session rows use these portraits: one per live status, named after it. */
+export const RowFace = LiveStatus;
 
 /** Where a face is shown; each use has its own crop and size. */
 export const PortraitUse = Object.freeze({ HEAD: "head", ROW: "row", BUBBLE: "bub", TRAY: "tray" });

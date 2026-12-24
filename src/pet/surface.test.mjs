@@ -55,8 +55,11 @@ test("reduced motion still allows a saved conversation after completion", () => 
 
 test("only the live permission badge supplies the exclamation mark", () => {
   assert.deepEqual([...new Set(CLIPS.waiting.frames.map((frame) => frame.file))],
-    ["meow-1.png", "idle-1.png", "look-1.png", "blink-1.png"]);
+    [...[1, 2, 3, 4, 5, 6, 9, 10, 11].map((n) => `waiting-${n}.png`), "look-1.png", "head-1.png", "head-2.png", "blink-1.png"]);
 });
+
+/** How many distinct drawings each activity plays. */
+const DRAWINGS = { [RestClip.PLAY]: 27, [RestClip.EAT]: 8 };
 
 for (const clip of [RestClip.PLAY, RestClip.EAT]) {
   test(`${clip} finishes once and can be interrupted by work`, () => {
@@ -68,7 +71,7 @@ for (const clip of [RestClip.PLAY, RestClip.EAT]) {
     });
     stepTimes(step, CLIPS.rest.frames.length);
     assert.equal(player.getState().clip, clip);
-    assert.equal(new Set(CLIPS[clip].frames.map((frame) => frame.file)).size, 4);
+    assert.equal(new Set(CLIPS[clip].frames.map((frame) => frame.file)).size, DRAWINGS[clip]);
     stepTimes(step, CLIPS[clip].frames.length);
     assert.equal(player.getState().clip, RestClip.REST);
     stepTimes(step, CLIPS.rest.frames.length + 1);
