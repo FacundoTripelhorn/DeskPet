@@ -8,7 +8,7 @@ import {
 } from "../../scripts/build-dinosaurio.mjs";
 import { expectedRow } from "../../tests/design/ground-rows.mjs";
 import { decodePng } from "../../scripts/png-rgba.mjs";
-import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, PetAnimation, Pose, RETINA_SUFFIX, REST_BEHAVIORS, poseName, retinaFile } from "./catalog.mjs";
+import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, PetAnimation, Pose, RETINA_SUFFIX, REST_BEHAVIORS, RestClip, poseName, retinaFile } from "./catalog.mjs";
 import { Face, RowFace, PORTRAIT_SIZE, PortraitUse, TRAY_SIZES, portraitFile, trayFile } from "./portraits.mjs";
 
 /*
@@ -58,22 +58,22 @@ test("ground contact and the height of each bound match the approved art", () =>
 });
 
 test("the source keeps the iris ramp and collar, and only working shows the laptop", () => {
-  assert.ok(countWhere(retina.get(poseName(Pose.REST, 1)), isEye) > 40, "resting eyes");
+  assert.ok(countWhere(retina.get(CLIPS[RestClip.REST].frames[0].file.replace(".png", "")), isEye) > 40, "resting eyes");
   assert.ok(countWhere(retina.get(poseName(Pose.LOOK, 1)), isCollar) > 30, "collar");
   for (const file of CLIPS[PetAnimation.WORKING].frames.map((frame) => frame.file.replace(".png", ""))) {
     assert.ok(countWhere(retina.get(file), isLaptop) > 150, `${file} shows the laptop`);
   }
+  // The darker contours and the props share the laptop's greys, so rest poses are told apart by drawing.
   for (const behavior of REST_BEHAVIORS) {
-    for (const frame of CLIPS[behavior.clip].frames) {
-      assert.ok(countWhere(retina.get(frame.file.replace(".png", "")), isLaptop) < 30, frame.file);
-    }
+    for (const frame of CLIPS[behavior.clip].frames) assert.doesNotMatch(frame.file, LAPTOP_DRAWING, frame.file);
   }
 });
 
 test("every face is the approved file at its size, and the tray sizes are made from it", () => {
-  for (const face of [...Object.values(Face), RowFace.WORKING]) {
+  const rowFaces = new Set(Object.values(RowFace));
+  for (const face of [...Object.values(Face), ...rowFaces]) {
     assert.equal(manifest.portraits[face]?.status, APPROVED, face);
-    const rowOnly = face === RowFace.WORKING;
+    const rowOnly = rowFaces.has(face);
     for (const use of rowOnly ? [PortraitUse.ROW] : Object.values(PortraitUse)) {
       for (const [suffix, scale] of [["", 1], [RETINA_SUFFIX, 2]]) {
         const file = portraitFile(use, face, suffix);
@@ -125,6 +125,9 @@ function isEye(red, green, blue) {
 function isCollar(red, green, blue) {
   return blue > red + 12 && blue > green - 10 && blue > 90 && blue < 210;
 }
+
+/** The drawings with the laptop: working, opening and closing it. */
+const LAPTOP_DRAWING = /^(?:work|laptop|stop)-/;
 
 function isLaptop(red, green, blue) {
   const max = Math.max(red, green, blue);

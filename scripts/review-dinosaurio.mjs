@@ -3,10 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LiveStatus } from "../src/app/live-status.mjs";
 import { badgeAnchor, BADGE_SIZE } from "../src/pet/badge-anchor.mjs";
-import { FRAME_WIDTH, FRAME_HEIGHT, PetAnimation, RETINA_SUFFIX } from "../src/pet/catalog.mjs";
+import { CLIPS, FRAME_WIDTH, FRAME_HEIGHT, PetAnimation, RETINA_SUFFIX } from "../src/pet/catalog.mjs";
 import { applyEyePalette } from "../src/pet/eye-palette.mjs";
 import { portraitFile, PortraitUse } from "../src/pet/portraits.mjs";
-import { REVIEW_CLIPS } from "../src/pet/review-catalog.mjs";
 import { ART_DIR, oneX } from "./build-dinosaurio.mjs";
 import { decodePng, encodePng } from "./png-rgba.mjs";
 
@@ -33,13 +32,13 @@ function drawing(file) {
 }
 
 function reviewData() {
-  const files = new Set(Object.values(REVIEW_CLIPS).flatMap(({ frames }) => frames.map(({ file }) => file)));
+  const files = new Set(Object.values(CLIPS).flatMap(({ frames }) => frames.map(({ file }) => file)));
   const pictures = Object.fromEntries([...files].map((file) => [file, drawing(file)]));
   const faces = Object.values(LiveStatus).map((status) => {
     const source = readFileSync(join(FACE_DIR, portraitFile(PortraitUse.ROW, status, RETINA_SUFFIX)));
     return { status, src: picture(source) };
   });
-  return { pictures, faces, clips: REVIEW_CLIPS, waiting: PetAnimation.WAITING };
+  return { pictures, faces, clips: CLIPS, waiting: PetAnimation.WAITING };
 }
 
 const tokens = readFileSync(TOKENS, "utf8").replace(/@font-face\s*\{[^}]*\}/g, "");

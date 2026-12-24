@@ -464,10 +464,10 @@ Settings & diagnostics opens over the conversation from the header or the tray's
 
 ### 7.1 Approved art
 
-The source files live in `docs/design/dinosaurio/`. The app uses only entries marked `approved` in the manifest. The offline viewer described in `docs/DINOSAURIO.md` includes proposed art.
+The source files live in `docs/design/dinosaurio/`. Every frame and face in the manifest is approved. The app ships the approved entries its catalog plays: 283 of the frames, the six shared faces and ten row portraits. The other frames stay as sources.
 
-- `frames/`: 160 approved frames and 194 proposals at 2× (416×218). The original 56 body poses include idle 1–6, meow 1 (idle 1 with his mouth open), blink 1 (look 1 with his eyes closed), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. There are 25 original scene drawings and 79 additional drawings for the movement and scenes below.
-- `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x. The working session row also has its own laptop portrait at both densities. Nine proposed row portraits cover the other live statuses.
+- `frames/`: 354 approved frames at 2× (416×218). The original 56 body poses include idle 1–6, meow 1 (idle 1 with his mouth open), blink 1 (look 1 with his eyes closed), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. There are 25 original scene drawings and 79 additional drawings for the movement and scenes below.
+- `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x. Each live status (starting, restoring, working, needs you, completed, ready, failed, start failed, disconnected, ending) has its own row portrait at both densities; the working one shows his head above the laptop.
 - `manifest.json`: for every frame and face, where it comes from (`prototype`, `summary` or `edited`), whether its irises were recoloured, and its approval (`proposed` until the owner approves it, then `approved`).
 
 Where the pixels come from:
@@ -477,10 +477,11 @@ Where the pixels come from:
 - **Edited (meow 1, blink 1):** meow 1 is idle 1 with the open mouth of the surprised face, scaled into his muzzle and blended at its edges. Blink 1 is look 1 with each eye covered by the fur just above and below it and a lid line drawn across. Nothing else of either pose changes.
 - **Original scenes (edited):** 25 frames put a drawn prop with an approved pose, so a state says what is happening: a cushion (rest 1–2), a signal filling up (connect 1–3), a speech bubble with "!" (needs 1–2) or a check mark with twinkles (done 1–3), an hourglass he plays with out of boredom (stalled 1–4), a cable pulled out of a power strip, sparking (unplugged 1–2), a warning sign that bobs (warning 1–2), and a cardboard box he dives into and peeks out of with a folder in his mouth (box 1–7). The props are flat pixel drawings in the art's own colours: cardboard browns, the collar's blues, and paper cream for bubbles (never white). The cat's pixels in a scene are the pose's own, with four exceptions: rest 2 is rest 1 with his eyes closed the way blink 1 is made, box 6 and 7 hide his body below the box's rim, box 6 draws his muzzle over the folder's edge so he holds it in his teeth, and stalled 2–4 are play 1–3 with the yarn removed.
 - **Additional approved drawings (edited).** Walk 5 and 6 complete the opposite step. Sprint 1–12 include two airborne poses. Search 1–37 and cable 1–20 replace the original box and unplugged clips in the app. Archive 1–8 show the filing cabinet when a saved chat opens. The original sources remain in the art directory.
+- **Scenes and activities (edited).** Drawn from the approved poses for the states in 7.2: nap 1–16, wash 1–8, yarn 1–16 with yarn-in 0–6 and yarn-out 0–3, meal 1–8, knead 1–4, yawn 1–4, bed 1–16, head 1–12 and aside 1 for the seated gestures, connecting 1–8, laptop 2–16, waiting 1–11, completed 1–12, hourglass 1–16, alert 1–11, hello 1–4, think 1–4, inspect 1–4, key 1–4, stop 1–4 and rug 1–12. Some numbers in a set are skipped.
 - **Contour and fur detail.** The greeting is the contrast reference for the 2× drawings. The walk, run and seated gestures use a darker inner edge. Each sequence keeps a consistent treatment of the tabby markings. The original alpha channel, eye regions and ground contact stay intact. The 1× drawings come from these same sources.
 - **Every frame:** fur pixels the original un-mixing left at alpha 240–254 are opaque, so he is not slightly see-through. The standing baseline is row 104 at 1× (208 at 2×). During a bound the paws leave the ground. Props can extend below his paws. The art tests record those heights per drawing. The 15 prototype frames keep the design's horizontal placement; the recovered sitting poses put their front paws where the prototype's do (x 96 at 1×, 192 at 2×); wide poses (walking, running, stretching, lying, sleeping, playing, eating, the laptop, jumping) centre on the frame. Specks away from the body are removed.
 
-The renderer sets the iris palette to yellow on the desktop, portraits and tray. The underlying artwork retains its source colours. The permission clip uses the plain meow and sitting poses so only the live badge supplies the exclamation mark.
+The renderer sets the iris palette to yellow on the desktop, portraits and tray. The underlying artwork retains its source colours. The permission clip uses the waiting and sitting drawings so only the live badge supplies the exclamation mark.
 
 Identity: an adult golden/orange tabby, yellow eyes, a blue collar with the teal tag, feline proportions and no white fur (no fur pixel lighter than 230 on every channel; whiskers and eye highlights are light grey). Frames stay 208×109 at 1×, so the window, the hit test and click-through do not change.
 
@@ -490,25 +491,26 @@ Identity: an adult golden/orange tabby, yellow eyes, a blue collar with the teal
 
 | Agent state | Desktop pose | Header portrait | Tray |
 |---|---|---|---|
-| idle, panel or bubble open | look 1 (sitting, attentive), blinking now and then (blink 1); every 8 to 20 seconds a small gesture: idle 4 (a glance aside), idle 3 (a tilt), idle 2 (eyes closed, content) or idle 5 (a look up), never the same twice running | neutral | neutral |
-| idle, nothing open | rest 1 (lying on his cushion) held, rest 2 as a slow blink; after 45 to 120 seconds of rest, one rest behaviour: groom, play with yarn, eat, stretch, or a nap (lie 3 and 4, then 6 to 12 breaths of sleep, then lie 4 and 3 to wake with an occasional stretch), never the same twice running | neutral | neutral |
+| idle, panel or bubble open | look 1 (sitting, attentive) with small head turns and blink 1; every 8 to 20 seconds a small gesture: a glance aside (aside 1, look 4), a tilt (idle 3), eyes closed and content (idle 2) or a look up (idle 5), each reached through head turns, never the same twice running | neutral | neutral |
+| idle, nothing open | nap 1–3, lying down at rest; after 45 to 120 seconds of rest, one rest behaviour: groom (wash), play with yarn (yarn), eat (meal), knead, yawn, stretch (bed), or a nap (nap 1–12, 6 to 12 breaths of sleep, then nap 13–16 to wake with an occasional stretch), never the same twice running | neutral | neutral |
 | idle, out for a walk | walk 1, 2, 3, 5, 6, 4 or sprint 1–12, mirrored for travel to the left | neutral | neutral |
 | reading saved History while otherwise attentive | archive 1–8 once, then he watches the panel | neutral | neutral |
-| connecting (a session starting) | connect 1 to 3: his head goes from one side to the other while the signal fills | curious | neutral |
+| connecting (a session starting) | connecting 1 to 8: his head goes from one side to the other while the signal fills | curious | neutral |
 | folder change | he jumps into the box once, searches for a folder and surfaces with it, repeating the search while the picker is open | curious | neutral |
-| working | work 1 to 4 at the laptop | curious | neutral |
-| awaiting approval | meow 1 and idle 1 twice, then look 1 and blink 1. Only the live badge shows "!" | surprised | surprised |
-| completed | done 1 to 3 (eyes closed, content, a check mark that bobs while stars twinkle), then the open history, attentive or resting pose | happy | neutral |
-| stalled | stalled 1 to 4: bored of waiting, he rests lying by an hourglass (1), perks up (2), bats it so it tips (3) and rocks back (4), then rests again | sleepy | neutral |
+| working | he opens the laptop once, then types (laptop 2 to 16); after a successful turn he closes it before celebrating | curious | neutral |
+| awaiting approval | a silent meow (waiting 1 to 11) once, then look 1 with head turns and blink 1. Only the live badge shows "!" | surprised | surprised |
+| completed | completed 1 to 12 once (a check bubble and sparkles), then the open history, attentive or resting pose | happy | neutral |
+| stalled | hourglass 1 to 16: bored of waiting, he lies by an hourglass and bats it, then keeps playing with it | sleepy | neutral |
 | disconnected | he breaks the cable while its plug stays in the power strip, then reacts to the broken ends | grumpy | neutral |
-| error | warning 1 and 2 (looking up, worried, at a warning sign that bobs) | grumpy | neutral |
+| error | alert 1 to 11, beside a warning sign that bobs | grumpy | neutral |
 
 - Every state moves, even if only a little: a blink, a bob or a twinkle. No state is a still image.
 - He meows (without sound) once when something needs you, not in a loop (section 9).
 - The default idle never plays the rear view (idle 6) or turns him round: he rests lying down. Idle pacing is drawn at random within these ranges each time (`IdlePacing` in `src/pet/catalog.mjs`), so nothing repeats on a beat, and any state change interrupts it at once.
 - Connecting, folder change, disconnected and error play only on the real event, never as fake progress, and they are short so they do not look like working.
 - **Walking.** Every 3 to 8 minutes, while he is only resting (no agent state, nothing open beside him, not docked or hidden), he walks 80 to 240 DIP left or right at his own height, at about 32 DIP per second. On trips of at least 160 DIP he has a 20% chance of running at about 121 DIP per second (`WalkPacing` in `src/desktop/pet-walk.mjs`). His body stays inside the work area and he turns toward the side with room. Any agent event, a click, a bubble, the panel, a drag or hiding him ends the walk at once, where he stands. Where he stops is remembered as a drag is. He does not walk when **Let Dinosaurio take short walks** is off (6.16) or when Windows' animations are off.
-- Not used yet: idle 6, look 4, error 3 and 4, run, eat and play 4. Jump 1 and 2 appear only inside the box scene, and play 1–3 only inside the stalled scene.
+- **One-shot scenes on real events** (`src/renderer/desktop-cue.mjs`): a wave for a new, empty chat (hello), thinking before he types (think), a Cursor check (inspect), a sign-in notice (key), a missing Cursor CLI notice (rug), and a confirmed cancel (stop). Requests, errors and disconnects interrupt them.
+- Kept as sources and not played: box, connect, done, eat, error, groom, idle 1, 4 and 6, jump, lie, look 2 and 3, meow, needs, play, rest, run, sleep, stalled, stretch, unplugged, warning and work.
 - No LLM calls drive any of this. Every pose and face follows a normalized session event.
 
 ### 7.3 Portraits
@@ -562,8 +564,8 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Streaming caret | 1 s step blink | Static block |
 | Running step | 1 s spinner rotation | Static icon |
 | Status timer | text updates once a second | Same |
-| Dinosaurio | Animated clips | Holds the folder, broken cable or retrieved card for those scenes. Other clips hold the first frame. Walking and running are off. |
-| Something needs you | Dinosaurio meows silently once (about 1.4 s), then listens | Shows the listening pose |
+| Dinosaurio | Animated clips | Each clip holds its chosen still drawing (the found folder, the broken cable, the retrieved card, the open laptop and the other scenes' outcomes), or its first frame. Walking and running are off. |
+| Something needs you | Dinosaurio meows silently once (about 3 s), then listens | Shows the listening pose |
 | Unread reply | The badge appears after 450 ms, no fade; it moves only with the pet's own frames | Same: the pet holds one frame, so the badge holds still |
 
 No bouncing, pulsing badges or attention loops. The pet's frame changes are the only ambient motion.

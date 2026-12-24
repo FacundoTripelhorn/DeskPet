@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REVIEW_CLIPS as CLIPS } from "./review-catalog.mjs";
-import { PetAnimation as Pet, Scene, RestClip } from "./catalog.mjs";
+import { CLIPS, PetAnimation as Pet, Scene, RestClip } from "./catalog.mjs";
 import { createPetPlayer } from "./player.mjs";
 
 function clock(options = {}) {
@@ -108,8 +107,9 @@ for (const cue of [Scene.INSPECT, Scene.KEY, Scene.NOT_FOUND, Scene.STOP]) {
   });
 }
 
-test("an unavailable proposal leaves the released player on its real agent animation", () => {
-  const p = clock({ clips: undefined });
+test("a catalog without a cue's clip leaves the player on its real agent animation", () => {
+  const cues = new Set(Object.values(Scene));
+  const p = clock({ clips: Object.fromEntries(Object.entries(CLIPS).filter(([name]) => !cues.has(name))) });
   p.setAgentState(Pet.ATTENTIVE, { ...CURRENT, cue: Scene.HELLO });
   assert.equal(p.clip(), Pet.ATTENTIVE);
   p.setAgentState(Pet.WORKING, { ...CURRENT, cue: Scene.THINK });

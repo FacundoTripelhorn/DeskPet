@@ -20,6 +20,19 @@ const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 const FIRST = 0;
 const PERCENT = 100;
 const START = "knead";
+const PNG_URL = "data:image/png;base64,";
+const PNG_TYPE = "image/png";
+
+/** The embedded drawings are shown only as PNG bytes, through a blob URL, never as page markup.
+ * @param {string} source a base64 PNG data URL written by the review build
+ */
+function imageUrl(source) {
+  if (!source.startsWith(PNG_URL)) throw new Error("Not a PNG drawing");
+  const bytes = Uint8Array.from(atob(source.slice(PNG_URL.length)), (character) => character.charCodeAt(0));
+  return URL.createObjectURL(new Blob([bytes], { type: PNG_TYPE }));
+}
+
+const images = new Map(Object.entries(pictures).map(([file, image]) => [file, imageUrl(image.src)]));
 const title = (/** @type {string} */ name) => name.replaceAll("-", " ").replace(/^./, (letter) => letter.toUpperCase());
 let position = FIRST;
 /** @type {number | undefined} */
@@ -30,7 +43,7 @@ for (const name of Object.keys(clips).sort()) select.add(new Option(title(name),
 for (const face of faces) {
   const card = document.createElement("figure");
   const icon = new Image();
-  icon.src = face.src;
+  icon.src = imageUrl(face.src);
   icon.alt = "";
   const caption = document.createElement("figcaption");
   caption.textContent = title(face.status);
@@ -51,7 +64,7 @@ function draw() {
   const clip = clips[select.value];
   const { file, ms } = clip.frames[position];
   const image = pictures[file];
-  cat.src = image.src;
+  cat.src = images.get(file) ?? "";
   badge.hidden = select.value !== waiting;
   badge.style.left = image.x * PERCENT + "%";
   badge.style.top = image.y * PERCENT + "%";

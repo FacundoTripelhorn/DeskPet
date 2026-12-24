@@ -1,4 +1,5 @@
 import { ArchiveTime, CableTime, SearchTime, SprintTime } from "./scene-timing.mjs";
+import { scenes } from "./scenes.mjs";
 
 /**
  * Dinosaurio animation metadata (docs/interface.md 7.2). Pixel files live in ./sprites/dinosaurio,
@@ -67,17 +68,8 @@ export const Pose = Object.freeze({
   STRETCH: "stretch", LIE: "lie", SLEEP: "sleep",
 });
 
-/** How long each pose is held, in milliseconds. Idle pacing tunes these. */
-export const Pace = Object.freeze({
-  BLINK: 160, REST_HOLD: 2600, REST_HOLD_LONG: 3200, LOOK_HOLD: 2400, LOOK_HOLD_LONG: 3000, LISTEN_HOLD: 2200,
-  CONNECT_STEP: 400, CONNECT_FULL: 600,
-  TYPE: 220, MEOW: 450, MEOW_HOLD: 650, DONE_STEP: 350,
-  STALL_REST: 1800, STALL_PERK: 600, STALL_BAT: 250, STALL_ROCK: 350, STALL_SETTLE: 700,
-  WARNING_BOB: 450,
-  WATCH: 530, REACH: 230, SWAT: 140, FOLLOW: 440, BITE: 360, LICK: 540, DRINK: 480,
-  GROOM_STEP: 240, STRETCH_STEP: 280, LIE_STEP: 360, SLEEP_STEP: 900, WAKE_STEP: 420,
-  ACCENT_HOLD: 1500, CONTENT_HOLD: 1900, STEP: 180, CONTACT: 200,
-});
+/** How long each walking pose is held, in milliseconds. */
+export const Pace = Object.freeze({ STEP: 180, CONTACT: 200 });
 
 /**
  * How often he does something while idle. Each range is drawn again every time, so nothing
@@ -98,8 +90,6 @@ export function poseName(/** @type {string} */ pose, /** @type {number} */ numbe
 
 /** @type {(pose: string, number: number, ms: number) => PetFrame} */
 const frame = (pose, number, ms) => ({ file: `${poseName(pose, number)}.png`, ms });
-/** @type {(pose: string, count: number, ms: number) => PetFrame[]} */
-const run = (pose, count, ms) => Array.from({ length: count }, (_, index) => frame(pose, index + 1, ms));
 
 /** A scene can hold the same drawing for different durations on each visit.
  * @param {string} pose
@@ -109,27 +99,17 @@ function sequence(pose, timings) {
   return timings.map(([number, ms]) => frame(pose, number, ms));
 }
 
-const LOOK = frame(Pose.LOOK, 1, Pace.LOOK_HOLD);
-const BLINK = frame(Pose.BLINK, 1, Pace.BLINK);
-const NEEDS_FRAMES = [frame(Pose.MEOW, 1, Pace.MEOW), frame(Pose.IDLE, 1, Pace.MEOW_HOLD)];
-const MEOWS = [...NEEDS_FRAMES, ...NEEDS_FRAMES];
-const DONE_FRAMES = [...run(Pose.DONE, 3, Pace.DONE_STEP), frame(Pose.DONE, 2, Pace.DONE_STEP)];
-const LYING_DOWN = [frame(Pose.LIE, 3, Pace.LIE_STEP), frame(Pose.LIE, 4, Pace.LIE_STEP)];
-const STALL_BAT = [frame(Pose.STALLED, 3, Pace.STALL_BAT), frame(Pose.STALLED, 4, Pace.STALL_BAT)];
+/** Where a looping scene starts again, and the drawing reduced motion holds. */
+const SceneIndex = Object.freeze({
+  CONNECTING_STILL: 5, COMPLETED_STILL: 5, STALLED_LOOP: 13, STALLED_STILL: 1, ERROR_STILL: 1,
+  HELLO_STILL: 2, THINK_STILL: 2, INSPECT_STILL: 2, KEY_STILL: 3, STOP_STILL: 3,
+  WAITING_LOOP: 12, WAITING_STILL: 2, SLEEP_LOOP: 9, NOT_FOUND_STILL: 12, WORKING_LOOP: 6, WORKING_STILL: 6,
+});
 
 /** @type {Record<string, PetClip>} */
 export const CLIPS = {
-  [RestClip.REST]: {
-    loop: true,
-    frames: [
-      frame(Pose.REST, 1, Pace.REST_HOLD), frame(Pose.REST, 2, Pace.BLINK),
-      frame(Pose.REST, 1, Pace.REST_HOLD_LONG), frame(Pose.REST, 2, Pace.BLINK),
-    ],
-  },
-  [PetAnimation.ATTENTIVE]: {
-    loop: true,
-    frames: [LOOK, BLINK, frame(Pose.LOOK, 1, Pace.LOOK_HOLD_LONG), BLINK],
-  },
+  [RestClip.REST]: { loop: true, frames: scenes.REST },
+  [PetAnimation.ATTENTIVE]: { loop: true, frames: scenes.ATTENTIVE },
   // A saved conversation opens. The last drawing holds the retrieved card.
   [PetAnimation.HISTORY]: {
     loop: false,
@@ -157,10 +137,6 @@ export const CLIPS = {
       [10, SprintTime.LAND], [11, SprintTime.STRIDE], [12, SprintTime.STRIDE],
     ]),
   },
-  [PetAnimation.CONNECTING]: {
-    loop: true,
-    frames: [...run(Pose.CONNECT, 2, Pace.CONNECT_STEP), frame(Pose.CONNECT, 3, Pace.CONNECT_FULL)],
-  },
   // He sees the box, jumps in, then searches and peeks out with a folder for as long as it lasts.
   [PetAnimation.FOLDER]: {
     loop: true,
@@ -186,27 +162,6 @@ export const CLIPS = {
       [34, SearchTime.CROUCH], [33, SearchTime.REACH],
     ]),
   },
-  [PetAnimation.WORKING]: {
-    loop: true,
-    frames: run(Pose.WORK, 4, Pace.TYPE),
-  },
-  // A silent meow, twice, then he listens: the meow is not a loop.
-  [PetAnimation.WAITING]: {
-    loop: true,
-    loopFrom: MEOWS.length,
-    frames: [...MEOWS, frame(Pose.LOOK, 1, Pace.LISTEN_HOLD), BLINK],
-  },
-  [PetAnimation.COMPLETED]: {
-    loop: false,
-    frames: [...DONE_FRAMES, ...DONE_FRAMES],
-  },
-  [PetAnimation.STALLED]: {
-    loop: true,
-    frames: [
-      frame(Pose.STALLED, 1, Pace.STALL_REST), frame(Pose.STALLED, 2, Pace.STALL_PERK), ...STALL_BAT,
-      frame(Pose.STALLED, 3, Pace.STALL_BAT), frame(Pose.STALLED, 4, Pace.STALL_ROCK), frame(Pose.STALLED, 2, Pace.STALL_SETTLE),
-    ],
-  },
   [PetAnimation.DISCONNECTED]: {
     loop: true,
     loopFrom: 15,
@@ -223,50 +178,59 @@ export const CLIPS = {
       [19, CableTime.SETTLE], [18, CableTime.RELEASE],
     ]),
   },
-  [PetAnimation.ERROR]: {
+  [PetAnimation.CONNECTING]: { loop: true, still: SceneIndex.CONNECTING_STILL, frames: scenes.CONNECTING },
+  // He opens the laptop once, then types for as long as the turn runs.
+  [PetAnimation.WORKING]: {
     loop: true,
-    frames: run(Pose.WARNING, 2, Pace.WARNING_BOB),
+    loopFrom: SceneIndex.WORKING_LOOP,
+    still: SceneIndex.WORKING_STILL,
+    frames: scenes.WORKING,
   },
-  [RestClip.GROOM]: {
-    loop: false,
-    frames: run(Pose.GROOM, 4, Pace.GROOM_STEP),
+  // A silent meow, then he listens: only the live badge shows the exclamation mark.
+  [PetAnimation.WAITING]: {
+    loop: true,
+    loopFrom: SceneIndex.WAITING_LOOP,
+    still: SceneIndex.WAITING_STILL,
+    frames: scenes.WAITING,
   },
-  [RestClip.PLAY]: {
-    loop: false,
-    frames: sequence(Pose.PLAY, [[1, Pace.WATCH], [2, Pace.REACH], [3, Pace.SWAT], [4, Pace.FOLLOW]]),
+  [PetAnimation.COMPLETED]: { loop: false, still: SceneIndex.COMPLETED_STILL, frames: scenes.COMPLETED },
+  [PetAnimation.STALLED]: {
+    loop: true,
+    loopFrom: SceneIndex.STALLED_LOOP,
+    still: SceneIndex.STALLED_STILL,
+    frames: scenes.STALLED,
   },
-  [RestClip.EAT]: {
-    loop: false,
-    frames: sequence(Pose.EAT, [
-      [1, Pace.BITE], [2, Pace.BITE], [1, Pace.BITE], [2, Pace.BITE], [3, Pace.LICK], [4, Pace.DRINK], [3, Pace.LICK],
-    ]),
-  },
-  [RestClip.STRETCH]: {
-    loop: false,
-    frames: run(Pose.STRETCH, 4, Pace.STRETCH_STEP),
-  },
+  [PetAnimation.ERROR]: { loop: true, still: SceneIndex.ERROR_STILL, frames: scenes.ERROR },
+  [RestClip.KNEAD]: { loop: false, frames: scenes.KNEAD },
+  [RestClip.YAWN]: { loop: false, frames: scenes.YAWN },
+  [RestClip.GROOM]: { loop: false, frames: scenes.GROOM },
+  [RestClip.PLAY]: { loop: false, frames: scenes.PLAY },
+  [RestClip.EAT]: { loop: false, frames: scenes.EAT },
+  [RestClip.STRETCH]: { loop: false, frames: scenes.STRETCH },
   // He lies down, then sleeps for several breaths (IdlePacing), then wakes and rests again.
-  [RestClip.SLEEP]: {
-    loop: true,
-    loopFrom: LYING_DOWN.length,
-    frames: [...LYING_DOWN, ...run(Pose.SLEEP, 4, Pace.SLEEP_STEP)],
-  },
-  [RestClip.WAKE]: {
-    loop: false,
-    frames: [frame(Pose.LIE, 4, Pace.WAKE_STEP), frame(Pose.LIE, 3, Pace.WAKE_STEP)],
-  },
-  [Accent.CONTENT]: { loop: false, frames: [frame(Pose.IDLE, 2, Pace.CONTENT_HOLD)] },
-  [Accent.TILT]: { loop: false, frames: [frame(Pose.IDLE, 3, Pace.ACCENT_HOLD)] },
-  [Accent.GLANCE]: { loop: false, frames: [frame(Pose.IDLE, 4, Pace.ACCENT_HOLD)] },
-  [Accent.LOOK_UP]: { loop: false, frames: [frame(Pose.IDLE, 5, Pace.ACCENT_HOLD)] },
+  [RestClip.SLEEP]: { loop: true, loopFrom: SceneIndex.SLEEP_LOOP, frames: scenes.SLEEP },
+  [RestClip.WAKE]: { loop: false, frames: scenes.WAKE },
+  [Accent.CONTENT]: { loop: false, frames: scenes.CONTENT },
+  [Accent.TILT]: { loop: false, frames: scenes.TILT },
+  [Accent.GLANCE]: { loop: false, frames: scenes.GLANCE },
+  [Accent.LOOK_UP]: { loop: false, frames: scenes.LOOK_UP },
+  [Scene.HELLO]: { loop: false, still: SceneIndex.HELLO_STILL, frames: scenes.HELLO },
+  [Scene.THINK]: { loop: false, still: SceneIndex.THINK_STILL, frames: scenes.THINK },
+  [Scene.INSPECT]: { loop: false, still: SceneIndex.INSPECT_STILL, frames: scenes.INSPECT },
+  [Scene.KEY]: { loop: false, still: SceneIndex.KEY_STILL, frames: scenes.KEY },
+  [Scene.STOP]: { loop: false, still: SceneIndex.STOP_STILL, frames: scenes.STOP },
+  [Scene.NOT_FOUND]: { loop: false, still: SceneIndex.NOT_FOUND_STILL, frames: scenes.NOT_FOUND },
+  [Scene.CLOSE]: { loop: false, frames: scenes.CLOSE },
 };
 
 /** What he may do after a long rest, each with its weight; never the same twice in a row. */
 export const REST_BEHAVIORS = [
-  { clip: RestClip.GROOM, weight: 0.32 },
+  { clip: RestClip.GROOM, weight: 0.20 },
   { clip: RestClip.PLAY, weight: 0.13 },
   { clip: RestClip.EAT, weight: 0.08 },
-  { clip: RestClip.STRETCH, weight: 0.22 },
+  { clip: RestClip.KNEAD, weight: 0.12 },
+  { clip: RestClip.YAWN, weight: 0.08 },
+  { clip: RestClip.STRETCH, weight: 0.14 },
   { clip: RestClip.SLEEP, weight: 0.25 },
 ];
 

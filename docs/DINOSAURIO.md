@@ -16,9 +16,9 @@ The approved art is the Hearth Balloon cat in `docs/design/dinosaurio/`: its fra
 
 ## Reviewing drawings
 
-Run `node scripts/review-dinosaurio.mjs` and open `dist/Dinosaurio.html` in a browser. Choose a scene, step through the drawings or change playback speed. The page works offline. It reads design sources, includes proposals and shows a sample permission badge. It never starts a session or changes the app's assets.
+Run `node scripts/review-dinosaurio.mjs` and open `dist/Dinosaurio.html` in a browser. Choose a scene, step through the drawings or change playback speed. The page works offline. It reads the design sources for every clip the app plays and all ten live portraits, and shows a sample permission badge. It never starts a session or changes the app's assets.
 
-The review sequence table in `src/pet/review-catalog.mjs` adds the candidate drawings to the existing catalog for tests and review. Its ten live portraits use the status names from `LiveStatus`. The desktop player accepts cues for a new draft, a Cursor check, missing CLI, sign-in, thinking and cancellation only if the corresponding clip is available. Work, alerts and the folder picker keep priority. Only the shipping catalog goes into the app.
+The live row portraits use the status names from `LiveStatus`. The desktop player plays the cues for a new draft, a Cursor check, missing CLI, sign-in, thinking and cancellation only if the catalog has their clip. Work, alerts and the folder picker keep priority.
 
 ## Sprites and playback
 
@@ -27,7 +27,7 @@ At display time the desktop, portraits and tray use the yellow iris palette from
 The app ships that approved art. `scripts/build-dinosaurio.mjs` copies it into the app:
 
 - `src/pet/sprites/dinosaurio/<frame>@2x.png` is the approved 2× file, unchanged, and `<frame>.png` is the 1× frame made from it by a 2×2 average on premultiplied alpha. Only the frames the catalog plays are shipped.
-- `src/pet/portraits/` holds the six faces at the header (58×52), row (30×27), bubble (26×23) and tray (24×22) sizes, each at 1× and @2x, plus the tray icon at 16, 20 and 32 px. The working row alone has a seventh portrait, with his head above the laptop.
+- `src/pet/portraits/` holds the six faces at the header (58×52), row (30×27), bubble (26×23) and tray (24×22) sizes, each at 1× and @2x, plus the tray icon at 16, 20 and 32 px. Live rows also have one portrait per live status; the working one shows his head above the laptop.
 - It writes the standard and retina frame tables in `src/renderer/`, their index and portraits in `src/renderer/sprite-urls.ts`, and the tray table in `src/main/tray-icons.ts`.
 
 It stops if any file it would ship is not `approved` in `docs/design/dinosaurio/manifest.json`.
@@ -38,7 +38,7 @@ The pet animates only from real events (`src/app/pet-state.mjs`):
 
 | Pet state | When | Clip |
 |---|---|---|
-| idle | nothing is happening | rest: lying on the cushion and blinking; after a long rest he grooms, plays with yarn, eats, stretches or naps |
+| idle | nothing is happening | rest: lying down; after a long rest he grooms, plays with yarn, eats, kneads, yawns, stretches or naps |
 | attentive | idle while the panel or the Quick Bubble is open | sitting, looking at you, blinking, with a small gesture now and then |
 | connecting | a conversation is setting up its agent | head side to side under a filling Wi-Fi sign |
 | history | reading a saved chat in an otherwise idle panel | he retrieves a card from a filing cabinet once and watches the panel |
@@ -56,8 +56,8 @@ The pet animates only from real events (`src/app/pet-state.mjs`):
 
 He should feel like an adult cat: mostly resting, rarely doing something, never frantic. `src/pet/idle-schedule.mjs` decides when, from the ranges in `IdlePacing` (`src/pet/catalog.mjs`), drawn again each time:
 
-- **Rest:** 45 to 120 seconds on the cushion before one behaviour (`REST_BEHAVIORS`, by weight): groom, play with yarn, eat, stretch, or a nap. Then a new rest.
-- **Nap:** he lies down, sleeps 6 to 12 breaths, then wakes (lie 4, lie 3). He stretches after about 35% of naps and returns to rest.
+- **Rest:** 45 to 120 seconds at rest before one behaviour (`REST_BEHAVIORS`, by weight): groom, play with yarn, eat, knead, yawn, stretch, or a nap. Then a new rest.
+- **Nap:** he lies down, sleeps 6 to 12 breaths, then wakes (nap 13 to 16). He stretches after about 35% of naps and returns to rest.
 - **Attentive:** 8 to 20 seconds of looking at you between small gestures (`ACCENTS`): a glance aside, a tilt, eyes closed, a look up.
 - Neither a behaviour nor a gesture comes twice in a row.
 

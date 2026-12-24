@@ -274,11 +274,11 @@ test("idle arms one timeout per frame and dispose stops it", () => {
   player.dispose();
 });
 
-test("reduced motion keeps the first frame and does not schedule", () => {
+test("reduced motion holds the clip's still drawing, or its first, and does not schedule", () => {
   const { player, scheduled, pending } = harness({ reducedMotion: true, initialAgent: "working" });
   assert.equal(scheduled.length, 0);
   assert.equal(pending(), false);
-  assert.equal(player.getState().file, CLIPS.working.frames[0].file);
+  assert.equal(player.getState().file, CLIPS.working.frames[CLIPS.working.still ?? 0].file);
   player.setAgentState("idle");
   assert.equal(player.getState().file, CLIPS.rest.frames[0].file);
   assert.equal(scheduled.length, 0);
