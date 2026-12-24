@@ -1,154 +1,270 @@
 /**
  * Frame player for Dinosaurio.
- * Agent state (idle, working, waiting, completed, error) stays separate from
- * the visual clip. Working is never chosen as a rest behavior.
+ * Agent state (src/pet/catalog.mjs `PetAnimation`) stays separate from the visual clip.
+ * Working is never chosen as a rest behavior.
  * The player schedules one timeout per frame. It does not render or touch React.
  */
-import { CLIPS, REST_BEHAVIORS, clipForAgent } from "./catalog.mjs";
+import { CLIPS, Scene, IdlePacing, PET_ANIMATIONS, PetAnimation, RestClip, clipForAgent, isGait } from "./catalog.mjs";
+import { createIdleSchedule } from "./idle-schedule.mjs";
 
-const AGENTS = new Set(["idle", "working", "waiting", "completed", "error"]);
+/** @type {Set<string>} */
+const AGENTS = new Set(PET_ANIMATIONS);
 
 /** @typedef {import("./catalog.mjs").PetClip} PetClip */
+/** @typedef {import("./idle-schedule.mjs").WeightedClip} RestBehavior */
+/** @typedef {import("./idle-schedule.mjs").Pacing} Pacing */
 /** @typedef {{ agent: string, clip: string, file: string, index: number, ms: number }} PetFrameState */
 /** @typedef {(state: PetFrameState) => void} PetListener */
 
 /** @param {string} value */
 function normalizeAgent(value) {
-  return AGENTS.has(value) ? value : "idle";
+  return AGENTS.has(value) ? value : PetAnimation.IDLE;
+}
+
+/** @param {string} state */
+function temporary(state) {
+  return isGait(state) || state === PetAnimation.FOLDER;
+}
+
+/** A walk or a folder picker temporarily covers a completed turn. */
+function createPresentationMemory() {
+  let origin = "";
+  let celebrated = false;
+  /** @param {string} from @param {string} to @param {boolean} completed */
+  return function resumeCelebration(from, to, completed) {
+    if (!temporary(from) && temporary(to)) {
+      origin = from;
+      celebrated = completed;
+    }
+    return temporary(from) && to === origin && celebrated;
+  };
 }
 
 /**
- * @param {{
+ * @typedef {{
  *   clips?: Record<string, PetClip>,
- *   behaviors?: string[],
+ *   behaviors?: RestBehavior[],
+ *   accents?: RestBehavior[],
+ *   pacing?: Pacing,
  *   random?: () => number,
  *   reducedMotion?: boolean,
- *   schedule?: (fn: () => void, ms: number) => unknown,
- *   cancel?: (id: any) => void,
  *   initialAgent?: string,
- * }} [options]
+ * }} PlayerOptions
+ */
+
+/** @typedef {{ attentive?: boolean, historyId?: string | null, cue?: string | null, conversationId?: string }} Surface */
+/** @type {Set<string>} */
+const CUES = new Set(Object.values(Scene).filter((name) => name !== Scene.CLOSE));
+
+/** Agent state, presentation and pacing. Changing a surface never changes the agent. */
+class Playback {
+  #completedVisual = false;
+  #attentive = false;
+  /** @type {string | null} */
+  #historyId = null;
+  /** @type {string | null} */
+  #cue = null;
+  /** @type {string | undefined} */
+  #conversation;
+  /** @type {string | undefined} */
+  #greeted;
+  #resumeCelebration = createPresentationMemory();
+
+  /** @param {PlayerOptions} options @param {PetListener} present */
+  constructor(options, present) {
+    const { random = Math.random, behaviors, accents, pacing } = options;
+    this.clips = options.clips ?? CLIPS;
+    this.random = random;
+    this.idle = createIdleSchedule({ random, behaviors, accents, pacing });
+    this.reducedMotion = options.reducedMotion === true;
+    this.present = present;
+    this.agent = normalizeAgent(options.initialAgent ?? PetAnimation.IDLE);
+    this.clipName = clipForAgent(this.agent);
+    this.index = this.#firstFrame();
+  }
+
+  #firstFrame() {
+    return this.reducedMotion ? (this.clips[this.clipName].still ?? 0) : 0;
+  }
+
+  state() {
+    const { agent, clipName, index } = this;
+    const { file, ms } = this.clips[clipName].frames[index];
+    return { agent, clip: clipName, file, index, ms };
+  }
+
+  /** @param {string} name */
+  #startClip(name) {
+    this.clipName = name;
+    this.index = this.#firstFrame();
+    this.present(this.state());
+  }
+
+  /** @param {PetClip} clip */
+  #idleNext(clip) {
+    const ms = clip.frames.reduce((sum, frame) => sum + frame.ms, 0);
+    const watching = this.agent === PetAnimation.ATTENTIVE || (this.#completedVisual && this.#attentive);
+    if (watching && this.clipName === PetAnimation.ATTENTIVE) return this.idle.afterAttentive(ms);
+    if (!this.#resting()) return null;
+    if (this.clipName === RestClip.SLEEP) return this.idle.wakes() ? RestClip.WAKE : null;
+    return this.clipName === RestClip.REST ? this.idle.afterRest(ms) : null;
+  }
+
+  #playCue() {
+    if (!this.#cue) return false;
+    if (this.#cue === Scene.HELLO) {
+      if (this.#greeted === this.#conversation) return false;
+      this.#greeted = this.#conversation;
+    }
+    this.#startClip(this.#cue);
+    return true;
+  }
+
+  #afterCompletion() {
+    if (this.#historyId !== null) return PetAnimation.HISTORY;
+    return this.#attentive ? PetAnimation.ATTENTIVE : RestClip.REST;
+  }
+
+  #resting() {
+    return this.agent === PetAnimation.IDLE || (this.agent === PetAnimation.COMPLETED && this.#completedVisual && !this.#attentive);
+  }
+
+  /** At a looping clip's end: idle pacing may start something else, otherwise the loop repeats. */
+  #loopAgain(/** @type {PetClip} */ clip) {
+    const next = this.#idleNext(clip);
+    if (next) {
+      this.#startClip(next);
+      return;
+    }
+    this.index = clip.loopFrom ?? 0;
+    this.present(this.state());
+  }
+
+  advance() {
+    const clip = this.clips[this.clipName];
+    if (this.index + 1 < clip.frames.length) {
+      this.index += 1;
+      this.present(this.state());
+      return;
+    }
+    if (clip.loop) {
+      this.#loopAgain(clip);
+      return;
+    }
+    if (this.clipName === Scene.CLOSE) return this.#startClip(PetAnimation.COMPLETED);
+    if (this.clipName === Scene.THINK) return this.#startClip(PetAnimation.WORKING);
+    if (this.clipName === RestClip.WAKE && this.clips[RestClip.STRETCH] && this.random() < IdlePacing.WAKE_STRETCH_CHANCE) return this.#startClip(RestClip.STRETCH);
+    if (this.clipName === PetAnimation.COMPLETED) {
+      this.#completedVisual = true;
+      this.#startClip(this.#afterCompletion());
+      return;
+    }
+    // A finished behaviour or gesture goes back to the pose it started from.
+    if (this.#resting()) this.#startClip(RestClip.REST);
+    else if (this.#attentive || this.agent === PetAnimation.ATTENTIVE || this.agent === PetAnimation.HISTORY) this.#startClip(PetAnimation.ATTENTIVE);
+  }
+
+  /**
+   * Completion persists in the controller until the next turn. Change the presentation
+   * after its one-shot without changing the conversation or replaying the celebration.
+   * @param {string} next
+   * @param {Surface} surface
+   */
+  setAgentState(next, surface = {}) {
+    const name = normalizeAgent(next);
+    const previousId = this.#historyId;
+    const allowed = name === PetAnimation.WORKING ? surface.cue === Scene.THINK
+      : (name === PetAnimation.IDLE || name === PetAnimation.ATTENTIVE) && surface.cue !== Scene.THINK;
+    const nextCue = allowed && surface.cue && CUES.has(surface.cue) && Object.hasOwn(this.clips, surface.cue) ? surface.cue : null;
+    const changed = nextCue !== this.#cue || surface.conversationId !== this.#conversation;
+    this.#conversation = surface.conversationId;
+    this.#cue = nextCue;
+    const wasAttentive = this.#attentive;
+    this.#historyId = surface.historyId ?? null;
+    this.#attentive = Boolean(surface.attentive || this.#historyId !== null);
+    if (name === this.agent) {
+      if (changed && this.#playCue()) return this.state();
+      if (changed && CUES.has(this.clipName)) {
+        this.#startClip(clipForAgent(name));
+        return this.state();
+      }
+      if (this.#historyId === previousId && this.#attentive === wasAttentive) return this.state();
+      if (this.agent === PetAnimation.HISTORY && previousId !== this.#historyId) this.#startClip(this.agent);
+      if (this.agent === PetAnimation.COMPLETED && (this.#completedVisual || this.reducedMotion)) {
+        this.#completedVisual = true;
+        this.idle.restart();
+        this.#startClip(this.#afterCompletion());
+      }
+      return this.state();
+    }
+    const close = !this.reducedMotion && this.clips[Scene.CLOSE] && this.clipName === PetAnimation.WORKING &&
+      name === PetAnimation.COMPLETED && this.index >= (this.clips[this.clipName].loopFrom ?? 0);
+    this.#completedVisual = this.#resumeCelebration(this.agent, name, this.#completedVisual);
+    this.agent = name;
+    this.idle.restart();
+    if (this.agent === PetAnimation.COMPLETED && this.reducedMotion && this.#attentive) this.#completedVisual = true;
+    if (close) this.#startClip(Scene.CLOSE);
+    else if (!this.#playCue()) this.#startClip(this.#completedVisual ? this.#afterCompletion() : clipForAgent(name));
+    return this.state();
+  }
+}
+
+/**
+ * Pair each timer with its own cancel operation. Browsers return numbers and Node returns handles.
+ * @template Timer
+ * @param {{ schedule?: (fn: () => void, ms: number) => Timer, cancel?: (id: Timer) => void }} clock
+ * @param {() => void} tick
+ * @param {number} ms
+ */
+function arm(clock, tick, ms) {
+  if (clock.schedule) {
+    const id = clock.schedule(tick, ms);
+    return () => clock.cancel?.(id);
+  }
+  const id = setTimeout(tick, ms);
+  return () => clearTimeout(id);
+}
+
+/** One clock and one subscription per player. No timer survives a replacement frame.
+ * @template Timer
+ * @param {PlayerOptions & { schedule?: (fn: () => void, ms: number) => Timer, cancel?: (id: Timer) => void }} [options]
  */
 export function createPetPlayer(options = {}) {
-  /** @type {Record<string, PetClip>} */
-  const clips = options.clips ?? CLIPS;
-  const behaviors = options.behaviors ?? REST_BEHAVIORS;
-  const random = options.random ?? Math.random;
-  const reducedMotion = options.reducedMotion === true;
-  const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
-  const cancel = options.cancel ?? ((id) => clearTimeout(id));
-
-  let agent = normalizeAgent(options.initialAgent ?? "idle");
-  let clipName = clipForAgent(agent);
-  let index = 0;
-  let completedVisual = false;
-  /** @type {unknown} */
+  /** @type {(() => void) | null} */
   let timer = null;
   let disposed = false;
   /** @type {PetListener} */
   let listener = () => {};
 
-  function state() {
-    const frame = clips[clipName].frames[index];
-    return { agent, clip: clipName, file: frame.file, index, ms: frame.ms };
-  }
-
-  function emit() {
-    listener(state());
-  }
-
   function clearTimer() {
-    if (timer == null) return;
-    cancel(timer);
+    timer?.();
     timer = null;
   }
 
-  function arm() {
+  /** @param {PetFrameState} frame */
+  function present(frame) {
     clearTimer();
-    if (disposed || reducedMotion) return;
-    const frame = clips[clipName].frames[index];
-    timer = schedule(() => {
+    listener(frame);
+    if (disposed || options.reducedMotion || timer != null) return;
+    timer = arm(options, () => {
       timer = null;
-      advance();
+      if (!disposed) playback.advance();
     }, frame.ms);
   }
 
-  /** @param {string} name */
-  function startClip(name) {
-    clipName = name;
-    index = 0;
-    emit();
-    arm();
-  }
-
-  function resting() {
-    return agent === "idle" || (agent === "completed" && completedVisual);
-  }
-
-  function pickRest() {
-    const roll = random();
-    if (roll < 0.55) return behaviors[0];
-    if (roll < 0.70) return behaviors[1];
-    if (roll < 0.82) return behaviors[2];
-    if (roll < 0.93) return behaviors[3];
-    if (roll < 0.985) return behaviors[4];
-    return behaviors[5] ?? behaviors[4];
-  }
-
-  function advance() {
-    if (disposed) return;
-    const clip = clips[clipName];
-    if (index + 1 < clip.frames.length) {
-      index += 1;
-      emit();
-      arm();
-      return;
-    }
-    if (clip.loop) {
-      if (resting() && clipName === "sleep") {
-        startClip("idle");
-        return;
-      }
-      if (resting() && clipName === "idle") {
-        const next = pickRest();
-        if (next !== "idle") {
-          startClip(next);
-          return;
-        }
-      }
-      index = 0;
-      emit();
-      arm();
-      return;
-    }
-    if (clipName === "completed") {
-      completedVisual = true;
-      startClip("idle");
-      return;
-    }
-    if (resting()) startClip("idle");
-  }
-
-  arm();
-
+  const playback = new Playback(options, present);
+  present(playback.state());
   return {
-    /** @param {string} next */
-    setAgentState(next) {
-      if (disposed) return state();
-      const name = normalizeAgent(next);
-      if (name === agent) return state();
-      agent = name;
-      completedVisual = false;
-      startClip(clipForAgent(name));
-      return state();
+    /** @param {string} next @param {Surface} [surface] */
+    setAgentState(next, surface) {
+      return disposed ? playback.state() : playback.setAgentState(next, surface);
     },
-    getState: state,
+    getState: () => playback.state(),
     /** @param {PetListener | null | undefined} fn */
     subscribe(fn) {
       listener = typeof fn === "function" ? fn : () => {};
-      listener(state());
-      return () => {
-        if (listener === fn) listener = () => {};
-      };
+      listener(playback.state());
+      return () => { if (listener === fn) listener = () => {}; };
     },
     dispose() {
       disposed = true;

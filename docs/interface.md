@@ -4,7 +4,7 @@
 
 - **Reference prototype:** `docs/design/prototype.html`. Open it in a browser. It is mock data with no Cursor connection. Use its **Mode** control for day and night, **Agents** for one agent (today) or several (section 13), and **Simulate** for first run, a permission request while the panel is closed, another agent needing you, a disconnect, and two Cursor sessions at once (**Two at once**, 6.15).
 - **Screens:** `docs/design/screens/`, every state in `day-*` and, except 19, `night-*`. Screens 01–19 show one agent, as today; 20–26 show several (section 13); 27 shows two live Cursor conversations in Active now (6.15).
-- **Character art:** the prototype and screens use a design-reference Dinosaurio sheet (section 7). It is not an irrevocable approval of the current cuts or smoothing. Production art is separate, later work. The app still ships the earlier sprites until that work lands.
+- **Character art:** the approved Dinosaurio art is in `docs/design/dinosaurio/` (section 7), and the app ships it (`scripts/build-dinosaurio.mjs`, `docs/DINOSAURIO.md`).
 
 When this document and the prototype disagree, this document wins. When this document and `docs/design.md` disagree on behaviour, `docs/design.md` wins and this document needs fixing.
 
@@ -208,7 +208,7 @@ Shown inside the reply when Cursor asks to run a command or make another change 
 - **Risky requests** (install, network, delete, or a write outside the conversation's folder) use the danger colour for the border and icon, and **Allow once** becomes outlined in danger instead of filled.
 - **Hint:** "Typing below won't answer this." Neither button takes focus by itself, and Enter in the composer never answers the card. Tab reaches both buttons.
 - **After a decision** the card disappears and the step trail records it: "Ran npm test · 42 passed" or "Didn't run npm test · you said no". Stop while a card is waiting denies it and records "· stopped".
-- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet looks up once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
+- **While waiting:** the status line shows "Needs you" with a timer, the portrait and tray icon switch to the surprised face, and the pet meows silently once, then listens (7.2). If the panel is closed, the card also appears as a desktop bubble (6.11).
 
 **Built, as approved: card A in the panel, banner Q1 in the Quick Bubble, D1 + D2 on the desktop.** Where the build differs from the list above, the build is what ships:
 
@@ -241,7 +241,7 @@ Choosing a different context:
 
 A palette over the panel's message area, below the header: a search field, filter chips (All, then one per project, then General), a **New conversation** row, then conversations grouped by day (Today, Yesterday, Earlier). Each row shows the portrait he ended that conversation with, the title (first message, trimmed to 44 characters), and "{context} · {n} messages". Up and Down move, Enter opens, Esc closes. The History button in the header shows as pressed while it is open. While a live conversation other than the one on screen exists, an **Active now** group sits at the top (6.15). With several agents, history also lists every conversation's agent (13.4).
 
-What the app builds: the search matches every word against the title and the context's name, ignoring case and accents. It reads only History's index, never a transcript, so it stays quick as History grows. A chip whose conversations are gone falls back to All. The **New conversation** row names the context the draft starts in and stays whatever the search; when nothing else matches, the list says "No conversations match." The keyboard stays in the search field: Up and Down move a highlight (the field's `aria-activedescendant`) that stops at both ends, and a new search or chip puts it back on the first row. The **Esc** key cap at the field's end is a button that closes History too. Rows keep **Mark as read**, **Rename** and **Remove** under their text. Until the production portraits (7.3), every row shows the header's idle head crop. A footer names the keys: "↑↓ move · ↵ open · Esc close".
+What the app builds: the search matches every word against the title and the context's name, ignoring case and accents. It reads only History's index, never a transcript, so it stays quick as History grows. A chip whose conversations are gone falls back to All. The **New conversation** row names the context the draft starts in and stays whatever the search; when nothing else matches, the list says "No conversations match." The keyboard stays in the search field: Up and Down move a highlight (the field's `aria-activedescendant`) that stops at both ends, and a new search or chip puts it back on the first row. The **Esc** key cap at the field's end is a button that closes History too. Rows keep **Mark as read**, **Rename** and **Remove** under their text. Every row shows the row face (7.3): a live conversation's follows its state, a saved one is neutral, since History does not keep how a conversation ended. A footer names the keys: "↑↓ move · ↵ open · Esc close".
 
 Local DeskPet history is persisted. Opening an old conversation shows those locally stored messages. That is not by itself provider session restoration: **Continue in Cursor** calls `session/load` only when the agent advertises `loadSession` and the saved conversation has a provider session id and usable folder. Otherwise the conversation stays read-only with a clear note. Never say a conversation is saved or resumable in Cursor unless that capability exists. Provider `session/list` is not a second History.
 
@@ -285,7 +285,7 @@ This needs new pet-window bridge calls (send, cancel, answer permission, open pa
 - **What it shows.** The latest message you sent and everything after it (a streaming or finished reply, queued follow-ups, "Not sent"), as plain text: code becomes "[code]", nothing is rendered as markup. A real activity line (spinner plus the controller's own `activity`, or "Thinking…") while working. Real errors, and the compact Cursor-not-found / sign-in notice with **Open in panel**. A failure the notice already explains shows once, as the notice. No timers, no invented progress.
 - **Composer.** Enter sends (or queues while working), Shift+Enter is a new line, IME composition never submits. The send button reads Send or Queue as in the panel. The draft is kept when the bubble closes and reopens, and a send that never reached Cursor puts the text back without dropping anything typed since. A second Enter in the same tick cannot send twice.
 - **Panel link.** **Open in panel** (**Continue in panel** when the reply is over about 260 characters, has code or a table, or has more than four steps) and a second click on Dinosaurio open the panel on the same conversation.
-- **Where it goes.** Width 340 DIP, height up to 260 DIP. It is placed around the cat's real body box (`CAT_BODY`, not the 208×109 frame) so the pointer lands on him. It centers on his body and slides sideways to stay 4 DIP inside the work area, and the pointer slides with it. It sits above him and flips below when the full-height bubble does not fit above; the choice uses the maximum height, so a growing reply never makes it jump. Everything is in DIP using each display's work area, so monitor origin, taskbar edge and DPI scale are handled by Electron's own numbers. The window is sized for the tallest bubble and never resizes while a reply streams, so the cat does not move and streaming does not cause window churn. *(The window no longer resizes when a bubble opens or closes either; see "Pet window geometry" below.)*
+- **Where it goes.** Width 340 DIP, height up to 260 DIP. The pointer centres horizontally on `CAT_BODY`. Above and below it clears the whole frame, including the jump and tall props, even when the clip changes. It centers on his body and slides sideways to stay 4 DIP inside the work area, and the pointer slides with it. It sits above him and flips below when the full-height bubble does not fit above; the choice uses the maximum height, so a growing reply never makes it jump. Everything is in DIP using each display's work area, so monitor origin, taskbar edge and DPI scale are handled by Electron's own numbers. The window is sized for the tallest bubble and never resizes while a reply streams, so the cat does not move and streaming does not cause window churn. *(The window no longer resizes when a bubble opens or closes either; see "Pet window geometry" below.)*
 - **Click-through.** The stage stays click-through. Only the bubble's element and the cat's opaque pixels turn passthrough off, and it turns back on when the bubble closes.
 - **Dismissal.** Esc (not during IME composition), a press outside the bubble and cat, and the window losing focus (a click on another app, since the rest of the window is click-through) all just hide the bubble. A blur in the first 150 ms (the focus handoff) is not dropped: it is re-checked when the grace ends, and the bubble hides only if the window is still unfocused then.
 
@@ -293,7 +293,7 @@ This needs new pet-window bridge calls (send, cancel, answer permission, open pa
 
 Opening the bubble used to grow the transparent pet window (about 224×125 to 428×400 DIP) and move its origin about 102 DIP left and 275 up. Windows briefly presented the previous frame at the new origin, so Dinosaurio flashed up and to the left for a frame or two, and on closing he vanished for a frame. A renderer fix cannot help, because the stale frame is shown before the renderer runs. The window now has **one fixed layout** for every bubble state:
 
-- It always reserves room for the tallest Quick Bubble above him **and** below him (with its shadow), which also covers the reply preview: 705 DIP tall, his frame 291 DIP from the top (`PET_CAT_TOP`), centered horizontally. Width covers both bubbles' sideways shift, 428 DIP away from screen edges.
+- It always reserves room for the tallest Quick Bubble above him **and** below him (with its shadow), which also covers the reply preview: 709 DIP tall, his frame 291 DIP from the top (`PET_CAT_TOP`), centered horizontally. Width covers both bubbles' sideways shift, 412 DIP away from screen edges.
 - Opening or closing the Quick Bubble or the reply preview, and switching to or from the panel, only changes what the page draws. No `setBounds`, no move, no resize. A summon that finds the window already in place makes no native call either.
 - The page pins the cat with constants (`top: PET_CAT_TOP`, centered) and places both bubbles from his frame, so he is right from the first frame whatever order the layout and snapshot arrive in.
 - The window still moves with him when he is dragged or a display changes, and its width changes only near a work-area edge, during a drag.
@@ -324,7 +324,7 @@ One at a time, highest priority first:
 | Hello | First launch: the welcome help is still on, nothing has been said and History is empty, until the panel or the Quick Bubble has opened once; desktop previews on | "Hi, I'm Dinosaurio. Click me to talk." | Opens the Quick Bubble, as a click on him does |
 | Reply ready | A reply finished while the panel is closed (existing preview) | The first line of the reply (code removed), "Click to read" | Opens the panel |
 
-No desktop bubble answers a request or starts Cursor. The page picks the one to show from the snapshot (`src/renderer/desktop-bubble.mjs`); what it remembers (a problem the panel already showed, hello's turn) lives in the pet page only. A problem counts as shown once the Quick Bubble or the panel's chat showed its conversation: a panel showing another, saved conversation does not count, but the pet page cannot see History or Settings, so an open panel on that conversation counts even under them. That memory resets when DeskPet restarts. Every desktop bubble wears the Quick Bubble's shell: 340 wide, its pointer on his body and the same placement above or below him (`speechBubbleLayout`), at most 120 tall. Hello, Needs you and the reply carry a small face, the header's head crop scaled down until the production portraits (7.3) arrive; the problem bubble uses the warning colours instead. The Needs you bubble has no Esc or close of its own: it goes when the panel or the Quick Bubble opens, desktop previews are turned off, or no request waits. Desktop previews keep their existing off switch.
+No desktop bubble answers a request or starts Cursor. The page picks the one to show from the snapshot (`src/renderer/desktop-bubble.mjs`); what it remembers (a problem the panel already showed, hello's turn) lives in the pet page only. A problem counts as shown once the Quick Bubble or the panel's chat showed its conversation: a panel showing another, saved conversation does not count, but the pet page cannot see History or Settings, so an open panel on that conversation counts even under them. That memory resets when DeskPet restarts. Every desktop bubble wears the Quick Bubble's shell: 340 wide, its pointer on his body and the same placement above or below him (`speechBubbleLayout`), at most 120 tall. Hello, Needs you and the reply carry the bubble face (7.3): neutral, surprised and happy; the problem bubble uses the warning colours instead. The Needs you bubble has no Esc or close of its own: it goes when the panel or the Quick Bubble opens, desktop previews are turned off, or no request waits. Desktop previews keep their existing off switch.
 
 A Reply ready preview is a notification: it expires on its own, and clicking it opens the panel. Neither its expiry nor turning previews off says anything about whether the reply was read; that is the unread state in 6.14.
 
@@ -446,6 +446,7 @@ Settings & diagnostics opens over the conversation from the header or the tray's
 | Theme | System, Day, Night (radio buttons) | System |
 | Show temporary reply previews | On or off | On |
 | Each preview stays for | 5, 8 or 15 seconds; disabled while previews are off | 8 seconds |
+| Let Dinosaurio take short walks | On or off (7.2, walking) | On |
 
 - Saved in `settings.json` under `userData` by the main process only, versioned, validated as a whole, written to a temporary file and renamed into place. It holds no credential, path or message.
 - A saved file DeskPet cannot read (damaged, from a newer version) is kept as it is and never overwritten. The defaults apply, and a notice says changes last until DeskPet closes. A change that cannot be written also applies for this run and says so.
@@ -461,45 +462,67 @@ Settings & diagnostics opens over the conversation from the header or the tray's
 
 ## 7. Dinosaurio in the interface
 
-### 7.1 Design-reference sheet
+### 7.1 Approved art
 
-The sprite sheet here is a design reference only. It is not an irrevocable approval of the current cuts or smoothing. Production art is separate, later work. Final implementation must keep identity: green eyes, golden fur, blue collar, feline proportions, and crisp pixel art. No new artwork is introduced in this document.
+The source files live in `docs/design/dinosaurio/`. Every frame and face in the manifest is approved. The app ships the approved entries its catalog plays: 283 of the frames, the six shared faces and ten row portraits. The other frames stay as sources.
 
-The third-revision sheet (2026-10-17) used for this reference has idle (6 frames), walk (4), run (4), look (4), groom (4), stretch (4), lie down (4), sleep (4), play with a ball of yarn (4), eat and drink (4), work at the laptop (4), jump (4), error, worried and confused (4), and eight close-up expressions: neutral, happy, sleepy, curious, grumpy, surprised, blink and wink. Frames in the prototype and screens are cut from it for direction, not as shipped production assets. `docs/design/dinosaurio-frames.png` shows every frame and portrait with the state that uses it.
+- `frames/`: 354 approved frames at 2× (416×218). The original 56 body poses include idle 1–6, meow 1 (idle 1 with his mouth open), blink 1 (look 1 with his eyes closed), look 1–4, work 1–4 at the laptop, error 1–4 (worried, looking up, confused, crouched), walk, run, groom, stretch, lie down, sleep, play with the yarn, eat and drink, and jump, 4 each. There are 25 original scene drawings and 79 additional drawings for the movement and scenes below.
+- `portraits/`: six close-up faces, neutral, curious, happy, grumpy, surprised and sleepy, at every size in 7.3, 1× and @2x. Each live status (starting, restoring, working, needs you, completed, ready, failed, start failed, disconnected, ending) has its own row portrait at both densities; the working one shows his head above the laptop.
+- `manifest.json`: for every frame and face, where it comes from (`prototype`, `summary` or `edited`), whether its irises were recoloured, and its approval (`proposed` until the owner approves it, then `approved`).
 
-- **Background:** removed by un-mixing each edge pixel from the sheet's black, so there is no dark fringe on a light desktop. Labels and captions are dropped. Whiskers keep their light grey; the yarn, the food bowl and the laptop stay with their poses.
-- **Touching poses:** two look poses and the close-ups touch on the sheet. They are split along the darkest seam between them (outlines and background), so no pose loses anything visible.
-- **Scale:** the sheet's own. The 2× frames are the sheet's pixels unchanged; the 1× frames are a 2×2 area average of them. There is no other resampling.
-- **Frame:** still 208×109 at 1× (416×218 at 2×), so window geometry does not change. Every pose stands on row 104. Sitting poses centre their body on x 117; wide poses (walking, lying, the laptop) centre on the frame. A jump keeps its height above the ground from the sheet.
-- **Colour:** no white fur (checked: no fur pixel lighter than 225 on every channel). The collar's teal tag is part of the art.
-- **Scale in this reference.** Use the 2× frames when `devicePixelRatio` is 1.5 or more, otherwise 1×. The prototype draws them at the frame size with smoothing on so 125% and 175% displays scale smoothly. That smoothing is a design experiment, not a locked rendering rule. The production art work decides whether production stays crisp nearest-neighbour / integer scale.
+Where the pixels come from:
+
+- **Prototype (15 frames and six shared faces):** the third-revision sheet, cut for the prototype: idle 1–6, look 1, 2 and 4, work 1–4, error 1 and 3.
+- **Summary (39 frames):** `docs/design/dinosaurio-frames.png`, a 256-colour picture of the same sheet on a cream background, is the only copy left. Each frame is cut from it and the cream is un-mixed from the edge pixels. The 256 colours turned the original iris colours brown, so the irises of the 24 frames with open eyes are recoloured with the prototype frames' original iris palette, matched by brightness. Pupils, highlights and outlines keep their pixels. Their whiskers are thinner than the prototype's, broken where the cream swallowed the lightest pixels.
+- **Edited (meow 1, blink 1):** meow 1 is idle 1 with the open mouth of the surprised face, scaled into his muzzle and blended at its edges. Blink 1 is look 1 with each eye covered by the fur just above and below it and a lid line drawn across. Nothing else of either pose changes.
+- **Original scenes (edited):** 25 frames put a drawn prop with an approved pose, so a state says what is happening: a cushion (rest 1–2), a signal filling up (connect 1–3), a speech bubble with "!" (needs 1–2) or a check mark with twinkles (done 1–3), an hourglass he plays with out of boredom (stalled 1–4), a cable pulled out of a power strip, sparking (unplugged 1–2), a warning sign that bobs (warning 1–2), and a cardboard box he dives into and peeks out of with a folder in his mouth (box 1–7). The props are flat pixel drawings in the art's own colours: cardboard browns, the collar's blues, and paper cream for bubbles (never white). The cat's pixels in a scene are the pose's own, with four exceptions: rest 2 is rest 1 with his eyes closed the way blink 1 is made, box 6 and 7 hide his body below the box's rim, box 6 draws his muzzle over the folder's edge so he holds it in his teeth, and stalled 2–4 are play 1–3 with the yarn removed.
+- **Additional approved drawings (edited).** Walk 5 and 6 complete the opposite step. Sprint 1–12 include two airborne poses. Search 1–37 and cable 1–20 replace the original box and unplugged clips in the app. Archive 1–8 show the filing cabinet when a saved chat opens. The original sources remain in the art directory.
+- **Scenes and activities (edited).** Drawn from the approved poses for the states in 7.2: nap 1–16, wash 1–8, yarn 1–16 with yarn-in 0–6 and yarn-out 0–3, meal 1–8, knead 1–4, yawn 1–4, bed 1–16, head 1–12 and aside 1 for the seated gestures, connecting 1–8, laptop 2–16, waiting 1–11, completed 1–12, hourglass 1–16, alert 1–11, hello 1–4, think 1–4, inspect 1–4, key 1–4, stop 1–4 and rug 1–12. Some numbers in a set are skipped.
+- **Contour and fur detail.** The greeting is the contrast reference for the 2× drawings. The walk, run and seated gestures use a darker inner edge. Each sequence keeps a consistent treatment of the tabby markings. The original alpha channel, eye regions and ground contact stay intact. The 1× drawings come from these same sources.
+- **Every frame:** fur pixels the original un-mixing left at alpha 240–254 are opaque, so he is not slightly see-through. The standing baseline is row 104 at 1× (208 at 2×). During a bound the paws leave the ground. Props can extend below his paws. The art tests record those heights per drawing. The 15 prototype frames keep the design's horizontal placement; the recovered sitting poses put their front paws where the prototype's do (x 96 at 1×, 192 at 2×); wide poses (walking, running, stretching, lying, sleeping, playing, eating, the laptop, jumping) centre on the frame. Specks away from the body are removed.
+
+The renderer sets the iris palette to yellow on the desktop, portraits and tray. The underlying artwork retains its source colours. The permission clip uses the waiting and sitting drawings so only the live badge supplies the exclamation mark.
+
+Identity: an adult golden/orange tabby, yellow eyes, a blue collar with the teal tag, feline proportions and no white fur (no fur pixel lighter than 230 on every channel; whiskers and eye highlights are light grey). Frames stay 208×109 at 1×, so the window, the hit test and click-through do not change.
+
+**Rendering rule (decided):** the 1× frame is the 2× frame's 2×2 area average on premultiplied alpha. The app draws the 1× frame when `devicePixelRatio` is below 1.5 and the 2× frame otherwise, at the frame's size, with smoothing on. At 100 % and 200 % that shows the frame's exact pixels; at 125 %, 150 % and 175 % it scales smoothly. Nearest-neighbour at those scales doubles some pixels and not others, which makes whiskers and eyes jagged, and drawing only at whole scales would leave the cat smaller than his window.
 
 ### 7.2 States
 
 | Agent state | Desktop pose | Header portrait | Tray |
 |---|---|---|---|
-| idle, panel or bubble open | look 1 (sitting, attentive) | neutral | neutral |
-| idle, nothing open | idle loop: the front pose held, with a blink, a glance aside, a look up and the rear view; rest behaviours walk, run, look, groom, stretch, lie down then sleep, play, eat and drink, and jump | neutral | neutral |
-| working | work 1 to 4 at the laptop | curious | neutral |
-| awaiting approval | look 4 (looks up) once, then look 1 | surprised | surprised |
-| completed | idle 2 (eyes closed, content), then idle | happy | neutral |
-| stalled | error 3 (head tilted, confused) | sleepy | neutral |
-| error, disconnected | error 1 (worried, ears back) | grumpy | neutral |
+| idle, panel or bubble open | look 1 (sitting, attentive) with small head turns and blink 1; every 8 to 20 seconds a small gesture: a glance aside (aside 1, look 4), a tilt (idle 3), eyes closed and content (idle 2) or a look up (idle 5), each reached through head turns, never the same twice running | neutral | neutral |
+| idle, nothing open | nap 1–3, lying down at rest; after 45 to 120 seconds of rest, one rest behaviour: groom (wash), play with yarn (yarn), eat (meal), knead, yawn, stretch (bed), or a nap (nap 1–12, 6 to 12 breaths of sleep, then nap 13–16 to wake with an occasional stretch), never the same twice running | neutral | neutral |
+| idle, out for a walk | walk 1, 2, 3, 5, 6, 4 or sprint 1–12, mirrored for travel to the left | neutral | neutral |
+| reading saved History while otherwise attentive | archive 1–8 once, then he watches the panel | neutral | neutral |
+| connecting (a session starting) | connecting 1 to 8: his head goes from one side to the other while the signal fills | curious | neutral |
+| folder change | he jumps into the box once, searches for a folder and surfaces with it, repeating the search while the picker is open | curious | neutral |
+| working | he opens the laptop once, then types (laptop 2 to 16); after a successful turn he closes it before celebrating | curious | neutral |
+| awaiting approval | a silent meow (waiting 1 to 11) once, then look 1 with head turns and blink 1. Only the live badge shows "!" | surprised | surprised |
+| completed | completed 1 to 12 once (a check bubble and sparkles), then the open history, attentive or resting pose | happy | neutral |
+| stalled | hourglass 1 to 16: bored of waiting, he lies by an hourglass and bats it, then keeps playing with it | sleepy | neutral |
+| disconnected | he breaks the cable while its plug stays in the power strip, then reacts to the broken ends | grumpy | neutral |
+| error | alert 1 to 11, beside a warning sign that bobs | grumpy | neutral |
 
-- He looks up once when something needs you, not in a loop (section 9).
-- This sheet has no attention or done poses, so those states borrow look 4 and idle 2. Error 2 and 4, the blink and wink close-ups, and run, play and eat as reactions are not used yet.
+- Every state moves, even if only a little: a blink, a bob or a twinkle. No state is a still image.
+- He meows (without sound) once when something needs you, not in a loop (section 9).
+- The default idle never plays the rear view (idle 6) or turns him round: he rests lying down. Idle pacing is drawn at random within these ranges each time (`IdlePacing` in `src/pet/catalog.mjs`), so nothing repeats on a beat, and any state change interrupts it at once.
+- Connecting, folder change, disconnected and error play only on the real event, never as fake progress, and they are short so they do not look like working.
+- **Walking.** Every 3 to 8 minutes, while he is only resting (no agent state, nothing open beside him, not docked or hidden), he walks 80 to 240 DIP left or right at his own height, at about 32 DIP per second. On trips of at least 160 DIP he has a 20% chance of running at about 121 DIP per second (`WalkPacing` in `src/desktop/pet-walk.mjs`). His body stays inside the work area and he turns toward the side with room. Any agent event, a click, a bubble, the panel, a drag or hiding him ends the walk at once, where he stands. Where he stops is remembered as a drag is. He does not walk when **Let Dinosaurio take short walks** is off (6.16) or when Windows' animations are off.
+- **One-shot scenes on real events** (`src/renderer/desktop-cue.mjs`): a wave for a new, empty chat (hello), thinking before he types (think), a Cursor check (inspect), a sign-in notice (key), a missing Cursor CLI notice (rug), and a confirmed cancel (stop). Requests, errors and disconnects interrupt them.
+- Kept as sources and not played: box, connect, done, eat, error, groom, idle 1, 4 and 6, jump, lie, look 2 and 3, meow, needs, play, rest, run, sleep, stalled, stretch, unplugged, warning and work.
 - No LLM calls drive any of this. Every pose and face follows a normalized session event.
 
 ### 7.3 Portraits
 
-Portraits come from the close-ups, not from the body frames. One crop box is shared by all eight on the sheet's close-ups (156×140, the tile's aspect, from 4 px above the ear tips, centred on the head), so his head does not jump when the face changes. Each size is resampled once, at build time, with Lanczos on premultiplied alpha, and shown at exactly that size:
+The six shared faces and the working row portrait in `portraits/` are displayed at their intended sizes. In Active now, only the working row shows his head behind the laptop. They share one crop box, so his head does not jump when the face changes. Blink and wink are on the design's sheet but are not used and not in the approved art.
 
 | Use | Size (1×) | Also |
 |---|---|---|
 | Header portrait, fills the tile | 58×52 | @2x |
 | History rows | 30×27 | @2x |
 | Desktop and Quick Bubble faces | 26×23 | @2x |
-| Tray icon | 16, 20, 24, 32 square, from a tighter head crop | given to `nativeImage` as representations |
+| Tray icon | 24×22, from a tighter head crop | @2x; 16, 20 and 32 are made from the @2x tray face at build time (Lanczos on premultiplied alpha, centred on a square) and given to `nativeImage` as representations |
 
 ## 8. Interaction
 
@@ -541,8 +564,8 @@ Dragging still wins after 5 px (existing). Keyboard: Dinosaurio's hit area is fo
 | Streaming caret | 1 s step blink | Static block |
 | Running step | 1 s spinner rotation | Static icon |
 | Status timer | text updates once a second | Same |
-| Dinosaurio | existing clips | Holds the first frame (existing) |
-| Something needs you | Dinosaurio looks up once (1.4 s), then listens | Shows the listening pose |
+| Dinosaurio | Animated clips | Each clip holds its chosen still drawing (the found folder, the broken cable, the retrieved card, the open laptop and the other scenes' outcomes), or its first frame. Walking and running are off. |
+| Something needs you | Dinosaurio meows silently once (about 3 s), then listens | Shows the listening pose |
 | Unread reply | The badge appears after 450 ms, no fade; it moves only with the pet's own frames | Same: the pet holds one frame, so the badge holds still |
 
 No bouncing, pulsing badges or attention loops. The pet's frame changes are the only ambient motion.
@@ -561,9 +584,9 @@ No bouncing, pulsing badges or attention loops. The pet's frame changes are the 
 
 - **Fonts:** Figtree (400, 500, 600, 700) and JetBrains Mono (400, 500) as `.woff2`, with their OFL licence files.
 - **Icons:** the set in section 5, as inline SVG components.
-- **Portraits:** the close-up crops in 7.3, generated at build time as PNGs with @2x.
-- **Tray icon:** the idle and needs-you portraits at 16, 20, 24 and 32 px, given to `nativeImage` as multiple representations so Windows picks a sharp one at every scale.
-- **Dinosaurio frames:** cut from the design-reference sheet as in 7.1, 1× and 2×, for this spec only. `scripts/render-dinosaurio.mjs` and `docs/DINOSAURIO.md` describe the current app sprites. Production extraction is part of the production art work.
+- **Portraits:** the faces in `docs/design/dinosaurio/portraits/` (7.3), 1× and @2x.
+- **Tray icon:** the neutral and surprised tray faces at 16, 20, 24 and 32 px (7.3), given to `nativeImage` as multiple representations so Windows picks a sharp one at every scale.
+- **Dinosaurio frames:** `docs/design/dinosaurio/frames/` at 2×, with 1× made as in 7.1. `scripts/build-dinosaurio.mjs` copies the frames the catalog plays and the portraits into the app and writes their import tables (`docs/DINOSAURIO.md`).
 
 ## 12. Build stages
 
@@ -580,7 +603,7 @@ Each stage ships on its own and keeps the app working.
 | 7 | Permission card, needs-you states, tray face | Provider and architecture: interactive approval in `CursorAdapter`, request ids, IPC answer, `awaiting_approval` phase | 3, 6 |
 | 8 | History palette | Local history exists. Continue in Cursor (`session/load`) is built | 4 |
 | 9 | Docked panel | Main window bounds and geometry | 2 |
-| 10 | Production Dinosaurio art: frames, portraits, tray icon, clip changes | Assets and the sprite script; identity locked as in 7.1; cuts and smoothing are not pre-approved here | — |
+| 10 | Production Dinosaurio art: frames, portraits, tray icon, clip changes | The approved art (7.1) in the app: assets, the build script and the catalog. Built, with idle pacing and short walks | — |
 | 11 | Several agents: agent chip and menu, marks, history by agent, attention strip by agent, per-agent setup, folder rule. Active now and the Needs you strip for two Cursor sessions are built (6.15) | Provider and architecture: a second adapter, conversation list in the snapshot, switch-conversation IPC (13.9) | 8, a second adapter |
 
 Stages 1–5 and 9 do not touch the provider boundary. Stage 7 is the only one that changes what DeskPet may do on the user's machine, and it keeps the approval rules: nothing is approved automatically, and there is no "always allow".
@@ -674,7 +697,7 @@ In the prototype, Codex and Claude Code are only example names and their capabil
 
 ## 14. Open items
 
-- Dedicated attention and done poses, if the art gets them (7.2). Whether the header portrait should blink now and then (that would be motion outside the pet, section 9).
+- Whether the header portrait should blink now and then (that would be motion outside the pet, section 9).
 - What Cursor does when a permission request is left unanswered for a long time. Not tested with the real agent; DeskPet denies after 10 minutes, and the card makes no promise about how long Cursor waits.
 - Opening links from replies (needs a main-process call and an allow rule).
 - Settings panel contents still to come: Dinosaurio size, and which agents are shown.

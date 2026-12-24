@@ -197,8 +197,8 @@ export const test = base.extend<{ theme: Theme; visual: VisualApp }>({
         timeout: 30_000,
       });
       const launched = app;
+      await expect.poll(() => launched.evaluate(() => Boolean(globalThis.__deskpetVisualHarness))).toBe(true);
       await launched.context().tracing.start({ screenshots: true, snapshots: true });
-
       const open = async (surface: Surface, snapshot: Snapshot, options: OpenOptions = {}): Promise<Page> => {
         const [page, info] = await Promise.all([
           launched.waitForEvent("window"),

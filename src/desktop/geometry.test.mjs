@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
-import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
+import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH, IDLE_CLIPS } from "../pet/catalog.mjs";
 import {
   BUBBLE_MAX_HEIGHT,
   CAT_BODY,
@@ -58,7 +58,7 @@ test("the cat body box covers every idle frame's opaque pixels", () => {
   const spriteDir = join(dirname(fileURLToPath(import.meta.url)), "../pet/sprites/dinosaurio");
   const box = { x: CAT_BODY.x, y: CAT_BODY.y, width: CAT_BODY.width, height: CAT_BODY.height };
   assert.ok(containsRect({ x: 0, y: 0, width: FRAME_WIDTH, height: FRAME_HEIGHT }, box));
-  for (const frame of CLIPS.idle.frames) {
+  for (const frame of IDLE_CLIPS.flatMap((name) => CLIPS[name].frames)) {
     const image = decodePng(readFileSync(join(spriteDir, frame.file)));
     for (let y = 0; y < image.height; y++) {
       for (let x = 0; x < image.width; x++) {
@@ -541,8 +541,8 @@ test("the window size changes only when the cat moves near an edge, never with t
 test("a desktop bubble goes below him unless its tallest form fits above", () => {
   const top = PRIMARY.workArea.y;
   assert.ok(BUBBLE_MAX_HEIGHT <= QUICK_MAX_HEIGHT, "the window's room for the Quick Bubble holds every desktop bubble");
-  // His body's top, less the pointer's reach, must leave the tallest bubble QUICK_EDGE inside.
-  const just = { x: 300, y: top + QUICK_EDGE + BUBBLE_MAX_HEIGHT + QUICK_REACH - CAT_BODY.y };
+  // The frame top, less the pointer reach, must leave the tallest bubble QUICK_EDGE inside.
+  const just = { x: 300, y: top + QUICK_EDGE + BUBBLE_MAX_HEIGHT + QUICK_REACH };
   assert.equal(speechBubbleLayout(just, PRIMARY.workArea).placement, Placement.ABOVE);
   const short = { x: 300, y: just.y - 1 };
   assert.equal(speechBubbleLayout(short, PRIMARY.workArea).placement, Placement.BELOW, "one pixel short of the tallest bubble");

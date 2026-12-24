@@ -1,4 +1,5 @@
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
+import { faceForTone } from "./portrait-faces.mjs";
 import { Icon } from "./icons";
 import { SessionMenu } from "./SessionMenu";
 
@@ -45,7 +46,7 @@ export function PanelHeader(props: PanelHeaderProps) {
   const { statusLabel, statusTone, context, historyOpen, settingsOpen, endTarget, docked } = props;
   return (
     <header className="panel-header">
-      <DinosaurioPortrait />
+      <DinosaurioPortrait face={faceForTone(statusTone)} />
       <div className="panel-title">
         <h1>Dinosaurio</h1>
         <p className={`panel-header-status header-status-${statusTone}`} role="status" title={`${statusLabel} · ${context}`}>

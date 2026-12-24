@@ -66,6 +66,15 @@ export function applyAuth(controller, seq, auth) {
   return true;
 }
 
+/** One check can finish while a more recent one is still in flight. */
+/** @type {WeakMap<Controller, number>} */
+const checking = new WeakMap();
+
+/** @param {Controller} controller */
+export function checkingCursor(controller) {
+  return checking.has(controller);
+}
+
 /**
  * "Check again". With a live session, its cached login is reported; while a session is being
  * set up or restored, that setup reads login itself. Otherwise a transient probe owned by the
@@ -80,7 +89,14 @@ export async function refreshStatus(controller) {
     controller.setAuthNow(controller.cliMissingAuth());
     controller.runtime.noteStatusError(controller.cli.detail);
   } else {
-    await checkLogin(controller, ++controller.authSeq);
+    const seq = ++controller.authSeq;
+    checking.set(controller, seq);
+    try {
+      controller.publish();
+      await checkLogin(controller, seq);
+    } finally {
+      if (checking.get(controller) === seq) checking.delete(controller);
+    }
   }
   controller.publish();
   return controller.snapshot();

@@ -83,6 +83,7 @@ test.describe("Active now", () => {
     await expectWithinWidth(group.locator(".history-meta > *"), history, "row status and chips");
     for (const index of [0, 1]) {
       const end = rows.nth(index).getByRole("button", { name: /^End session for/ });
+      await end.scrollIntoViewIfNeeded();
       await expectFullyVisible(end, `End session… on row ${index + 1}`);
       await expectInside(end, rows.nth(index), "End session…");
     }

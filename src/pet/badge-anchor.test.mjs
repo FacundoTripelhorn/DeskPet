@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "../../scripts/png-rgba.mjs";
 import { PET_CAT_TOP } from "../desktop/geometry.mjs";
-import { BADGE_GAP, BADGE_SIZE, badgeAnchor, badgeDescription, badgeLabel } from "./badge-anchor.mjs";
+import { BADGE_GAP, BADGE_SIZE, badgeAnchor, badgeDescription, badgeLabel, mirrorImage, RGBA_CHANNELS, ALPHA_CHANNEL } from "./badge-anchor.mjs";
 import { CLIPS, FRAME_HEIGHT, FRAME_WIDTH } from "./catalog.mjs";
 
 /*
@@ -118,4 +118,15 @@ test("the label is the count, capped at 9+, and the description says it in words
   assert.equal(badgeDescription(0), null);
   assert.equal(badgeDescription(1), "1 reply is waiting to be read.");
   assert.equal(badgeDescription(12), "12 replies are waiting to be read.");
+});
+
+test("a mirrored frame is the same pixels flipped left to right", () => {
+  const OPAQUE = 255;
+  const width = 3;
+  const image = { width, height: 1, data: new Uint8ClampedArray(width * RGBA_CHANNELS) };
+  image.data[ALPHA_CHANNEL] = OPAQUE;
+  const flipped = mirrorImage(image);
+  const alphas = [0, 1, 2].map((x) => flipped.data[x * RGBA_CHANNELS + ALPHA_CHANNEL]);
+  assert.deepEqual(alphas, [0, 0, OPAQUE]);
+  assert.deepEqual(mirrorImage(flipped).data, image.data);
 });
