@@ -88,7 +88,8 @@ Here `just check` runs ESLint (`eslint.config.mjs`) and the type check, and
 | `docs/VISUAL_TESTING.md` | How to run, read and update the visual regression suite on Windows. |
 | `spikes/cursor-acp/README.md` | The original Cursor ACP spike client and how to run it. |
 
-<!-- agent-standards:base v0.9 — synced from agent-standards. Edit it there, not here. -->
+<!-- agent-standards:base v0.12 — synced from agent-standards. Edit it there, not here. -->
+
 ## Shared rules
 
 These rules apply to all of the owner's repositories. The project sections
@@ -104,12 +105,12 @@ version lives.
 Every repository runs its checks with [just](https://just.systems), under
 the same names:
 
-| Command | What it runs |
-|---|---|
+| Command      | What it runs                   |
+| ------------ | ------------------------------ |
 | `just check` | Lint, format check, type check |
-| `just fix` | Formatter and lint autofixes |
-| `just test` | The tests |
-| `just build` | The build |
+| `just fix`   | Formatter and lint autofixes   |
+| `just test`  | The tests                      |
+| `just build` | The build                      |
 
 `just --list` shows the project's other recipes. When a recipe cannot run
 here (for example, there is no Unity editor), it stops with a message that
@@ -124,14 +125,14 @@ says so. Report that check as "not run", never as passed.
   `docs/agent/known-non-bugs.md` to see what is intended.
 - Before some kinds of work, also read the rule file for it:
 
-  | Before you… | Read |
-  |---|---|
-  | write or change code | `docs/agent/rules/code.md` |
-  | handle input, files, secrets or saved data | `docs/agent/rules/security.md` |
-  | create a branch, commit, open a PR or release | `docs/agent/rules/workflow.md` |
-  | add, remove or upgrade a dependency | `docs/agent/rules/dependencies.md` |
-  | change a workflow or a `justfile` | `docs/agent/rules/ci.md` |
-  | add, move or edit a document | `docs/agent/rules/docs.md` |
+  | Before you…                                   | Read                               |
+  | --------------------------------------------- | ---------------------------------- |
+  | write or change code                          | `docs/agent/rules/code.md`         |
+  | handle input, files, secrets or saved data    | `docs/agent/rules/security.md`     |
+  | create a branch, commit, open a PR or release | `docs/agent/rules/workflow.md`     |
+  | add, remove or upgrade a dependency           | `docs/agent/rules/dependencies.md` |
+  | change a workflow or a `justfile`             | `docs/agent/rules/ci.md`           |
+  | add, move or edit a document                  | `docs/agent/rules/docs.md`         |
 
 ### Code
 
@@ -178,6 +179,12 @@ says so. Report that check as "not run", never as passed.
   and the reason for any check you skipped.
 - When code changes a fact that a doc states, update that doc in the same
   PR.
+- An issue that belongs to an epic branches from the epic's branch and its
+  PR targets it (`docs/agent/rules/workflow.md`, "Epics"). You may
+  squash-merge that PR into the epic branch, and into nothing else, only
+  when every check run ended with success, skipped or neutral, no review
+  thread is unresolved and not outdated, the PR's base is the epic branch,
+  and its issue is a sub-issue of that epic.
 
 ### Ask the owner first
 
@@ -191,10 +198,11 @@ says so. Report that check as "not run", never as passed.
 - Commit secrets, tokens or real personal data, including in test fixtures.
   Never write them to logs either.
 - Push to the default branch, rewrite history on a branch you did not
-  create, or merge a PR.
+  create or on an epic branch, or merge a PR into the default branch.
 - Change the version unless the issue is a release. Never create tags: the
   owner tags releases.
 - Skip, disable or delete a test to make CI pass.
 - Edit this block or `docs/agent/rules/` in this repository. Change them in
   agent-standards.
+
 <!-- /agent-standards:base -->

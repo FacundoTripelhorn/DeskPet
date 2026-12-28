@@ -32,11 +32,11 @@ jobs:
         with:
           fetch-depth: 0  # the standards checks compare against the base commit
       - name: Standards
-        uses: FacundoTripelhorn/agent-standards@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
+        uses: FacundoTripelhorn/agent-standards@2afb007613ad0786e2921ba6f1c334bef2a91ced  # v0.12.1
         with:
           mode: warn  # fail, once the warnings are understood
       - if: ${{ !cancelled() }}
-        uses: FacundoTripelhorn/agent-standards/setup-just@c49d69884e6edeb554abb615131023fef1c6dc4e  # v0.10.0
+        uses: FacundoTripelhorn/agent-standards/setup-just@2afb007613ad0786e2921ba6f1c334bef2a91ced  # v0.12.1
       - if: ${{ !cancelled() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
