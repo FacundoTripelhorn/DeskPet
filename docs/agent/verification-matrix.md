@@ -44,7 +44,7 @@ An agent says "not run" for these and lists the ones a change needs in the PR.
 | Check | When it is needed | How |
 |---|---|---|
 | Visual regression | Anything a page renders | `just test-visual` on Windows; `docs/VISUAL_TESTING.md` |
-| A real, logged-in Cursor CLI | Changes to the adapter, ACP use, approvals, auth or status checks | `npm run dev` on Windows with `agent login` done. Probes in `scripts/probe-*.mjs` consume Cursor usage: run them only with the owner's approval |
+| A real, logged-in agent CLI | Changes to the adapter, ACP use, approvals, auth or status checks | `npm run dev` on Windows with the CLI signed in (`agent login` or `grok login`). `scripts/probe-agent-cli.mjs` (layout is free; `--handshake` and `--live` need approval), `probe-session-list.mjs` and `probe-concurrent-sessions.mjs` consume account usage: run them only with the owner's approval |
 | Transparent window, click-through, dragging, focus, high DPI and several monitors | `src/desktop/`, `src/main/`, pet or bubble layout | "Quick Bubble on a real desktop" and "Global Quick Bubble shortcut" below |
 | Dinosaurio does not move when a bubble opens or closes | Pet window geometry | "Dinosaurio does not move: frame recording" below |
 | Agent guard and orphan cleanup with a real Cursor CLI | `src/providers/cursor/agent-guard.mjs`, `guarded-process.mjs`, `src/app/process-ownership.mjs`, `process-sweep.mjs`, `process-spawn.mjs` | The end-to-end suite already proves quit, DeskPet ended by PID and the next start's sweep with a stand-in agent process. What is left needs Cursor's own `agent acp`: `docs/design.md`, "Agent processes": end DeskPet from Task Manager mid-turn and check the next start ends what survived, identifying processes by PID only |
