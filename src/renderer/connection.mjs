@@ -4,6 +4,8 @@
  * without a browser. Nothing here starts Cursor, reads a login, or runs a command.
  */
 
+import { PanelPhase } from "../app/pet-state.mjs";
+
 /** The one command the notice offers. DeskPet only copies it; the person runs it. */
 export const LOGIN_COMMAND = "agent login";
 
@@ -67,27 +69,30 @@ export function isThinking(snapshot) {
   return !snapshot.activity && !streaming?.content;
 }
 
+/** The header status line's tones: each panel phase, plus setup, a Cursor problem and a waiting command. */
+export const StatusTone = Object.freeze({ ...PanelPhase, SETUP: "setup", ATTENTION: "attention", NEEDS: "needs" });
+
 /**
  * One truthful header status. No timer, no invented progress, no approval claim.
  * `checking` is the panel's own "Check again" in flight.
  */
 export function panelStatus(snapshot, { checking = false } = {}) {
-  if (checking) return { text: "Checking Cursor…", tone: "setup" };
-  if (snapshot.setup === "connecting") return { text: "Connecting to Cursor…", tone: "setup" };
-  if (snapshot.setup === "starting") return { text: "Starting conversation…", tone: "setup" };
+  if (checking) return { text: "Checking Cursor…", tone: StatusTone.SETUP };
+  if (snapshot.setup === "connecting") return { text: "Connecting to Cursor…", tone: StatusTone.SETUP };
+  if (snapshot.setup === "starting") return { text: "Starting conversation…", tone: StatusTone.SETUP };
   const notice = connectionNotice(snapshot);
   if (notice) {
     const text = notice.kind === "cli-missing" ? "Cursor not found"
       : notice.kind === "login-required" ? "Authentication required"
         : "Connection failed";
-    return { text, tone: "attention" };
+    return { text, tone: StatusTone.ATTENTION };
   }
   const phase = snapshot.phase;
   // A command waits for the person. That outranks "Working" and a stall.
-  if ((snapshot.approvals?.length ?? 0) > 0 && phase !== "disconnected") return { text: "Needs you", tone: "needs" };
-  if (phase === "idle") return { text: snapshot.messages.length ? "Ready" : "Listening", tone: "idle" };
-  if (phase === "working") {
-    return { text: isThinking(snapshot) ? "Thinking…" : PHASE_LABEL.working, tone: "working" };
+  if ((snapshot.approvals?.length ?? 0) > 0 && phase !== PanelPhase.DISCONNECTED) return { text: "Needs you", tone: StatusTone.NEEDS };
+  if (phase === PanelPhase.IDLE) return { text: snapshot.messages.length ? "Ready" : "Listening", tone: StatusTone.IDLE };
+  if (phase === PanelPhase.WORKING) {
+    return { text: isThinking(snapshot) ? "Thinking…" : PHASE_LABEL.working, tone: StatusTone.WORKING };
   }
   return { text: PHASE_LABEL[phase] ?? PHASE_LABEL.error, tone: phase };
 }

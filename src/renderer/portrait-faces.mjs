@@ -3,15 +3,16 @@
  * its status tone, Active now rows their live status, the bubbles their kind.
  */
 import { Face, RowFace } from "../pet/portraits.mjs";
+import { StatusTone } from "./connection.mjs";
 
 /** Faces for the header status line's tones (connection.mjs `panelStatus`). */
 const TONE_FACE = Object.freeze({
-  working: Face.CURIOUS,
-  needs: Face.SURPRISED,
-  completed: Face.HAPPY,
-  stalled: Face.SLEEPY,
-  error: Face.GRUMPY,
-  disconnected: Face.GRUMPY,
+  [StatusTone.WORKING]: Face.CURIOUS,
+  [StatusTone.NEEDS]: Face.SURPRISED,
+  [StatusTone.COMPLETED]: Face.HAPPY,
+  [StatusTone.STALLED]: Face.SLEEPY,
+  [StatusTone.ERROR]: Face.GRUMPY,
+  [StatusTone.DISCONNECTED]: Face.GRUMPY,
 });
 
 /** @param {string} tone a status tone; setup, idle, cancelled and problems with Cursor stay neutral */
