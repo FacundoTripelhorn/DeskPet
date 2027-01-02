@@ -9,7 +9,7 @@ Windows desktop, keeps you company while you code, and talks to your coding
 agent when you click it. The first companion is Dinosaurio, an original cat.
 
 <p align="center">
-  <img src="docs/previews/dinosaurio-idle.png" width="416" alt="Dinosaurio sitting on the desktop">
+  <img src="docs/images/dinosaurio-hello.png" width="240" alt="Dinosaurio waving hello">
 </p>
 
 ## Features
