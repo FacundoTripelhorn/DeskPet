@@ -104,6 +104,12 @@ const SceneIndex = Object.freeze({
   CONNECTING_STILL: 5, COMPLETED_STILL: 5, STALLED_LOOP: 13, STALLED_STILL: 1, ERROR_STILL: 1,
   HELLO_STILL: 2, THINK_STILL: 2, INSPECT_STILL: 2, KEY_STILL: 3, STOP_STILL: 3,
   WAITING_LOOP: 12, WAITING_STILL: 2, SLEEP_LOOP: 9, NOT_FOUND_STILL: 12, WORKING_LOOP: 6, WORKING_STILL: 6,
+  /** The retrieved card. */
+  HISTORY_STILL: 7,
+  /** The search after the jump; he has found the folder. */
+  FOLDER_LOOP: 17, FOLDER_STILL: 45,
+  /** The reaction after the break; the cable has already snapped. */
+  DISCONNECTED_LOOP: 15, DISCONNECTED_STILL: 20,
 });
 
 /** @type {Record<string, PetClip>} */
@@ -113,7 +119,7 @@ export const CLIPS = {
   // A saved conversation opens. The last drawing holds the retrieved card.
   [PetAnimation.HISTORY]: {
     loop: false,
-    still: 7,
+    still: SceneIndex.HISTORY_STILL,
     frames: sequence(Pose.ARCHIVE, [
       [1, ArchiveTime.OPEN_DRAWER], [2, ArchiveTime.FIND_CARD], [3, ArchiveTime.LIFT_CARD],
       [4, ArchiveTime.TURN_CARD], [5, ArchiveTime.CHECK_CARD], [6, ArchiveTime.PULL_CARD],
@@ -140,8 +146,8 @@ export const CLIPS = {
   // He sees the box, jumps in, then searches and peeks out with a folder for as long as it lasts.
   [PetAnimation.FOLDER]: {
     loop: true,
-    loopFrom: 17,
-    still: 45, // He has found the folder.
+    loopFrom: SceneIndex.FOLDER_LOOP,
+    still: SceneIndex.FOLDER_STILL,
     frames: sequence(Pose.SEARCH, [
       [1, SearchTime.NOTICE], [2, SearchTime.CROUCH], [3, SearchTime.READY],
       [4, SearchTime.LIFT], [5, SearchTime.JUMP], [6, SearchTime.JUMP],
@@ -164,8 +170,8 @@ export const CLIPS = {
   },
   [PetAnimation.DISCONNECTED]: {
     loop: true,
-    loopFrom: 15,
-    still: 20, // The cable has already snapped.
+    loopFrom: SceneIndex.DISCONNECTED_LOOP,
+    still: SceneIndex.DISCONNECTED_STILL,
     frames: sequence(Pose.CABLE, [
       [1, CableTime.NOTICE], [2, CableTime.LEAN], [3, CableTime.GRAB],
       [4, CableTime.TUG], [5, CableTime.RELEASE], [4, CableTime.PULL],
