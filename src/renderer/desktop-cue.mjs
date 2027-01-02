@@ -1,7 +1,7 @@
+import { PanelPhase } from "../app/pet-state.mjs";
 import { PetAnimation, Scene } from "../pet/catalog.mjs";
 import { connectionNotice, isThinking } from "./connection.mjs";
 
-const Phase = Object.freeze({ WORKING: "working", CANCELLED: "cancelled", IDLE: "idle" });
 const Notice = Object.freeze({ MISSING: "cli-missing", LOGIN: "login-required" });
 
 /**
@@ -13,7 +13,7 @@ const Notice = Object.freeze({ MISSING: "cli-missing", LOGIN: "login-required" }
 export function desktopCue(snapshot) {
   if (!snapshot) return null;
   const { pet, phase, panelOpen, viewing } = snapshot;
-  if (pet === PetAnimation.WORKING && phase === Phase.WORKING && isThinking(snapshot)) return Scene.THINK;
+  if (pet === PetAnimation.WORKING && phase === PanelPhase.WORKING && isThinking(snapshot)) return Scene.THINK;
   if (pet !== PetAnimation.ATTENTIVE && pet !== PetAnimation.IDLE) return null;
   if (viewing) return null;
   if (snapshot.checkingCursor) return Scene.INSPECT;
@@ -21,7 +21,7 @@ export function desktopCue(snapshot) {
   if (notice?.kind === Notice.MISSING) return Scene.NOT_FOUND;
   if (notice?.kind === Notice.LOGIN) return Scene.KEY;
   if (notice) return null;
-  if (phase === Phase.CANCELLED) return Scene.STOP;
-  if (panelOpen && phase === Phase.IDLE && !snapshot.messages.length && !snapshot.conversation.live) return Scene.HELLO;
+  if (phase === PanelPhase.CANCELLED) return Scene.STOP;
+  if (panelOpen && phase === PanelPhase.IDLE && !snapshot.messages.length && !snapshot.conversation.live) return Scene.HELLO;
   return null;
 }
