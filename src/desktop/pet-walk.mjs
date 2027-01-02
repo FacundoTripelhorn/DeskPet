@@ -25,22 +25,30 @@ export const WalkPacing = Object.freeze({
   RUN_CHANCE: 0.2,
   /** His body keeps this far from the work area's edges. */
   EDGE: 8,
+  /** Full running cycles a trip needs before he may run. */
+  RUN_CYCLES: 2,
+});
+
+/** Each gait's full cycle: how far it goes, in DIP, and in how many window moves. */
+export const GaitCycle = Object.freeze({
+  WALK: Object.freeze({ DISTANCE: 36, MOVES: 12 }),
+  RUN: Object.freeze({ DISTANCE: 80, MOVES: 8 }),
 });
 
 /**
  * Match whole-DIP moves to the complete cycle, including its longer contact frames.
  * @param {Gait} gait
  * @param {number} distance DIP per cycle
- * @param {number} steps window moves per cycle
+ * @param {number} moves window moves per cycle
  */
-function motion(gait, distance, steps) {
+function motion(gait, distance, moves) {
   const duration = CLIPS[gait].frames.reduce((sum, frame) => sum + frame.ms, 0);
-  return Object.freeze({ gait, distance, stride: distance / steps, delay: Math.round(duration / steps) });
+  return Object.freeze({ gait, distance, stride: distance / moves, delay: Math.round(duration / moves) });
 }
 
-export const WALK = motion(PetAnimation.WALKING, 36, 12);
-export const RUN = motion(PetAnimation.RUNNING, 80, 8);
-const MIN_RUN_DISTANCE = RUN.distance * 2;
+export const WALK = motion(PetAnimation.WALKING, GaitCycle.WALK.DISTANCE, GaitCycle.WALK.MOVES);
+export const RUN = motion(PetAnimation.RUNNING, GaitCycle.RUN.DISTANCE, GaitCycle.RUN.MOVES);
+const MIN_RUN_DISTANCE = RUN.distance * WalkPacing.RUN_CYCLES;
 
 /**
  * The window positions along his row where his whole body stays inside the work area.
