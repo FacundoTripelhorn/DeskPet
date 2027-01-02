@@ -28,7 +28,7 @@ agent when you click it. The first companion is Dinosaurio, an original cat.
   conversations are saved on your computer.
 
 <p align="center">
-  <img src="docs/design/screens/day-03-quick-bubble-answer.png" width="360" alt="The Quick Bubble beside Dinosaurio, showing an answer">
+  <img src="docs/images/quick-bubble-chat.png" width="360" alt="The Quick Bubble above Dinosaurio, resting in his bed, showing an answer">
 </p>
 
 A personal project for one developer: one provider (Cursor), no database, no
