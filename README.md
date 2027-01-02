@@ -4,27 +4,36 @@
 [![Platform](https://img.shields.io/badge/platform-Windows-blue)](#run-on-windows)
 [![License](https://img.shields.io/github/license/FacundoTripelhorn/DeskPet)](LICENSE)
 
-A desktop companion for real coding-agent sessions. Dinosaurio, an original
-pixel-art cat, lives in a transparent window on your Windows desktop: click
-him, type, and chat with the Cursor Agent CLI, in General chat or in a project
-folder you pick.
+DeskPet is a desktop companion for developers. A character lives on your
+Windows desktop, keeps you company while you code, and talks to your coding
+agent when you click it. The first companion is Dinosaurio, an original cat.
 
 <p align="center">
-  <img src="docs/design/screens/day-03-quick-bubble-answer.png" width="360" alt="Dinosaurio with the Quick Bubble open, showing an answer">
-  <img src="docs/design/screens/day-13-desktop-reply-ready.png" width="360" alt="A finished reply previewed above Dinosaurio on the desktop">
+  <img src="docs/previews/dinosaurio-idle.png" width="416" alt="Dinosaurio sitting on the desktop">
+</p>
+
+## Features
+
+- **Lives on your desktop:** he rests, walks, grooms, naps and plays in a
+  transparent window when nothing is going on.
+- **Shows how the work is going:** he works at his laptop while the agent
+  works, looks up when something needs you, looks content when it is done and
+  worried when something fails.
+- **Talk to him:** click him for the Quick Bubble beside him, or open the full
+  panel for longer conversations.
+- **Always within reach:** the tray icon and global shortcuts bring him back
+  when he is covered or hidden.
+- **Works with your coding agent:** sessions with the Cursor Agent CLI, up to
+  two project folders at once, every command waits for your approval, and
+  conversations are saved on your computer.
+
+<p align="center">
+  <img src="docs/design/screens/day-03-quick-bubble-answer.png" width="360" alt="The Quick Bubble beside Dinosaurio, showing an answer">
 </p>
 
 A personal project for one developer: one provider (Cursor), no database, no
 cloud service, no installer yet. Scope and principles:
 [docs/design.md](docs/design.md#context).
-
-## Features
-
-- **Quick Bubble** beside Dinosaurio for short chats, and a full panel for long ones.
-- **Project folders:** up to two Cursor sessions at once, one per folder.
-- **You approve every command.** Allow once or Deny; nothing runs by itself.
-- **History:** conversations are saved locally and can be continued in Cursor.
-- **Always reachable:** tray icon and global shortcuts bring him back.
 
 ## Run on Windows
 
