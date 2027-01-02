@@ -1,5 +1,8 @@
 import { ArchiveTime, CableTime, SearchTime, SprintTime } from "./scene-timing.mjs";
+import { Pose, poseName } from "./poses.mjs";
 import { scenes } from "./scenes.mjs";
+
+export { Pose, poseName };
 
 /**
  * Dinosaurio animation metadata (docs/interface.md 7.2). Pixel files live in ./sprites/dinosaurio,
@@ -61,13 +64,6 @@ export const Scene = Object.freeze({
   HELLO: "hello", THINK: "think", INSPECT: "inspect", KEY: "key", STOP: "stop", NOT_FOUND: "not-found", CLOSE: "close",
 });
 
-/** The approved art's pose names: a frame's file is `<pose>-<number>.png`. */
-export const Pose = Object.freeze({
-  REST: "rest", IDLE: "idle", LOOK: "look", BLINK: "blink", CONNECT: "connect", SEARCH: "search", WORK: "work", MEOW: "meow",
-  ARCHIVE: "archive", WALK: "walk", SPRINT: "sprint", DONE: "done", STALLED: "stalled", CABLE: "cable", WARNING: "warning", GROOM: "groom", PLAY: "play", EAT: "eat",
-  STRETCH: "stretch", LIE: "lie", SLEEP: "sleep",
-});
-
 /** How long each walking pose is held, in milliseconds. */
 export const Pace = Object.freeze({ STEP: 180, CONTACT: 200 });
 
@@ -82,11 +78,6 @@ export const IdlePacing = Object.freeze({
   SLEEP_LOOPS: Object.freeze({ min: 6, max: 12 }),
   ACCENT_GAP: Object.freeze({ min: 8_000, max: 20_000 }),
 });
-
-/** The frame name of a pose's numbered frame, such as `rest-1`. */
-export function poseName(/** @type {string} */ pose, /** @type {number} */ number) {
-  return `${pose}-${number}`;
-}
 
 /** @type {(pose: string, number: number, ms: number) => PetFrame} */
 const frame = (pose, number, ms) => ({ file: `${poseName(pose, number)}.png`, ms });
