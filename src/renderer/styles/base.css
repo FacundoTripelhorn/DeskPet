@@ -39,26 +39,17 @@ input {
   pointer-events: none;
 }
 
+/* Bubbles sit above his frame, whose transparent top can reach under them. */
+.pet-stage .quick-bubble,
+.pet-stage .speech-bubble {
+  z-index: 1;
+}
+
 .dino {
   display: block;
   flex: 0 0 auto;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
   pointer-events: auto;
   cursor: grab;
-}
-
-.panel-mark {
-  flex: 0 0 auto;
-  overflow: hidden;
-  line-height: 0;
-  border-radius: var(--dp-radius-portrait);
-}
-
-.panel-mark .dino {
-  cursor: default;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
 }
 
 .panel-root {

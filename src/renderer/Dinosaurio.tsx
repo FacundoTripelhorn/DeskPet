@@ -1,111 +1,68 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { badgeAnchor } from "../pet/badge-anchor.mjs";
 import { CLIPS, DESKTOP_SCALE, FRAME_HEIGHT, FRAME_WIDTH } from "../pet/catalog.mjs";
 import { createPetPlayer } from "../pet/player.mjs";
+import { usePixelRatio } from "./pixel-ratio";
+import { anchorFor, frameImage, frameMissing, loadFrame, type BadgeAnchor } from "./sprite-cache";
 import type { PetAnimation } from "./types";
-import { SPRITE_URLS } from "./sprite-urls";
 
-const spriteImages = new Map<string, HTMLImageElement>();
-const spriteLoads = new Map<string, Promise<HTMLImageElement | null>>();
-const spriteMissing = new Set<string>();
+export type { BadgeAnchor } from "./sprite-cache";
 
-function loadSprite(file: string): Promise<HTMLImageElement | null> {
-  const pending = spriteLoads.get(file);
-  if (pending) return pending;
-  const src = SPRITE_URLS[file];
-  if (!src) {
-    spriteMissing.add(file);
-    const missing = Promise.resolve(null);
-    spriteLoads.set(file, missing);
-    return missing;
-  }
-  const load = new Promise<HTMLImageElement | null>((resolve) => {
-    const image = new Image();
-    image.onload = () => {
-      spriteImages.set(file, image);
-      resolve(image);
-    };
-    image.onerror = () => {
-      spriteMissing.add(file);
-      resolve(null);
-    };
-    image.src = src;
-  });
-  spriteLoads.set(file, load);
-  return load;
-}
-
-export interface BadgeAnchor {
-  x: number;
-  y: number;
-}
-
-/**
- * Each frame's badge anchor, from that frame's own pixels, computed once per file.
- * Nothing pet-specific: any sprite set that loads gets the same rule (src/pet/badge-anchor.mjs).
- */
-const anchors = new Map<string, BadgeAnchor>();
-function anchorFor(file: string): BadgeAnchor {
-  const known = anchors.get(file);
-  if (known) return known;
-  const image = spriteImages.get(file);
-  let anchor = badgeAnchor({ width: FRAME_WIDTH, height: FRAME_HEIGHT, data: [] });
-  if (image) {
-    try {
-      const scratch = document.createElement("canvas");
-      scratch.width = image.naturalWidth;
-      scratch.height = image.naturalHeight;
-      const context = scratch.getContext("2d");
-      if (context) {
-        context.drawImage(image, 0, 0);
-        anchor = badgeAnchor(context.getImageData(0, 0, scratch.width, scratch.height));
-      }
-    } catch {
-      // A frame that cannot be read keeps the fallback corner.
-    }
-    anchors.set(file, anchor);
-  }
-  return anchor;
-}
-
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const frameFiles = [...new Set(Object.values(CLIPS).flatMap((clip) => clip.frames.map((frame) => frame.file)))];
 
-export function Dinosaurio({
-  animation,
-  scale = DESKTOP_SCALE,
-  canvasRef,
-  label = "Dinosaurio, a golden cat",
-  onAnchor,
-}: {
-  animation: PetAnimation;
-  scale?: number;
-  canvasRef?: RefObject<HTMLCanvasElement | null>;
-  /** Accessible name; the pet window adds whether a reply is unread. */
-  label?: string;
-  /**
-   * Called with the badge anchor of every frame drawn. The caller moves its own
-   * element, so the page does not re-render on each frame.
-   */
-  onAnchor?: (anchor: BadgeAnchor) => void;
-}) {
-  const localRef = useRef<HTMLCanvasElement>(null);
-  const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
-  const onAnchorRef = useRef(onAnchor);
-  onAnchorRef.current = onAnchor;
-  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() => window.matchMedia(REDUCED_MOTION).matches);
   useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const onChange = () => setReducedMotion(media.matches);
+    const media = window.matchMedia(REDUCED_MOTION);
+    const onChange = () => setReduced(media.matches);
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);
   }, []);
+  return reduced;
+}
+
+/**
+ * The approved rendering rule (docs/interface.md 7.1): the canvas has one backing pixel per
+ * device pixel; the 1× frame is drawn below a 1.5 ratio and the 2× frame from it, scaled to the
+ * frame's size with smoothing on. At 100 % and 200 % that is each frame's exact pixels.
+ */
+function drawFrame(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, image: HTMLCanvasElement, mirrored: boolean) {
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  // Walking left: the right-facing frames flipped around the frame's centre.
+  if (mirrored) context.setTransform(-1, 0, 0, 1, canvas.width, 0);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  context.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+interface Surface {
+  cue?: string | null;
+  conversationId?: string;
+  attentive?: boolean;
+  historyId?: string | null;
+}
+
+interface PetCanvas extends Surface {
+  canvas: RefObject<HTMLCanvasElement | null>;
+  animation: PetAnimation;
+  onAnchor: RefObject<((anchor: BadgeAnchor) => void) | undefined>;
+  mirrored: RefObject<boolean>;
+  ratio: number;
+}
+
+/** Plays the pet's frames into the canvas; React does not re-render per frame. */
+function usePetPlayer({ canvas: canvasRef, animation, onAnchor, mirrored, ratio, attentive, historyId, cue, conversationId }: PetCanvas) {
+  const playerRef = useRef<ReturnType<typeof createPetPlayer> | null>(null);
+  const reducedMotion = useReducedMotion();
+  const density = useRef(ratio);
+  const repaint = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const canvas = localRef.current;
+    const canvas = canvasRef.current;
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return undefined;
-    context.imageSmoothingEnabled = false;
     let alive = true;
     const player = createPetPlayer({
       initialAgent: animation,
@@ -116,34 +73,69 @@ export function Dinosaurio({
     playerRef.current = player;
     const draw = (file: string) => {
       if (!alive) return;
-      context.imageSmoothingEnabled = false;
-      const image = spriteImages.get(file);
+      const image = frameImage(file, density.current);
       if (!image) {
-        if (spriteMissing.has(file)) context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
+        if (frameMissing(file)) context.clearRect(0, 0, canvas.width, canvas.height);
         return;
       }
-      context.clearRect(0, 0, FRAME_WIDTH, FRAME_HEIGHT);
-      context.drawImage(image, 0, 0);
-      onAnchorRef.current?.(anchorFor(file));
+      drawFrame(canvas, context, image, mirrored.current);
+      onAnchor.current?.(anchorFor(file, mirrored.current));
     };
+    repaint.current = () => draw(player.getState().file);
     player.subscribe((frame: { file: string }) => draw(frame.file));
-    void Promise.all(frameFiles.map((file) => loadSprite(file)))
-      .then(() => {
-        if (alive) draw(player.getState().file);
-      })
-      .catch(() => {
-        if (alive) draw(player.getState().file);
-      });
+    void Promise.all(frameFiles.map((file) => loadFrame(file))).finally(() => draw(player.getState().file));
     return () => {
       alive = false;
+      repaint.current = null;
       player.dispose();
       if (playerRef.current === player) playerRef.current = null;
     };
   }, [reducedMotion]);
 
+  // Resetting the canvas backing store clears its pixels. Repaint the existing frame,
+  // keeping the scheduled timer, idle dwell and completed one-shot intact.
   useEffect(() => {
-    playerRef.current?.setAgentState(animation);
-  }, [animation, reducedMotion]);
+    density.current = ratio;
+    repaint.current?.();
+  }, [ratio]);
+
+  useEffect(() => {
+    playerRef.current?.setAgentState(animation, { attentive, historyId, cue, conversationId });
+  }, [animation, reducedMotion, attentive, historyId, cue, conversationId]);
+}
+
+export function Dinosaurio({
+  animation,
+  scale = DESKTOP_SCALE,
+  canvasRef,
+  label = "Dinosaurio, a golden cat",
+  onAnchor,
+  mirrored = false,
+  attentive,
+  historyId,
+  cue,
+  conversationId,
+}: Surface & {
+  animation: PetAnimation;
+  scale?: number;
+  canvasRef?: RefObject<HTMLCanvasElement | null>;
+  /** Accessible name; the pet window adds whether a reply is unread. */
+  label?: string;
+  /**
+   * Called with the badge anchor of every frame drawn. The caller moves its own
+   * element, so the page does not re-render on each frame.
+   */
+  onAnchor?: (anchor: BadgeAnchor) => void;
+  /** Drawn flipped left to right: he is walking left. Applies from the next frame drawn. */
+  mirrored?: boolean;
+}) {
+  const localRef = useRef<HTMLCanvasElement>(null);
+  const onAnchorRef = useRef(onAnchor);
+  onAnchorRef.current = onAnchor;
+  const mirroredRef = useRef(mirrored);
+  mirroredRef.current = mirrored;
+  const ratio = usePixelRatio();
+  usePetPlayer({ canvas: localRef, animation, onAnchor: onAnchorRef, mirrored: mirroredRef, ratio, attentive, historyId, cue, conversationId });
 
   function setRefs(node: HTMLCanvasElement | null) {
     localRef.current = node;
@@ -156,8 +148,8 @@ export function Dinosaurio({
     <canvas
       ref={setRefs}
       className="dino"
-      width={FRAME_WIDTH}
-      height={FRAME_HEIGHT}
+      width={Math.round(pixelsWide * ratio)}
+      height={Math.round(pixelsHigh * ratio)}
       style={{ width: pixelsWide, height: pixelsHigh }}
       data-pet=""
       role="img"

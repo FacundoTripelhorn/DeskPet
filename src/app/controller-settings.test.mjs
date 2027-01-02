@@ -9,7 +9,7 @@ import { SettingsStore } from "./settings-store.mjs";
 
 const MS_PER_SECOND = 1000;
 const SHORT_SECONDS = PREVIEW_SECONDS[0];
-const SAVED = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.NIGHT, desktopPreviews: false, previewSeconds: SHORT_SECONDS, shortcuts: {} });
+const SAVED = Object.freeze({ version: SETTINGS_VERSION, theme: Theme.NIGHT, desktopPreviews: false, previewSeconds: SHORT_SECONDS, petWalks: false, shortcuts: {} });
 const CORRUPT_TEXT = "{not json";
 
 function setup({ fileText = /** @type {string | null} */ (null), fs = undefined } = {}) {
@@ -50,7 +50,7 @@ test("a change applies at once, sets the theme only when it changed, and is save
   assert.deepEqual(themes, [THEME_SOURCE[Theme.SYSTEM], THEME_SOURCE[Theme.DAY]]);
   assert.equal(controller.prefs.previewMs, SHORT_SECONDS * MS_PER_SECOND);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
-    version: SETTINGS_VERSION, theme: Theme.DAY, desktopPreviews: true, previewSeconds: SHORT_SECONDS, shortcuts: {},
+    version: SETTINGS_VERSION, theme: Theme.DAY, desktopPreviews: true, previewSeconds: SHORT_SECONDS, petWalks: true, shortcuts: {},
   });
   await controller.updateSettings({ theme: Theme.SYSTEM });
   assert.equal(themes.at(-1), THEME_SOURCE[Theme.SYSTEM], "choosing System again follows Windows");

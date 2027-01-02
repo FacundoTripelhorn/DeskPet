@@ -1,0 +1,1510 @@
+{
+  "frames": {
+    "idle-1": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "idle-2": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "idle-3": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "idle-4": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "idle-5": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "idle-6": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "meow-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "blink-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "look-1": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "look-2": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "look-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "look-4": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "work-1": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "work-2": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "work-3": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "work-4": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "error-1": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "error-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "error-3": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "error-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "walk-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "walk-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "walk-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "walk-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "run-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "run-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "run-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "run-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "groom-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "groom-2": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "groom-3": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "groom-4": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "stretch-1": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "stretch-2": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "stretch-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "stretch-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "lie-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "lie-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "lie-3": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "lie-4": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "sleep-1": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "sleep-2": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "sleep-3": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "sleep-4": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "play-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "play-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "play-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "play-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "eat-1": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "eat-2": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "eat-3": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "eat-4": {
+      "source": "summary",
+      "status": "approved"
+    },
+    "jump-1": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "jump-2": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "jump-3": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "jump-4": {
+      "source": "summary",
+      "irisesRecoloured": true,
+      "status": "approved"
+    },
+    "rest-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rest-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connect-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connect-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connect-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "needs-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "needs-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "done-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "done-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "done-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "stalled-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "stalled-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "stalled-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "stalled-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "unplugged-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "unplugged-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "warning-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "warning-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "box-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "box-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "box-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "box-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "box-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "box-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "box-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "walk-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "walk-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "sprint-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-13": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-14": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-15": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-16": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-17": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-18": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-19": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-20": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-21": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-22": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-23": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-24": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-25": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-26": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-27": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-28": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-29": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-30": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-31": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-32": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-33": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-34": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-35": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-36": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "search-37": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-13": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-14": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-15": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-16": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-17": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-18": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-19": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "cable-20": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "archive-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "archive-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "archive-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "archive-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "archive-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "archive-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "archive-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "archive-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "aside-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "head-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "wash-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "wash-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "wash-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "wash-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "wash-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "wash-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "wash-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "wash-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connecting-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connecting-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connecting-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connecting-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connecting-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connecting-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connecting-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "connecting-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-13": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-14": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-15": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hourglass-16": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "alert-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "knead-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "knead-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "knead-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "knead-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yawn-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yawn-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yawn-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yawn-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hello-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hello-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hello-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "hello-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "think-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "think-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "think-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "think-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "inspect-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "inspect-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "inspect-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "inspect-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "key-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "key-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "key-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "key-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "stop-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "stop-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "stop-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "stop-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "waiting-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "waiting-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "waiting-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "waiting-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "waiting-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "waiting-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "waiting-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "waiting-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "waiting-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "meal-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "meal-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "meal-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "meal-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "meal-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "meal-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "meal-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "meal-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-13": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-14": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-15": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "nap-16": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "rug-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-13": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-14": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-15": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "bed-16": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-13": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-14": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-15": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "laptop-16": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-in-0": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-in-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-in-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-in-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-in-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-in-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-in-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-4": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-5": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-6": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-7": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-8": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-9": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-10": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-11": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-12": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-13": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-out-0": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-out-1": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-out-2": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-out-3": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-14": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-15": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "yarn-16": {
+      "source": "edited",
+      "status": "approved"
+    }
+  },
+  "portraits": {
+    "neutral": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "curious": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "happy": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "grumpy": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "surprised": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "sleepy": {
+      "source": "prototype",
+      "status": "approved"
+    },
+    "working": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "starting": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "restoring": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "needs-you": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "completed": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "ready": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "failed": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "start-failed": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "disconnected": {
+      "source": "edited",
+      "status": "approved"
+    },
+    "ending": {
+      "source": "edited",
+      "status": "approved"
+    }
+  }
+}

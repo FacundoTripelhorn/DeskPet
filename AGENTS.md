@@ -83,7 +83,7 @@ Here `just check` runs ESLint (`eslint.config.mjs`) and the type check, and
 | File | Its one job |
 |---|---|
 | `docs/interface.md` | The interface specification (Hearth Balloon): surfaces, colour tokens, type, components, Dinosaurio's states, interaction, motion and accessibility. |
-| `docs/design/` | The clickable prototype and one screen per state, the visual reference for `docs/interface.md`. |
+| `docs/design/` | The clickable prototype, one screen per state, and the approved Dinosaurio art (`dinosaurio/`), the visual reference for `docs/interface.md`. |
 | `docs/DINOSAURIO.md` | How Dinosaurio's sprites are made, played and added to. |
 | `docs/VISUAL_TESTING.md` | How to run, read and update the visual regression suite on Windows. |
 | `spikes/cursor-acp/README.md` | The original Cursor ACP spike client and how to run it. |

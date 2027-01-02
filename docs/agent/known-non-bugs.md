@@ -56,7 +56,7 @@ list, ask. The reasons are in `docs/design.md` unless an entry says otherwise.
 
 ## The pet window is much bigger than Dinosaurio
 
-- **What you see:** a transparent window about 428 × 705 DIP around a small
+- **What you see:** a transparent window about 412 × 709 DIP around a small
   cat, reaching past screen edges.
 - **Why it is intended:** resizing the window when a bubble opened made
   Windows show a stale frame, so Dinosaurio jumped. The window has one size

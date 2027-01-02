@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
+import { PortraitUse } from "../pet/portraits.mjs";
 import { DinosaurioPortrait } from "./DinosaurioPortrait";
 import { canRemove, historyBadge, removeTitle } from "./history.mjs";
 import { paletteTitle, rowMeta } from "./history-palette.mjs";
@@ -40,7 +41,7 @@ export function HistoryRow(props: HistoryRowProps) {
         <RenameRow item={item} onRename={props.onRename} onDone={() => onEdit(null)} />
       ) : (
         <button id={optionId} type="button" className="history-open" aria-current={selected ? "true" : undefined} onClick={() => onOpen(item.id)}>
-          <span className="history-portrait" aria-hidden="true"><DinosaurioPortrait decorative /></span>
+          <span className="history-portrait" aria-hidden="true"><DinosaurioPortrait use={PortraitUse.ROW} decorative /></span>
           <span className="history-text">
             <span className="history-title" title={item.title}>
               {unread && <span className="unread-dot" aria-hidden="true" />}

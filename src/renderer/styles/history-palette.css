@@ -100,20 +100,12 @@ button.filter-chip[aria-pressed="true"] {
   height: 32px;
 }
 
-/* The header's 44px head crop, scaled down whole to 32px (32/44) so his face fits the tile. */
+/* The approved row face, 30x27, fills its tile at exactly its size. */
 .history-portrait .panel-portrait {
-  flex-basis: 32px;
-  width: 32px;
-  height: 32px;
-  border-radius: calc(var(--dp-radius-portrait) - 4px);
-}
-
-.history-portrait .panel-portrait-source {
-  width: calc(208px * 32 / 44);
-  height: calc(109px * 32 / 44);
-  left: calc(-99px * 32 / 44);
-  top: calc(-20px * 32 / 44);
-  image-rendering: auto;
+  flex-basis: 30px;
+  width: 30px;
+  height: 27px;
+  border-radius: calc(var(--dp-radius-portrait) - 5px);
 }
 
 .history-plus {

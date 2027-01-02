@@ -1,9 +1,8 @@
+import { applyEyePalette } from "../pet/eye-palette.mjs";
 import { Menu, nativeImage, Tray, type MenuItemConstructorOptions, type NativeImage } from "electron";
-import idleFrame from "../pet/sprites/dinosaurio/idle-1.png";
+import { Face, TRAY_SIZES, trayFace } from "../pet/portraits.mjs";
 import { trayTooltip } from "../desktop/shortcut.mjs";
-
-// Dinosaurio's head and collar in idle-1.png.
-const ICON_CROP = { x: 99, y: 20, width: 44, height: 44 };
+import { TRAY_ICONS } from "./tray-icons";
 
 export interface TrayActions {
   summon(): void;
@@ -39,16 +38,22 @@ export interface DeskPetTray {
   destroy(): void;
 }
 
-export function trayIcon(): NativeImage {
-  const frame = nativeImage.createFromDataURL(idleFrame);
-  if (frame.isEmpty()) return frame;
-  const head = frame.crop(ICON_CROP);
+type FaceName = (typeof Face)[keyof typeof Face];
+
+/**
+ * The tray icon for a face: the approved tray face at 16, 20 and 32 px, made at build time
+ * (docs/interface.md 7.3), as one image with a representation per scale factor.
+ */
+export function trayIcon(face: FaceName = Face.NEUTRAL): NativeImage {
   const icon = nativeImage.createEmpty();
-  for (const [scaleFactor, size] of [[1, 16], [2, 32]] as const) {
-    icon.addRepresentation({
-      scaleFactor,
-      buffer: head.resize({ width: size, height: size, quality: "best" }).toPNG(),
-    });
+  const smallest = TRAY_SIZES[0];
+  for (const size of TRAY_SIZES) {
+    const image = nativeImage.createFromDataURL(TRAY_ICONS[face][size]);
+    if (image.isEmpty()) continue;
+    const pixels = image.toBitmap();
+    applyEyePalette(pixels, size, { bgra: true });
+    const painted = nativeImage.createFromBitmap(pixels, { width: size, height: size });
+    icon.addRepresentation({ scaleFactor: size / smallest, buffer: painted.toPNG() });
   }
   return icon;
 }
@@ -135,6 +140,7 @@ export function createDeskPetTray(
     if (tray.isDestroyed() || (!force && shown && sameState(shown, next))) return;
     const hint = hintFor(shortcuts.summon);
     const quickHint = hintFor(shortcuts.quickBubble);
+    if (!shown || shown.needsYou !== next.needsYou) tray.setImage(trayIcon(trayFace(next.needsYou)));
     shown = next;
     tray.setToolTip(trayTooltip(shortcuts, { unread: next.unread, needsYou: next.needsYou }));
     tray.setContextMenu(Menu.buildFromTemplate(trayMenu(next, actions, hint, quickHint)));

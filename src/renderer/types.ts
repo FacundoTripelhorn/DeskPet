@@ -1,3 +1,4 @@
+import type { FacingValue } from "../pet/catalog.mjs";
 import type { LiveStatusValue } from "../app/live-status.mjs";
 import type { Settings, SettingsNotice } from "../app/settings.mjs";
 import type { ShortcutView } from "../desktop/shortcut-registry.mjs";
@@ -32,7 +33,9 @@ export interface ShortcutRequest {
   press?: KeyPress;
 }
 
-export type PetAnimation = "idle" | "working" | "waiting" | "completed" | "error";
+export type PetAnimation =
+  | "idle" | "attentive" | "history" | "walking" | "running" | "connecting" | "folder" | "working" | "waiting" | "completed" | "stalled" | "disconnected"
+  | "error";
 export type PanelPhase = "idle" | "working" | "completed" | "cancelled" | "disconnected" | "error" | "stalled";
 
 export interface SessionRecord {
@@ -163,6 +166,7 @@ export interface LiveConversation {
 }
 
 export interface Snapshot {
+  checkingCursor?: boolean;
   cli: { available: boolean; detail: string };
   auth: {
     checked: boolean;
@@ -178,6 +182,8 @@ export interface Snapshot {
   activeSessionId: string | null;
   phase: PanelPhase;
   pet: PetAnimation;
+  /** Which way he walks while `pet` is walking or running; the walk frames face right. */
+  petFacing?: FacingValue | null;
   messages: ChatMessage[];
   activity: string | null;
   speechPreview: SpeechPreview | null;
